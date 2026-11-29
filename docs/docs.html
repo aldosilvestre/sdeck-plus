@@ -176,6 +176,7 @@
             <li><a href="#device-xl">Stream Deck XL</a></li>
             <li><a href="#device-mini">Stream Deck Mini</a></li>
             <li><a href="#device-neo">Stream Deck Neo</a></li>
+            <li><a href="#device-virtual">Virtual Deck</a></li>
             <li><a href="#device-detection">Detection and several devices</a></li>
             <li><a href="#device-data">Data per model</a></li>
             <li><a href="#device-registry">Adding a model</a></li>
@@ -305,7 +306,7 @@ sudo udevadm control --reload-rules</code></pre>
           <p>sdeck-plus drives six Elgato models: the <a href="#device-plus">Stream Deck +</a>, <a href="#device-plus-xl">Stream Deck + XL</a>, <a href="#device-classic">Stream Deck Classic</a>, <a href="#device-xl">Stream Deck XL</a>,
              <a href="#device-mini">Stream Deck Mini</a> and <a href="#device-neo">Stream Deck Neo</a>, and several can be connected at the same time. Each model has its own window content, stores, editor and preview; the window shows the one you are configuring
              and only the controls that model has. Only the Stream Deck + has been tested on real hardware. The other five are implemented from Elgato's HID documentation and validated with a simulated device, and running several devices at once has been validated only with simulated devices.
-             The app can also serve the <a href="#virtual-deck">Virtual Deck</a> in a web page for phones and browsers; it is not a USB model and is not detected.</p>
+             No Stream Deck at hand? The <a href="#device-virtual">Virtual Deck</a> gives you a 15-key deck in a web page for phones and browsers on your network, with every feature of the app; it is not a USB model and is not detected.</p>
         </header>
 
         <div class="doc-group" id="device-models" style="--c: var(--fam-media)">
@@ -321,6 +322,7 @@ sudo udevadm control --reload-rules</code></pre>
                   <tr><th><a href="#device-xl">Stream Deck XL</a></th><td><code>006c</code>, <code>008f</code>, <code>00ba</code></td><td>32 (8 × 4)</td><td>None</td><td>None</td><td>Simulator only</td></tr>
                   <tr><th><a href="#device-mini">Stream Deck Mini</a></th><td><code>0063</code>, <code>0090</code>, <code>00b3</code>, <code>00b8</code></td><td>6 (3 × 2)</td><td>None</td><td>None</td><td>Simulator only</td></tr>
                   <tr><th><a href="#device-neo">Stream Deck Neo</a></th><td><code>009a</code></td><td>8 (4 × 2) and 2 touch buttons</td><td>None</td><td>Info window, no touch</td><td>Simulator only</td></tr>
+                  <tr><th><a href="#device-virtual">Virtual Deck</a></th><td>None: no hardware, served in a web page</td><td>15 (5 × 3)</td><td>None</td><td>Background picture behind the keys</td><td>Automated tests and headless browsers</td></tr>
                 </table>
               </div>
               <p><strong>Simulator only</strong> means implemented from Elgato's HID documentation and validated with a simulated device: the simulator decodes the model's input reports and captures every report sent to it,
@@ -639,6 +641,45 @@ sudo udevadm control --reload-rules</code></pre>
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
+            </article>
+          </div>
+        </div>
+
+        <div class="doc-group" id="device-virtual" style="--c: var(--fam-web)">
+          <h3>Virtual Deck</h3>
+          <div class="cards">
+            <article class="card wide">
+              <h4>A Stream Deck without the hardware</h4>
+              <p>You do not need to own a Stream Deck to use sdeck-plus. Turn on <strong>Menu &gt; Virtual Deck</strong> and the app serves a 15-key deck in a web page: the phone in your pocket, a tablet or any browser on your local network becomes the deck.
+                 It runs through the same hub as a plugged-in device, so everything the app can do is one tap away: launch apps and commands, control media and volume, switch OBS scenes, start timers, chain multi actions, run plugin actions and show live information on the keys.
+                 Use it to try a deck before buying one, or next to a plugged-in Stream Deck as one more deck you carry around the room.</p>
+            </article>
+            <article class="card">
+              <h4>Controls</h4>
+              <ul>
+                <li><strong>15 keys</strong> in five columns and three rows, the layout of the <a href="#device-classic">Stream Deck Classic</a>, with press and optional hold actions, pictures, text and live information.</li>
+                <li><strong>A background picture</strong> for each keypad page, set as on the Classic.</li>
+                <li>No dials and no touch strip.</li>
+                <li>Up to 8 browsers can show it at the same time; the app lists them, each with a <strong>Disconnect</strong> button.</li>
+              </ul>
+            </article>
+            <article class="card">
+              <h4>Connection and data</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th>USB ids</th><td>None: it is not detected, it is turned on from the header menu (off at every launch)</td></tr>
+                  <tr><th>Address</th><td><code>http://&lt;lan-ip&gt;:8765/</code> by default, also shown as a QR code; plain HTTP on your local network, behind a password you set for the session</td></tr>
+                  <tr><th>Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/virtual-classic/</code>: its own profiles, pages, artwork and backgrounds, kept between sessions (see <a href="#data-tray-lifecycle">Data location and files</a>)</td></tr>
+                </table>
+              </div>
+            </article>
+            <article class="card">
+              <h4>Validation status</h4>
+              <p>Validated with automated tests and headless browsers: the server, the login, the settings file, the device on the hub, the menu and the pages. It has not yet been tried on real phones.</p>
+            </article>
+            <article class="card">
+              <h4>Set it up</h4>
+              <p>Turning it on, opening it on a phone, the password, the port, the viewers and what travels over the network are in <a href="#virtual-deck">Configuration &gt; Virtual Deck</a>; read its security notes before turning it on. Its checks are under <a href="#dev-virtual-deck">Virtual Deck checks</a>.</p>
             </article>
           </div>
         </div>
