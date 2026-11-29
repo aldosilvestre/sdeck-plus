@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
 ### Added
 
 - **Virtual Deck in a web page:** the switch **Menu > Virtual Deck** serves a 15-key deck (five
