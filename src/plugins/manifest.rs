@@ -15,6 +15,10 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 /// Largest serialized settings payload, matching the stored-action bound.
 pub const MAX_SETTINGS_BYTES: usize = 4096;
+/// Largest accepted default image file (`image` in the manifest or an action).
+pub const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// Accepted default image extensions, compared case-insensitively.
+const IMAGE_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "svg"];
 const MAX_ACTIONS: usize = 32;
 const MAX_FIELDS: usize = 16;
 const MAX_TEXT_LENGTH: usize = 1024;
@@ -184,6 +188,10 @@ pub struct PluginAction {
     /// Id of a declared value this action displays; the host asks for it with a `query`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display: Option<String>,
+    /// Default background image of controls bound to this action (plugin-relative path);
+    /// overrides the plugin's `image`. User artwork always wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 /// A value a plugin can report (brightness, scene...), declared once and shown by actions.
@@ -365,6 +373,9 @@ pub struct PluginManifest {
     /// Declared display values; at most 16, answered by the `query` request.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<PluginValue>,
+    /// Default background image of every action without its own `image` (plugin-relative path).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 impl PluginManifest {
@@ -384,6 +395,28 @@ impl PluginManifest {
     /// Looks an action up by id.
     pub fn action(&self, id: &str) -> Option<&PluginAction> {
         self.actions.iter().find(|action| action.id == id)
+    }
+
+    /// Plugin-relative default image of an action: its own `image`, else the plugin's.
+    /// `None` for an unknown action or when neither declares one.
+    pub fn image_for(&self, action_id: &str) -> Option<&str> {
+        let action = self.action(action_id)?;
+        action.image.as_deref().or(self.image.as_deref())
+    }
+
+    /// Every declared image path, plugin first, without duplicates.
+    pub(super) fn images(&self) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        self.image
+            .iter()
+            .chain(
+                self.actions
+                    .iter()
+                    .filter_map(|action| action.image.as_ref()),
+            )
+            .map(String::as_str)
+            .filter(|path| seen.insert(*path))
+            .collect()
     }
 
     /// Declared `command` requirements not found on the process `PATH`.
@@ -407,6 +440,9 @@ impl PluginManifest {
         }
         valid_label(&self.name)?;
         valid_relative_path(&self.executable)?;
+        if let Some(image) = &self.image {
+            valid_image_path(image)?;
+        }
         if self.actions.is_empty() || self.actions.len() > MAX_ACTIONS {
             return Err(format!("a plugin needs 1..={MAX_ACTIONS} actions"));
         }
@@ -414,6 +450,9 @@ impl PluginManifest {
         for action in &self.actions {
             valid_id(&action.id)?;
             valid_label(&action.name)?;
+            if let Some(image) = &action.image {
+                valid_image_path(image)?;
+            }
             if action
                 .description
                 .as_ref()
@@ -512,16 +551,42 @@ fn valid_label(text: &str) -> Result<(), String> {
 
 /// Lexical check: only plain relative components, no `.`/`..`/absolute/NUL.
 pub(super) fn valid_relative_path(path: &str) -> Result<(), String> {
-    use std::path::{Component, Path};
-    let plain = !path.is_empty()
-        && path.len() <= 128
-        && !path.contains('\0')
-        && Path::new(path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)));
-    if plain {
+    if plain_relative(path) {
         Ok(())
     } else {
         Err(format!("unsafe executable path `{path}`"))
     }
+}
+
+/// Lexical check of an `image` path: plain relative (like the executable) and a `.png`,
+/// `.jpg`, `.jpeg` or `.svg` extension.
+pub(super) fn valid_image_path(path: &str) -> Result<(), String> {
+    if !plain_relative(path) {
+        return Err(format!("unsafe image path `{path}`"));
+    }
+    let supported = std::path::Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        });
+    if supported {
+        Ok(())
+    } else {
+        Err(format!(
+            "image `{path}` must be a .png, .jpg, .jpeg or .svg file"
+        ))
+    }
+}
+
+fn plain_relative(path: &str) -> bool {
+    use std::path::{Component, Path};
+    !path.is_empty()
+        && path.len() <= 128
+        && !path.contains('\0')
+        && Path::new(path)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }

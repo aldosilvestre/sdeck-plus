@@ -274,6 +274,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th><code>actions</code></th><td>array, required</td><td>1 to 32 actions, unique ids.</td></tr>
                   <tr><th><code>values</code></th><td>array, optional</td><td>Default none; at most 16 values, each <code>{"id", "label"}</code> (id rule as above, unique; label 1-64 printable characters). See <a href="#show-value">Showing a value</a>.</td></tr>
                   <tr><th><code>requirements</code></th><td>array, optional</td><td>Default none; at most 16. See <a href="#dependencies">Declaring dependencies</a>.</td></tr>
+                  <tr><th><code>image</code></th><td>string, optional</td><td>Default background image for every action without its own <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
                 </table>
               </div>
               <p>The app lists at most 64 plugin folders; the rest are reported as skipped.</p>
@@ -289,8 +290,21 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th><code>controls</code></th><td>array, required</td><td>At least one of <code>key</code>, <code>dial_turn</code>, <code>dial_press</code>, <code>touch</code> (the touch strip). The editor only lets the user assign the action to controls listed here. A <code>key</code> action can also be bound to a Stream Deck Neo touch button, which runs it once per touch; the Neo's info window and the Stream Deck Classic's background take no plugin action.</td></tr>
                   <tr><th><code>settings</code></th><td>array, optional</td><td>Default empty; at most 16 fields, unique ids. See below.</td></tr>
                   <tr><th><code>display</code></th><td>string, optional</td><td>The id of a declared <code>values</code> entry this action displays. An unknown id rejects the manifest.</td></tr>
+                  <tr><th><code>image</code></th><td>string, optional</td><td>Default background image of this action; overrides the plugin's <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
                 </table>
               </div>
+            </article>
+            <article class="card wide" id="manifest-images">
+              <h4>Default images</h4>
+              <p>A plugin can ship its own background pictures. Put the files in the plugin folder and name them with <code>image</code>, at the top level (every action) or on an action (that action only; it wins over the top-level one):</p>
+<pre><code>"image": "images/plugin.svg",
+"actions": [{"id": "mute", "name": "Mute", "controls": ["key", "touch"], "image": "images/mute.png"}]</code></pre>
+              <ul>
+                <li>Formats: <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> or <code>.svg</code> (extension case-insensitive). An SVG is drawn at the size of each key or touch strip section.</li>
+                <li>Same path rule as <code>executable</code>: plain relative path, at most 128 characters, no <code>..</code>, no absolute path; it must resolve (symlinks included) to a regular file inside the plugin folder, at most 4 MiB. Otherwise the plugin is listed as skipped.</li>
+                <li>Shown on keys and touch strip sections bound to the action, and on the Stream Deck Neo's info window while it shows a value of the plugin, only while the plugin is enabled and only where the user assigned no picture of their own. The user's picture always wins; your image is never copied into their configuration. The Neo's touch buttons have no screen and show none.</li>
+                <li>An app build that predates <code>image</code> rejects a manifest that has it (unknown fields are rejected).</li>
+              </ul>
             </article>
             <article class="card wide" id="manifest-fields-types">
               <h4>Setting field types</h4>
@@ -428,6 +442,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                 <table class="ref-table">
                   <tr><th>What</th><th>Limit</th></tr>
                   <tr><th><code>manifest.json</code></th><td>64 KiB</td></tr>
+                  <tr><th>One default <code>image</code> file</th><td>4 MiB</td></tr>
                   <tr><th>Settings payload (serialized, defaults included)</th><td>4096 bytes</td></tr>
                   <tr><th>One saved text setting</th><td>1024 characters (and at most 16 settings per binding)</td></tr>
                   <tr><th>Your stdout</th><td>16 KiB; more kills the process (<code>OutputTooLarge</code>)</td></tr>

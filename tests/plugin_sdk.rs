@@ -4,8 +4,9 @@
 //! the network.
 
 use sdeck_plus::plugins::{
-    PluginManifest, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_MANIFEST_BYTES, MAX_MESSAGE_CHARS,
-    MAX_SETTINGS_BYTES, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, MAX_TIMEOUT, PROTOCOL_VERSION,
+    PluginManifest, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES, MAX_MANIFEST_BYTES,
+    MAX_MESSAGE_CHARS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, MAX_TIMEOUT,
+    PROTOCOL_VERSION,
 };
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
@@ -206,6 +207,10 @@ fn expected_numbers() -> Vec<(String, &'static str)> {
         (
             format!("{} KiB", MAX_MANIFEST_BYTES / 1024),
             "the manifest size limit (MAX_MANIFEST_BYTES)",
+        ),
+        (
+            format!("{} MiB", MAX_IMAGE_BYTES / (1024 * 1024)),
+            "the default image size limit (MAX_IMAGE_BYTES)",
         ),
         (
             format!("{MAX_SETTINGS_BYTES} bytes"),

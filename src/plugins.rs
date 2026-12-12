@@ -28,8 +28,8 @@ pub use install::{
 };
 pub use manifest::{
     missing_commands, missing_commands_in, valid_id, PluginAction, PluginControl, PluginManifest,
-    PluginValue, Requirement, RequirementKind, SettingField, Settings, MAX_MANIFEST_BYTES,
-    MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
+    PluginValue, Requirement, RequirementKind, SettingField, Settings, MAX_IMAGE_BYTES,
+    MAX_MANIFEST_BYTES, MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
 };
 
 const STATE_FILE: &str = "plugins.json";
@@ -288,6 +288,17 @@ impl PluginRegistry {
         self.enabled.contains(id)
     }
 
+    /// Absolute path of the default image of an action (its own `image`, else the plugin's),
+    /// only for an installed, enabled plugin whose image is still a confined regular file within
+    /// [`MAX_IMAGE_BYTES`]. Never reads or decodes the picture itself.
+    pub fn image(&self, plugin_id: &str, action_id: &str) -> Option<PathBuf> {
+        if !self.is_enabled(plugin_id) {
+            return None;
+        }
+        let relative = self.plugins.get(plugin_id)?.image_for(action_id)?;
+        resolve_image(&self.root.join(plugin_id), relative).ok()
+    }
+
     /// Enables or disables an installed plugin and atomically persists the choice. Refuses to
     /// write over an invalid `plugins.json`; enabling an unknown plugin is [`PluginError::Missing`].
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), PluginError> {
@@ -442,7 +453,31 @@ fn load_plugin(dir: &Path, name: &str) -> Result<PluginManifest, PluginError> {
         )));
     }
     resolve_executable(dir, &manifest.executable)?;
+    for image in manifest.images() {
+        resolve_image(dir, image)?;
+    }
     Ok(manifest)
+}
+
+/// Resolves an `image` inside `dir`: lexically plain with a supported extension, canonically
+/// confined (symlinks included) and a regular file of at most [`MAX_IMAGE_BYTES`].
+fn resolve_image(dir: &Path, relative: &str) -> Result<PathBuf, PluginError> {
+    manifest::valid_image_path(relative).map_err(PluginError::InvalidManifest)?;
+    let invalid =
+        |message: String| PluginError::InvalidManifest(format!("image `{relative}`: {message}"));
+    let base = fs::canonicalize(dir).map_err(io_error)?;
+    let target = fs::canonicalize(base.join(relative)).map_err(|_| invalid("not found".into()))?;
+    if !target.starts_with(&base) {
+        return Err(invalid("resolves outside the plugin directory".into()));
+    }
+    let meta = fs::metadata(&target).map_err(io_error)?;
+    if !meta.is_file() {
+        return Err(invalid("not a regular file".into()));
+    }
+    if meta.len() > MAX_IMAGE_BYTES {
+        return Err(invalid(format!("exceeds {MAX_IMAGE_BYTES} bytes")));
+    }
+    Ok(target)
 }
 
 fn io_error(error: std::io::Error) -> PluginError {
