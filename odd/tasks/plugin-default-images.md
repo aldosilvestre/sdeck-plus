@@ -19,7 +19,7 @@ Branch `feat/plugin-default-images`.
 ## Tasks
 
 - T1 [S3 S5 S7 S8 S9] manifest `image` fields, validation, disk check, `MAX_IMAGE_BYTES`, resolver; docs + guards — inline — commit: e8e70a9 (slice 1, ~450 lines incl. tests and docs)
-- T2 [S2 S4 S5 S6] fallback in the device snapshot and the in-app preview (keys and touch strip zones), SVG at target size, no "More" icon over it; tests — gentle-ai-worker (context backstop) — commit: pending
+- T2 [S2 S4 S5 S6] fallback in the device snapshot and the in-app preview (keys and touch strip zones), SVG at target size, no "More" icon over it; tests — gentle-ai-worker (context backstop) — commit: cdf07ee
 - T3 [S2] Neo window showing a plugin value — deferred to a separate feature (L6); not in this branch
 
 ## Log
