@@ -249,3 +249,21 @@ fn staging_a_project_checks_its_images() {
     )
     .unwrap();
 }
+
+#[test]
+fn the_registry_rechecks_an_image_replaced_after_the_scan() {
+    let root = Root::new();
+    let mut registry = install(
+        &root,
+        &manifest(Some("plugin.png"), None),
+        &[("plugin.png", b"png".to_vec())],
+    );
+    registry.set_enabled("demo", true).unwrap();
+    assert!(registry.image("demo", "plain").is_some());
+
+    let outside = root.0.join("outside.png");
+    fs::write(&outside, b"png").unwrap();
+    fs::remove_file(root.dir().join("plugin.png")).unwrap();
+    std::os::unix::fs::symlink(&outside, root.dir().join("plugin.png")).unwrap();
+    assert_eq!(registry.image("demo", "plain"), None);
+}

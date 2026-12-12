@@ -18,8 +18,9 @@ Branch `feat/plugin-default-images`.
 
 ## Tasks
 
-- T1 [S3 S5 S7 S8 S9] manifest `image` fields, validation, disk check, `MAX_IMAGE_BYTES`, resolver; docs + guards — inline — commit: pending
-- T2 [S2 S4 S5 S6] fallback in the device snapshot and the in-app preview (keys, zones, Neo window showing a plugin value), SVG at target size, no "More" icon over it; tests — inline — commit: pending
+- T1 [S3 S5 S7 S8 S9] manifest `image` fields, validation, disk check, `MAX_IMAGE_BYTES`, resolver; docs + guards — inline — commit: e8e70a9 (slice 1, ~450 lines incl. tests and docs)
+- T2 [S2 S4 S5 S6] fallback in the device snapshot and the in-app preview (keys and touch strip zones), SVG at target size, no "More" icon over it; tests — gentle-ai-worker (context backstop) — commit: pending
+- T3 [S2] Neo window showing a plugin value — deferred to a separate feature (L6); not in this branch
 
 ## Log
 
@@ -27,3 +28,8 @@ Branch `feat/plugin-default-images`.
 - L2 (user answers): where = "Teclas (key)", "Zonas del touch strip", "Botones táctiles / ventana Neo"; granularity = "Por acción, con fallback al plugin"; priority = "El del usuario gana"; formats = "PNG, JPEG y SVG".
 - L3 (user answers): Neo touch buttons = "Investigar y agregar soporte"; Neo window = "Cuando muestra un valor del plugin"; disabled = "No"; size = "4 MiB".
 - L4 (evidence + user): Neo touch points are display-less RGB LED buttons (python-elgato-streamdeck `set_key_color`, elgato-streamdeck crate `set_touchpoint_color` 0x03 0x06, OpenDeck PR #208). User: "Dejarlos fuera".
+- L5 (evidence): the Neo info window only shows `InfoSource` live info (`info <page> window <source>`); `plugin_targets`/`shown_targets` in src/feature_runtime/plugin_values.rs cover keys and zones only, so the window never shows a plugin value and the S2 window case has nothing to attach to yet.
+- L6 (user): Neo window = "Feature aparte después" — exclude it now; later a separate feature may let the window show plugin values (and then their image).
+- L7 (evidence): gentle-ai-verify on e8e70a9 + docs edits: S3, S5 (manifest), S7, S8, S9 met (CHANGELOG pending with T2); no regressions; 8 plugin suites + lib plugins green. Added probe `the_registry_rechecks_an_image_replaced_after_the_scan` (green).
+- L8 (evidence): T2 by gentle-ai-worker; checks: fmt + clippy clean; headless `cargo test --offline --no-fail-fast` 39 targets 1597 passed 0 failed (an earlier run had a one-off failure in unrelated `p8_shutdown_blanks_each_live_device...`, 3/3 green alone); GTK `--bin sdeck-plus` under xvfb 1920x1080: 541 passed, 2 ignored. Default 640x480 xvfb fails 4 unrelated plugin_add_ui/binding_icon tests on the base commit too.
+- L9 (evidence): gentle-ai-verify on T2 working tree: S4, S5, S6 met, no regressions; PNG/JPEG prepare_jpeg output byte-identical to e8e70a9 (12/12 differential); only SVG artwork changes (sharper). Advisory: action_images stats files on the GTK thread on plugin-list changes only (acceptable).

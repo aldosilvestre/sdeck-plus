@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Plugin default images:** a plugin's `manifest.json` can name default background pictures with
+  `image`, at the top level (every action) and/or on an action (that action only; it wins over the
+  top-level one): PNG, JPEG or SVG files inside the plugin folder, at most 4 MiB each. Keys and
+  touch strip sections bound to an action of an enabled plugin show the picture, in the window and
+  on the device, where you assigned no artwork: your own artwork (and a Stream Deck Classic key's
+  share of the page background) always wins. Button text and plugin values are drawn over it, and
+  the "More" icon is not. SVG pictures, a plugin's or your own artwork, are rasterised at the key's
+  or section's size. The picture is never copied into your configuration, and a disabled or missing
+  plugin shows none.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added

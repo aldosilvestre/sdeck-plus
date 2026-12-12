@@ -302,7 +302,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
               <ul>
                 <li>Formats: <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> or <code>.svg</code> (extension case-insensitive). An SVG is drawn at the size of each key or touch strip section.</li>
                 <li>Same path rule as <code>executable</code>: plain relative path, at most 128 characters, no <code>..</code>, no absolute path; it must resolve (symlinks included) to a regular file inside the plugin folder, at most 4 MiB. Otherwise the plugin is listed as skipped.</li>
-                <li>Shown on keys and touch strip sections bound to the action, and on the Stream Deck Neo's info window while it shows a value of the plugin, only while the plugin is enabled and only where the user assigned no picture of their own. The user's picture always wins; your image is never copied into their configuration. The Neo's touch buttons have no screen and show none.</li>
+                <li>Shown on keys and touch strip sections bound to the action, only while the plugin is enabled and only where the user assigned no picture of their own. The user's picture always wins; your image is never copied into their configuration. The Stream Deck Neo's touch buttons have no screen and its info window takes no plugin action, so neither shows one.</li>
                 <li>An app build that predates <code>image</code> rejects a manifest that has it (unknown fields are rejected).</li>
               </ul>
             </article>

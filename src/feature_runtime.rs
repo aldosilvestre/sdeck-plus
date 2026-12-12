@@ -1065,7 +1065,8 @@ impl FeatureRuntime {
     }
 
     /// Starts the worker that asks plugins for the values their displays show, and keeps the
-    /// artwork's list of display actions in step with the installed plugins.
+    /// artwork's list of display actions and its default images in step with the installed
+    /// plugins.
     pub(crate) fn start_plugin_values(
         &self,
         events: &mpsc::Sender<MonitorEvent>,
@@ -1075,15 +1076,19 @@ impl FeatureRuntime {
         };
         let (sender, worker) = crate::plugin_runtime::spawn_queries_for_root(root, events.clone())?;
         self.artwork.set_plugin_queries(sender);
-        if self
+        let displays = self
             .artwork
-            .set_plugin_displays(self.ui.plugins.display_actions())
-        {
+            .set_plugin_displays(self.ui.plugins.display_actions());
+        let images = self
+            .artwork
+            .set_plugin_images(self.ui.plugins.action_images());
+        if displays || images {
             self.artwork.refresh(true);
         }
         let artwork = self.artwork.clone();
-        self.ui.plugins.on_displays(move |displays| {
+        self.ui.plugins.on_artwork(move |displays, images| {
             artwork.set_plugin_displays(displays);
+            artwork.set_plugin_images(images);
             artwork.refresh(true);
             true
         });

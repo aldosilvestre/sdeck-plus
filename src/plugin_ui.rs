@@ -11,7 +11,7 @@ use sdeck_plus::plugins::{
 use serde_json::Value;
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     rc::{Rc, Weak},
     sync::{
@@ -327,17 +327,43 @@ impl PluginHub {
             .collect()
     }
 
-    /// Calls `listener` with the display actions after the plugin list changes, until the hub
-    /// is gone. It holds the hub weakly, so it never keeps the session alive.
-    pub(crate) fn on_displays(
+    /// The default image of every enabled plugin action that declares one (its own, else its
+    /// plugin's), as an absolute path by `(plugin id, action id)`. Checks each file once here,
+    /// so drawing never touches the plugin folder.
+    pub(crate) fn action_images(&self) -> BTreeMap<(String, String), PathBuf> {
+        let registry = self.0.registry.borrow();
+        let Some(registry) = registry.as_ref() else {
+            return BTreeMap::new();
+        };
+        registry
+            .plugins()
+            .flat_map(|manifest| {
+                manifest
+                    .actions
+                    .iter()
+                    .filter_map(|action| {
+                        let image = registry.image(&manifest.id, &action.id)?;
+                        Some(((manifest.id.clone(), action.id.clone()), image))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Calls `listener` with the display actions and the action images after the plugin list
+    /// changes, until the hub is gone. It holds the hub weakly, so it never keeps the session
+    /// alive.
+    pub(crate) fn on_artwork(
         &self,
-        listener: impl Fn(BTreeSet<(String, String)>) -> bool + 'static,
+        listener: impl Fn(BTreeSet<(String, String)>, BTreeMap<(String, String), PathBuf>) -> bool
+            + 'static,
     ) {
         let state = Rc::downgrade(&self.0);
         self.on_change(move || {
-            state
-                .upgrade()
-                .is_some_and(|state| listener(PluginHub(state).display_actions()))
+            state.upgrade().is_some_and(|state| {
+                let hub = PluginHub(state);
+                listener(hub.display_actions(), hub.action_images())
+            })
         });
     }
 

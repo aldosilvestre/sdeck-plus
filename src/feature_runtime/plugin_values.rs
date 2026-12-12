@@ -9,7 +9,8 @@ use sdeck_plus::{
     layers::{Action, Trigger},
     plugins::{PluginBinding, QueryOutcome},
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 /// What a key or touch section shows from a binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +25,9 @@ pub(crate) enum Shown {
 #[derive(Default)]
 pub(crate) struct PluginValues {
     displays: BTreeSet<(String, String)>,
+    /// Default images of the enabled plugins' actions, by `(plugin id, action id)`; never
+    /// copied into the artwork store.
+    images: BTreeMap<(String, String), PathBuf>,
     values: HashMap<(String, ArtworkTarget), (PluginBinding, InfoValue)>,
     queries: Option<QuerySender>,
 }
@@ -55,6 +59,37 @@ impl ArtworkUi {
         info.plugin.displays = displays;
         info.plugin.values.clear();
         true
+    }
+
+    /// Replaces the default images of the enabled plugins' actions (see
+    /// `PluginHub::action_images`). Returns whether they changed.
+    pub(crate) fn set_plugin_images(&self, images: BTreeMap<(String, String), PathBuf>) -> bool {
+        let mut info = self.info.borrow_mut();
+        if info.plugin.images == images {
+            return false;
+        }
+        info.plugin.images = images;
+        true
+    }
+
+    /// The default image of the enabled plugin action that a key or touch section stands for on
+    /// `layer` (see `ArtworkUi::control_action`). The control shows it only where it has no
+    /// picture of its own (see `ArtworkUi::drawn_background`).
+    pub(crate) fn plugin_image(&self, layer: &str, target: ArtworkTarget) -> Option<PathBuf> {
+        if self.info.borrow().plugin.images.is_empty() {
+            return None;
+        }
+        let Some(Action::Feature(FeatureAction::Plugin(binding))) =
+            self.control_action(layer, target)
+        else {
+            return None;
+        };
+        self.info
+            .borrow()
+            .plugin
+            .images
+            .get(&(binding.plugin_id, binding.action_id))
+            .cloned()
     }
 
     pub(crate) fn set_plugin_queries(&self, queries: QuerySender) {
