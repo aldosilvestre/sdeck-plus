@@ -17,6 +17,7 @@ mod touch_buttons;
 mod touchscreen;
 
 pub use touch_buttons::TouchButtonPresses;
+pub use touchscreen::{MergeLoss, SectionSpan};
 
 const VERSION: &str = "streamdeck-layers-v1";
 pub const DEFAULT_LAYER: &str = "Base";
@@ -348,6 +349,9 @@ pub struct Layer {
     pub bindings: BTreeMap<Trigger, Action>,
     pub returns: BTreeMap<Trigger, PageReturn>,
     pub displays: BTreeMap<Trigger, crate::info::InfoSource>,
+    /// Merged touch sections of a touch page, sorted and never overlapping
+    /// (see [`LayerStore::merge_sections`]); always empty on a keypad layer.
+    pub merged: Vec<SectionSpan>,
 }
 
 #[derive(Clone, Debug)]
@@ -402,6 +406,7 @@ impl LayerStore {
                 bindings: BTreeMap::new(),
                 returns: BTreeMap::new(),
                 displays: BTreeMap::new(),
+                merged: Vec::new(),
             },
         );
         store.load()?;
@@ -466,6 +471,7 @@ impl LayerStore {
                 bindings: BTreeMap::new(),
                 returns: BTreeMap::new(),
                 displays: BTreeMap::new(),
+                merged: Vec::new(),
             },
         );
         Ok(())
@@ -531,6 +537,7 @@ impl LayerStore {
             self.touchscreens.page_mut(owner)
         }
         .ok_or_else(|| invalid("unknown configuration owner"))?;
+        data.check_not_merged_away(&trigger)?;
         data.bindings.insert(trigger, action);
         Ok(())
     }
@@ -1405,6 +1412,7 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
             bindings: BTreeMap::new(),
             returns: BTreeMap::new(),
             displays: BTreeMap::new(),
+            merged: Vec::new(),
         },
     );
     let mut active = DEFAULT_LAYER.to_string();
@@ -1488,6 +1496,7 @@ fn apply_row(
                     bindings: BTreeMap::new(),
                     returns: BTreeMap::new(),
                     displays: BTreeMap::new(),
+                    merged: Vec::new(),
                 },
             );
         }
