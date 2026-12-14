@@ -275,6 +275,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th><code>values</code></th><td>array, optional</td><td>Default none; at most 16 values, each <code>{"id", "label"}</code> (id rule as above, unique; label 1-64 printable characters). See <a href="#show-value">Showing a value</a>.</td></tr>
                   <tr><th><code>requirements</code></th><td>array, optional</td><td>Default none; at most 16. See <a href="#dependencies">Declaring dependencies</a>.</td></tr>
                   <tr><th><code>image</code></th><td>string, optional</td><td>Default background image for every action without its own <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
+                  <tr><th><code>presets</code></th><td>array, optional</td><td>Default none; at most 8 presets: ready-made layouts of your own actions on keys, dials and touch sections. See <a href="#manifest-presets">Presets</a>.</td></tr>
                 </table>
               </div>
               <p>The app lists at most 64 plugin folders; the rest are reported as skipped.</p>
@@ -304,6 +305,29 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                 <li>Same path rule as <code>executable</code>: plain relative path, at most 128 characters, no <code>..</code>, no absolute path; it must resolve (symlinks included) to a regular file inside the plugin folder, at most 4 MiB. Otherwise the plugin is listed as skipped.</li>
                 <li>Shown on keys and touch strip sections bound to the action, only while the plugin is enabled and only where the user assigned no picture of their own. The user's picture always wins; your image is never copied into their configuration. The Stream Deck Neo's touch buttons have no screen and its info window takes no plugin action, so neither shows one.</li>
                 <li>An app build that predates <code>image</code> rejects a manifest that has it (unknown fields are rejected).</li>
+              </ul>
+            </article>
+            <article class="card wide" id="manifest-presets">
+              <h4>Presets</h4>
+              <p>A preset is a ready-made layout of your plugin's own actions on keys, dials and touch strip sections. The user applies it when they want it; declaring one never binds, enables or runs anything. The template's <code>greetings</code> preset puts <code>say-hello</code> on keys 1 and 2. A fuller example:</p>
+              <div class="code-block">
+<pre><code>"presets": [{
+  "id": "streaming", "name": "Streaming", "description": "optional",
+  "keys": [{"key": 1, "action": "mute", "settings": {}}],
+  "dials": [{"dial": 1, "turn": {"action": "volume", "settings": {"step": 5}}, "press": {"action": "mute"}}],
+  "touch": {"merge": [[1, 2]],
+            "sections": [{"section": 1, "tap": {"action": "show"}, "press": {"action": "mute"}}]}
+}]</code></pre>
+              </div>
+              <ul>
+                <li><strong>Count and names:</strong> at most 8 presets; <code>id</code> follows the id rule and is unique; <code>name</code> 1-64 printable characters; <code>description</code> optional, at most 256 characters. Unknown fields are rejected at every level.</li>
+                <li><strong>Parts:</strong> <code>keys</code>, <code>dials</code> and <code>touch</code> (<code>merge</code> and <code>sections</code>) are each optional, but a preset must bind something. A dial needs <code>turn</code> and/or <code>press</code>, a section <code>tap</code> and/or <code>press</code>. Each key, dial and section is listed once.</li>
+                <li><strong>Numbers</strong> are 1-based and bounded by the largest model, the Stream Deck + XL: keys 1-36, dials 1-6, sections 1-6. A preset that uses a key, dial or section the user's model lacks cannot be applied on that model (the app says which), so keep presets small and name the target model in your README.</li>
+                <li><strong>Only your own actions:</strong> every <code>action</code> must be an action of the same manifest whose <code>controls</code> include the control: <code>key</code> for a key, <code>dial_turn</code> for a dial turn, <code>dial_press</code> for a dial press, <code>touch</code> for a section tap or press. A preset can never hold a Command, a keyboard shortcut or another plugin's action.</li>
+                <li><strong>Settings</strong> are validated like a binding's (unknown keys, types, ranges, required fields) and saved with the defaults filled in.</li>
+                <li><strong>Merged sections:</strong> <code>merge</code> lists spans <code>[first, last]</code> with 1 &lt;= first &lt; last &lt;= 6 that do not overlap (adjacent spans are fine). A span becomes one wider section with one tap action, one press action and one picture. Bind it through its first section; an entry for another section of the span is rejected. The dials under a span keep their own turn and press.</li>
+                <li><strong>Applying</strong> is the user's explicit act: they pick a preset of an enabled plugin, a confirmation shows what will be created, and only after they confirm the app creates a new keypad page and a new touch page in the current profile, named after the preset. No existing page is changed, and nothing is applied on install, enable or browsing.</li>
+                <li>Anything else rejects the whole manifest (the folder is listed as skipped). <code>plugin_validate</code> lists each preset with its merges and bindings. An app build that predates <code>presets</code> rejects a manifest that has it.</li>
               </ul>
             </article>
             <article class="card wide" id="manifest-fields-types">
@@ -451,7 +475,8 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th>Request deadline</th><td>Covers spawn, exchange and exit. The host API defaults to 5 s and accepts at most 60 s (the validator's <code>--timeout</code>). <strong>The app always uses a fixed 5 s deadline today.</strong> A manifest cannot yet ask for a longer deadline, so design every action to finish well within 5 s.</td></tr>
                   <tr><th>Queue</th><td>Eight requests wait behind the one running; a ninth is refused with a status message. Requests run one at a time.</td></tr>
                   <tr><th>Shutdown</th><td>Queued requests are dropped; a running one is waited for at most 6 s.</td></tr>
-                  <tr><th>Counts</th><td>64 plugins, 32 actions per plugin, 16 fields per action, 16 requirements, 16 values; ids up to 48 characters</td></tr>
+                  <tr><th>Counts</th><td>64 plugins, 32 actions per plugin, 16 fields per action, 16 requirements, 16 values, 8 presets; ids up to 48 characters</td></tr>
+                  <tr><th>Preset numbers</th><td>keys 1-36, dials 1-6, sections 1-6 (the largest model); the current model decides what can be applied</td></tr>
                 </table>
               </div>
             </article>
@@ -564,7 +589,7 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
               </div>
               <p>For an action with a <code>display</code> value, <code>--query &lt;action&gt;</code> (same options, exclusive with <code>--invoke</code>) asks for the value instead and prints <code>PLUGIN_QUERY_OK:</code> with the headline, detail and level, or <code>PLUGIN_QUERY_ERROR:</code>. Like <code>--invoke</code> it RUNS your plugin once, after a warning.</p>
               <ul>
-                <li><strong>Without <code>--invoke</code> nothing is run.</strong> It copies the project's regular files into a temporary plugin root (no symlinks; at most 256 files, 8 MiB per file and 32 MiB in total; <code>.git</code> and <code>__pycache__</code> are skipped), opens it with the real host code and prints <code>PLUGIN_VALIDATE_OK:</code> (id, version, protocol, actions with controls and settings, requirements with a <code>PATH</code> check) or one <code>PLUGIN_VALIDATE_ERROR:</code> line per problem. The directory name need not equal the id. The temporary root is always removed.</li>
+                <li><strong>Without <code>--invoke</code> nothing is run.</strong> It copies the project's regular files into a temporary plugin root (no symlinks; at most 256 files, 8 MiB per file and 32 MiB in total; <code>.git</code> and <code>__pycache__</code> are skipped), opens it with the real host code and prints <code>PLUGIN_VALIDATE_OK:</code> (id, version, protocol, actions with controls and settings, presets with their merges and bindings, requirements with a <code>PATH</code> check) or one <code>PLUGIN_VALIDATE_ERROR:</code> line per problem. The directory name need not equal the id. The temporary root is always removed.</li>
                 <li><strong><code>--invoke</code> RUNS your plugin once</strong> with your privileges, after printing a warning. It enables the plugin in the temporary root and calls the real host, so the outcome is what the app would see: <code>PLUGIN_INVOKE_OK:</code> with the message, or <code>PLUGIN_INVOKE_ERROR:</code> with the host error. <code>--timeout</code> defaults to 5 seconds (maximum 60) and <code>--request-id</code> to <code>validate-1</code>. Use it only on a plugin you trust and, if the action has side effects, with settings you accept.</li>
                 <li><strong>Exit status:</strong> 0 ok, 1 problems or a failed invocation, 2 usage.</li>
               </ul>
@@ -651,7 +676,7 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
               <ul>
                 <li><strong>Protocol 1.</strong> <code>protocol_version</code> must be <code>1</code> in the manifest, the request and every response.</li>
                 <li><strong>Additive manifest fields.</strong> New manifest fields will be optional additions that do not change protocol 1. <code>requirements</code> is the first of them.</li>
-                <li><strong>Older builds reject newer manifests.</strong> Because unknown manifest fields are rejected, an sdeck-plus build that predates a field refuses a manifest that uses it, and shows the folder as skipped with the parser's message. If you want to support older builds, leave out optional fields such as <code>requirements</code> and keep the README's Dependencies table.</li>
+                <li><strong>Older builds reject newer manifests.</strong> Because unknown manifest fields are rejected, an sdeck-plus build that predates a field refuses a manifest that uses it, and shows the folder as skipped with the parser's message. If you want to support older builds, leave out optional fields such as <code>requirements</code>, <code>image</code> or <code>presets</code> and keep the README's Dependencies table.</li>
                 <li><strong>Versioning your plugin.</strong> Bump <code>version</code> whenever the manifest changes (new action, field or requirement), note the minimum sdeck-plus version in the README when you use a newer field, and keep action and field ids stable: bindings store them, and a removed action leaves the binding in the "no longer offers" state.</li>
                 <li><strong>This page states today's numbers.</strong> Check the changelog when you update the app.</li>
               </ul>

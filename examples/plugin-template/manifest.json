@@ -18,5 +18,16 @@
         {"type": "boolean", "id": "shout", "label": "Shout", "default": false}
       ]
     }
+  ],
+  "presets": [
+    {
+      "id": "greetings",
+      "name": "Greetings",
+      "description": "Two greeting keys: a plain one and a shouted one.",
+      "keys": [
+        {"key": 1, "action": "say-hello"},
+        {"key": 2, "action": "say-hello", "settings": {"name": "team", "shout": true}}
+      ]
+    }
   ]
 }

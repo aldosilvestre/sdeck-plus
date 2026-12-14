@@ -467,6 +467,61 @@ fn validation_prints_declared_values_and_displays_without_running_anything() {
     nothing_left(&scratch);
 }
 
+fn with_preset(mut manifest: Value) -> Value {
+    manifest["actions"][0]["controls"] = json!(["key", "dial_press", "touch"]);
+    manifest["presets"] = json!([{
+        "id": "chat", "name": "Chat",
+        "keys": [{"key": 2, "action": "send", "settings": {"channel": "general"}}],
+        "dials": [{"dial": 1, "press": {"action": "send", "settings": {"channel": "a"}}}],
+        "touch": {"merge": [[1, 2]],
+                   "sections": [{"section": 1, "tap": {"action": "send",
+                                                      "settings": {"channel": "b"}}}]}
+    }]);
+    manifest
+}
+
+#[test]
+fn validation_lists_each_preset_with_its_merges_and_bindings_without_running_anything() {
+    let binary = binary!();
+    let scratch = Scratch::new();
+    let project = scratch.project(
+        "p",
+        &with_preset(manifest("fixture")),
+        &marker_script(&scratch.marker()),
+    );
+    let output = run(&binary, &scratch, &[project.to_str().unwrap()]);
+    let text = out(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let expected = "  preset: chat (Chat)\n    merge: sections 1-2\n    key 2: send\n    \
+                    dial 1 press: send\n    section 1 tap: send\n";
+    assert!(text.contains(expected), "{text}");
+    assert!(!scratch.marker().exists());
+    nothing_left(&scratch);
+
+    let mut bad = with_preset(manifest("fixture"));
+    bad["presets"][0]["keys"][0]["action"] = json!("nope");
+    let project = scratch.project("bad", &bad, "#!/bin/sh\n");
+    let output = run(&binary, &scratch, &[project.to_str().unwrap()]);
+    let text = out(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.starts_with("PLUGIN_VALIDATE_ERROR:"), "{text}");
+    assert!(
+        text.contains("preset `chat`: key 2 uses unknown action `nope`"),
+        "{text}"
+    );
+    nothing_left(&scratch);
+}
+
+#[test]
+fn a_project_without_presets_prints_no_preset_line() {
+    let binary = binary!();
+    let scratch = Scratch::new();
+    let project = scratch.project("p", &manifest("fixture"), "#!/bin/sh\n");
+    let output = run(&binary, &scratch, &[project.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", out(&output));
+    assert!(!out(&output).contains("preset"), "{}", out(&output));
+}
+
 #[test]
 fn query_runs_the_plugin_once_warns_first_and_prints_the_value() {
     let binary = binary!();

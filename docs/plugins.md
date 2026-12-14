@@ -104,6 +104,59 @@ action) and/or on an action (that action only; it wins over the top-level one):
   size. The Neo's touch buttons are display-less and its info window takes no plugin action, so neither shows one.
 - Omitted when unused; an app build that predates `image` rejects a manifest that has it.
 
+### Presets (optional)
+
+A plugin may ship presets: ready-made layouts of its own actions on keys, dials and touch strip
+sections. Declaring one never binds, enables or runs anything.
+
+```json
+"presets": [{
+  "id": "streaming", "name": "Streaming", "description": "optional",
+  "keys": [{"key": 1, "action": "mute", "settings": {}}],
+  "dials": [{"dial": 1, "turn": {"action": "volume", "settings": {"step": 5}},
+              "press": {"action": "mute"}}],
+  "touch": {"merge": [[1, 2]],
+            "sections": [{"section": 1, "tap": {"action": "show", "settings": {}},
+                          "press": {"action": "mute"}}]}
+}]
+```
+
+- At most 8 presets (`MAX_PRESETS`); `id` follows the id rule above and is unique; `name` is 1-64
+  printable characters; `description` is optional, at most 256 characters. Unknown fields are
+  rejected at every level.
+- `keys`, `dials` and `touch` (with `merge` and `sections`) are each optional, but a preset that binds
+  nothing is rejected. A dial entry needs `turn` and/or `press`, a section entry `tap` and/or
+  `press`. Each key, dial and section is listed once.
+- Numbers are 1-based and bounded by the largest model (`PresetBounds::of_all_models()`, today the
+  Stream Deck + XL): keys 1-36, dials 1-6, sections 1-6. Whether a preset fits the current model
+  is decided when it is applied: one that uses a key, dial or section the model lacks cannot be
+  applied there, and the app says which.
+- Only the plugin's own actions: every `action` must be an action of the same manifest whose
+  `controls` include the control (`key` for a key, `dial_turn` for a dial turn, `dial_press` for a
+  dial press, `touch` for a section tap or press). A preset never holds a Command, a keyboard
+  shortcut or another plugin's action. `settings` are checked with
+  `PluginAction::validate_settings` (unknown keys, wrong types, out-of-range values and missing
+  required fields reject the manifest) and stored with the defaults filled in.
+- `touch.merge` lists spans `[first, last]` with 1 <= first < last <= 6 that do not overlap
+  (adjacent spans are fine). A span joins those sections into one wider section with one tap
+  action, one press action and one picture; it is bound through its first section, and a section
+  entry for another section of the span is rejected. Dials under a span keep their own turn and
+  press bindings.
+- Any violation rejects the whole manifest with an `InvalidManifest` message naming the preset and
+  the control (for example `` preset `streaming`: key 1 uses unknown action `nope` ``); the folder is
+  listed in `problems()`.
+- `PluginManifest::presets()` / `preset(id)` give the validated `PluginPreset`s.
+  `PluginPreset::merges()` gives the spans and `bindings(plugin_id)` the `(PresetSlot,
+  PluginBinding)` pairs (keys, then each dial's turn and press, then each section's tap and press)
+  with the validated settings. `PresetSlot::control()` is the control kind; a slot prints as
+  `key 1`, `dial 1 turn`, `dial 1 press`, `section 1 tap` or `section 1 press`.
+- Applying is the user's explicit act in the app: they pick a preset of an enabled plugin, a
+  confirmation shows what will be created, and only after they confirm the app creates a
+  new keypad page and a new touch page in the current profile, named after the preset. It never
+  changes an existing page, and nothing is applied on install, enable or browsing.
+- Omitted when unused, so a manifest without it behaves exactly as before; `protocol_version`
+  stays 1. An app build that predates `presets` rejects a manifest that has it.
+
 ### Requirements (optional)
 
 A plugin may declare what it needs with a top-level `requirements` array (default: none; a
@@ -286,7 +339,8 @@ a directory or a regular file, and `__pycache__` directories are skipped) into a
 directory under the plugin id and runs `PluginRegistry::open`, which executes nothing. Copy
 errors are never swallowed: every unreadable file, symlink, special file or limit violation is
 reported with its path. It prints `PLUGIN_VALIDATE_OK:` with the id, version, protocol,
-actions (controls, settings) and requirements (commands with a `PATH` check), or one
+actions (controls, settings), presets (a `preset:` line, then its `merge:` spans and one line per
+binding such as `key 1: mute`) and requirements (commands with a `PATH` check), or one
 `PLUGIN_VALIDATE_ERROR:` line per problem. Exit status: 0 ok, 1 problems, 2 usage.
 With `--invoke` it also installs the staged copy into a fresh private temp plugins folder,
 enables it there only, and performs ONE real invocation through `PluginRegistry::invoke`, after a

@@ -15,11 +15,13 @@
 //! `PLUGIN_INVOKE_OK:` / `PLUGIN_INVOKE_ERROR:`, and only with `--query`, `PLUGIN_QUERY_OK:` /
 //! `PLUGIN_QUERY_ERROR:` (asks the action's plugin for the value it displays). Exit status: 0 ok,
 //! 1 problems or a failed request, 2 usage. `--invoke` and `--query` RUN the plugin with your
-//! privileges; nothing else here ever does.
+//! privileges; nothing else here ever does. The summary lists declared presets (merges and
+//! bindings); a preset is never applied here.
 
 use sdeck_plus::plugins::{
-    install, stage, CancelToken, InstallMode, InvokeOptions, PluginBinding, PluginPreview,
-    PluginRegistry, PluginSource, RequirementKind, Settings, StageError, StageOptions, MAX_TIMEOUT,
+    install, stage, CancelToken, InstallMode, InvokeOptions, PluginBinding, PluginManifest,
+    PluginPreview, PluginRegistry, PluginSource, RequirementKind, Settings, StageError,
+    StageOptions, MAX_TIMEOUT,
 };
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
@@ -145,13 +147,13 @@ fn name_of<T: serde::Serialize>(value: &T) -> String {
         .unwrap_or_default()
 }
 
-fn summarize(preview: &PluginPreview, executable: &str) {
+fn summarize(preview: &PluginPreview, manifest: &PluginManifest) {
     println!("PLUGIN_VALIDATE_OK:");
     println!("  id: {}", preview.id);
     println!("  name: {}", preview.name);
     println!("  version: {}", preview.version);
     println!("  protocol: {}", preview.protocol_version);
-    println!("  executable: {executable}");
+    println!("  executable: {}", manifest.executable);
     for action in &preview.actions {
         let controls: Vec<String> = action.controls.iter().map(name_of).collect();
         println!(
@@ -170,6 +172,15 @@ fn summarize(preview: &PluginPreview, executable: &str) {
     }
     for value in &preview.values {
         println!("  value: {} ({})", value.id, value.label);
+    }
+    for preset in manifest.presets() {
+        println!("  preset: {} ({})", preset.id, preset.name);
+        for (first, last) in preset.merges() {
+            println!("    merge: sections {first}-{last}");
+        }
+        for (slot, binding) in preset.bindings(&manifest.id) {
+            println!("    {slot}: {}", binding.action_id);
+        }
     }
     if preview.requirements.is_empty() {
         println!("  requirements: none");
@@ -233,7 +244,7 @@ fn validate(dir: &Path, invoke: Option<&Invoke>) -> bool {
             return false;
         }
     };
-    summarize(staged.preview(), &staged.manifest().executable);
+    summarize(staged.preview(), staged.manifest());
     let Some(invoke) = invoke else {
         return true;
     };

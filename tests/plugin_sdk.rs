@@ -4,9 +4,9 @@
 //! the network.
 
 use sdeck_plus::plugins::{
-    PluginManifest, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES, MAX_MANIFEST_BYTES,
-    MAX_MESSAGE_CHARS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, MAX_TIMEOUT,
-    PROTOCOL_VERSION,
+    PluginManifest, PresetBounds, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES,
+    MAX_MANIFEST_BYTES, MAX_MESSAGE_CHARS, MAX_PRESETS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES,
+    MAX_STDOUT_BYTES, MAX_TIMEOUT, PROTOCOL_VERSION,
 };
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
@@ -96,6 +96,12 @@ fn the_template_validates_without_running_it() {
     assert!(text.starts_with("PLUGIN_VALIDATE_OK:"), "{text}");
     assert!(text.contains("hello"), "{text}");
     assert!(text.contains("say-hello"), "{text}");
+    assert!(
+        text.contains(
+            "  preset: greetings (Greetings)\n    key 1: say-hello\n    key 2: say-hello\n"
+        ),
+        "{text}"
+    );
 }
 
 #[test]
@@ -308,6 +314,43 @@ fn the_sdk_page_the_contract_and_the_skill_state_the_value_limits() {
             );
         }
         for word in ["display", "NoDisplay"] {
+            assert!(text.contains(word), "{document} lacks `{word}`");
+        }
+    }
+}
+
+/// The preset limits: the count is public, the numbers are the largest of every model.
+fn preset_numbers() -> Vec<String> {
+    let bounds = PresetBounds::of_all_models();
+    vec![
+        format!("{MAX_PRESETS} presets"),
+        format!("keys 1-{}", bounds.keys),
+        format!("dials 1-{}", bounds.dials),
+        format!("sections 1-{}", bounds.sections),
+    ]
+}
+
+#[test]
+fn the_sdk_page_the_contract_and_the_skill_state_the_preset_rules() {
+    for document in [
+        format!("docs/{SDK_PAGE}"),
+        "docs/plugins.md".to_owned(),
+        SKILL.to_owned(),
+    ] {
+        let text = read(&document);
+        for needle in preset_numbers() {
+            assert!(
+                text.contains(&needle),
+                "{document} lacks the preset rule `{needle}`"
+            );
+        }
+        for word in [
+            "presets",
+            "merge",
+            "first section",
+            "new keypad page",
+            "confirm",
+        ] {
             assert!(text.contains(word), "{document} lacks `{word}`");
         }
     }
@@ -685,6 +728,8 @@ fn the_skill_example_is_the_template_and_its_manifest_parses() {
     );
     let parsed = PluginManifest::parse(manifest.as_bytes()).expect("the manifest example parses");
     assert_eq!(parsed.id, "hello");
+    let preset = parsed.preset("greetings").expect("the example preset");
+    assert_eq!(preset.bindings("hello").len(), 2);
 }
 
 #[test]
