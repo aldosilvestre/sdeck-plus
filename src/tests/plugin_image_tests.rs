@@ -135,21 +135,27 @@ fn latest(hardware: &mpsc::Receiver<ArtworkCommand>) -> Vec<ArtworkCommand> {
         .expect("a device snapshot")
 }
 
+/// Whether `command` draws `target`; a merged touch section draws its first section.
+fn draws(command: &ArtworkCommand, target: ArtworkTarget) -> bool {
+    match command {
+        ArtworkCommand::Assign { target: shown, .. }
+        | ArtworkCommand::Clear { target: shown }
+        | ArtworkCommand::ComposeIcon { target: shown, .. }
+        | ArtworkCommand::ComposeInfo { target: shown, .. } => *shown == target,
+        ArtworkCommand::ComposeButton { key, .. } => target == ArtworkTarget::Keypad(*key),
+        ArtworkCommand::ComposeTouchscreenZone { zone, .. } => {
+            target == ArtworkTarget::EncoderZone(*zone)
+        }
+        ArtworkCommand::Merged { command, .. } => draws(command, target),
+        ArtworkCommand::Replace(_) => false,
+    }
+}
+
 /// The commands of `snapshot` that draw `target`.
 fn drawing(snapshot: &[ArtworkCommand], target: ArtworkTarget) -> Vec<ArtworkCommand> {
     snapshot
         .iter()
-        .filter(|command| match command {
-            ArtworkCommand::Assign { target: shown, .. }
-            | ArtworkCommand::Clear { target: shown }
-            | ArtworkCommand::ComposeIcon { target: shown, .. }
-            | ArtworkCommand::ComposeInfo { target: shown, .. } => *shown == target,
-            ArtworkCommand::ComposeButton { key, .. } => target == ArtworkTarget::Keypad(*key),
-            ArtworkCommand::ComposeTouchscreenZone { zone, .. } => {
-                target == ArtworkTarget::EncoderZone(*zone)
-            }
-            ArtworkCommand::Replace(_) => false,
-        })
+        .filter(|command| draws(command, target))
         .cloned()
         .collect()
 }

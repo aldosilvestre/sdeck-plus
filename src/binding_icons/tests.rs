@@ -566,7 +566,7 @@ fn tile_alpha(alpha: f64, x: usize, y: usize) -> u8 {
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 200, 100).unwrap();
     {
         let context = cairo::Context::new(&surface).unwrap();
-        draw_zone_tile(&context, alpha).unwrap();
+        draw_zone_tile(&context, alpha, (200, 100)).unwrap();
     }
     let stride = surface.stride() as usize;
     let data = surface.data().unwrap();

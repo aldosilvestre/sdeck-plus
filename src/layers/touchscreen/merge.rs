@@ -14,9 +14,32 @@ pub struct SectionSpan {
 }
 
 impl SectionSpan {
+    /// Touch section `section` on its own: what a section outside every merge shows as.
+    pub const fn single(section: u8) -> Self {
+        Self {
+            first: section,
+            last: section,
+        }
+    }
+
     /// Whether touch section `section` is part of this merge.
     pub fn contains(self, section: u8) -> bool {
         (self.first..=self.last).contains(&section)
+    }
+
+    /// Every section it covers, first to last.
+    pub fn sections(self) -> RangeInclusive<u8> {
+        self.first..=self.last
+    }
+
+    /// How many sections it covers (one for a section on its own).
+    pub fn count(self) -> u8 {
+        self.last.saturating_sub(self.first).saturating_add(1)
+    }
+
+    /// Whether it covers more than one section.
+    pub fn is_merged(self) -> bool {
+        self.first < self.last
     }
 
     /// The sections this merge takes in: every one after its first.
@@ -139,6 +162,68 @@ impl LayerStore {
             .iter()
             .copied()
             .find(|span| span.contains(section))
+    }
+
+    /// What touch section `section` shows as on that touch page: the merge
+    /// it is part of, or itself alone.
+    pub fn section_span(&self, layer: &str, section: u8) -> SectionSpan {
+        self.merged_section(layer, section)
+            .unwrap_or(SectionSpan::single(section))
+    }
+
+    /// The tap or press a touch on a section runs on that touch page: a touch
+    /// anywhere in a merge is one on its first section. Other triggers are
+    /// returned unchanged.
+    pub(in crate::layers) fn merged_trigger(&self, layer: &str, trigger: Trigger) -> Trigger {
+        match trigger {
+            Trigger::ZoneTap(section) => Trigger::ZoneTap(self.section_span(layer, section).first),
+            Trigger::ZonePress(section) => {
+                Trigger::ZonePress(self.section_span(layer, section).first)
+            }
+            other => other,
+        }
+    }
+
+    /// The triggers whose live information or plugin value touch section
+    /// `section` shows on that touch page, in order: the dial under it
+    /// (press, then turns), then its tap and hold. A merged section shows
+    /// only its own tap and hold (on its first section), never the dials
+    /// under it, and a section a merge takes in shows nothing of its own.
+    pub fn section_triggers(&self, layer: &str, section: u8) -> Vec<Trigger> {
+        let span = self.section_span(layer, section);
+        let own = [Trigger::ZoneTap(section), Trigger::ZonePress(section)];
+        if span.is_merged() {
+            return if span.first == section {
+                own.to_vec()
+            } else {
+                Vec::new()
+            };
+        }
+        [
+            Trigger::EncoderPress(section),
+            Trigger::EncoderClockwise(section),
+            Trigger::EncoderCounterClockwise(section),
+        ]
+        .into_iter()
+        .chain(own)
+        .collect()
+    }
+
+    /// Whether the previous and the next page indicator paint on touch
+    /// section `section` of the touch page shown with keypad page `layer`:
+    /// at the outer edge of the section, or merge, that starts at the first
+    /// section or ends at the last, while such a touch page exists. A section
+    /// a merge takes in shows none.
+    pub fn section_indicators(&self, layer: &str, section: u8) -> (bool, bool) {
+        let span = self.section_span(layer, section);
+        if span.first != section || !self.model.is_valid_zone(section) {
+            return (false, false);
+        }
+        let (previous, next) = self.touchscreen_navigation(layer);
+        (
+            previous && self.model.is_first_zone(span.first),
+            next && self.model.is_last_zone(span.last),
+        )
     }
 
     /// What [`Self::merge_sections`] with the same arguments would take away,

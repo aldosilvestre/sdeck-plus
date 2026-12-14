@@ -32,17 +32,6 @@ pub(crate) struct PluginValues {
     queries: Option<QuerySender>,
 }
 
-/// The triggers whose binding a touch section shows, in the order `zone_info_source` uses.
-fn zone_triggers(zone: u8) -> [Trigger; 5] {
-    [
-        Trigger::EncoderPress(zone),
-        Trigger::EncoderClockwise(zone),
-        Trigger::EncoderCounterClockwise(zone),
-        Trigger::ZoneTap(zone),
-        Trigger::ZonePress(zone),
-    ]
-}
-
 /// Shown until a plugin has answered.
 fn placeholder() -> InfoValue {
     InfoValue::text(Glyph::None, "...")
@@ -113,11 +102,15 @@ impl ArtworkUi {
     }
 
     /// The plugin binding a touch section shows, unless live information covers the section.
+    /// The triggers are those whose live information it shows, in the same order
+    /// (`LayerStore::section_triggers`): a merged section shows its own tap's or hold's
+    /// value, never that of the dials under it.
     fn zone_plugin(&self, layer: &str, zone: u8) -> Option<PluginBinding> {
         if self.layers.borrow().zone_info_source(layer, zone).is_some() {
             return None;
         }
-        zone_triggers(zone)
+        let triggers = self.layers.borrow().section_triggers(layer, zone);
+        triggers
             .iter()
             .find_map(|trigger| self.displaying_binding(layer, trigger))
     }
@@ -246,9 +239,10 @@ impl ArtworkUi {
             return;
         }
         self.paint_info_preview(target, &value);
-        let _ = self
-            .output
-            .send(self.shown_command(&layer, target, &Shown::Plugin(binding)));
+        self.send_merged(
+            &layer,
+            self.shown_command(&layer, target, &Shown::Plugin(binding)),
+        );
     }
 
     /// Asks the plugins for the values of the controls on `layer`; with `plugin`, only the

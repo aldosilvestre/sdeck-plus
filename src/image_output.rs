@@ -5,6 +5,7 @@
 
 use crate::button_text::{ButtonText, HorizontalAlignment, TextOrientation, VerticalAlignment};
 use crate::device_model::{DeviceModel, ImageFormat, Rotation, PLUS};
+use crate::layers::SectionSpan;
 use crate::local_artwork::ArtworkTarget;
 use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
 use gtk::pango::prelude::*;
@@ -62,25 +63,101 @@ pub fn dimensions_for(
     }
 }
 
-/// The section of a strip background that lies under touch section `zone`.
-fn zone_section(model: &DeviceModel, strip: &Pixbuf, zone: u8) -> Pixbuf {
+/// The size of touch sections `span` drawn as one picture: one section, or
+/// a merged section as wide as the sections it covers.
+fn span_size(model: &DeviceModel, span: SectionSpan) -> Result<ImageDimensions, String> {
+    match model.span_px(span.first, span.last) {
+        (0, _) | (_, 0) => Err("unsupported artwork target".into()),
+        (width, height) => Ok(ImageDimensions { width, height }),
+    }
+}
+
+/// The part of a strip background that lies under touch sections `span`.
+fn span_section(model: &DeviceModel, strip: &Pixbuf, span: SectionSpan) -> Pixbuf {
+    let (width, height) = model.span_px(span.first, span.last);
     strip.new_subpixbuf(
-        model.zone_x(zone) as i32,
+        model.zone_x(span.first) as i32,
         0,
-        model.zone_px().0 as i32,
-        model.zone_px().1 as i32,
+        width as i32,
+        height as i32,
     )
 }
 
-fn zone_canvas(model: &DeviceModel, alpha: bool, what: &str) -> Result<Pixbuf, String> {
+fn span_canvas(
+    model: &DeviceModel,
+    span: SectionSpan,
+    alpha: bool,
+    what: &str,
+) -> Result<Pixbuf, String> {
+    let size = span_size(model, span)?;
     Pixbuf::new(
         Colorspace::Rgb,
         alpha,
         8,
-        model.zone_px().0 as i32,
-        model.zone_px().1 as i32,
+        size.width as i32,
+        size.height as i32,
     )
     .ok_or_else(|| format!("could not allocate {what}"))
+}
+
+/// `picture`, drawn across the touch sections of `span`, as each section's
+/// own device picture in section order: a merged section is sent as the
+/// sections it covers, each to its own window, never as one wider window.
+/// One section is sent whole.
+fn section_images(
+    model: &DeviceModel,
+    span: SectionSpan,
+    picture: &Pixbuf,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    if !span.is_merged() {
+        return Ok(vec![(
+            ArtworkTarget::EncoderZone(span.first),
+            encode_image(model, Part::Zone, picture)?,
+        )]);
+    }
+    let (width, height) = model.zone_px();
+    span.sections()
+        .map(|section| {
+            let x = u32::from(section - span.first) * width;
+            let crop = picture.new_subpixbuf(x as i32, 0, width as i32, height as i32);
+            Ok((
+                ArtworkTarget::EncoderZone(section),
+                encode_image(model, Part::Zone, &crop)?,
+            ))
+        })
+        .collect()
+}
+
+/// `overlay` drawn over the part of the strip background under `span`, or
+/// `overlay` itself without a strip background.
+fn over_strip(
+    model: &DeviceModel,
+    span: SectionSpan,
+    overlay: &Pixbuf,
+    strip_background: Option<&Path>,
+) -> Result<Pixbuf, String> {
+    let Some(strip) = strip_background else {
+        return Ok(overlay.clone());
+    };
+    let strip = prepare_background(
+        dimensions_for(model, ArtworkTarget::TouchStripBackground)?,
+        strip,
+    )?;
+    let section = span_section(model, &strip, span);
+    overlay.composite(
+        &section,
+        0,
+        0,
+        section.width(),
+        section.height(),
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        InterpType::Nearest,
+        255,
+    );
+    Ok(section)
 }
 
 /// Decode an image, center-crop to cover, resize, and encode as an in-memory JPEG.
@@ -100,6 +177,21 @@ pub fn prepare_jpeg_for(
         Part::of(target),
         &prepare_background(size, source.as_ref())?,
     )
+}
+
+/// [`prepare_jpeg_for`] for touch sections `span` shown as one merged
+/// section: `source` covers the merged width and is sent as each section's
+/// share of it (see [`prepare_touchscreen_span_jpegs_for`]).
+///
+/// # Errors
+/// Sections the model lacks, or a picture that cannot be read or decoded.
+pub fn prepare_span_jpegs_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    source: impl AsRef<Path>,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let picture = prepare_background(span_size(model, span)?, source.as_ref())?;
+    section_images(model, span, &picture)
 }
 
 pub(crate) fn prepare_background(size: ImageDimensions, source: &Path) -> Result<Pixbuf, String> {
@@ -259,6 +351,19 @@ pub fn cover_picture_for(
     source: &Path,
 ) -> Result<Pixbuf, String> {
     resize_background(dimensions_for(model, target)?, source)
+}
+
+/// [`cover_picture_for`] covering touch sections `span` shown as one
+/// merged section.
+///
+/// # Errors
+/// Sections the model lacks, or a picture that cannot be read or decoded.
+pub fn cover_span_picture_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    source: &Path,
+) -> Result<Pixbuf, String> {
+    resize_background(span_size(model, span)?, source)
 }
 
 /// Resized pixels with their layout. Pixbufs are not `Send`, and the HID,
@@ -680,26 +785,59 @@ pub fn compose_touchscreen_zone_for(
     zone: u8,
     background: Option<&Path>,
     value: Option<&crate::info::InfoValue>,
+    edges: (bool, bool),
+    elapsed: Duration,
+) -> Result<Pixbuf, String> {
+    compose_touchscreen_span_for(
+        model,
+        SectionSpan::single(zone),
+        background,
+        value,
+        edges,
+        elapsed,
+    )
+}
+
+/// [`compose_touchscreen_zone_for`] for touch sections `span` shown as one
+/// merged section: drawn at the merged width, its page indicators at the
+/// merge's outer edges when it starts at the first section or ends at the
+/// last.
+///
+/// # Errors
+/// Sections the model lacks, and picture decoding or drawing failures.
+pub fn compose_touchscreen_span_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    background: Option<&Path>,
+    value: Option<&crate::info::InfoValue>,
     (previous, next): (bool, bool),
     elapsed: Duration,
 ) -> Result<Pixbuf, String> {
-    let size = dimensions_for(model, ArtworkTarget::EncoderZone(zone))?;
-    let (width, height) = (model.zone_px().0 as i32, model.zone_px().1 as i32);
-    let previous = model.is_first_zone(zone) && previous;
-    let next = model.is_last_zone(zone) && next;
+    let size = span_size(model, span)?;
+    let (width, height) = (size.width as i32, size.height as i32);
+    let previous = model.is_first_zone(span.first) && previous;
+    let next = model.is_last_zone(span.last) && next;
     let image = if let Some(value) = value {
-        crate::info_render::compose_zone_image_at(value, background, previous, next, elapsed)?
+        crate::info_render::compose_span_image_for(
+            model,
+            span,
+            value,
+            background,
+            (previous, next),
+            elapsed,
+        )?
     } else if let Some(background) = background {
         resize_background(size, background)?
     } else {
-        let image = zone_canvas(model, true, "touchscreen foreground")?;
+        let image = span_canvas(model, span, true, "touchscreen foreground")?;
         image.fill(0);
         image
     };
     if !previous && !next {
         return Ok(image);
     }
-    let result = zone_canvas(model, true, "touchscreen indicators")?;
+    let middle = height / 2;
+    let result = span_canvas(model, span, true, "touchscreen indicators")?;
     result.fill(0);
     image.composite(
         &result,
@@ -714,7 +852,7 @@ pub fn compose_touchscreen_zone_for(
         InterpType::Nearest,
         255,
     );
-    let overlay = zone_canvas(model, true, "touchscreen indicator overlay")?;
+    let overlay = span_canvas(model, span, true, "touchscreen indicator overlay")?;
     overlay.fill(0);
     for (show, center, left) in [(previous, 16i32, true), (next, width - 16, false)] {
         if !show {
@@ -723,7 +861,7 @@ pub fn compose_touchscreen_zone_for(
         for dy in -22i32..=22 {
             for dx in -14i32..=14 {
                 if (dx.abs() - 10).max(0).pow(2) + (dy.abs() - 18).max(0).pow(2) <= 16 {
-                    overlay.put_pixel((center + dx) as u32, (50 + dy) as u32, 12, 17, 23, 210);
+                    overlay.put_pixel((center + dx) as u32, (middle + dy) as u32, 12, 17, 23, 210);
                 }
             }
         }
@@ -734,7 +872,7 @@ pub fn compose_touchscreen_zone_for(
                 width - 8 - dy.abs() * 3 / 4
             };
             for dx in -1..=1 {
-                overlay.put_pixel((x + dx) as u32, (50 + dy) as u32, 255, 255, 255, 255);
+                overlay.put_pixel((x + dx) as u32, (middle + dy) as u32, 255, 255, 255, 255);
             }
         }
     }
@@ -797,35 +935,53 @@ pub fn prepare_touchscreen_zone_jpeg_at(
 pub fn prepare_touchscreen_zone_jpeg_for(
     model: &DeviceModel,
     zone: u8,
-    (background, strip_background): (Option<&Path>, Option<&Path>),
+    images: (Option<&Path>, Option<&Path>),
     value: Option<&crate::info::InfoValue>,
-    (previous, next): (bool, bool),
+    edges: (bool, bool),
     elapsed: Duration,
 ) -> Result<Vec<u8>, String> {
-    let overlay =
-        compose_touchscreen_zone_for(model, zone, background, value, (previous, next), elapsed)?;
-    if let Some(strip) = strip_background {
-        let strip = prepare_background(
-            dimensions_for(model, ArtworkTarget::TouchStripBackground)?,
-            strip,
-        )?;
-        let section = zone_section(model, &strip, zone);
-        overlay.composite(
-            &section,
-            0,
-            0,
-            model.zone_px().0 as i32,
-            model.zone_px().1 as i32,
-            0.0,
-            0.0,
-            1.0,
-            1.0,
-            InterpType::Nearest,
-            255,
-        );
-        return encode_image(model, Part::Zone, &section);
-    }
-    encode_image(model, Part::Zone, &overlay)
+    let picture = touchscreen_picture(
+        model,
+        SectionSpan::single(zone),
+        images,
+        value,
+        edges,
+        elapsed,
+    )?;
+    encode_image(model, Part::Zone, &picture)
+}
+
+/// [`prepare_touchscreen_zone_jpeg_for`] for touch sections `span` shown as
+/// one merged section: composed at the merged width over its part of the
+/// strip, then sent as each section's share of it, in section order.
+///
+/// # Errors
+/// Sections the model lacks, and picture decoding, drawing or encoding
+/// failures.
+pub fn prepare_touchscreen_span_jpegs_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    images: (Option<&Path>, Option<&Path>),
+    value: Option<&crate::info::InfoValue>,
+    edges: (bool, bool),
+    elapsed: Duration,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let picture = touchscreen_picture(model, span, images, value, edges, elapsed)?;
+    section_images(model, span, &picture)
+}
+
+/// [`compose_touchscreen_span_for`] over the span's part of the strip
+/// background, as the device shows it.
+fn touchscreen_picture(
+    model: &DeviceModel,
+    span: SectionSpan,
+    (background, strip_background): (Option<&Path>, Option<&Path>),
+    value: Option<&crate::info::InfoValue>,
+    edges: (bool, bool),
+    elapsed: Duration,
+) -> Result<Pixbuf, String> {
+    let overlay = compose_touchscreen_span_for(model, span, background, value, edges, elapsed)?;
+    over_strip(model, span, &overlay, strip_background)
 }
 
 /// Encode a binding icon picture for a key or touch section that has no
@@ -884,9 +1040,8 @@ pub fn prepare_icon_jpeg_over_for(
     caption: &str,
     text: Option<&ButtonText>,
     (background, strip_background): (Option<&Path>, Option<&Path>),
-    (previous, next): (bool, bool),
+    edges: (bool, bool),
 ) -> Result<Vec<u8>, String> {
-    let (width, height) = (model.zone_px().0 as i32, model.zone_px().1 as i32);
     match target {
         ArtworkTarget::Keypad(_) => {
             match crate::binding_icons::compose_key_image_over_for(
@@ -902,61 +1057,97 @@ pub fn prepare_icon_jpeg_over_for(
             }
         }
         ArtworkTarget::EncoderZone(zone) => {
-            let overlay = crate::binding_icons::compose_zone_image(icon, caption, previous, next)?;
-            let indicators = compose_touchscreen_zone_for(
+            let picture = icon_picture(
                 model,
-                zone,
-                None,
-                None,
-                (previous, next),
-                Duration::ZERO,
+                SectionSpan::single(zone),
+                (icon, caption),
+                strip_background,
+                edges,
             )?;
-            indicators.composite(
-                &overlay,
-                0,
-                0,
-                width,
-                height,
-                0.0,
-                0.0,
-                1.0,
-                1.0,
-                InterpType::Nearest,
-                255,
-            );
-            let section = match strip_background {
-                Some(strip) => {
-                    let strip = prepare_background(
-                        dimensions_for(model, ArtworkTarget::TouchStripBackground)?,
-                        strip,
-                    )?;
-                    zone_section(model, &strip, zone)
-                }
-                None => {
-                    let black = zone_canvas(model, false, "touchscreen section")?;
-                    black.fill(0x000000ff);
-                    black
-                }
-            };
-            overlay.composite(
-                &section,
-                0,
-                0,
-                width,
-                height,
-                0.0,
-                0.0,
-                1.0,
-                1.0,
-                InterpType::Nearest,
-                255,
-            );
-            encode_image(model, Part::Zone, &section)
+            encode_image(model, Part::Zone, &picture)
         }
         ArtworkTarget::TouchStripBackground => {
             Err("binding icons cannot replace the touch strip background".into())
         }
     }
+}
+
+/// The binding icon picture of touch sections `span` shown as one merged
+/// section (see [`prepare_icon_jpeg_over_for`]): drawn once at the merged
+/// width over its part of the strip, page indicators last, then sent as each
+/// section's share of it, in section order.
+///
+/// # Errors
+/// Sections the model lacks, and picture decoding, drawing or encoding
+/// failures.
+pub fn prepare_icon_span_jpegs_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    icon: crate::binding_icons::BindingIcon,
+    caption: &str,
+    strip_background: Option<&Path>,
+    edges: (bool, bool),
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let picture = icon_picture(model, span, (icon, caption), strip_background, edges)?;
+    section_images(model, span, &picture)
+}
+
+/// A binding icon over the span's part of the strip (black without one),
+/// with the page indicators painted last.
+fn icon_picture(
+    model: &DeviceModel,
+    span: SectionSpan,
+    (icon, caption): (crate::binding_icons::BindingIcon, &str),
+    strip_background: Option<&Path>,
+    (previous, next): (bool, bool),
+) -> Result<Pixbuf, String> {
+    let size = span_size(model, span)?;
+    let (width, height) = (size.width as i32, size.height as i32);
+    let overlay =
+        crate::binding_icons::compose_span_image_for(model, span, icon, caption, previous, next)?;
+    let indicators =
+        compose_touchscreen_span_for(model, span, None, None, (previous, next), Duration::ZERO)?;
+    indicators.composite(
+        &overlay,
+        0,
+        0,
+        width,
+        height,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        InterpType::Nearest,
+        255,
+    );
+    let section = match strip_background {
+        Some(strip) => {
+            let strip = prepare_background(
+                dimensions_for(model, ArtworkTarget::TouchStripBackground)?,
+                strip,
+            )?;
+            span_section(model, &strip, span)
+        }
+        None => {
+            let black = span_canvas(model, span, false, "touchscreen section")?;
+            black.fill(0x000000ff);
+            black
+        }
+    };
+    overlay.composite(
+        &section,
+        0,
+        0,
+        width,
+        height,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        InterpType::Nearest,
+        255,
+    );
+    Ok(section)
 }
 
 /// Encode a live information picture as a device-ready JPEG for a key or touch
@@ -1002,33 +1193,17 @@ pub fn prepare_info_jpeg_for(
             Part::Key,
             &crate::info_render::compose_info_image_for(model, value, background, elapsed)?,
         ),
-        ArtworkTarget::EncoderZone(zone) => {
-            let overlay = crate::info_render::compose_zone_image_at(
-                value, background, false, false, elapsed,
-            )?;
-            if let Some(strip) = strip_background {
-                let strip = prepare_background(
-                    dimensions_for(model, ArtworkTarget::TouchStripBackground)?,
-                    strip,
-                )?;
-                let section = zone_section(model, &strip, zone);
-                overlay.composite(
-                    &section,
-                    0,
-                    0,
-                    model.zone_px().0 as i32,
-                    model.zone_px().1 as i32,
-                    0.0,
-                    0.0,
-                    1.0,
-                    1.0,
-                    InterpType::Nearest,
-                    255,
-                );
-                return encode_image(model, Part::Zone, &section);
-            }
-            encode_image(model, Part::Zone, &overlay)
-        }
+        ArtworkTarget::EncoderZone(zone) => encode_image(
+            model,
+            Part::Zone,
+            &info_picture(
+                model,
+                SectionSpan::single(zone),
+                value,
+                (background, strip_background),
+                elapsed,
+            )?,
+        ),
         // An information window (the Neo's) shows the page's reading over
         // its own picture, sent whole like its background.
         ArtworkTarget::TouchStripBackground if model.has_info_window() => encode_image(
@@ -1040,6 +1215,44 @@ pub fn prepare_info_jpeg_for(
             Err("live information cannot replace the touch strip background".into())
         }
     }
+}
+
+/// [`prepare_info_jpeg_for`] for touch sections `span` shown as one merged
+/// section: the reading drawn once at the merged width over the merged
+/// section's own artwork (else its part of the strip), then sent as each
+/// section's share of it, in section order.
+///
+/// # Errors
+/// Sections the model lacks, and picture decoding, drawing or encoding
+/// failures.
+pub fn prepare_info_span_jpegs_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    value: &crate::info::InfoValue,
+    images: (Option<&Path>, Option<&Path>),
+    elapsed: Duration,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let picture = info_picture(model, span, value, images, elapsed)?;
+    section_images(model, span, &picture)
+}
+
+/// A reading drawn over the artwork of `span`, over its part of the strip.
+fn info_picture(
+    model: &DeviceModel,
+    span: SectionSpan,
+    value: &crate::info::InfoValue,
+    (background, strip_background): (Option<&Path>, Option<&Path>),
+    elapsed: Duration,
+) -> Result<Pixbuf, String> {
+    let overlay = crate::info_render::compose_span_image_for(
+        model,
+        span,
+        value,
+        background,
+        (false, false),
+        elapsed,
+    )?;
+    over_strip(model, span, &overlay, strip_background)
 }
 
 /// Prepare a black JPEG for the target, suitable for the same image command as artwork.
@@ -1059,6 +1272,19 @@ pub fn prepare_clear_jpeg_for(
         .ok_or_else(|| "could not allocate clear image".to_string())?;
     image.fill(0x000000ff);
     encode_image(model, Part::of(target), &image)
+}
+
+/// [`prepare_clear_jpeg_for`] for touch sections `span`: black on each.
+///
+/// # Errors
+/// Sections the model lacks, and allocation or encoding failures.
+pub fn prepare_clear_span_jpegs_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let image = span_canvas(model, span, false, "clear image")?;
+    image.fill(0x000000ff);
+    section_images(model, span, &image)
 }
 
 /// Encode JPEG bytes into zero-padded, fixed-size output reports for the target.

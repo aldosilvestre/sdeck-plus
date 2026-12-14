@@ -5,6 +5,7 @@ use super::{command_target, ArtworkCommand};
 use crate::{
     device_model::{DeviceModel, PLUS},
     info_render,
+    layers::SectionSpan,
     local_artwork::ArtworkTarget,
 };
 use std::{
@@ -73,6 +74,43 @@ fn extent(model: &DeviceModel, command: &ArtworkCommand) -> Option<(f64, f64)> {
             );
             info_render::marquee_extent_for(model, value, Some(edges))
         }
+        // A merged section scrolls across its whole width.
+        ArtworkCommand::Merged { last, command } => {
+            let Some(ArtworkTarget::EncoderZone(first)) = command_target(command) else {
+                return None;
+            };
+            let span = SectionSpan { first, last: *last };
+            match &**command {
+                ArtworkCommand::ComposeInfo { value, .. } => {
+                    info_render::marquee_extent_span_for(model, value, span, (false, false))
+                }
+                ArtworkCommand::ComposeTouchscreenZone {
+                    value: Some(value),
+                    previous,
+                    next,
+                    ..
+                } => {
+                    let edges = (
+                        model.is_first_zone(first) && *previous,
+                        model.is_last_zone(*last) && *next,
+                    );
+                    info_render::marquee_extent_span_for(model, value, span, edges)
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The touch sections a command draws on: a merged section's, or one
+/// section's; `None` for keys, the strip and snapshots.
+fn sections(command: &ArtworkCommand) -> Option<SectionSpan> {
+    match (command, command_target(command)?) {
+        (ArtworkCommand::Merged { last, .. }, ArtworkTarget::EncoderZone(first)) => {
+            Some(SectionSpan { first, last: *last })
+        }
+        (_, ArtworkTarget::EncoderZone(section)) => Some(SectionSpan::single(section)),
         _ => None,
     }
 }
@@ -95,6 +133,14 @@ impl Marquees {
         if target == ArtworkTarget::TouchStripBackground {
             self.running
                 .retain(|shown, _| !matches!(shown, ArtworkTarget::EncoderZone(_)));
+        }
+        // A merged section draws over every section it covers, and a
+        // section drawn on its own over the merge it was part of.
+        if let Some(drawn) = sections(command) {
+            self.running.retain(|_, running| {
+                sections(&running.command)
+                    .is_none_or(|shown| shown.last < drawn.first || drawn.last < shown.first)
+            });
         }
         self.running.remove(&target);
         if let Some(extent) = extent(self.model, command) {
@@ -256,6 +302,56 @@ mod tests {
         assert_eq!(frames[0].0, ArtworkTarget::Keypad(1));
         marquees.reset();
         assert!(marquees.is_idle());
+    }
+
+    /// A merged touch section (odd/tasks/plugin-presets.md S12) scrolls as
+    /// one picture across its sections, and whatever draws on one of its
+    /// sections stops the other's frames there.
+    #[test]
+    fn a_merged_section_replaces_the_marquees_of_the_sections_it_covers() {
+        let start = Instant::now();
+        let later = start + Duration::from_secs(3);
+        let long = format!("{LONG} and another long subtitle");
+        let merged = |value: InfoValue| ArtworkCommand::Merged {
+            last: 4,
+            command: Box::new(info(ArtworkTarget::EncoderZone(3), value)),
+        };
+        let mut marquees = Marquees::default();
+        marquees.observe(
+            &info(ArtworkTarget::EncoderZone(4), title(Glyph::Play, LONG)),
+            start,
+        );
+        marquees.observe(
+            &info(ArtworkTarget::EncoderZone(2), title(Glyph::Play, LONG)),
+            start,
+        );
+        // The merge of sections 3 and 4 draws over section 4: its title stops.
+        marquees.observe(&merged(title(Glyph::Play, "So What")), start);
+        let frames = marquees.due(later);
+        assert_eq!(
+            frames
+                .iter()
+                .map(|(target, ..)| *target)
+                .collect::<Vec<_>>(),
+            [ArtworkTarget::EncoderZone(2)]
+        );
+        // A long title scrolls on the merge as one picture.
+        marquees.observe(&merged(title(Glyph::Play, &long)), start);
+        let frames = marquees.due(later + FRAME);
+        let merge = frames
+            .iter()
+            .find(|(target, ..)| *target == ArtworkTarget::EncoderZone(3))
+            .expect("the merge scrolls");
+        assert!(matches!(merge.1, ArtworkCommand::Merged { last: 4, .. }));
+        // Section 4 drawn on its own (the merge was split) stops the merge's frames.
+        marquees.observe(
+            &info(ArtworkTarget::EncoderZone(4), title(Glyph::Play, "So What")),
+            later,
+        );
+        assert!(marquees
+            .due(later + 4 * FRAME)
+            .iter()
+            .all(|(target, ..)| *target == ArtworkTarget::EncoderZone(2)));
     }
 
     #[test]
