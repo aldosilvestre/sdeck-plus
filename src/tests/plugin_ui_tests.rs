@@ -824,3 +824,87 @@ fn the_requires_block_is_rechecked_on_every_rescan_and_runs_nothing() {
         })
     });
 }
+
+#[test]
+fn a_preset_applied_from_the_sidebar_creates_its_page_through_the_session() {
+    run_gtk_test(|| {
+        catalog_fixture("plugin-preset", |widgets, layers, requests| {
+            let root = PluginRoot::new("preset");
+            // Demo gains a keys-only preset.
+            let path = root.0.join("demo/manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            manifest["presets"] = serde_json::json!([{
+                "id": "desk", "name": "Desk", "description": "Two channels",
+                "keys": [
+                    {"key": 1, "action": "send", "settings": {"channel": "general"}},
+                    {"key": 2, "action": "send", "settings": {"channel": "random"}}
+                ]
+            }]);
+            std::fs::write(&path, manifest.to_string()).unwrap();
+            let hub = &widgets.binding_ui.plugins;
+            hub.load(root.0.clone());
+            enable(widgets, "Enable Demo (v1.0.0)");
+            let keys_before: Vec<String> = layers.borrow().layers().keys().cloned().collect();
+            let base_before = layers.borrow().layers()["Base"].bindings.clone();
+            while requests.try_recv().is_ok() {}
+            let apply = all::<Button>(widgets)
+                .into_iter()
+                .find(|button| {
+                    let mut labels = Vec::<Label>::new();
+                    descendants(button.upcast_ref(), &mut labels);
+                    labels
+                        .iter()
+                        .any(|label| label.text() == crate::plugin_ui::presets::APPLY)
+                })
+                .expect("Demo's item lists its preset with Apply");
+            assert!(apply.is_sensitive());
+
+            apply.emit_clicked();
+            let dialog = hub
+                .preset_confirmation_for_test()
+                .expect("Apply asks first");
+            assert!(dialog
+                .secondary_text()
+                .is_some_and(|text| text.contains("\u{201c}Desk\u{201d}")));
+            assert_eq!(
+                layers.borrow().layers().keys().cloned().collect::<Vec<_>>(),
+                keys_before,
+                "nothing changes before the confirmation"
+            );
+            assert!(requests.try_recv().is_err(), "nothing is saved before it");
+            dialog.response(gtk::ResponseType::Accept);
+
+            let store = layers.borrow().clone();
+            let page = store.active().to_owned();
+            assert!(!keys_before.contains(&page), "a new page is shown");
+            assert_eq!(store.layers()["Base"].bindings, base_before);
+            match store.binding(&page, &Trigger::KeyPress(1)) {
+                Some(Action::Feature(FeatureAction::Plugin(binding))) => {
+                    assert_eq!(
+                        (binding.plugin_id.as_str(), binding.action_id.as_str()),
+                        ("demo", "send")
+                    );
+                    assert_eq!(binding.settings["channel"], "general");
+                }
+                other => panic!("key 1 holds {other:?}"),
+            }
+            let organization = widgets.feature_runtime.organization_snapshot();
+            let view = organization.current(&store);
+            assert_eq!(
+                (view.profile.as_str(), view.page_name.as_str()),
+                ("Base", "Desk")
+            );
+            let (saved, metadata) = requests
+                .try_iter()
+                .find_map(|command| match command {
+                    LayerCommand::Persist(store, Some(metadata)) => Some((store, metadata)),
+                    _ => None,
+                })
+                .expect("the session saves the new page with its organization");
+            assert!(saved.layers().contains_key(&page));
+            assert_eq!(metadata.profile_for_key(&page), "Base");
+            assert!(!root.ran());
+        })
+    });
+}

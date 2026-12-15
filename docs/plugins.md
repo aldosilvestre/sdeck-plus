@@ -150,10 +150,22 @@ sections. Declaring one never binds, enables or runs anything.
   PluginBinding)` pairs (keys, then each dial's turn and press, then each section's tap and press)
   with the validated settings. `PresetSlot::control()` is the control kind; a slot prints as
   `key 1`, `dial 1 turn`, `dial 1 press`, `section 1 tap` or `section 1 press`.
-- Applying is the user's explicit act in the app: they pick a preset of an enabled plugin, a
-  confirmation shows what will be created, and only after they confirm the app creates a
-  new keypad page and a new touch page in the current profile, named after the preset. It never
-  changes an existing page, and nothing is applied on install, enable or browsing.
+- Applying is the user's explicit act in the app: the sidebar item of an installed, enabled
+  plugin lists its presets (name, description) with an **Apply…** button; a preset that uses a
+  key, dial or section the current model lacks cannot be applied there and says which ("Needs
+  controls the Stream Deck Classic lacks: dial 1 and a touch strip."). Apply opens a confirmation
+  that shows what will be created and every binding; only after they confirm the app creates a
+  new keypad page named after the preset (numbered, as in "Streaming 2", when the current folder
+  already has a page by that name) in the current profile and folder and, when the preset has
+  dials or touch content, a new touch page in that profile (touch pages are numbered, not named);
+  both become the selected pages. A dial's `turn` action is placed on both turning directions
+  (the plugin is not told which way the dial turned). It never changes an existing page, and
+  nothing is applied on install, enable or browsing. When the user confirms, the plugin (still
+  installed and enabled), the preset and every binding are checked again; the pages are built on
+  copies of the stores and saved with the paired layers save, so a failure applies nothing.
+  Library side: `sdeck_plus::organization::missing_preset_controls` /
+  `describe_missing_controls`, `Organization::plan_plugin_preset` (what would be created) and
+  `Organization::apply_plugin_preset` (in memory; persist the layers, then the organization).
 - Omitted when unused, so a manifest without it behaves exactly as before; `protocol_version`
   stays 1. An app build that predates `presets` rejects a manifest that has it.
 
@@ -285,7 +297,8 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   its name plus "(disabled)" while off. The body shows the untrusted-code warning, an explicit
   "Enable" check box and the plugin's actions with the controls they support. Malformed plugin
   folders and an invalid `plugins.json` are shown above the items; "Update plugins" (the icon at the right end of the binding toolbar) rereads the
-  folder. Nothing is enabled or run by browsing.
+  folder. An enabled plugin's item also lists its presets with **Apply…** (see "Presets").
+  Nothing is enabled, applied or run by browsing.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
   manifest fields (text, bounded integer, boolean). Only actions whose `controls` include the
   selected control (key, dial turn, dial press, touch strip) can be assigned; others are dimmed.

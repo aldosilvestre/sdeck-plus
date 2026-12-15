@@ -164,9 +164,13 @@ A preset is a ready-made layout of the plugin's OWN actions. The template's `gre
 | `touch.merge` | spans `[first, last]`, 1 <= first < last <= 6, no overlap; the span becomes one wider section with one tap, one press and one picture; bind it through its first section (another section of the span is rejected); dials under it keep their own bindings |
 
 Anything else rejects the whole manifest. The app never applies a preset by itself: the user picks it
-and must confirm; it then creates a new keypad page and a new touch page named after the preset and
-changes no existing page. A preset that uses a key, dial or section the user's model lacks cannot be
-applied on that model, so keep presets small and say in the README which model each one targets.
+in the enabled plugin's sidebar item and must confirm; it then creates a new keypad page named after
+the preset (numbered, as in "Streaming 2", when that name is taken) and, when the preset has dials or
+touch content, a new touch page, and changes no existing page. A preset that uses a key, dial or
+section the user's model lacks cannot be applied on that model, so keep presets small and say in the
+README which model each one targets. A dial's `turn` goes on BOTH turning directions and the plugin
+is not told which way the dial turned: use an action that does the same either way, or leave `turn`
+out.
 `plugin_validate` lists each preset with its merges and bindings.
 
 ## Step 3 - protocol v1

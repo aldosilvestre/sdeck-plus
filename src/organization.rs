@@ -16,8 +16,13 @@ mod action;
 mod creation;
 mod navigation;
 mod ownership;
+mod preset;
 mod storage;
 pub use action::NavigationAction;
+pub use preset::{
+    describe_missing_controls, missing_preset_controls, preset_needs_touch_page, AppliedPreset,
+    MissingControl, PresetPlan,
+};
 
 #[cfg(test)]
 mod failure_tests;
