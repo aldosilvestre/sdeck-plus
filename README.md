@@ -71,7 +71,8 @@ permissions on its own.
   and show or hide sources over the local WebSocket server.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
   app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
-  dials and touch sections (see
+  dials and touch sections, and a plugin can offer presets (layouts of its own actions) that you apply
+  to a new page after confirming (see
   [docs/plugins.md](docs/plugins.md)); to write one, follow the
   [plugin SDK guide](docs/plugin-sdk.html) and the starter in `examples/plugin-template` (an AI agent
   can follow [docs/SKILL.md](docs/SKILL.md)).
