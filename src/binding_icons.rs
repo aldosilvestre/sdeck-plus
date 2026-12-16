@@ -723,6 +723,26 @@ pub fn paint_target_for(
     size: f64,
     ink: Ink,
 ) -> Result<(), cairo::Error> {
+    paint_target_merged(model, &[], cairo, target, center, size, ink)
+}
+
+/// [`paint_target_for`] on a touch page with `merged` sections: each merge
+/// is one cell across the sections it covers (the gaps between them
+/// included), filled when `target` is one of its sections, and the sections
+/// it takes in have no cell of their own. Without merges it draws exactly
+/// what [`paint_target_for`] draws.
+///
+/// # Errors
+/// Returns cairo drawing failures.
+pub fn paint_target_merged(
+    model: &DeviceModel,
+    merged: &[crate::layers::SectionSpan],
+    cairo: &Context,
+    target: ArtworkTarget,
+    center: (f64, f64),
+    size: f64,
+    ink: Ink,
+) -> Result<(), cairo::Error> {
     const CELL: f64 = 4.6;
     const GAP: f64 = 1.33;
     const LEFT: f64 = -11.5;
@@ -749,17 +769,37 @@ pub fn paint_target_for(
         ));
     }
     for zone in model.zone_numbers() {
+        let span = merged
+            .iter()
+            .copied()
+            .find(|span| span.contains(zone))
+            .unwrap_or(crate::layers::SectionSpan::single(zone));
+        // A merge is drawn once, from its first section.
+        if span.first != zone {
+            continue;
+        }
         let column = f64::from(zone - 1);
+        let count = f64::from(span.count());
         elements.push((
             ArtworkTarget::EncoderZone(zone),
             (
                 LEFT + column * (CELL + GAP) * zones_across,
                 4.0,
-                CELL * zones_across,
+                (CELL * count + GAP * (count - 1.0)) * zones_across,
                 6.0,
             ),
         ));
     }
+    // A section a merge takes in points at the merge.
+    let target = match target {
+        ArtworkTarget::EncoderZone(zone) => ArtworkTarget::EncoderZone(
+            merged
+                .iter()
+                .find(|span| span.contains(zone))
+                .map_or(zone, |span| span.first),
+        ),
+        other => other,
+    };
     let strip = target == ArtworkTarget::TouchStripBackground;
     let result = (|| {
         for (shown, (x, y, width, height)) in elements {

@@ -689,3 +689,233 @@ fn bundles_carry_merged_sections_unchanged() {
     );
     assert_eq!(fs::read(target.join("touchscreen.json")).unwrap(), original);
 }
+
+#[test]
+fn merge_documents_at_the_edges_load_or_are_refused() {
+    let plus = &PLUS;
+    let cases: [(&str, &'static DeviceModel, String, bool); 14] = [
+        ("+ XL, all six", &PLUS_XL, document(3, "[[1,6]]", ""), true),
+        (
+            "+ XL, past six",
+            &PLUS_XL,
+            document(3, "[[1,7]]", ""),
+            false,
+        ),
+        ("+, all four", plus, document(3, "[[1,4]]", ""), true),
+        (
+            "two side by side",
+            plus,
+            document(3, "[[1,2],[3,4]]", ""),
+            true,
+        ),
+        ("unsorted", plus, document(3, "[[3,4],[1,2]]", ""), true),
+        ("negative", plus, document(3, "[[-1,2]]", ""), false),
+        ("past a byte", plus, document(3, "[[1,300]]", ""), false),
+        ("three numbers", plus, document(3, "[[1,2,3]]", ""), false),
+        (
+            "version 1 with a merge",
+            plus,
+            document(1, "[[1,2]]", ""),
+            false,
+        ),
+        ("version 1, none", plus, document(1, "[]", ""), true),
+        ("version 2, none", plus, document(2, "[]", ""), true),
+        ("version 4", plus, document(4, "[]", ""), false),
+        (
+            "a dial under a merge",
+            plus,
+            document(3, "[[1,3]]", r#"{"trigger":"b:2","action":"none"}"#),
+            true,
+        ),
+        (
+            "an absorbed tap with information",
+            plus,
+            document(
+                3,
+                "[[1,2]]",
+                r#"{"trigger":"ztap:2","action":"none","information":"clock"}"#,
+            ),
+            false,
+        ),
+    ];
+    for (case, model, text, valid) in cases {
+        let fixture = Fixture::new("edges");
+        fs::write(fixture.0.join("touchscreen.json"), &text).unwrap();
+        let mut layers = LayerStore::open_at_model(&fixture.0, model).unwrap();
+        assert_eq!(
+            layers.diagnostics().is_empty(),
+            valid,
+            "{case}: {:?}",
+            layers.diagnostics()
+        );
+        if !valid {
+            assert!(layers.persist().is_err(), "{case}");
+            // Other edits cannot write either.
+            let _ = layers.create("Studio");
+            assert!(layers.persist().is_err(), "{case}");
+            assert_eq!(fixture.file(), text.as_bytes(), "{case}");
+            assert!(!fixture.0.join("layers.conf").exists(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn an_invalid_merge_on_a_later_page_keeps_the_whole_file() {
+    let fixture = Fixture::new("second-page");
+    let text = r#"{"version":3,"profiles":[{"name":"Base","selected":0,"pages":[{"owner":"@touchscreen:1","merged":[[1,2]],"bindings":[]},{"owner":"@touchscreen:2","merged":[[2,2]],"bindings":[]}]}]}"#;
+    fs::write(fixture.0.join("touchscreen.json"), text).unwrap();
+    let layers = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(
+        layers
+            .diagnostics()
+            .iter()
+            .any(|line| line.contains("a merged touch section needs at least two sections")),
+        "{:?}",
+        layers.diagnostics()
+    );
+    assert!(layers.persist().is_err());
+    assert_eq!(fixture.file(), text.as_bytes());
+}
+
+#[test]
+fn merging_by_keypad_page_takes_only_the_absorbed_taps_and_holds() {
+    let fixture = Fixture::new("absorbed-only");
+    let (mut layers, ..) = stores(&fixture.0, &PLUS);
+    for (trigger, text) in [
+        (Trigger::ZoneTap(1), "first"),
+        (Trigger::ZonePress(1), "first hold"),
+        (Trigger::ZoneTap(2), "lost tap"),
+        (Trigger::ZonePress(3), "lost hold"),
+        (Trigger::EncoderPress(2), "dial"),
+        (Trigger::EncoderClockwise(3), "turn"),
+        (Trigger::ZoneTap(4), "outside"),
+    ] {
+        layers.bind("Base", trigger, emit(text)).unwrap();
+    }
+    layers
+        .set_info("Base", &Trigger::ZoneTap(2), Some(InfoSource::Clock))
+        .unwrap();
+    let removed = layers.merge_sections("Base", 1, 3).unwrap();
+    assert_eq!(
+        removed
+            .iter()
+            .map(|item| item.trigger.clone())
+            .collect::<Vec<_>>(),
+        [Trigger::ZoneTap(2), Trigger::ZonePress(3)]
+    );
+    for trigger in [
+        Trigger::ZoneTap(1),
+        Trigger::ZonePress(1),
+        Trigger::EncoderPress(2),
+        Trigger::EncoderClockwise(3),
+        Trigger::ZoneTap(4),
+    ] {
+        assert!(layers.binding("Base", &trigger).is_some(), "{trigger:?}");
+    }
+    for trigger in [Trigger::ZoneTap(2), Trigger::ZonePress(3)] {
+        assert_eq!(layers.binding("Base", &trigger), None, "{trigger:?}");
+    }
+    // Nothing goes back inside the merge, by keypad page or by touch page.
+    assert!(layers.restore_removed(&removed).is_err());
+    assert!(layers
+        .set_info("Base", &Trigger::ZoneTap(2), Some(InfoSource::Clock))
+        .is_err());
+    let owner = layers.touchscreen_owner("Base").unwrap().to_owned();
+    assert!(layers
+        .bind(&owner, Trigger::ZoneTap(3), emit("no"))
+        .is_err());
+    layers.persist().unwrap();
+    let (reopened, ..) = stores(&fixture.0, &PLUS);
+    assert_eq!(reopened.merged_sections("Base"), [span(1, 3)]);
+
+    // Splitting by keypad page keeps the first section's tap and hold.
+    let mut split = reopened.clone();
+    split.split_section("Base", 1).unwrap();
+    assert_eq!(
+        split.binding("Base", &Trigger::ZoneTap(1)),
+        Some(emit("first"))
+    );
+    assert_eq!(
+        split.binding("Base", &Trigger::ZonePress(1)),
+        Some(emit("first hold"))
+    );
+    split.persist().unwrap();
+    assert_eq!(json(&fixture)["version"], 2);
+
+    // Refused requests change nothing.
+    let mut layers = reopened;
+    let state = format!("{layers:?}");
+    assert!(layers.merge_sections("Base", 3, 4).is_err());
+    assert!(layers.merge_sections("Base", 2, 2).is_err());
+    assert!(layers.merge_sections("Base", 1, 5).is_err());
+    assert!(layers.merge_sections("Missing", 1, 2).is_err());
+    assert!(layers.split_section("Base", 2).is_err());
+    assert_eq!(format!("{layers:?}"), state);
+    // A wider merge takes the narrower one in.
+    assert!(layers.merge_sections("Base", 1, 4).unwrap().len() == 1);
+    assert_eq!(layers.merged_sections("Base"), [span(1, 4)]);
+}
+
+#[test]
+fn a_bundle_with_merges_replaces_an_older_configuration_and_a_bad_one_is_refused() {
+    let fixture = Fixture::new("bundle-older");
+    let source = fixture.0.join("source");
+    fs::create_dir(&source).unwrap();
+    let (mut layers, organization, _artwork) = stores(&source, &PLUS);
+    layers.merge_sections("Base", 1, 2).unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(1), emit("merged"))
+        .unwrap();
+    layers.persist().unwrap();
+    organization.persist().unwrap();
+    let original = fs::read(source.join("touchscreen.json")).unwrap();
+    let bundle = fixture.0.join("merged.sdeck-plus.json");
+    config_bundle::export(&source, &bundle).unwrap();
+
+    // A configuration written without merges takes the bundle's as it is.
+    let target = fixture.0.join("target");
+    fs::create_dir(&target).unwrap();
+    let (mut older, organization, _artwork) = stores(&target, &PLUS);
+    older
+        .bind("Base", Trigger::ZoneTap(2), emit("old"))
+        .unwrap();
+    older.persist().unwrap();
+    organization.persist().unwrap();
+    assert!(
+        String::from_utf8(fs::read(target.join("touchscreen.json")).unwrap())
+            .unwrap()
+            .contains("\"version\": 2")
+    );
+    config_bundle::import(&bundle, &target).unwrap();
+    assert_eq!(fs::read(target.join("touchscreen.json")).unwrap(), original);
+
+    // A bundle whose merge takes in a bound section is refused untouched.
+    let mut edited: serde_json::Value =
+        serde_json::from_slice(&fs::read(&bundle).unwrap()).unwrap();
+    for entry in edited["files"].as_array_mut().unwrap() {
+        if entry["path"] == "touchscreen.json" {
+            entry["data"] = serde_json::Value::String(document(
+                3,
+                "[[1,2]]",
+                r#"{"trigger":"ztap:2","action":"none"}"#,
+            ));
+        }
+    }
+    let bad = fixture.0.join("bad.sdeck-plus.json");
+    fs::write(&bad, serde_json::to_vec(&edited).unwrap()).unwrap();
+    let untouched = fixture.0.join("untouched");
+    fs::create_dir(&untouched).unwrap();
+    let (layers, organization, _artwork) = stores(&untouched, &PLUS);
+    layers.persist().unwrap();
+    organization.persist().unwrap();
+    let before = fs::read(untouched.join("touchscreen.json")).unwrap();
+    let error = config_bundle::import(&bad, &untouched).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "invalid or recovered layer configuration"
+    );
+    assert_eq!(
+        fs::read(untouched.join("touchscreen.json")).unwrap(),
+        before
+    );
+}

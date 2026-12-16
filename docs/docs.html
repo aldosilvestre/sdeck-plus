@@ -1024,12 +1024,27 @@ sudo udevadm control --reload-rules</code></pre>
                  Swipe up and down have no default. <strong>More actions &gt; Organization &gt; Next/Previous touchscreen page</strong> is offered only for touch controls and does not wrap.
                  Edge chevrons on the device and preview show available directions. Delayed returns still target keypad pages.</p>
             </article>
+            <article class="card wide" id="merged-sections">
+              <h4>Merged sections</h4>
+              <p>On the Stream Deck + and + XL, neighbouring sections of a touch page can become one wider section with one <strong>Tap</strong>, one <strong>Hold</strong> and one picture.
+                 Select a section on the preview: under <strong>Touch page</strong> the row names it ("Section 2", or "Sections 2&ndash;3" once merged) and offers
+                 <strong>Merge with next</strong> and <strong>Split</strong>. Merge with next joins the selected section and the next one (merge again to take in more);
+                 it is unavailable on the last section. Split turns a merged section back into its sections. Each touch page has its own merges.</p>
+              <p>A merged section is its first section: it keeps that section's tap, hold, live information and picture. The sections it takes in lose theirs, so when they
+                 have a tap, a hold or a picture the app first lists exactly what will be removed and merges only after you choose <strong>Merge</strong>;
+                 <strong>Cancel</strong> changes nothing. Splitting keeps everything on the first section and the others start empty.
+                 The dials under a merged section keep their own turn and press bindings, but their live information is not drawn on it.</p>
+              <p>In the window and on the device the merged section is one cell: a tap or hold anywhere on it runs its binding, and its picture spans its whole width.
+                 The Appearance picker lists it once, as "Touch zones 2&ndash;3". While any touch page has merged sections <code>touchscreen.json</code> is written as
+                 version 3, which earlier versions of sdeck-plus cannot read; without merges it stays version 2. Exported configurations carry the merges unchanged,
+                 so importing one with merges needs this version or later.</p>
+            </article>
             <article class="card wide">
               <h4>Touchscreen data and upgrades</h4>
               <p>Existing configurations migrate automatically: each distinct touch and dial configuration in a profile becomes a touchscreen page, equal ones share a page,
                  and actions, None bindings, delayed returns, information and image references are preserved. Upgraded version-1 touch pages keep their edits and receive a copy
                  of the dials from their profile's main keypad page; legacy records are retained and migration is not repeated. The upgraded <code>touchscreen.json</code>
-                 is version 2, which older app versions cannot read.</p>
+                 is version 2, which older app versions cannot read; it becomes version 3 while a touch page has <a href="#merged-sections">merged sections</a>.</p>
               <p>Invalid touchscreen configuration blocks saving instead of replacing the file. <code>layers.conf</code> and <code>touchscreen.json</code> are staged together;
                  if the final replacement fails the previous layer file is restored, and a synced recovery journal lets startup restore or keep the pair after an interrupted save.
                  Unreadable recovery state is reported, never silently replaced.</p>

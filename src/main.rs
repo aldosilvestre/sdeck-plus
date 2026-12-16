@@ -1530,6 +1530,8 @@ fn build_body(
     let form = GtkBox::new(Orientation::Vertical, 6);
     form.set_hexpand(true);
     form.append(feature_runtime.touchscreen_controls());
+    // Merge with next and Split, for a touch section of a model with sections.
+    form.append(feature_runtime.section_controls());
     // Keep a usable form width without padding short actions to the chassis height.
     settings_card.set_size_request(300, -1);
     settings_card.set_spacing(6);
@@ -1592,6 +1594,7 @@ fn build_body(
     binding_toolbar.append(&binding_buttons);
     let artwork_content = GtkBox::new(Orientation::Vertical, 12);
     let target_picker = add_artwork_controls(&artwork_content, &window, &artwork);
+    feature_runtime.attach_appearance_targets(&target_picker);
     let text_editor = button_text_editor::ButtonTextEditor::new(&artwork);
     *artwork.text_editor.borrow_mut() = Rc::downgrade(&text_editor);
     text_editor.follow_page_label(&feature_runtime.indicator);
@@ -5041,7 +5044,7 @@ fn connect_artwork_selection(
 ) {
     let (picker, artwork) = (picker.clone(), artwork.clone());
     button.connect_clicked(move |_| {
-        let targets = ArtworkTarget::touch_for(artwork.layers.borrow().model());
+        let targets = appearance_targets(&artwork.layers.borrow());
         match targets.iter().position(|item| *item == target) {
             Some(index) => picker.set_selected(index as u32),
             // Keys are not in the picker; their right-click menu reads this target.
@@ -5149,10 +5152,18 @@ impl PreviewWiring {
         else {
             return;
         };
-        let names: Vec<String> = ArtworkTarget::touch_for(model)
-            .into_iter()
-            .map(|target| touch_target_label(model, target))
-            .collect();
+        let names: Vec<String> = {
+            let layers = self.layers.borrow();
+            if layers.model().id == model.id {
+                // The shown touch page's merged sections are listed once.
+                appearance_names(&layers)
+            } else {
+                ArtworkTarget::touch_for(model)
+                    .into_iter()
+                    .map(|target| touch_target_label(model, target))
+                    .collect()
+            }
+        };
         let shown: Vec<String> = (0..list.n_items())
             .filter_map(|index| list.string(index).map(|name| name.to_string()))
             .collect();
@@ -5184,17 +5195,98 @@ fn touch_target_label(
     }
 }
 
+/// The Appearance picker's targets on the shown touch page: the strip and
+/// its sections, a merged section once (as its first section) and none of
+/// the sections a merge takes in.
+fn appearance_targets(layers: &LayerStore) -> Vec<ArtworkTarget> {
+    let merged = layers.merged_sections(layers.active());
+    ArtworkTarget::touch_for(layers.model())
+        .into_iter()
+        .filter(|target| match target {
+            ArtworkTarget::EncoderZone(zone) => {
+                !merged.iter().any(|span| span.absorbed().contains(zone))
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+/// A target's name in the Appearance picker: a merged section names the
+/// sections it covers ("Touch zones 2–3").
+fn appearance_label(layers: &LayerStore, target: ArtworkTarget) -> String {
+    match target {
+        ArtworkTarget::EncoderZone(zone) => match layers.merged_section(layers.active(), zone) {
+            Some(span) => format!("Touch zones {}–{}", span.first, span.last),
+            None => touch_target_label(layers.model(), target),
+        },
+        _ => touch_target_label(layers.model(), target),
+    }
+}
+
+/// The Appearance picker's names for the shown touch page.
+fn appearance_names(layers: &LayerStore) -> Vec<String> {
+    appearance_targets(layers)
+        .into_iter()
+        .map(|target| appearance_label(layers, target))
+        .collect()
+}
+
+/// Make the Appearance picker list the targets of the shown touch page after
+/// its merges changed, keeping the chosen target: a section a merge took in
+/// becomes the merge, a key (chosen from the preview, never listed) stays.
+fn refresh_appearance_targets(picker: &gtk::DropDown, artwork: &ArtworkUi) {
+    let Some(list) = picker
+        .model()
+        .and_then(|model| model.downcast::<gtk::StringList>().ok())
+    else {
+        return;
+    };
+    let (targets, names, chosen) = {
+        let layers = artwork.layers.borrow();
+        let chosen = match artwork.selected_target.get() {
+            ArtworkTarget::EncoderZone(zone) => {
+                ArtworkTarget::EncoderZone(layers.section_span(layers.active(), zone).first)
+            }
+            other => other,
+        };
+        (
+            appearance_targets(&layers),
+            appearance_names(&layers),
+            chosen,
+        )
+    };
+    let shown: Vec<String> = (0..list.n_items())
+        .filter_map(|index| list.string(index).map(|name| name.to_string()))
+        .collect();
+    if shown == names {
+        return;
+    }
+    let previous = artwork.selected_target.get();
+    replace_string_list(&list, &names);
+    let index = targets.iter().position(|target| *target == chosen);
+    picker.set_selected(index.unwrap_or(0) as u32);
+    let chosen = match (index, chosen) {
+        (Some(_), chosen) | (None, chosen @ ArtworkTarget::Keypad(_)) => chosen,
+        (None, _) => targets
+            .first()
+            .copied()
+            .unwrap_or(ArtworkTarget::TouchStripBackground),
+    };
+    artwork.selected_target.set(chosen);
+    if chosen != previous {
+        if let Some(editor) = artwork.text_editor.borrow().upgrade() {
+            editor.load_context(false);
+        }
+    }
+}
+
 fn add_artwork_controls(
     parent: &GtkBox,
     window: &ApplicationWindow,
     artwork: &ArtworkUi,
 ) -> gtk::DropDown {
-    let model = artwork.layers.borrow().model();
     let targets = gtk::StringList::new(
-        &ArtworkTarget::touch_for(model)
-            .into_iter()
-            .map(|target| touch_target_label(model, target))
-            .collect::<Vec<_>>()
+        &appearance_names(&artwork.layers.borrow())
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>(),
@@ -5206,7 +5298,7 @@ fn add_artwork_controls(
     let marker_layers = artwork.layers.clone();
     binding_icon::target_dropdown(
         &picker,
-        Rc::new(move || ArtworkTarget::touch_for(target_layers.borrow().model())),
+        Rc::new(move || appearance_targets(&target_layers.borrow())),
         Rc::new(move |target| {
             let layers = layers.borrow();
             let layer = layers.active();
@@ -5221,12 +5313,18 @@ fn add_artwork_controls(
             icon.shown_on_controls()
                 .then(|| (icon, sdeck_plus::binding_editor::action_caption(&action)))
         }),
-        Rc::new(move || marker_layers.borrow().model()),
+        Rc::new(move || {
+            let layers = marker_layers.borrow();
+            (
+                layers.model(),
+                layers.merged_sections(layers.active()).to_vec(),
+            )
+        }),
     );
     parent.append(&labeled("Artwork target (active page)", &picker));
     let artwork_selection = artwork.clone();
     picker.connect_selected_notify(move |picker| {
-        let targets = ArtworkTarget::touch_for(artwork_selection.layers.borrow().model());
+        let targets = appearance_targets(&artwork_selection.layers.borrow());
         if let Some(target) = targets.get(picker.selected() as usize) {
             artwork_selection.selected_target.set(*target);
             if let Some(editor) = artwork_selection.text_editor.borrow().upgrade() {
@@ -5866,6 +5964,7 @@ mod tests {
     mod key_hold_integration_tests;
     mod key_hold_ui_tests;
     mod live_info_tests;
+    mod merged_sections_editor_tests;
     mod merged_sections_tests;
     mod mixed_model_tests;
     mod model_sections_tests;

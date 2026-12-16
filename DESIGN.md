@@ -736,6 +736,39 @@ two columns fit.
   name read like "Swipe left (default): Next touchscreen page". The badges are
   preview-only: on the device, the edge chevrons already show swipe paging and
   badges would cover section content.
+- **Merged touch sections** (Stream Deck + and + XL only; `src/feature_runtime/sections.rs`):
+  neighbouring sections of one touch page can be merged into one wider section and split
+  back. With a touch section selected (not the whole strip, a key or a dial) the editor
+  shows a section row under the Touch page row: a label naming the selection ("Section 2",
+  or "Sections 2–3" for a merge; 12 characters wide, so the buttons never move) and two
+  captioned buttons in the default style, **Merge with next** (`insert-link-symbolic`,
+  accessible name "Merge with next section") and **Split** (`edit-cut-symbolic`, "Split
+  section"). Each tooltip has two lines, its name then what it does. Merge with next is
+  disabled at the last section (or a merge that ends there), its tooltip saying "The last
+  section has no next section to merge with."; Split is disabled while the section is not
+  merged ("This section is not merged."). The Classic, XL, Mini and Neo never show the row.
+  Merge with next joins the selection and the next section (or the next merge) into one;
+  merges inside it are taken in. A merge is its first section: it keeps that section's tap,
+  hold and picture, the sections after it lose theirs, and the dials under it keep their
+  turn and press bindings. A merge that removes nothing runs at once; one that would remove
+  a tap, a hold or a picture asks first in the shared confirmation frame: the title "Merge
+  sections 2 and 3?" ("Merge sections 1 to 4?" for more), the body "The merged section
+  keeps the tap, hold and picture of section 2. Merging removes:", one bullet line per loss
+  ("• Section 3, tap: Emit lights", "• Section 3, press and hold: …", "• Section 3,
+  picture") and "The dials keep their bindings. This cannot be undone.", then **Cancel**
+  with its `Esc` hint (the default) and a red **Merge**. Cancel or Escape changes nothing;
+  if what the merge removes changed while the question was open, Merge refuses and says
+  so. Split separates the sections again: the first keeps the tap, hold and picture, the
+  others start empty; it never asks. Both are saved with the paired layers save
+  (`touchscreen.json` is version 3 while a page has a merge, version 2 again without one),
+  the absorbed sections' pictures are removed after it, the whole strip is sent to the
+  device again and the toast says "Sections 2–3 merged." or "Sections 2–3 split.". A merge
+  is one section everywhere: in the preview and on the device one cell as wide as the
+  sections it covers, its picture, binding icon, live information or plugin value drawn
+  once across it (the dials' readings under it are not drawn there), page indicators at
+  its outer edge when it reaches the strip's edge, and a touch anywhere in it runs its tap
+  or hold. The Appearance picker lists it once, as "Touch zones 2–3", with its mini map
+  cell drawn across the sections it covers, and does not list the sections it takes in.
 - **Touch buttons** (Stream Deck Neo): bindable controls with their own actions,
   stored per keypad page as `tb:1` and `tb:2` in layers.conf. Selecting one heads
   the editor "Configuring: Touch button N" and shows the Event selector (Press
@@ -848,7 +881,7 @@ two columns fit.
   26x22 mini map of the shown model's keys over its strip sections (eight keys
   over four sections on the +, the 9x4 grid over six sections on the + XL, at the
   same overall size; the Neo's one target reads "Info window", the Classic's
-  "Background"), soft-filled
+  "Background"; a merged touch section is one cell across the sections it covers), soft-filled
   and outlined at half ink with its target filled (the whole strip row for the background),
   and menu rows end with the target's assigned action icon (key press; section
   tap, then hold), refreshed whenever the menu opens.

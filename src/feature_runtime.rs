@@ -36,6 +36,7 @@ mod page_controls;
 mod page_return_tests;
 mod pages;
 pub(crate) mod plugin_values;
+mod sections;
 mod timer_sound;
 mod touchscreen;
 
@@ -316,6 +317,8 @@ pub(crate) struct FeatureRuntime {
     plugins: Rc<RefCell<Option<crate::plugin_runtime::PluginSender>>>,
     page_controls: page_controls::PageControls,
     touchscreen_controls: touchscreen::TouchscreenControls,
+    /// Merge with next and Split for the selected touch section.
+    section_controls: sections::SectionControls,
     organization_management: GtkBox,
     /// The Edit profile dialog the rail rows' Edit icons present (owned by the window).
     profile_editor: Rc<RefCell<Option<glib::WeakRef<gtk::Window>>>>,
@@ -485,6 +488,7 @@ impl FeatureRuntime {
             plugins: Rc::new(RefCell::new(None)),
             page_controls,
             touchscreen_controls: touchscreen::TouchscreenControls::new(),
+            section_controls: sections::SectionControls::new(),
             organization_management,
             profile_editor: Rc::new(RefCell::new(None)),
             profile_tabs,
@@ -512,6 +516,7 @@ impl FeatureRuntime {
         };
         runtime.page_controls.bind(&runtime);
         runtime.touchscreen_controls.bind(&runtime);
+        runtime.section_controls.bind(&runtime);
         let callback = runtime.clone();
         runtime
             .profile_tabs
@@ -1258,6 +1263,7 @@ impl FeatureRuntime {
         }
         self.refresh_profiles();
         self.refresh_touchscreen_controls();
+        self.refresh_section_controls();
     }
 
     fn refresh_selection(&self) {
