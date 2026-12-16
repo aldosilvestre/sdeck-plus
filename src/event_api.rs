@@ -168,6 +168,15 @@ pub enum MonitorEvent {
         second: u8,
         result: Result<(), String>,
     },
+    /// Result of saving a merge of touch sections `first` to `last` of touch
+    /// page `layer`, after persistence finishes; the pictures of the sections
+    /// it took in are removed only after a success. In memory only.
+    SectionMergeResult {
+        layer: String,
+        first: u8,
+        last: u8,
+        result: Result<(), String>,
+    },
     ApplicationFocus(Result<Option<crate::app_focus::FocusedApplication>, String>),
     /// Latest reading of a live information source.
     Info {

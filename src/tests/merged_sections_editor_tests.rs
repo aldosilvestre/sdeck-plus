@@ -4,7 +4,8 @@
 //! sections only. A merge that would take bindings or pictures away asks
 //! first and changes nothing on Cancel; the result is saved with the layers
 //! and redrawn on the device, and the Appearance picker lists a merged
-//! section once.
+//! section once. The pictures a merge takes away go only once the layer
+//! worker confirms the save (T7): a failed save keeps them and says so.
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;
 use sdeck_plus::{
@@ -47,13 +48,65 @@ fn save_queued(f: &ModelFixture) -> usize {
     for command in f.requests.as_ref().unwrap().try_iter() {
         if let LayerCommand::Persist(store, _)
         | LayerCommand::SaveBinding(store, _)
-        | LayerCommand::SaveProfile(store, _) = command
+        | LayerCommand::SaveProfile(store, _)
+        | LayerCommand::SaveMerge { store, .. } = command
         {
             store.persist().unwrap();
             saved += 1;
         }
     }
     saved
+}
+
+/// The window's event handling, as the session's event loop applies it.
+fn surface(f: &ModelFixture) -> EventSurface {
+    EventSurface {
+        status: f.widgets.status.clone(),
+        connection_detail: f.widgets.connection_detail.clone(),
+        toast: f.widgets.toast.clone(),
+        binding_status: f.widgets.binding_status.clone(),
+        feature_runtime: f.widgets.feature_runtime.clone(),
+        preview: f.widgets.preview.clone(),
+        touch_status: f.widgets.touch_status.clone(),
+        artwork: f.artwork.clone(),
+        organization_writes: f.widgets.organization_writes.clone(),
+        ticks: dial_totals(),
+    }
+}
+
+/// Run what the window queued through the real layer worker, then hand the
+/// worker's results back to the window; returns those results.
+fn save_through_worker(f: &ModelFixture) -> Vec<MonitorEvent> {
+    let (requests, queue) = mpsc::channel();
+    for command in f.requests.as_ref().unwrap().try_iter() {
+        requests.send(command).unwrap();
+    }
+    requests.send(LayerCommand::Shutdown).unwrap();
+    let (output, results) = mpsc::channel();
+    feature_runtime::run_worker(queue, output, Default::default());
+    let events: Vec<MonitorEvent> = results.try_iter().collect();
+    surface(f).apply_all(events.clone(), true);
+    events
+}
+
+/// Whether the merged-away picture of `section` is still assigned, in
+/// artwork.conf on disk and in the window.
+fn picture_kept(f: &ModelFixture, owner: &str, section: u8) -> (bool, bool) {
+    let root = f.artwork.store.borrow().as_ref().unwrap().root().to_owned();
+    let target = ArtworkTarget::EncoderZone(section);
+    let on_disk = ArtworkStore::open_at_for_layer_model(&root, Some("Base"), &PLUS)
+        .unwrap()
+        .assigned_path_in_layer(owner, target)
+        .is_some();
+    let shown = f
+        .artwork
+        .store
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .assigned_path_in_layer(owner, target)
+        .is_some();
+    (on_disk, shown)
 }
 
 /// The last picture snapshot sent towards the device, if any.
@@ -425,7 +478,22 @@ fn assert_merge_with_loss() {
     assert!(runtime.section_confirmation_for_test().is_none());
     assert_eq!(f.layers.borrow().merged_sections("Base"), [span(1, 2)]);
     assert_eq!(f.widgets.toast.label.text(), "Sections 1–2 merged.");
-    assert_eq!(save_queued(&f), 1);
+    // Section 2's picture goes only once the worker has saved the merge.
+    assert_eq!(
+        picture_kept(&f, &owner, 2),
+        (true, true),
+        "nothing is removed before the save is confirmed"
+    );
+    let events = save_through_worker(&f);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, MonitorEvent::LayerError(_))),
+        "{events:?}"
+    );
+    assert_eq!(f.widgets.toast.label.text(), "Sections 1–2 merged.");
+    assert!(!f.widgets.toast.dismiss.is_visible(), "a success");
+    assert_eq!(picture_kept(&f, &owner, 2), (false, false));
     let reopened = LayerStore::open_at_model(&root, &PLUS).unwrap();
     assert_eq!(reopened.merged_sections(&owner), [span(1, 2)]);
     for (trigger, expected) in [
@@ -450,6 +518,95 @@ fn assert_merge_with_loss() {
         .is_none());
     let sent = snapshot(&f).expect("a full redraw");
     assert_eq!(drawn_merges(&sent), [(1, 2)]);
+}
+
+#[test]
+fn a_merge_whose_save_fails_keeps_the_pictures_and_says_so() {
+    run_gtk_test(assert_unsaved_merge_keeps_pictures);
+}
+
+fn assert_unsaved_merge_keeps_pictures() {
+    let Some(f) = model_fixture("merge-unsaved", &PLUS, |store, images| {
+        with_touch_pages(store, images);
+        let owner = store.touchscreen_owner("Base").unwrap().to_owned();
+        store
+            .bind("Base", Trigger::ZoneTap(1), Action::Emit("first".into()))
+            .unwrap();
+        let image = picture(store);
+        for section in [1, 2] {
+            images
+                .assign_in_layer(&owner, ArtworkTarget::EncoderZone(section), &image)
+                .unwrap();
+        }
+        store.persist().unwrap();
+    }) else {
+        return;
+    };
+    let root = f.layers.borrow().root().to_owned();
+    let owner = f
+        .layers
+        .borrow()
+        .touchscreen_owner("Base")
+        .unwrap()
+        .to_owned();
+    let artwork_root = f.artwork.store.borrow().as_ref().unwrap().root().to_owned();
+    select_section(&f, 1);
+    save_queued(&f);
+    let files = || {
+        [
+            root.join("touchscreen.json"),
+            root.join("layers.conf"),
+            artwork_root.join("artwork.conf"),
+        ]
+        .map(|path| String::from_utf8(read(path)).unwrap())
+    };
+    let before = files();
+    // The paired layers save cannot write touchscreen.json.
+    let blocker = root.join("touchscreen.json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+
+    button(&f, MERGE).emit_clicked();
+    merge_dialog(&f)
+        .expect("section 2's picture is at stake")
+        .response(gtk::ResponseType::Accept);
+    assert_eq!(f.layers.borrow().merged_sections("Base"), [span(1, 2)]);
+    save_through_worker(&f);
+
+    // Nothing reached the disk and section 2 keeps its picture.
+    assert_eq!(files(), before);
+    assert_eq!(picture_kept(&f, &owner, 2), (true, true));
+    assert!(LayerStore::open_at_model(&root, &PLUS)
+        .unwrap()
+        .merged_sections(&owner)
+        .is_empty());
+    // The user is told the merge was not saved, as an error that stays.
+    let told = f.widgets.toast.label.text();
+    assert!(
+        told.starts_with("The merge of sections 1–2 was not saved: ")
+            && told.ends_with(". Their pictures were kept."),
+        "{told}"
+    );
+    assert!(f.widgets.toast.dismiss.is_visible(), "an error stays");
+    // The merge stays in the window, as after any failed save.
+    assert_eq!(f.layers.borrow().merged_sections("Base"), [span(1, 2)]);
+
+    // A merge that takes no picture away only says it was not saved.
+    select_section(&f, 3);
+    button(&f, MERGE).emit_clicked();
+    assert!(merge_dialog(&f).is_none(), "nothing is lost: no question");
+    assert_eq!(f.widgets.toast.label.text(), "Sections 3–4 merged.");
+    save_through_worker(&f);
+    let told = f.widgets.toast.label.text();
+    assert!(
+        told.starts_with("The merge of sections 3–4 was not saved: ")
+            && told.ends_with('.')
+            && !told.contains("picture"),
+        "{told}"
+    );
+    assert!(f.widgets.toast.dismiss.is_visible(), "an error stays");
+    assert_eq!(files(), before);
+    assert_eq!(picture_kept(&f, &owner, 2), (true, true));
+    std::fs::remove_dir(&blocker).unwrap();
 }
 
 #[test]

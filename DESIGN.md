@@ -761,8 +761,11 @@ two columns fit.
   so. Split separates the sections again: the first keeps the tap, hold and picture, the
   others start empty; it never asks. Both are saved with the paired layers save
   (`touchscreen.json` is version 3 while a page has a merge, version 2 again without one),
-  the absorbed sections' pictures are removed after it, the whole strip is sent to the
-  device again and the toast says "Sections 2–3 merged." or "Sections 2–3 split.". A merge
+  the absorbed sections' pictures are removed only once that save is confirmed, the whole
+  strip is sent to the device again and the toast says "Sections 2–3 merged." or
+  "Sections 2–3 split.". If the merge's save fails, the pictures are kept and an error
+  toast says "The merge of sections 2–3 was not saved: <error>. Their pictures were
+  kept." (without the last sentence when no picture was at stake). A merge
   is one section everywhere: in the preview and on the device one cell as wide as the
   sections it covers, its picture, binding icon, live information or plugin value drawn
   once across it (the dials' readings under it are not drawn there), page indicators at

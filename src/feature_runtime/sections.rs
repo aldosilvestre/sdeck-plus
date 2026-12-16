@@ -1,10 +1,12 @@
 //! Merging and splitting the touch sections of the shown touch page from the
 //! touch section editor (odd/tasks/plugin-presets.md S5, S11). A merge that
 //! takes bindings or pictures away asks first; both are saved with the
-//! paired layers save and redrawn on the device.
+//! paired layers save and redrawn on the device. The pictures a merge takes
+//! in are removed only once the worker confirms its save (T7).
 use super::*;
 use sdeck_plus::binding_editor::ControlKind;
 use sdeck_plus::layers::{MergeLoss, SectionSpan, Trigger};
+use std::collections::VecDeque;
 
 const MERGE: &str = "Merge with next";
 const MERGE_NAME: &str = "Merge with next section";
@@ -23,6 +25,16 @@ pub(super) struct SectionControls {
     confirmation: Rc<RefCell<Option<gtk::Dialog>>>,
     /// The Appearance picker, which lists a merged section once.
     targets: Rc<RefCell<glib::WeakRef<gtk::DropDown>>>,
+    /// Merges queued for saving whose taken-in sections hold pictures, in
+    /// the order the worker saves them.
+    unsaved: Rc<RefCell<VecDeque<UnsavedMerge>>>,
+}
+
+/// The pictures to remove once the save of a merge succeeds.
+struct UnsavedMerge {
+    owner: String,
+    merge: SectionSpan,
+    sections: Vec<u8>,
 }
 
 impl SectionControls {
@@ -47,6 +59,7 @@ impl SectionControls {
             split,
             confirmation: Rc::default(),
             targets: Rc::default(),
+            unsaved: Rc::default(),
         }
     }
 
@@ -296,8 +309,9 @@ impl FeatureRuntime {
         }
     }
 
-    /// Merge, save the layers (the paired save), then remove the pictures
-    /// of the sections the merge took in.
+    /// Merge and queue the paired layers save; the pictures of the sections
+    /// the merge took in go once that save succeeds
+    /// ([`Self::complete_section_merge`]).
     fn merge_sections(&self, owner: &str, merge: SectionSpan, loss: &MergeLoss) {
         let mut next = self.layers.borrow().clone();
         if let Err(error) = next.merge_sections(owner, merge.first, merge.last) {
@@ -306,29 +320,88 @@ impl FeatureRuntime {
             return;
         }
         *self.layers.borrow_mut() = next;
-        self.persist(self.layers.borrow().clone());
-        let cleared = if loss.artwork.is_empty() {
-            Ok(())
-        } else {
-            self.artwork
-                .store
+        let layer = owner.to_owned();
+        let queued = self.persist_as(self.layers.borrow().clone(), |store, organization| {
+            LayerCommand::SaveMerge {
+                store,
+                organization,
+                layer,
+                first: merge.first,
+                last: merge.last,
+            }
+        });
+        // A save that was not queued keeps the pictures.
+        if queued && !loss.artwork.is_empty() {
+            self.section_controls
+                .unsaved
                 .borrow_mut()
-                .as_mut()
-                .ok_or_else(|| "artwork storage is unavailable".to_owned())
-                .and_then(|store| {
-                    store
-                        .clear_sections_in_layer(&loss.owner, &loss.artwork)
-                        .map_err(|error| error.to_string())
-                })
-        };
+                .push_back(UnsavedMerge {
+                    owner: owner.to_owned(),
+                    merge,
+                    sections: loss.artwork.clone(),
+                });
+        }
         self.sections_changed();
-        let merged = format!("Sections {}\u{2013}{} merged.", merge.first, merge.last);
-        match cleared {
-            Ok(()) => self.ui.report(&merged, false),
-            Err(error) => self.ui.report(
-                &format!("{merged} Their pictures could not be removed: {error}"),
+        self.ui.report(
+            &format!("Sections {}\u{2013}{} merged.", merge.first, merge.last),
+            false,
+        );
+    }
+
+    /// The worker saved, or failed to save, the merge of sections `first` to
+    /// `last` of touch page `layer`: remove the pictures it took in only after
+    /// a success; a failure keeps them and says so. The merge stays in memory
+    /// either way, as after any failed save.
+    pub(crate) fn complete_section_merge(
+        &self,
+        layer: &str,
+        first: u8,
+        last: u8,
+        result: Result<(), String>,
+    ) {
+        let unsaved = {
+            let mut unsaved = self.section_controls.unsaved.borrow_mut();
+            unsaved
+                .iter()
+                .position(|pending| {
+                    pending.owner == layer && pending.merge == SectionSpan { first, last }
+                })
+                .and_then(|index| unsaved.remove(index))
+        };
+        let sections = format!("{first}\u{2013}{last}");
+        if let Err(error) = result {
+            let kept = if unsaved.is_some() {
+                " Their pictures were kept."
+            } else {
+                ""
+            };
+            self.ui.report(
+                &format!("The merge of sections {sections} was not saved: {error}.{kept}"),
                 true,
-            ),
+            );
+            return;
+        }
+        let Some(unsaved) = unsaved else {
+            return;
+        };
+        let cleared = self
+            .artwork
+            .store
+            .borrow_mut()
+            .as_mut()
+            .ok_or_else(|| "artwork storage is unavailable".to_owned())
+            .and_then(|store| {
+                store
+                    .clear_sections_in_layer(&unsaved.owner, &unsaved.sections)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = cleared {
+            self.ui.report(
+                &format!(
+                    "Sections {sections} merged. Their pictures could not be removed: {error}"
+                ),
+                true,
+            );
         }
     }
 

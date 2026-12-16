@@ -85,6 +85,15 @@ enum LayerCommand {
         first: u8,
         second: u8,
     },
+    /// Save a merge of touch sections `first` to `last` of touch page
+    /// `layer` like `Persist`, answered with `MonitorEvent::SectionMergeResult`.
+    SaveMerge {
+        store: LayerStore,
+        organization: Option<sdeck_plus::organization::Organization>,
+        layer: String,
+        first: u8,
+        last: u8,
+    },
     Execute {
         binding_id: String,
         action: Action,
@@ -2290,6 +2299,14 @@ impl EventSurface {
                 result,
             } => {
                 feature_runtime.complete_key_swap(&layer, first, second, result);
+            }
+            MonitorEvent::SectionMergeResult {
+                layer,
+                first,
+                last,
+                result,
+            } => {
+                feature_runtime.complete_section_merge(&layer, first, last, result);
             }
             MonitorEvent::Connection(state) => {
                 if !state.is_connected() {

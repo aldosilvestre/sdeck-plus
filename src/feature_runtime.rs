@@ -137,6 +137,19 @@ pub(crate) fn run_worker_at(
                         .map_err(|error| error.to_string()),
                 ))
             }
+            LayerCommand::SaveMerge {
+                store,
+                organization,
+                layer,
+                first,
+                last,
+            } => Some(MonitorEvent::SectionMergeResult {
+                layer,
+                first,
+                last,
+                result: persist_snapshot(&store, organization.as_ref())
+                    .map_err(|error| error.to_string()),
+            }),
             LayerCommand::ExportConfiguration {
                 store,
                 organization,
@@ -223,11 +236,15 @@ pub(crate) fn run_worker_at(
     let mut final_obs = None;
     for command in interrupted.into_iter().chain(receiver.try_iter()) {
         match command {
+            // A merge saved while closing keeps the pictures it took in.
             LayerCommand::Persist(store, organization)
             | LayerCommand::SaveBinding(store, organization)
-            | LayerCommand::SaveProfile(store, organization) => {
-                final_store = Some((store, organization))
-            }
+            | LayerCommand::SaveProfile(store, organization)
+            | LayerCommand::SaveMerge {
+                store,
+                organization,
+                ..
+            } => final_store = Some((store, organization)),
             LayerCommand::ObsSave(config) => final_obs = Some(config),
             LayerCommand::SwapKeys {
                 store,
@@ -1178,15 +1195,26 @@ impl FeatureRuntime {
     }
 
     pub(crate) fn persist(&self, store: LayerStore) {
+        self.persist_as(store, LayerCommand::Persist);
+    }
+
+    /// [`Self::persist`] with the command the worker saves `store` with;
+    /// whether it was queued (an import replaces the stores instead, and a
+    /// key swap defers the save to a plain [`Self::persist`]).
+    fn persist_as(
+        &self,
+        store: LayerStore,
+        command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
+    ) -> bool {
         if self.configuration_operation.get() == Some(configuration::Operation::Import) {
-            return;
+            return false;
         }
         self.sync_info_from(&store);
         if self.key_swap_pending.get() {
             self.key_swap_deferred_persist.set(true);
-            return;
+            return false;
         }
-        self.persist_with_feedback(store, LayerCommand::Persist);
+        self.persist_with_feedback(store, command)
     }
 
     pub(crate) fn save_binding(&self, store: LayerStore) -> bool {
@@ -1222,7 +1250,7 @@ impl FeatureRuntime {
     fn persist_with_feedback(
         &self,
         store: LayerStore,
-        command: fn(LayerStore, Option<Organization>) -> LayerCommand,
+        command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
     ) -> bool {
         let metadata = {
             let mut organization = self.organization.borrow_mut();
