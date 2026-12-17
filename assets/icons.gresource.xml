@@ -6,5 +6,6 @@
     <file>scalable/actions/sdeck-multi-symbolic.svg</file>
     <file>scalable/actions/sdeck-remove-symbolic.svg</file>
     <file>scalable/actions/sdeck-save-symbolic.svg</file>
+    <file>scalable/actions/sdeck-quit.svg</file>
   </gresource>
 </gresources>

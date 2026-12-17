@@ -37,6 +37,11 @@ All notable changes to this project are documented here. The format follows
   uses a key, dial or touch section your Stream Deck lacks cannot be applied and says which. A
   dial's turn action is placed on both turning directions.
 
+### Fixed
+
+- **Tray menu Quit icon:** Quit now carries its own picture instead of asking the tray host for
+  the `application-exit` theme icon, which some icon themes lack, so the icon no longer shows empty.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added
