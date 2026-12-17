@@ -1,10 +1,17 @@
 //! Plugin manifest model and validation. Parsing never touches the plugin executable.
 
+mod preset;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 use super::PluginError;
+
+pub use preset::{
+    PluginPreset, PresetAction, PresetBounds, PresetDial, PresetKey, PresetSection, PresetSlot,
+    PresetTouch, MAX_PRESETS,
+};
 
 /// Settings payload of one binding: field id -> JSON value.
 pub type Settings = Map<String, Value>;
@@ -376,6 +383,10 @@ pub struct PluginManifest {
     /// Default background image of every action without its own `image` (plugin-relative path).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Ready-made layouts of this plugin's own actions; at most [`MAX_PRESETS`], applied only by
+    /// the user. Settings are validated and defaulted by [`Self::parse`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<PluginPreset>,
 }
 
 impl PluginManifest {
@@ -386,15 +397,26 @@ impl PluginManifest {
                 "manifest exceeds {MAX_MANIFEST_BYTES} bytes"
             )));
         }
-        let manifest: Self = serde_json::from_slice(bytes)
+        let mut manifest: Self = serde_json::from_slice(bytes)
             .map_err(|error| PluginError::InvalidManifest(error.to_string()))?;
         manifest.validate().map_err(PluginError::InvalidManifest)?;
+        manifest.presets = preset::normalized(&manifest).map_err(PluginError::InvalidManifest)?;
         Ok(manifest)
     }
 
     /// Looks an action up by id.
     pub fn action(&self, id: &str) -> Option<&PluginAction> {
         self.actions.iter().find(|action| action.id == id)
+    }
+
+    /// Declared presets, in manifest order; empty when the manifest has none.
+    pub fn presets(&self) -> &[PluginPreset] {
+        &self.presets
+    }
+
+    /// Looks a preset up by id.
+    pub fn preset(&self, id: &str) -> Option<&PluginPreset> {
+        self.presets.iter().find(|preset| preset.id == id)
     }
 
     /// Plugin-relative default image of an action: its own `image`, else the plugin's.

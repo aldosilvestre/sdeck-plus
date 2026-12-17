@@ -27,6 +27,15 @@ All notable changes to this project are documented here. The format follows
   touch page has merged sections, `touchscreen.json` is written as version 3, which earlier
   versions cannot read (without merges it stays version 2); exported configurations carry the
   merges unchanged.
+- **Plugin presets:** a plugin can ship ready-made layouts of its own actions on keys, dials and
+  touch strip sections (`presets` in its `manifest.json`). The sidebar item of an enabled plugin
+  lists them, each with its description and an **Apply…** button. Apply shows what will be created
+  and every binding, and only after you confirm creates a new keypad page named after the preset
+  ("Streaming 2" when that name is taken) in the current profile and, when the preset has dials or
+  touch content, a new touch page with its merged sections; both are then shown. No existing page
+  is changed, and nothing is applied when you install, enable or browse a plugin. A preset that
+  uses a key, dial or touch section your Stream Deck lacks cannot be applied and says which. A
+  dial's turn action is placed on both turning directions.
 
 ## [1.2.0] - 2026-11-29
 

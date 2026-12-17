@@ -9,6 +9,12 @@ action with your own. The full guide is the SDK page (`docs/plugin-sdk.html` in 
 |---|---|---|
 | `say-hello` | key, dial press | `name` (text, up to 32 characters, default `world`), `shout` (boolean, default off) |
 
+| Preset | What it lays out |
+|---|---|
+| `greetings` | key 1: `say-hello`; key 2: `say-hello` with `name` `team`, shouted. Fits every model |
+
+A preset is only a suggestion: the app applies it when you pick it and confirm, on a new page.
+
 ## Dependencies
 
 The app shows these in the plugin's sidebar item and flags a missing required command. It never
@@ -21,7 +27,8 @@ installs anything for you.
 ## Use it as a starting point
 
 1. Copy this folder to `sdeck-plugin-<your-id>` and make it its own Git repository.
-2. Edit `manifest.json`: change `id`, `name`, `version`, the actions and the `requirements`.
+2. Edit `manifest.json`: change `id`, `name`, `version`, the actions, the `requirements` and the
+   `presets` (or delete the `presets` array).
 3. Edit `run` (keep it executable) and `tests/test_run.py`; update `LICENSE` with your name.
 4. Update the Dependencies table above.
 
@@ -50,5 +57,5 @@ needed at runtime. Plugins run with your user's privileges: read `run` before en
 
 ## Compatibility
 
-Plugin protocol 1. The `requirements` list needs an sdeck-plus build that knows that field
-(older builds reject unknown manifest fields); without it, delete the array.
+Plugin protocol 1. The `requirements` and `presets` lists need an sdeck-plus build that knows
+those fields (older builds reject unknown manifest fields); without them, delete the arrays.

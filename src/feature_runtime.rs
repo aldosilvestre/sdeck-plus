@@ -603,6 +603,10 @@ impl FeatureRuntime {
         runtime
             .obs_test
             .connect_clicked(move |_| callback.submit_obs(true));
+        let host = runtime.clone();
+        crate::plugin_ui::presets::attach(&runtime.ui, &runtime, move |edit| {
+            host.change_organization(edit)
+        });
         runtime.refresh_indicator();
         runtime
     }

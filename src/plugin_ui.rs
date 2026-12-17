@@ -20,6 +20,8 @@ use std::{
     },
 };
 
+pub(crate) mod presets;
+
 /// The action-type row the plugin editor answers to (after "None").
 pub(crate) const PLUGIN_PICKER: u32 = 8;
 
@@ -95,12 +97,22 @@ struct HubState {
     add_dialog: RefCell<Weak<crate::plugin_add_ui::State>>,
     /// Staging options tests inject (a fake git, a scratch temp directory); never configuration.
     stage_override: RefCell<Option<StageOptions>>,
+    /// The session plugin presets are applied to (`presets::attach`).
+    preset_host: RefCell<Option<presets::Host>>,
+    /// The single open "Apply preset" confirmation.
+    preset_confirmation: RefCell<Option<gtk::MessageDialog>>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
     worker_panics: Cell<bool>,
     #[cfg(test)]
     spawn_fails: Cell<bool>,
+}
+
+impl Drop for HubState {
+    fn drop(&mut self) {
+        presets::close_confirmation(self);
+    }
 }
 
 /// Held by the worker that installs; releases the hub's install slot when dropped.
@@ -458,6 +470,7 @@ pub(crate) fn preface(
 ) -> GtkBox {
     let preface = GtkBox::new(Orientation::Vertical, 6);
     preface.add_css_class("plugin-preface");
+    let presets = presets::section(hub, manifest, enabled);
     let warning = Label::new(Some(UNTRUSTED_WARNING));
     warning.set_wrap(true);
     warning.set_xalign(0.0);
@@ -475,6 +488,9 @@ pub(crate) fn preface(
     });
     preface.append(&toggle);
     if let Some(block) = requirements_block(manifest) {
+        preface.append(&block);
+    }
+    if let Some(block) = presets {
         preface.append(&block);
     }
     if !enabled {

@@ -83,6 +83,29 @@ Classic key's share of the page background; button text and a plugin value are d
 over artwork, and the `more` icon is not. PNG and JPEG pictures are cropped and scaled like
 artwork; an SVG is rasterised at the control's size. Nothing is copied into the artwork store,
 and a disabled or missing plugin shows none (the control's usual icon).
+**Plugin presets** (`src/plugin_ui/presets.rs`). The item of an installed, *enabled* plugin
+whose manifest declares `presets` ends with a muted "Presets" helper and one row per preset:
+its name (wrapping, at most 38 characters wide), its description as a helper line when it has
+one, and a captioned **Apply…** button in the default style (`list-add-symbolic`, accessible
+name "Apply preset <name>", tooltip "Create new pages with this preset. You confirm first.").
+A disabled plugin lists no presets. A preset that uses a key, dial or touch section the
+session's model lacks keeps its row with Apply disabled, and the reason both as its tooltip and
+as a helper line under it: "Needs controls the Stream Deck Classic lacks: dial 1 and a touch
+strip." (ranges as in "keys 16-36"). Apply opens one confirmation at a time (another Apply
+replaces it) in the shared confirmation frame: the title "Apply “Streaming”?", the body
+"Creates a new keypad page “Streaming” and a new touch page in profile “Base”. No existing
+page is changed." (without "and a new touch page" for a keys-only preset; "Streaming 2" when
+the current folder already has that name; touch pages are numbered, never named), then "It
+binds:" and one helper line per merge and binding ("Sections 1-2 become one section", "Key 1:
+Mute", "Dial 1 turn: Volume", "Dial 1 press: Mute", "Sections 1-2 tap: Show", "Section 4
+tap: Mute"), and **Cancel** with its `Esc` hint (the default) beside an accent **Apply**.
+Cancel, Escape or closing the window change nothing; browsing, enabling and opening the
+question never apply anything. Apply checks the plugin (still installed and enabled), the
+preset and every binding again, builds the new keypad page (current profile and folder) and,
+for a preset with dial or touch content, a new touch page with its merges on copies of the
+stores, saves them together (the paired layers save, then the organization) and shows both
+new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
+page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
 Secondary organization and artwork tools use progressive disclosure.
 
 **Add plugin dialog.** A modal window transient for the main window, one instance at a

@@ -87,6 +87,17 @@ Unknown fields are rejected at every level. At most 64 KiB. Example (identical t
         {"type": "boolean", "id": "shout", "label": "Shout", "default": false}
       ]
     }
+  ],
+  "presets": [
+    {
+      "id": "greetings",
+      "name": "Greetings",
+      "description": "Two greeting keys: a plain one and a shouted one.",
+      "keys": [
+        {"key": 1, "action": "say-hello"},
+        {"key": 2, "action": "say-hello", "settings": {"name": "team", "shout": true}}
+      ]
+    }
   ]
 }
 ```
@@ -104,6 +115,7 @@ Unknown fields are rejected at every level. At most 64 KiB. Example (identical t
 | action `settings` | at most 16 fields, unique ids; the validated payload stays within 4096 bytes |
 | `requirements` | optional, at most 16, no duplicate (`kind`, `name`) |
 | `image` (top level or per action) | optional default background picture: plain relative path inside the folder (same rule as `executable`), `.png`/`.jpg`/`.jpeg`/`.svg`, regular file of at most 4 MiB; an action's `image` wins over the top-level one |
+| `presets` | optional, at most 8 presets: ready-made layouts of this plugin's own actions on keys, dials and touch sections (see "Presets" below) |
 
 Settings fields all take `id` (rules as above), `label` (1-64 printable) and optional `required` (default false):
 
@@ -126,6 +138,40 @@ A `default` must satisfy its own field's limits. Requirements:
 Requirements are shown in the sidebar and a missing command is flagged; the app never installs or runs
 anything for them and a missing one never blocks enabling. An app build that predates `requirements`
 rejects a manifest that has it (the folder is listed as skipped).
+
+### Presets (optional)
+
+A preset is a ready-made layout of the plugin's OWN actions. The template's `greetings` preset puts
+`say-hello` on keys 1 and 2. A fuller shape:
+
+```json
+"presets": [{
+  "id": "streaming", "name": "Streaming", "description": "optional",
+  "keys": [{"key": 1, "action": "mute", "settings": {}}],
+  "dials": [{"dial": 1, "turn": {"action": "volume", "settings": {"step": 5}}, "press": {"action": "mute"}}],
+  "touch": {"merge": [[1, 2]],
+            "sections": [{"section": 1, "tap": {"action": "show"}, "press": {"action": "mute"}}]}
+}]
+```
+
+| Key | Rule |
+|---|---|
+| `presets` | at most 8 presets, unique `id` (id rule above), `name` 1-64 printable, `description` optional, at most 256 characters |
+| `keys` / `dials` / `touch` | each optional, but a preset must bind something; each key, dial and section listed once; a dial needs `turn` and/or `press`, a section `tap` and/or `press` |
+| numbers | 1-based, keys 1-36, dials 1-6, sections 1-6 (the largest model, the Stream Deck + XL) |
+| `action` | an action of THIS manifest whose `controls` include the control: `key`, `dial_turn` (turn), `dial_press` (dial press), `touch` (section tap or press); never a Command, a keyboard shortcut or another plugin's action |
+| `settings` | validated like a binding's settings (unknown keys, types, ranges, required); defaults are filled in |
+| `touch.merge` | spans `[first, last]`, 1 <= first < last <= 6, no overlap; the span becomes one wider section with one tap, one press and one picture; bind it through its first section (another section of the span is rejected); dials under it keep their own bindings |
+
+Anything else rejects the whole manifest. The app never applies a preset by itself: the user picks it
+in the enabled plugin's sidebar item and must confirm; it then creates a new keypad page named after
+the preset (numbered, as in "Streaming 2", when that name is taken) and, when the preset has dials or
+touch content, a new touch page, and changes no existing page. A preset that uses a key, dial or
+section the user's model lacks cannot be applied on that model, so keep presets small and say in the
+README which model each one targets. A dial's `turn` goes on BOTH turning directions and the plugin
+is not told which way the dial turned: use an action that does the same either way, or leave `turn`
+out.
+`plugin_validate` lists each preset with its merges and bindings.
 
 ## Step 3 - protocol v1
 
@@ -347,7 +393,7 @@ From an sdeck-plus checkout (needs cargo; works offline). This executes nothing:
 cargo run --offline --example plugin_validate -- <plugin-dir>
 ```
 
-It prints `PLUGIN_VALIDATE_OK:` (id, version, actions, requirements with a `PATH` check) or one
+It prints `PLUGIN_VALIDATE_OK:` (id, version, actions, presets, requirements with a `PATH` check) or one
 `PLUGIN_VALIDATE_ERROR:` line per problem. Exit codes: 0 ok, 1 problems, 2 usage. It applies the same
 checks as the app's Add plugin flow (the folder name need not equal the id here).
 
@@ -405,6 +451,7 @@ plugins), read `run`, tick Enable, assign the action to a control, press **Test 
 | `run` not executable | `chmod 755 run`; installs keep the execute bit as 0755 |
 | Symlinks in the project | Real files only |
 | `requirements` rejected by an older app build | Update the app, or omit the field |
+| A preset names another plugin's action, or an action without that control | Only this manifest's actions, with the control in their `controls` |
 | Repository holds the plugin in a sub-folder | `manifest.json` and `run` at the repository root |
 | Secrets in settings, defaults or messages | Token file, mode 0600 |
 | `shell=True` or an interpolated command string | argv list, validated values |

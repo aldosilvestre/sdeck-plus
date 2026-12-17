@@ -28,8 +28,9 @@ pub use install::{
 };
 pub use manifest::{
     missing_commands, missing_commands_in, valid_id, PluginAction, PluginControl, PluginManifest,
-    PluginValue, Requirement, RequirementKind, SettingField, Settings, MAX_IMAGE_BYTES,
-    MAX_MANIFEST_BYTES, MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
+    PluginPreset, PluginValue, PresetAction, PresetBounds, PresetDial, PresetKey, PresetSection,
+    PresetSlot, PresetTouch, Requirement, RequirementKind, SettingField, Settings, MAX_IMAGE_BYTES,
+    MAX_MANIFEST_BYTES, MAX_PRESETS, MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
 };
 
 const STATE_FILE: &str = "plugins.json";
