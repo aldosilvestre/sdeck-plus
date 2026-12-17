@@ -1,0 +1,562 @@
+//! Removing a plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8) in the real
+//! window over scratch roots: the shown Stream Deck + session is live, the Stream Deck Classic
+//! root exists only on disk. The plugin folder lives in the scratch data dir and the config
+//! folders in the scratch config dir, so nothing of the user's is read or written. The plugins'
+//! executables would leave a marker if anything ran them.
+use super::model_session_tests::{start, stored_binding, tree, wait_until, Harness};
+use super::*;
+use sdeck_plus::{
+    device_model::{DeviceModel, CLASSIC, PLUS},
+    features::{FeatureAction, MultiStep},
+    plugins::{PluginBinding, PluginRegistry, Settings},
+};
+use std::{
+    collections::BTreeMap,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+};
+
+const DEMO: &str = "demo";
+const LIGHTS: &str = "lights";
+const REMOVE: &str = "Remove\u{2026}";
+
+fn plugins_root(roots: &feature_runtime::SessionRoots) -> PathBuf {
+    roots.data_dir.join("plugins")
+}
+
+/// `<config dir>/plugins/<id>`, the plugin's own config folder.
+fn config_folder(roots: &feature_runtime::SessionRoots, id: &str) -> PathBuf {
+    roots.preference.parent().unwrap().join("plugins").join(id)
+}
+
+fn write_plugin(root: &Path, id: &str, name: &str, action: &str) {
+    let dir = root.join(id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = serde_json::json!({
+        "id": id, "version": "1.0.0", "protocol_version": 1, "name": name,
+        "executable": "run",
+        "actions": [{"id": action, "name": action, "controls": ["key"]}]
+    });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    std::fs::write(dir.join("run"), "#!/bin/sh\ntouch ran.marker\n").unwrap();
+    std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn plugin(id: &str, action: &str) -> Action {
+    Action::Feature(FeatureAction::Plugin(PluginBinding::new(
+        id,
+        action,
+        Settings::new(),
+    )))
+}
+
+fn multi(with_demo: bool) -> Action {
+    let mut steps = Vec::new();
+    if with_demo {
+        steps.push(MultiStep::Action(plugin(DEMO, "send")));
+    }
+    steps.push(MultiStep::Wait { milliseconds: 10 });
+    steps.push(MultiStep::Action(Action::Emit("after".into())));
+    Action::Feature(FeatureAction::Multi { steps })
+}
+
+/// Demo on key 1 and as a step of key 4's multi action, Lights on key 2 and a plain action on
+/// key 3, saved at `model`'s root.
+fn seed(roots: &feature_runtime::SessionRoots, model: &'static DeviceModel) {
+    let mut layers = LayerStore::open_at_model(roots.root_for(model), model).unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(1), plugin(DEMO, "send"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(2), plugin(LIGHTS, "toggle"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(3), Action::Emit("kept".into()))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(4), multi(true))
+        .unwrap();
+    layers.persist().unwrap();
+}
+
+/// The window over a scratch root with Demo (enabled) and Lights (disabled) installed, each
+/// with a config folder, and both models' stores seeded; `None` without a display.
+fn fixture(tag: &str) -> Option<Harness> {
+    let harness = start(tag, |roots| {
+        let plugins = plugins_root(roots);
+        write_plugin(&plugins, DEMO, "Demo", "send");
+        write_plugin(&plugins, LIGHTS, "Lights", "toggle");
+        PluginRegistry::open(&plugins)
+            .set_enabled(DEMO, true)
+            .unwrap();
+        for id in [DEMO, LIGHTS] {
+            let config = config_folder(roots, id);
+            std::fs::create_dir_all(&config).unwrap();
+            std::fs::write(config.join("token"), "secret").unwrap();
+        }
+        seed(roots, &PLUS);
+        seed(roots, &CLASSIC);
+    })?;
+    hub(&harness).load(plugins_root(&harness.roots));
+    Some(harness)
+}
+
+fn hub(harness: &Harness) -> plugin_ui::PluginHub {
+    harness.session.runtime().binding_ui().plugins.clone()
+}
+
+fn descendants<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
+    if let Some(item) = widget.downcast_ref::<T>() {
+        found.push(item.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(next) = child {
+        descendants(&next, found);
+        child = next.next_sibling();
+    }
+}
+
+/// The sidebar item body ("plugin-preface") of the plugin called `name`.
+fn preface(harness: &Harness, name: &str) -> Option<GtkBox> {
+    let mut boxes: Vec<GtkBox> = Vec::new();
+    descendants(harness.window.upcast_ref(), &mut boxes);
+    let enable = format!("Enable {name} (");
+    boxes
+        .into_iter()
+        .filter(|candidate| candidate.has_css_class("plugin-preface"))
+        .find(|preface| {
+            let mut checks: Vec<CheckButton> = Vec::new();
+            descendants(preface.upcast_ref(), &mut checks);
+            checks.iter().any(|check| {
+                check
+                    .label()
+                    .is_some_and(|label| label.starts_with(enable.as_str()))
+            })
+        })
+}
+
+fn remove_button(harness: &Harness, name: &str) -> Option<Button> {
+    let preface = preface(harness, name)?;
+    let mut buttons: Vec<Button> = Vec::new();
+    descendants(preface.upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|button| button_caption(button).as_deref() == Some(REMOVE))
+}
+
+fn confirmations(harness: &Harness) -> Vec<gtk::MessageDialog> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
+        .filter(|dialog| {
+            dialog.is_visible()
+                && dialog.transient_for().as_ref() == Some(harness.window.upcast_ref())
+        })
+        .collect()
+}
+
+/// Clicks the Remove… button of `name` and returns the one confirmation it opened.
+fn open(harness: &Harness, name: &str) -> gtk::MessageDialog {
+    remove_button(harness, name)
+        .unwrap_or_else(|| panic!("{name}'s item has a {REMOVE} button"))
+        .emit_clicked();
+    let found = confirmations(harness);
+    assert_eq!(found.len(), 1, "exactly one confirmation is open");
+    found[0].clone()
+}
+
+fn status(harness: &Harness) -> String {
+    harness
+        .session
+        .runtime()
+        .binding_ui()
+        .status
+        .text()
+        .to_string()
+}
+
+/// Every file of the + root (plugins folder included), of the Classic root and of the config
+/// folder.
+fn files(harness: &Harness) -> [BTreeMap<PathBuf, Vec<u8>>; 3] {
+    [
+        tree(&harness.roots.data_dir),
+        tree(&harness.roots.root_for(&CLASSIC)),
+        tree(harness.roots.preference.parent().unwrap()),
+    ]
+}
+
+fn live(harness: &Harness, key: u8) -> Option<Action> {
+    harness
+        .session
+        .runtime()
+        .layers()
+        .borrow()
+        .binding("Base", &Trigger::KeyPress(key))
+}
+
+fn stored(harness: &Harness, model: &'static DeviceModel, key: u8) -> Option<Action> {
+    LayerStore::open_at_model(harness.roots.root_for(model), model)
+        .unwrap()
+        .binding("Base", &Trigger::KeyPress(key))
+}
+
+fn ran(harness: &Harness) -> bool {
+    [DEMO, LIGHTS].iter().any(|id| {
+        plugins_root(&harness.roots)
+            .join(id)
+            .join("ran.marker")
+            .exists()
+    })
+}
+
+fn enabled(harness: &Harness) -> serde_json::Value {
+    let state = std::fs::read(plugins_root(&harness.roots).join("plugins.json")).unwrap();
+    serde_json::from_slice::<serde_json::Value>(&state).unwrap()["enabled"].clone()
+}
+
+/// Nothing was removed: both plugins, their config folders and every Demo binding are where
+/// they were, in the live session and on disk.
+fn assert_nothing_removed(harness: &Harness) {
+    for id in [DEMO, LIGHTS] {
+        assert!(plugins_root(&harness.roots)
+            .join(id)
+            .join("manifest.json")
+            .is_file());
+        assert_eq!(
+            std::fs::read(config_folder(&harness.roots, id).join("token")).unwrap(),
+            b"secret"
+        );
+    }
+    assert_eq!(enabled(harness), serde_json::json!([DEMO]));
+    assert_eq!(live(harness, 1), Some(plugin(DEMO, "send")));
+    assert_eq!(live(harness, 4), Some(multi(true)));
+    for model in [&PLUS, &CLASSIC] {
+        assert_eq!(stored(harness, model, 1), Some(plugin(DEMO, "send")));
+        assert_eq!(stored(harness, model, 4), Some(multi(true)));
+    }
+    assert!(
+        remove_button(harness, "Demo").is_some(),
+        "Demo is still listed"
+    );
+    assert!(!ran(harness));
+}
+
+#[test]
+fn every_installed_plugin_item_offers_remove_and_asks_first() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-asks") else {
+            return;
+        };
+        // Enabled or not, every plugin item has the button.
+        assert!(remove_button(&harness, "Demo").is_some());
+        assert!(remove_button(&harness, "Lights").is_some());
+        let before = files(&harness);
+
+        let dialog = open(&harness, "Demo");
+
+        assert_eq!(
+            dialog.text().as_deref(),
+            Some("Remove \u{201c}Demo\u{201d}?")
+        );
+        assert_eq!(
+            dialog.secondary_text().map(|text| text.to_string()),
+            Some(format!(
+                "Deletes its folder {} and its config folder {}. Deletes 2 bindings and removes its steps from 2 multi actions, on 2 pages. This cannot be undone.",
+                plugins_root(&harness.roots).join(DEMO).display(),
+                config_folder(&harness.roots, DEMO).display()
+            ))
+        );
+        // Cancel (with its Esc hint) is the default; Remove is the danger action.
+        let remove = dialog
+            .widget_for_response(gtk::ResponseType::Accept)
+            .and_downcast::<Button>()
+            .expect("a Remove button");
+        assert_eq!(remove.label().as_deref(), Some("Remove"));
+        assert!(remove.has_css_class("destructive-action"));
+        let cancel = dialog
+            .widget_for_response(gtk::ResponseType::Cancel)
+            .expect("a Cancel button");
+        assert_eq!(dialog.default_widget(), Some(cancel.clone()));
+        let mut labels: Vec<Label> = Vec::new();
+        descendants(&cancel, &mut labels);
+        let texts: Vec<_> = labels
+            .iter()
+            .map(|label| label.text().to_string())
+            .collect();
+        assert_eq!(texts, ["Cancel", "Esc"]);
+        assert_eq!(files(&harness), before, "asking changes nothing");
+        dialog.response(gtk::ResponseType::Cancel);
+
+        // Lights: no config folder and no binding (the live session's only in memory).
+        std::fs::remove_dir_all(config_folder(&harness.roots, LIGHTS)).unwrap();
+        harness
+            .session
+            .runtime()
+            .layers()
+            .borrow_mut()
+            .unbind("Base", &Trigger::KeyPress(2))
+            .unwrap();
+        let mut classic =
+            LayerStore::open_at_model(harness.roots.root_for(&CLASSIC), &CLASSIC).unwrap();
+        classic.unbind("Base", &Trigger::KeyPress(2)).unwrap();
+        classic.persist().unwrap();
+        let dialog = open(&harness, "Lights");
+        assert_eq!(
+            dialog.secondary_text().map(|text| text.to_string()),
+            Some(format!(
+                "Deletes its folder {}. No binding uses it. This cannot be undone.",
+                plugins_root(&harness.roots).join(LIGHTS).display()
+            ))
+        );
+        dialog.response(gtk::ResponseType::Cancel);
+        assert!(confirmations(&harness).is_empty());
+        assert!(!ran(&harness));
+    });
+}
+
+#[test]
+fn cancel_escape_or_closing_the_confirmation_changes_nothing() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-cancel") else {
+            return;
+        };
+        let before = files(&harness);
+
+        // Only one confirmation at a time: opening another replaces it.
+        let first = open(&harness, "Lights");
+        let dialog = open(&harness, "Demo");
+        assert_ne!(first, dialog);
+        assert!(!first.is_visible());
+        dialog.response(gtk::ResponseType::Cancel);
+        assert!(confirmations(&harness).is_empty());
+
+        // Escape.
+        let dialog = open(&harness, "Demo");
+        dialog.emit_by_name::<()>("close", &[]);
+        assert!(confirmations(&harness).is_empty());
+
+        // Closing the window.
+        let dialog = open(&harness, "Demo");
+        dialog.close();
+        assert!(confirmations(&harness).is_empty());
+
+        assert_eq!(files(&harness), before);
+        assert_nothing_removed(&harness);
+        assert!(!status(&harness).contains("Removed"));
+    });
+}
+
+#[test]
+fn confirming_removes_the_plugin_its_config_folder_and_its_bindings_on_every_model() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-confirm") else {
+            return;
+        };
+        let classic_before = stored(&harness, &CLASSIC, 3);
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+
+        let (watched, plugins) = (harness.session.clone(), plugins_root(&harness.roots));
+        wait_until("the removal to finish", move || {
+            !plugins.join(DEMO).exists()
+                && watched
+                    .runtime()
+                    .binding_ui()
+                    .status
+                    .text()
+                    .starts_with("Removed")
+        });
+        assert_eq!(
+            status(&harness),
+            "Removed \u{201c}Demo\u{201d}: its folder, its config folder, 2 bindings and its steps in 2 multi actions."
+        );
+        // The plugin folder and its config folder are gone; the enabled plugin was disabled.
+        let plugins = plugins_root(&harness.roots);
+        assert!(std::fs::symlink_metadata(plugins.join(DEMO)).is_err());
+        assert!(std::fs::symlink_metadata(config_folder(&harness.roots, DEMO)).is_err());
+        assert_eq!(enabled(&harness), serde_json::json!([]));
+        let hidden: Vec<_> = std::fs::read_dir(&plugins)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        assert!(hidden.is_empty(), "{hidden:?}");
+        // Lights and its config folder stay.
+        assert!(plugins.join(LIGHTS).join("manifest.json").is_file());
+        assert_eq!(
+            std::fs::read(config_folder(&harness.roots, LIGHTS).join("token")).unwrap(),
+            b"secret"
+        );
+        // The live session lost Demo's bindings in memory; the rest stays.
+        assert_eq!(live(&harness, 1), None);
+        assert_eq!(live(&harness, 2), Some(plugin(LIGHTS, "toggle")));
+        assert_eq!(live(&harness, 3), Some(Action::Emit("kept".into())));
+        assert_eq!(live(&harness, 4), Some(multi(false)));
+        // Both models' files lost them too, the Classic's without a session.
+        for model in [&PLUS, &CLASSIC] {
+            assert_eq!(stored(&harness, model, 1), None, "{}", model.name);
+            assert_eq!(stored(&harness, model, 2), Some(plugin(LIGHTS, "toggle")));
+            assert_eq!(stored(&harness, model, 4), Some(multi(false)));
+        }
+        assert_eq!(stored(&harness, &CLASSIC, 3), classic_before);
+        assert_eq!(
+            harness.session.session_count(),
+            1,
+            "the Classic was not opened as a session"
+        );
+        // The sidebar no longer lists Demo.
+        assert!(preface(&harness, "Demo").is_none());
+        assert!(remove_button(&harness, "Lights").is_some());
+        assert!(hub(&harness).manifest(DEMO).is_none());
+
+        // A later save of the live session does not bring them back.
+        let runtime = harness.session.runtime();
+        let snapshot = {
+            let mut layers = runtime.layers().borrow_mut();
+            layers
+                .bind("Base", Trigger::KeyPress(5), Action::Emit("later".into()))
+                .unwrap();
+            layers.clone()
+        };
+        runtime.persist(snapshot);
+        let root = harness.roots.root_for(&PLUS);
+        wait_until("the later save", move || stored_binding(&root, &PLUS, 5));
+        assert_eq!(stored(&harness, &PLUS, 1), None);
+        assert_eq!(stored(&harness, &PLUS, 4), Some(multi(false)));
+        assert!(!ran(&harness));
+    });
+}
+
+#[test]
+fn a_model_that_cannot_be_saved_stops_the_removal_before_anything_is_deleted() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-preflight") else {
+            return;
+        };
+        let touch = harness.roots.root_for(&CLASSIC).join("touchscreen.json");
+        let valid = std::fs::read(&touch).ok();
+
+        // Damaged before the button is pressed: no question, the reason names the model.
+        std::fs::write(&touch, b"{ not json").unwrap();
+        let before = files(&harness);
+        remove_button(&harness, "Demo").unwrap().emit_clicked();
+        assert!(confirmations(&harness).is_empty());
+        let message = status(&harness);
+        assert!(
+            message.starts_with(
+                "Could not remove \u{201c}Demo\u{201d}: the Stream Deck Classic configuration cannot be changed: "
+            ) && message.ends_with("Nothing was removed."),
+            "{message}"
+        );
+        assert_eq!(files(&harness), before);
+
+        // Damaged while the question is open: the confirmation removes nothing.
+        match &valid {
+            Some(bytes) => std::fs::write(&touch, bytes).unwrap(),
+            None => std::fs::remove_file(&touch).unwrap(),
+        }
+        let dialog = open(&harness, "Demo");
+        std::fs::write(&touch, b"{ not json").unwrap();
+        let before = files(&harness);
+        harness.session.runtime().binding_ui().status.set_text("");
+        dialog.response(gtk::ResponseType::Accept);
+        let message = status(&harness);
+        assert!(
+            message.starts_with(
+                "Could not remove \u{201c}Demo\u{201d}: the Stream Deck Classic configuration cannot be changed: "
+            ) && message.ends_with("Nothing was removed."),
+            "{message}"
+        );
+        assert_eq!(files(&harness), before);
+        match &valid {
+            Some(bytes) => std::fs::write(&touch, bytes).unwrap(),
+            None => std::fs::remove_file(&touch).unwrap(),
+        }
+        assert_nothing_removed(&harness);
+    });
+}
+
+/// Makes `folder` read-only (0500) until dropped, then owner-writable again.
+struct ReadOnly(PathBuf);
+
+impl ReadOnly {
+    fn new(folder: &Path) -> Self {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o500)).unwrap();
+        Self(folder.to_owned())
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[test]
+fn a_failure_after_the_bindings_went_says_exactly_what_was_already_removed() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-late-failure") else {
+            return;
+        };
+        // The config folder cannot be deleted: its parent is read-only.
+        let config = config_folder(&harness.roots, DEMO);
+        let locked = ReadOnly::new(config.parent().unwrap());
+        if std::fs::write(locked.0.join("probe"), b"").is_ok() {
+            // Permissions do not apply (for example as root): nothing to observe here.
+            return;
+        }
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+        let watched = harness.session.clone();
+        wait_until("the removal to stop", move || {
+            watched
+                .runtime()
+                .binding_ui()
+                .status
+                .text()
+                .starts_with("Could not delete the files")
+        });
+        drop(locked);
+        assert_eq!(
+            status(&harness),
+            format!(
+                "Could not delete the files of \u{201c}Demo\u{201d}: cannot remove the plugin: cannot delete the config folder {}: Permission denied (os error 13); already done: the plugin was disabled and its folder was deleted. Its bindings were removed before that: 2 bindings and its steps in 2 multi actions (Stream Deck Classic, Stream Deck +).",
+                config.display()
+            )
+        );
+        // In that order: the bindings, then the plugin folder; the config folder stays.
+        assert!(!plugins_root(&harness.roots).join(DEMO).exists());
+        assert!(config.is_dir());
+        assert_eq!(live(&harness, 1), None);
+        for model in [&PLUS, &CLASSIC] {
+            assert_eq!(stored(&harness, model, 1), None, "{}", model.name);
+        }
+        // The sidebar was reread all the same.
+        assert!(preface(&harness, "Demo").is_none());
+        assert!(
+            hub(&harness).try_begin_install().is_some(),
+            "the slot is free"
+        );
+        assert!(!ran(&harness));
+    });
+}
+
+#[test]
+fn removal_waits_for_the_install_slot() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-busy") else {
+            return;
+        };
+        let before = files(&harness);
+        let busy = hub(&harness)
+            .try_begin_install()
+            .expect("the install slot is free");
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+        assert_eq!(
+            status(&harness),
+            "Could not remove \u{201c}Demo\u{201d}: another plugin is being added or removed. Wait for it to finish. Nothing was removed."
+        );
+        assert_eq!(files(&harness), before);
+        assert_nothing_removed(&harness);
+        drop(busy);
+        assert!(hub(&harness).try_begin_install().is_some());
+    });
+}

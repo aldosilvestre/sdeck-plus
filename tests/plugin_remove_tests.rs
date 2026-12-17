@@ -711,3 +711,260 @@ fn a_plugin_that_is_not_installed_is_refused() {
     );
     assert_eq!(read(&config, "token"), b"secret");
 }
+
+// ---------------------------------------------------------------------------
+// Regression cases from the independent T1 verification
+// ---------------------------------------------------------------------------
+
+/// A plugin whose id starts with the removed one's id.
+const PREFIXED: &str = "gone-2";
+
+/// A Stream Deck + store at `root` with its touch pages initialised, as a session opens it.
+fn plus_store(root: &Path) -> LayerStore {
+    let mut layers = LayerStore::open_at_model(root, &PLUS).unwrap();
+    let organization = Organization::open_at(root, &layers).unwrap();
+    let mut artwork =
+        ArtworkStore::open_at_for_layer_model(root, Some(layers.active()), &PLUS).unwrap();
+    layers
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    layers
+}
+
+/// S4: ids are matched whole (`gone` never takes `gone-2`), a multi action keeps the other
+/// plugin's step and its wait, the count is what the removal does, a second removal finds
+/// nothing and the result survives a save. A multi action can only be bound to a key press or
+/// hold (never to a touch page trigger), so it sits on the keypad page beside the touch page's
+/// bindings of both plugins.
+#[test]
+fn multi_and_touch_page_prefix_ids_and_count() {
+    let scratch = Scratch::new("prefix-ids");
+    let mut layers = plus_store(&scratch.0);
+    let mixed = multi(vec![
+        step(plugin(GONE, "a")),
+        wait(30),
+        step(plugin(PREFIXED, "b")),
+        step(plugin(GONE, "c")),
+    ]);
+    assert!(
+        layers
+            .bind("Base", Trigger::ZoneTap(1), mixed.clone())
+            .is_err(),
+        "a touch page takes no multi action"
+    );
+    layers.bind("Base", Trigger::KeyPress(1), mixed).unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(1), plugin(GONE, "tap"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(2), plugin(PREFIXED, "tap"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::EncoderPress(2), plugin(PREFIXED, "press"))
+        .unwrap();
+    layers.persist().unwrap();
+
+    // Reopened as a session opens it, so touch page bindings resolve through their owner.
+    let mut layers = plus_store(&scratch.0);
+    assert!(
+        layers.diagnostics().is_empty(),
+        "{:?}",
+        layers.diagnostics()
+    );
+    let counted = layers.count_plugin_bindings(GONE);
+    assert_eq!(
+        counted,
+        PluginBindingCounts {
+            deleted: 1,
+            changed: 1,
+            pages: 2
+        }
+    );
+    assert_eq!(layers.remove_plugin_bindings(GONE).unwrap(), counted);
+    assert_eq!(
+        layers.remove_plugin_bindings(GONE).unwrap(),
+        PluginBindingCounts::default(),
+        "a second removal finds nothing"
+    );
+    let left = multi(vec![wait(30), step(plugin(PREFIXED, "b"))]);
+    let check = |layers: &LayerStore| {
+        assert_eq!(
+            layers.binding("Base", &Trigger::KeyPress(1)),
+            Some(left.clone())
+        );
+        assert_eq!(layers.binding("Base", &Trigger::ZoneTap(1)), None);
+        assert_eq!(
+            layers.binding("Base", &Trigger::ZoneTap(2)),
+            Some(plugin(PREFIXED, "tap"))
+        );
+        assert_eq!(
+            layers.binding("Base", &Trigger::EncoderPress(2)),
+            Some(plugin(PREFIXED, "press"))
+        );
+        assert!(layers.count_plugin_bindings(GONE).is_empty());
+        // The prefixed plugin's multi step is now the only action step left.
+        assert_eq!(
+            layers.count_plugin_bindings(PREFIXED),
+            PluginBindingCounts {
+                deleted: 3,
+                changed: 0,
+                pages: 2
+            }
+        );
+    };
+    check(&layers);
+    layers.persist().unwrap();
+    let reopened = plus_store(&scratch.0);
+    assert!(
+        reopened.diagnostics().is_empty(),
+        "{:?}",
+        reopened.diagnostics()
+    );
+    check(&reopened);
+}
+
+/// S4: on a Stream Deck Neo, a touch button's plugin binding and a key hold whose multi action
+/// holds only the plugin's steps are both deleted; the key's press stays.
+#[test]
+fn neo_touch_button_multi_only() {
+    let scratch = Scratch::new("neo-multi");
+    let neo: &'static DeviceModel = &NEO;
+    let mut layers = LayerStore::open_at_model(&scratch.0, neo).unwrap();
+    layers
+        .bind("Base", Trigger::TouchButton(1), plugin(GONE, "a"))
+        .unwrap();
+    let only_gone = multi(vec![
+        step(plugin(GONE, "a")),
+        wait(10),
+        step(plugin(GONE, "b")),
+    ]);
+    layers.bind("Base", Trigger::KeyHold(3), only_gone).unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(3), emit("short"))
+        .unwrap();
+    layers.persist().unwrap();
+
+    let mut reopened = LayerStore::open_at_model(&scratch.0, neo).unwrap();
+    let counts = PluginBindingCounts {
+        deleted: 2,
+        changed: 0,
+        pages: 1,
+    };
+    assert_eq!(reopened.count_plugin_bindings(GONE), counts);
+    assert_eq!(reopened.remove_plugin_bindings(GONE).unwrap(), counts);
+    reopened.persist().unwrap();
+    let after = LayerStore::open_at_model(&scratch.0, neo).unwrap();
+    assert_eq!(after.binding("Base", &Trigger::TouchButton(1)), None);
+    assert_eq!(after.binding("Base", &Trigger::KeyHold(3)), None);
+    assert_eq!(
+        after.binding("Base", &Trigger::KeyPress(3)),
+        Some(emit("short"))
+    );
+    assert!(after.count_plugin_bindings(GONE).is_empty());
+}
+
+/// S5, S6: symbolic links inside the plugin folder are removed as links (their targets outside
+/// the plugins root stay), the plugin whose id starts with the removed one's and its config
+/// folder stay, a regular file in place of the config folder is removed and reported, and only
+/// the removed plugin leaves the enabled list.
+#[test]
+fn inner_symlink_target_survives_and_prefix_plugin_survives() {
+    let scratch = Scratch::new("inner-links");
+    let folder = scratch.plugins().join(GONE);
+    write_plugin(&folder, GONE);
+    let target_dir = scratch.outside().join("dir");
+    fs::create_dir_all(&target_dir).unwrap();
+    fs::write(target_dir.join("keep.txt"), "kept").unwrap();
+    let target_file = scratch.outside().join("file.txt");
+    fs::write(&target_file, "kept too").unwrap();
+    symlink(&target_dir, folder.join("linked-dir")).unwrap();
+    symlink(&target_file, folder.join("linked-file")).unwrap();
+    let kept_config = installed(&scratch, PREFIXED, false);
+    fs::write(
+        scratch.plugins().join("plugins.json"),
+        br#"{"version":1,"enabled":["gone","gone-2"]}"#,
+    )
+    .unwrap();
+    let config = plugin_config_folder(&scratch.config(), GONE);
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "a file, not a folder").unwrap();
+
+    let removed = remove(GONE, &scratch.plugins(), &scratch.config()).unwrap();
+    assert_eq!(
+        removed,
+        Removed {
+            id: GONE.into(),
+            folder: folder.clone(),
+            disabled: true,
+            config_folder: Some(config.clone()),
+        }
+    );
+    assert!(missing(&folder));
+    assert!(missing(&config));
+    assert_eq!(read(&target_dir, "keep.txt"), b"kept");
+    assert_eq!(fs::read(&target_file).unwrap(), b"kept too");
+    assert!(hidden(&scratch.plugins()).is_empty());
+    assert_eq!(
+        read(&scratch.plugins().join(PREFIXED), "manifest.json"),
+        manifest(PREFIXED).into_bytes()
+    );
+    assert_eq!(read(&kept_config, "token"), b"secret");
+    assert_eq!(enabled_list(&scratch.plugins()), json!([PREFIXED]));
+}
+
+/// S5: a plugin folder whose manifest is broken (so the registry lists it as a problem, not a
+/// plugin) is still removed, and its id leaves the enabled list.
+#[test]
+fn broken_manifest_enabled_plugin_is_dropped_from_enabled() {
+    let scratch = Scratch::new("broken-manifest");
+    let folder = scratch.plugins().join(GONE);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("manifest.json"), "{not json").unwrap();
+    fs::write(
+        scratch.plugins().join("plugins.json"),
+        br#"{"version":1,"enabled":["gone"]}"#,
+    )
+    .unwrap();
+    assert!(PluginRegistry::open(scratch.plugins())
+        .plugin(GONE)
+        .is_none());
+
+    let removed = remove(GONE, &scratch.plugins(), &scratch.config()).unwrap();
+    assert!(removed.disabled);
+    assert_eq!(removed.config_folder, None);
+    assert!(missing(&folder));
+    assert_eq!(enabled_list(&scratch.plugins()), json!([]));
+    assert!(PluginRegistry::open(scratch.plugins())
+        .problems()
+        .is_empty());
+}
+
+/// S5: ids that are not plugin ids are refused before anything is touched, whatever they would
+/// point at.
+#[test]
+fn bad_ids() {
+    let scratch = Scratch::new("bad-ids");
+    let config = installed(&scratch, GONE, true);
+    let state = read(&scratch.plugins(), "plugins.json");
+    // What the ids would name if they were joined to the plugins root.
+    let decoy = scratch.plugins().parent().unwrap().join("x");
+    fs::write(&decoy, "decoy").unwrap();
+    for (dir, file) in [(".hidden", "keep"), ("a/b", "keep"), ("A", "keep")] {
+        fs::create_dir_all(scratch.plugins().join(dir)).unwrap();
+        fs::write(scratch.plugins().join(dir).join(file), "decoy").unwrap();
+    }
+    for id in ["..", ".", "", "../x", "/tmp", "a/b", "A", ".hidden"] {
+        let error = remove(id, &scratch.plugins(), &scratch.config()).unwrap_err();
+        assert!(
+            matches!(error, RemoveError::InvalidId(_)),
+            "{id:?}: {error:?}"
+        );
+    }
+    assert_eq!(fs::read(&decoy).unwrap(), b"decoy");
+    for dir in [".hidden", "a/b", "A"] {
+        assert_eq!(read(&scratch.plugins().join(dir), "keep"), b"decoy");
+    }
+    assert_eq!(read(&scratch.plugins(), "plugins.json"), state);
+    assert!(scratch.plugins().join(GONE).join("manifest.json").is_file());
+    assert_eq!(read(&config, "token"), b"secret");
+}

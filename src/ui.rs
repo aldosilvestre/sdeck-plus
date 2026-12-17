@@ -402,21 +402,39 @@ pub(crate) fn delete_confirmation(
     name: &str,
     detail: &str,
 ) -> gtk::MessageDialog {
+    destructive_confirmation(
+        Some(parent.upcast_ref()),
+        &format!("Delete \u{201c}{name}\u{201d}?"),
+        detail,
+        "Delete",
+    )
+}
+
+/// [`delete_confirmation`] with its own `title` and danger `action` caption (for example
+/// `Remove “Demo”?` and **Remove**): **Cancel** with its `Esc` hint is the default. Without a
+/// `parent` the dialog stands alone. Only `ResponseType::Accept` means go ahead.
+#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+pub(crate) fn destructive_confirmation(
+    parent: Option<&gtk::Window>,
+    title: &str,
+    detail: &str,
+    action: &str,
+) -> gtk::MessageDialog {
     let dialog = gtk::MessageDialog::builder()
-        .transient_for(parent)
         .modal(true)
         .destroy_with_parent(true)
         .message_type(gtk::MessageType::Question)
-        .text(format!("Delete \u{201c}{name}\u{201d}?"))
+        .text(title)
         .secondary_text(detail)
         .build();
+    dialog.set_transient_for(parent);
     style_confirm_dialog(&dialog);
     add_key_hint(
         &dialog.add_button("Cancel", gtk::ResponseType::Cancel),
         "Esc",
     );
     dialog
-        .add_button("Delete", gtk::ResponseType::Accept)
+        .add_button(action, gtk::ResponseType::Accept)
         .add_css_class("destructive-action");
     dialog.set_default_response(gtk::ResponseType::Cancel);
     dialog

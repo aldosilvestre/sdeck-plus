@@ -123,6 +123,17 @@ pub(crate) fn run_worker_at(
                     ))),
                 }
             }
+            LayerCommand::PersistReported {
+                store,
+                organization,
+                done,
+            } => {
+                let result = persist_snapshot(&store, organization.as_ref())
+                    .map_err(|error| error.to_string());
+                // Whoever waits reports the failure; a closed waiter changes nothing.
+                let _ = done.send(result);
+                None
+            }
             LayerCommand::SaveBinding(store, organization) => {
                 Some(MonitorEvent::BindingSaveResult(
                     persist_snapshot(&store, organization.as_ref())
@@ -238,6 +249,11 @@ pub(crate) fn run_worker_at(
             LayerCommand::Persist(store, organization)
             | LayerCommand::SaveBinding(store, organization)
             | LayerCommand::SaveProfile(store, organization)
+            | LayerCommand::PersistReported {
+                store,
+                organization,
+                ..
+            }
             | LayerCommand::SaveMerge {
                 store,
                 organization,

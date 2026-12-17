@@ -21,6 +21,7 @@ use std::{
 };
 
 pub(crate) mod presets;
+pub(crate) mod remove;
 
 /// The action-type row the plugin editor answers to (after "None").
 pub(crate) const PLUGIN_PICKER: u32 = 8;
@@ -101,6 +102,10 @@ struct HubState {
     preset_host: RefCell<Option<presets::Host>>,
     /// The single open "Apply preset" confirmation.
     preset_confirmation: RefCell<Option<gtk::MessageDialog>>,
+    /// The app side of plugin removals (`remove::Host`); the sidebar offers Remove only with it.
+    removal_host: RefCell<Option<remove::Host>>,
+    /// The single open "Remove plugin" confirmation.
+    removal_confirmation: RefCell<Option<gtk::MessageDialog>>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
@@ -112,10 +117,12 @@ struct HubState {
 impl Drop for HubState {
     fn drop(&mut self) {
         presets::close_confirmation(self);
+        remove::close_confirmation(self);
     }
 }
 
-/// Held by the worker that installs; releases the hub's install slot when dropped.
+/// Held by the worker that installs or removes a plugin; releases the hub's install slot when
+/// dropped.
 pub(crate) struct InstallGuard(Arc<AtomicBool>);
 
 impl Drop for InstallGuard {
@@ -165,7 +172,7 @@ impl PluginHub {
             .map(|registry| registry.root().to_owned())
     }
 
-    /// Takes the single install slot; `None` while another install is running.
+    /// Takes the single install slot; `None` while another install or a removal is running.
     pub(crate) fn try_begin_install(&self) -> Option<InstallGuard> {
         self.0
             .installing
@@ -461,7 +468,8 @@ pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
     bar
 }
 
-/// The warning and the explicit enable switch at the top of one plugin's sidebar item.
+/// The warning and the explicit enable switch at the top of one plugin's sidebar item, and its
+/// Remove… button at the end.
 pub(crate) fn preface(
     hub: &PluginHub,
     manifest: &PluginManifest,
@@ -471,6 +479,7 @@ pub(crate) fn preface(
     let preface = GtkBox::new(Orientation::Vertical, 6);
     preface.add_css_class("plugin-preface");
     let presets = presets::section(hub, manifest, enabled);
+    let removal = remove::button(hub, manifest);
     let warning = Label::new(Some(UNTRUSTED_WARNING));
     warning.set_wrap(true);
     warning.set_xalign(0.0);
@@ -503,6 +512,9 @@ pub(crate) fn preface(
         preface.append(&crate::ui::helper(
             "Disabled: its actions are listed but cannot be assigned or run.",
         ));
+    }
+    if let Some(button) = removal {
+        preface.append(&button);
     }
     preface
 }

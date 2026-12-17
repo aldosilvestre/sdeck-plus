@@ -81,6 +81,15 @@ impl ArtworkUi {
             .cloned()
     }
 
+    /// Forgets every answer of plugin `plugin`, which was removed: none of them is drawn again.
+    pub(crate) fn forget_plugin_values(&self, plugin: &str) {
+        self.info
+            .borrow_mut()
+            .plugin
+            .values
+            .retain(|_, (binding, _)| binding.plugin_id != plugin);
+    }
+
     pub(crate) fn set_plugin_queries(&self, queries: QuerySender) {
         self.info.borrow_mut().plugin.queries = Some(queries);
     }

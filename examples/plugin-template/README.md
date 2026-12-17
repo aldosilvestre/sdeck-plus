@@ -55,6 +55,10 @@ Copy `manifest.json` and `run` to `<data dir>/sdeck-plus/plugins/hello/` (usuall
 the **Hello** item under **Plugins** and tick **Enable**. Only `manifest.json` and `run` are
 needed at runtime. Plugins run with your user's privileges: read `run` before enabling it.
 
+To remove it, press **Remove…** at the end of the **Hello** item and confirm: the app deletes
+every binding that uses it (on every Stream Deck model), its folder and its config folder
+`~/.config/sdeck-plus/plugins/hello/` (Hello keeps nothing there). There is no undo.
+
 ## Compatibility
 
 Plugin protocol 1. The `requirements` and `presets` lists need an sdeck-plus build that knows

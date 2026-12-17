@@ -297,8 +297,9 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   its name plus "(disabled)" while off. The body shows the untrusted-code warning, an explicit
   "Enable" check box and the plugin's actions with the controls they support. Malformed plugin
   folders and an invalid `plugins.json` are shown above the items; "Update plugins" (the icon at the right end of the Action library's title row) rereads the
-  folder. An enabled plugin's item also lists its presets with **Apply…** (see "Presets").
-  Nothing is enabled, applied or run by browsing.
+  folder. An enabled plugin's item also lists its presets with **Apply…** (see "Presets"), and
+  every item ends with **Remove…** (see "Removing"). Nothing is enabled, applied, removed or
+  run by browsing.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
   manifest fields (text, bounded integer, boolean). Only actions whose `controls` include the
   selected control (key, dial turn, dial press, touch strip) can be assigned; others are dimmed.
@@ -317,6 +318,28 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   Results and errors arrive on the same status line as other actions.
 - Windows with several device models each keep their own view of the folder; enabling in one
   becomes visible in another after "Update plugins", although runs always use the file on disk.
+- **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
+  `src/feature_runtime/model_session/plugin_removal.rs`): **Remove…** at the end of a plugin's
+  item (enabled or not) opens one confirmation at a time, "Remove “<name>”?", whose body names
+  the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
+  many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
+  summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and
+  closing change nothing. Remove takes the install slot (while an install, a replace or another
+  removal holds it, Remove is refused and says so, and the other way round), then checks every
+  model root before anything changes: the Stream Deck + root and every `devices/<model>/` root
+  of a known model, whether its session is open or not (a root without `layers.conf` or `touchscreen.json` is skipped and nothing is
+  created there). A store that cannot be read or saved (an unreadable layer configuration, an
+  invalid `touchscreen.json`, an import or key swap in progress) refuses the whole removal with a
+  message naming the model, and nothing is deleted. Then, in order: models without a session are
+  opened as their session would open them and saved with the journaled `LayerStore::persist`;
+  live sessions are changed in memory (editor, preview and device are refreshed) and saved by
+  their own layer worker after anything queued before, so no later save brings the bindings back;
+  only when every save succeeded does a worker thread call `plugins::remove` (plugin folder, then
+  config folder, see below) with the app's config dir (`$XDG_CONFIG_HOME/sdeck-plus`, else
+  `$HOME/.config/sdeck-plus`). A failure stops there and the message says
+  what was already removed. Afterwards every session rereads the folder (as "Update plugins")
+  and forgets the plugin's display values, and the toast says what was removed. Artwork and
+  button text of the affected controls stay; there is no undo.
 
 ## Reference plugins
 
@@ -447,6 +470,24 @@ the returned `StagedPlugin` is dropped and on every error path.
   next request uses the new plugin, once enabled. A crash can leave hidden `.<id>.new-*` or
   `.<id>.old-*` directories; they are ignored and never reused.
 
+**Removing** (`remove(id, plugins_root, config_dir)`, synchronous: call it from a worker thread;
+the bindings first, with `LayerStore::remove_plugin_bindings`):
+
+- `LayerStore::count_plugin_bindings(id)` says what `remove_plugin_bindings(id)` would do
+  (`PluginBindingCounts { deleted, changed, pages }`); the removal takes every binding of that
+  plugin id (matched whole) off every keypad layer and touch page, selected or not, for every
+  trigger, with the page return and live information of a deleted trigger. A multi action loses
+  only the plugin's steps and is deleted when no action step is left. A store that cannot be
+  saved (unreadable layer configuration, invalid touch configuration) refuses with
+  `InvalidData` and changes nothing; nothing is written until `persist`.
+- `remove` accepts only an id that passes `valid_id` and a plain folder `<plugins_root>/<id>`
+  (never a symbolic link); an invalid `plugins.json` refuses before anything changes. The id
+  leaves the enabled list first (atomic write), the folder is renamed to a hidden `.<id>.old-*`
+  sibling and deleted, then `<config_dir>/plugins/<id>` (`plugin_config_folder`) is deleted when
+  something is there (a symbolic link is removed, never followed; nothing in it is read). A
+  failure stops at that step and `RemoveError::Io` says what was already done. `Removed` reports
+  the folder, whether it was disabled and the config folder. A later install starts disabled.
+
 **Errors**: `SourceError` (a readable reason), `StageError` (`Source`, `Invalid(problems)`,
 `GitMissing`, `GitFailed { status, diagnostics }`, `DeadlineExceeded`, `TooLarge { limit }`,
 `Cancelled`, `BadCommit`, `Io`) and `InstallError` (`AlreadyInstalled`, `InvalidState`, `Io`).
@@ -463,13 +504,14 @@ enables or runs a plugin, installs are serialised across the app, and closing th
 the check and deletes the staged copy. Every `SourceError`, `StageError` and `InstallError` is
 shown as a readable sentence. The author-facing description, with the dialog's messages and the
 repository rules, is in [the SDK guide](plugin-sdk.html#installing). Not supported yet: SSH or
-private repositories, choosing a branch, tag or commit, removing a plugin from the app and
-automatic updates.
+private repositories, choosing a branch, tag or commit, and automatic updates. Removing a plugin
+is the sidebar's **Remove…** (see "In the app").
 
 ## Tests
 
 `cargo test --offline --test plugin_host`, `--test plugin_bindings`, `--test plugin_requirements`,
-`--test plugin_validate` and `--test plugin_install` (fake git scripts and a local `file://`
+`--test plugin_remove_tests` (scratch roots only), `--test plugin_validate` and
+`--test plugin_install` (fake git scripts and a local `file://`
 repository only; no network) run generated `/bin/sh`
 fixtures only; `--test plugin_sdk` runs the harmless `examples/plugin-template` through the
 validator (and its Python tests when `python3` exists) and checks that this page and the SDK guide
