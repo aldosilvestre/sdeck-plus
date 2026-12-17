@@ -37,7 +37,7 @@ products (such as the original Stream Deck, PID `0x0060`) are not supported;
 
 **Website and full documentation:** <https://aldosilvestre.github.io/sdeck-plus/>
 
-![sdeck-plus main window](docs/screenshots/main-window.png)
+![sdeck-plus main window: the Action library, the Stream Deck + preview and the Inspector](docs/screenshots/main-window.png)
 
 ## Why
 
@@ -49,11 +49,16 @@ permissions on its own.
 
 ## Features
 
+- **Studio editor:** the searchable Action library on the left, the preview of your Stream Deck
+  in the middle and the Inspector with the selected control's settings, **Save binding**, **Test
+  action** and **Remove binding** on the right. Drag an action onto a key or dial, or select a
+  control and click one. Both side panels keep their width at any window size, and the preview
+  scales between them.
 - **Every control:** the keys, the dials with press and clockwise/counterclockwise
   bindings, touch-strip sections with tap, hold, flick and swipes (neighbouring
   sections can be merged into one wider section and split again), the Neo's touch
   buttons and info window, and the Classic's background picture.
-- **Profiles, pages and folders:** a profile rail switched automatically by the
+- **Profiles, pages and folders:** a profile bar switched automatically by the
   focused application (Hyprland), with an optional return to the previous profile
   when focus leaves, plus touchscreen pages navigated by swiping.
 - **Artwork, button text and action icons** on keys, the touch strip and its zones.
@@ -71,7 +76,8 @@ permissions on its own.
   and show or hide sources over the local WebSocket server.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
   app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
-  dials and touch sections, and a plugin can offer presets (layouts of its own actions) that you apply
+  dials and touch sections and a default picture on keys and touch sections without artwork of their own,
+  and a plugin can offer presets (layouts of its own actions) that you apply
   to a new page after confirming (see
   [docs/plugins.md](docs/plugins.md)); to write one, follow the
   [plugin SDK guide](docs/plugin-sdk.html) and the starter in `examples/plugin-template` (an AI agent

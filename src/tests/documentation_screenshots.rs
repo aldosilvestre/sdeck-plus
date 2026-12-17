@@ -75,13 +75,12 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
     let mut node = None;
     for _ in 0..10 {
         wait_for_frame(widget);
-        let (width, height) = (widget.width() as f32, widget.height() as f32);
+        // At the paintable's own size: `width()` is the content box, so a padded widget (the
+        // Inspector card, the profile bar) drawn into it would come out squeezed.
+        let paintable = gtk::WidgetPaintable::new(Some(widget));
+        let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
         let snapshot = gtk::Snapshot::new();
-        gtk::WidgetPaintable::new(Some(widget)).snapshot(
-            &snapshot,
-            f64::from(width),
-            f64::from(height),
-        );
+        paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
         node = snapshot.to_node();
         if node.is_some() {
             break;
@@ -1029,7 +1028,7 @@ fn capture_two_device_window(directory: &std::path::Path) {
     pair.plug_both();
     pair.window.present();
     pair.settle();
-    // The 700 px page scrolls; show it from the header down.
+    // The panels' frame never scrolls; keep it at its top all the same.
     let page = descendants::<gtk::ScrolledWindow>(&content)
         .into_iter()
         .next()
