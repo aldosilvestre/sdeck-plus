@@ -15,7 +15,7 @@ fn descendants<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget
     found
 }
 
-/// The right-hand panel's tab stack (Actions, Dials, Binding).
+/// The Action library's tab stack (Actions, Dials, Binding).
 fn sidebar_tabs(widgets: &MonitorWidgets) -> gtk::Stack {
     descendants::<gtk::Stack>(widgets.root.upcast_ref())
         .into_iter()
@@ -52,17 +52,6 @@ fn click(widgets: &MonitorWidgets, caption: &str) {
 }
 
 pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str) {
-    save_with_margin(directory, widget, name, 0.0);
-}
-
-/// A whole-window capture of the desk. The running app wraps the desk in `shell_box`, whose
-/// margin a plain widget snapshot never shows (the test windows hold the desk in a stage), so the
-/// image looked pressed against its edge: paint the shell margin with the window background.
-fn save_desk(directory: &std::path::Path, widget: &gtk::Widget, name: &str) {
-    save_with_margin(directory, widget, name, crate::SHELL_MARGIN as f32);
-}
-
-fn save_with_margin(directory: &std::path::Path, widget: &gtk::Widget, name: &str, margin: f32) {
     if !widget.is_mapped() {
         let main_loop = glib::MainLoop::new(None, false);
         let done = main_loop.clone();
@@ -82,29 +71,16 @@ fn save_with_margin(directory: &std::path::Path, widget: &gtk::Widget, name: &st
         assert!(widget.is_mapped(), "{name} did not map");
     }
     let window = widget.root().unwrap().downcast::<gtk::Window>().unwrap();
-    let (start, end, top, bottom) = (margin, margin, margin, margin);
-    let background = widget
-        .style_context()
-        .lookup_color("desk_bg")
-        .unwrap_or(gtk::gdk::RGBA::BLACK);
     // A profile switch rebuilds the catalog in an idle step: snapshot only once something is drawn.
     let mut node = None;
     for _ in 0..10 {
         wait_for_frame(widget);
-        let (width, height) = (widget.width() as f32, widget.height() as f32);
+        // At the paintable's own size: `width()` is the content box, so a padded widget (the
+        // Inspector card, the profile bar) drawn into it would come out squeezed.
+        let paintable = gtk::WidgetPaintable::new(Some(widget));
+        let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
         let snapshot = gtk::Snapshot::new();
-        if start + end + top + bottom > 0.0 {
-            snapshot.append_color(
-                &background,
-                &gtk::graphene::Rect::new(0.0, 0.0, width + start + end, height + top + bottom),
-            );
-            snapshot.translate(&gtk::graphene::Point::new(start, top));
-        }
-        gtk::WidgetPaintable::new(Some(widget)).snapshot(
-            &snapshot,
-            f64::from(width),
-            f64::from(height),
-        );
+        paintable.snapshot(&snapshot, f64::from(width), f64::from(height));
         node = snapshot.to_node();
         if node.is_some() {
             break;
@@ -340,7 +316,7 @@ fn capture_documentation_screenshots() {
         .binding_ui
         .refresh_layer_targets(&artwork.layers.borrow().names());
     let stage = gtk::Fixed::new();
-    widgets.root.set_size_request(1000, 950);
+    widgets.root.set_size_request(DEFAULT_WIDTH, 950);
     stage.put(&widgets.root, 0.0, 0.0);
     window.set_child(Some(&stage));
     window.present();
@@ -351,7 +327,7 @@ fn capture_documentation_screenshots() {
     // The setup above edits fields directly, so treat the editor as saved before navigating.
     widgets.binding_ui.mark_clean();
     key_button(&widgets.key_labels[0]).emit_clicked();
-    let capture = |name: &str| save_desk(&directory, widgets.root.upcast_ref(), name);
+    let capture = |name: &str| save(&directory, widgets.root.upcast_ref(), name);
     capture("main-window");
     settings.set_gtk_theme_name(Some("Adwaita"));
     settings.set_gtk_application_prefer_dark_theme(false);
@@ -359,7 +335,7 @@ fn capture_documentation_screenshots() {
     capture("main-window-light");
     settings.set_gtk_theme_name(Some("Adwaita-dark"));
     settings.set_gtk_application_prefer_dark_theme(true);
-    // The right-hand panel's other two tabs.
+    // The Action library's other two tabs.
     let tabs = sidebar_tabs(&widgets);
     tabs.set_visible_child_name("dials");
     wait_for_frame(&widgets.root);
@@ -386,7 +362,7 @@ fn capture_documentation_screenshots() {
         .expect("the editor form scroller");
     let adjustment = form.vadjustment();
     adjustment.set_value(adjustment.upper() - adjustment.page_size());
-    save_desk(&directory, widgets.root.upcast_ref(), "page-return");
+    save(&directory, widgets.root.upcast_ref(), "page-return");
     adjustment.set_value(0.0);
     widgets.binding_ui.return_toggle.set_active(false);
     // Keys take their action from the catalog; dials still choose it here.
@@ -530,12 +506,7 @@ fn capture_documentation_screenshots() {
             child = current.next_sibling();
         }
     };
-    // A short window makes the strip hug its rows for the capture; restore the size after.
-    widgets.root.set_size_request(1000, 440);
-    wait_for_frame(&widgets.root);
     save(&directory, &rail, "profile-rail");
-    widgets.root.set_size_request(1000, 950);
-    wait_for_frame(&widgets.root);
     // The rail opens each profile dialog: a row's pencil edits that profile, "+" creates one.
     let open_profile_dialog = |command: &str| {
         if command == "New profile" {
@@ -866,17 +837,19 @@ fn capture_documentation_screenshots() {
     let editor_card = std::iter::successors(step_list.parent(), |widget| widget.parent())
         .find(|widget| widget.has_css_class("editor-card"))
         .expect("the editor card");
-    // The form under the preview scrolls within the window height; a taller window lets
+    // The Inspector form scrolls within the window height; a taller window lets
     // it show every step for the capture. Restore the size after.
     let form = step_list
         .ancestor(gtk::ScrolledWindow::static_type())
         .expect("the editor form scroller");
     wait_for_frame(&widgets.root);
     let hidden = form.measure(Orientation::Vertical, form.width()).1 - form.height();
-    widgets.root.set_size_request(1000, 950 + hidden.max(0));
+    widgets
+        .root
+        .set_size_request(DEFAULT_WIDTH, 950 + hidden.max(0));
     wait_for_frame(&widgets.root);
     save(&directory, &editor_card, "multi-action-editor");
-    widgets.root.set_size_request(1000, 950);
+    widgets.root.set_size_request(DEFAULT_WIDTH, 950);
     wait_for_frame(&widgets.root);
     artwork
         .layers
@@ -1011,7 +984,7 @@ fn capture_model_previews(directory: &std::path::Path) {
             key_button(&fixture.widgets.key_labels[0]).emit_clicked();
             sidebar_tabs(&fixture.widgets).set_visible_child_name("dials");
             wait_for_frame(&fixture.widgets.root);
-            save_desk(
+            save(
                 directory,
                 fixture.widgets.root.upcast_ref(),
                 "main-window-xl",
@@ -1045,22 +1018,22 @@ fn capture_two_device_window(directory: &std::path::Path) {
         return;
     };
     // A tiling compositor decides the window size; the content is pinned to the
-    // documented 1000 x 700 instead, as for the other model captures.
+    // default size instead, as for the other model captures.
     let content = pair.window.child().expect("the window content");
     pair.window.set_child(gtk::Widget::NONE);
-    content.set_size_request(1000, 700);
+    content.set_size_request(DEFAULT_WIDTH, DEFAULT_HEIGHT);
     let stage = gtk::Fixed::new();
     stage.put(&content, 0.0, 0.0);
     pair.window.set_child(Some(&stage));
     pair.plug_both();
     pair.window.present();
     pair.settle();
-    // The 700 px page scrolls; show it from the header down.
+    // The panels' frame never scrolls; keep it at its top all the same.
     let page = descendants::<gtk::ScrolledWindow>(&content)
         .into_iter()
         .next()
         .expect("the page viewport");
     page.vadjustment().set_value(0.0);
     wait_for_frame(&content);
-    save_desk(directory, &content, "main-window-two-devices");
+    save(directory, &content, "main-window-two-devices");
 }

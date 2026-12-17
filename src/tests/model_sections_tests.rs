@@ -167,7 +167,7 @@ pub(super) fn help_texts(dialog: &gtk::Dialog) -> Vec<String> {
 
 const PLUS_SELECT_HELP: &str =
     "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
-const PLUS_CONFIGURE_HELP: &str = "Drag an action from the right onto a key or a dial (a dial asks for clockwise, counterclockwise or press). Actions without parameters save on drop; otherwise complete the settings below and Save binding. You can also click a catalog action for the selected control, or use the Action selector for any control.";
+const PLUS_CONFIGURE_HELP: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. Actions without parameters save on drop. Otherwise, complete the settings in the Inspector and choose Save binding. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
 const PLUS_INFO_TOOLTIP: &str = "Replaces the image with a live picture, such as the volume or the time. Dials, and a tap or hold on a touch section, draw it on that section.";
 
 #[test]

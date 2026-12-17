@@ -37,6 +37,40 @@ All notable changes to this project are documented here. The format follows
   uses a key, dial or touch section your Stream Deck lacks cannot be applied and says which. A
   dial's turn action is placed on both turning directions.
 
+### Changed
+
+- **Studio editor layout:** the configuration window is now three panels under a one-line header
+  and a profile bar: the searchable **Action library** on the left (the Actions, Dials and Binding
+  tabs, with **Add plugin** and **Update plugins** beside its title), the preview of the shown
+  Stream Deck in the middle and an **Inspector** on the right. The profiles moved from the vertical
+  rail at the left into a bar of tabs above the panels (PROFILES and **+** first, OBS and the
+  connection badge at its right end), and the connection text, the Virtual Deck badge, the update
+  indicator, the **Current** selector and **Menu** share one header row. The page arrows, the page
+  title, the page tools and the model's name sit above the preview, and the **Touch page** row and
+  the **Merge with next** / **Split** row under it. The Inspector names the selected control with
+  its event and action ("Press · Shortcut"), shows its settings and keeps **Save binding**, **Test
+  action** and **Remove binding** as captioned buttons at its foot, visible while the form scrolls.
+  The setup help (**Menu > Help**) uses the new names. Every action, profile, page, device and
+  editing path works as before; no configuration file changes.
+- **Panels that keep their width:** the Action library is 250 px and the Inspector 298 px wide
+  whatever is selected. Closed drop-downs and long plugin names end in an ellipsis (the lists and
+  tooltips show them whole), an "Enable <plugin>" check wraps, the Type text **Insert key** buttons
+  take two rows (Enter, Tab and Esc, then the arrows), the audio output and input pickers show
+  **Refresh** under them, and each Multi action step takes two lines, with Move up, Move down, Edit
+  and Remove on the second. Each panel scrolls up and down inside itself, never sideways, and a
+  narrow window no longer scrolls the content sideways: the preview scales with the window instead,
+  from 0.6x to 1.35x (the Stream Deck Classic and the Virtual Deck never past 1x), and the window
+  cannot be made smaller than the panels need (about 907 px wide and 437 to 484 px tall, depending
+  on the model), so neither side panel is ever cut off.
+- **Look:** cyan primary buttons, selection ring, check boxes, switches and selected tabs replace
+  the violet ones, on slightly darker surfaces; the window content meets the window edges, and the
+  preview stands on a dotted canvas between the panels.
+
+### Fixed
+
+- **Tray menu Quit icon:** Quit now carries its own picture instead of asking the tray host for
+  the `application-exit` theme icon, which some icon themes lack, so the icon no longer shows empty.
+
 ## [1.2.0] - 2026-11-29
 
 ### Added

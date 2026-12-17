@@ -110,6 +110,11 @@ fn icon_row_factory(
             row.append(&binding_icon(BindingIcon::Generic));
             let label = Label::new(None);
             label.set_xalign(0.0);
+            // A long name never widens the closed button and its panel (L-inspector-width);
+            // the menu shows it whole.
+            if !menu {
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            }
             row.append(&label);
             if menu {
                 let check = Image::from_icon_name("object-select-symbolic");
@@ -263,6 +268,10 @@ pub(crate) fn target_dropdown(
                 row.append(&target_marker(ArtworkTarget::Keypad(1), &setup_model));
                 let label = Label::new(None);
                 label.set_xalign(0.0);
+                // As in `icon_row_factory`: the closed button never widens its panel.
+                if !menu {
+                    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                }
                 row.append(&label);
                 if menu {
                     label.set_hexpand(true);

@@ -222,22 +222,28 @@ impl StepList {
 
     fn row(&self, index: usize, step: &MultiStep, count: usize) -> StepRow {
         let position = index + 1;
+        // Two lines: the step, then its tools at the end of the line below. On one line the
+        // four tools left the summary a few letters in the Inspector, or widened it
+        // (L-inspector-width).
         let root = GtkBox::builder()
-            .orientation(Orientation::Horizontal)
-            .spacing(8)
+            .orientation(Orientation::Vertical)
+            .spacing(0)
             .accessible_role(gtk::AccessibleRole::ListItem)
             .build();
         root.add_css_class("multi-step-row");
+        let line = GtkBox::new(Orientation::Horizontal, 8);
+        line.add_css_class("multi-step-line");
+        root.append(&line);
         let number = Label::new(Some(&position.to_string()));
         number.add_css_class("multi-step-number");
         number.set_width_chars(2);
         number.set_xalign(1.0);
-        root.append(&number);
+        line.append(&number);
         let icon = match step {
             MultiStep::Action(action) => BindingIcon::for_saved_action(action),
             MultiStep::Wait { .. } => BindingIcon::Timer,
         };
-        root.append(&binding_icon::binding_icon(icon));
+        line.append(&binding_icon::binding_icon(icon));
         let text = sdeck_plus::binding_editor::step_summary(step);
         let summary = Label::new(Some(&text));
         summary.add_css_class("multi-step-summary");
@@ -246,12 +252,13 @@ impl StepList {
         summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
         summary.set_width_chars(6);
         summary.set_tooltip_text(Some(&text));
-        root.append(&summary);
+        line.append(&summary);
         root.update_property(&[gtk::accessible::Property::Label(&format!(
             "Step {position}: {text}"
         ))]);
         let actions = GtkBox::new(Orientation::Horizontal, 2);
         actions.add_css_class("multi-step-actions");
+        actions.set_halign(gtk::Align::End);
         let tool = |icon: &str, name: &str, explanation: String, label: String| {
             let button = ui::icon_button(icon, &label);
             button.add_css_class("flat");

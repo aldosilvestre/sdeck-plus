@@ -175,7 +175,7 @@ fn dropping_incomplete_action_preserves_binding_until_save() {
 }
 
 /// SearchEntry debounces its change signal; wait for the real signal, never a fixed sleep.
-fn set_search_text(search: &gtk::SearchEntry, text: &str) {
+pub(super) fn set_search_text(search: &gtk::SearchEntry, text: &str) {
     let main_loop = glib::MainLoop::new(None, false);
     let done = main_loop.clone();
     let emitted = Rc::new(Cell::new(false));

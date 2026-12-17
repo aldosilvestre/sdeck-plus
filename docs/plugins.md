@@ -296,7 +296,7 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
 - **Sidebar**: each valid plugin is its own collapsible item in the Actions catalog, titled with
   its name plus "(disabled)" while off. The body shows the untrusted-code warning, an explicit
   "Enable" check box and the plugin's actions with the controls they support. Malformed plugin
-  folders and an invalid `plugins.json` are shown above the items; "Update plugins" (the icon at the right end of the binding toolbar) rereads the
+  folders and an invalid `plugins.json` are shown above the items; "Update plugins" (the icon at the right end of the Action library's title row) rereads the
   folder. An enabled plugin's item also lists its presets with **Apply…** (see "Presets").
   Nothing is enabled, applied or run by browsing.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
@@ -454,7 +454,7 @@ All implement `Display` with user-facing text.
 
 ## Add plugin dialog
 
-The binding toolbar always shows an icon-only **Add plugin** button, immediately left of
+The binding toolbar (the Action library's title row, at the top of the left panel) always shows an icon-only **Add plugin** button, immediately left of
 **Update plugins** (the Actions sidebar keeps a **Plugins** heading) (`src/plugin_add_ui.rs`, behaviour contract in `DESIGN.md`). The dialog is a thin, asynchronous
 client of the library above: it checks the entry with `parse_source_in` and `stage` on a worker
 thread, shows the `PluginPreview`, and calls `install` only for a preview of exactly the text in

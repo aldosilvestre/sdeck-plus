@@ -18,6 +18,8 @@ struct MonitorTray {
     start_in_tray: bool,
     executable: std::path::PathBuf,
     icon: ksni::Icon,
+    /// PNG bytes of the Quit picture (`app_icon::quit_menu_png`).
+    quit_icon: Vec<u8>,
 }
 
 impl MonitorTray {
@@ -91,7 +93,7 @@ impl Tray for MonitorTray {
             MenuItem::Separator,
             StandardItem {
                 label: "Quit".into(),
-                icon_name: "application-exit".into(),
+                icon_data: self.quit_icon.clone(),
                 activate: Box::new(|tray: &mut Self| tray.send(Command::Quit)),
                 ..Default::default()
             }
@@ -133,6 +135,7 @@ pub fn install(app: &Application) -> Result<(), Box<dyn std::error::Error>> {
         start_in_tray,
         executable,
         icon: crate::app_icon::tray_pixmap()?,
+        quit_icon: crate::app_icon::quit_menu_png()?,
     };
     let (service, readiness) =
         crate::tray_startup::Service::start(tray, crate::tray_startup::GRACE)?;
@@ -319,9 +322,23 @@ mod tests {
                 height: 1,
                 data: vec![255, 0, 0, 0],
             },
+            quit_icon: vec![0x89, b'P', b'N', b'G'],
         };
         let menu = tray.menu();
         assert_eq!(menu.len(), 7);
+        if let MenuItem::Standard(item) = &menu[6] {
+            assert_eq!(item.label, "Quit");
+            assert!(
+                item.icon_name.is_empty(),
+                "Quit must not depend on the host's icon theme"
+            );
+            assert_eq!(
+                item.icon_data, tray.quit_icon,
+                "Quit carries its own picture"
+            );
+        } else {
+            panic!("quit must be a standard menu item");
+        }
         if let MenuItem::Checkmark(item) = &menu[1] {
             assert!(item.checked);
         } else {

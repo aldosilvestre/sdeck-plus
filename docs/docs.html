@@ -427,7 +427,7 @@ sudo udevadm control --reload-rules</code></pre>
             <article class="card wide">
               <h4>The window with a Stream Deck + XL</h4>
               <figure style="margin: 0">
-                <a href="screenshots/main-window-xl.png"><img width="1152" height="916" src="screenshots/main-window-xl.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Main window configuring the Stream Deck + XL: 36 keys, a touch strip with six sections, six dials and the Dials tab"></a>
+                <a href="screenshots/main-window-xl.png"><img width="1120" height="884" src="screenshots/main-window-xl.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Main window configuring the Stream Deck + XL: 36 keys, a touch strip with six sections, six dials and the Dials tab"></a>
                 <figcaption>The window configuring the Stream Deck + XL (rendered by the screenshot generator, with no device).</figcaption>
               </figure>
             </article>
@@ -722,7 +722,7 @@ sudo udevadm control --reload-rules</code></pre>
                  the Classic as 15 keys with the Background bar under them; the XL as 32 keys; the Mini as six keys; the Neo as eight keys with the info window between its two touch buttons.
                  Control pickers, accessible names and keyboard order describe the same model: Tab visits the keys row by row, then the Classic's Background bar or the Neo's info window, then the Neo's touch buttons.</p>
               <figure style="margin: 1rem 0 0">
-                <a href="screenshots/main-window-two-devices.png"><img width="1032" height="732" src="screenshots/main-window-two-devices.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Main window with a Stream Deck + and a Stream Deck + XL connected: the header shows the Current selector set to Stream Deck +"></a>
+                <a href="screenshots/main-window-two-devices.png"><img width="1120" height="884" src="screenshots/main-window-two-devices.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Main window with a Stream Deck + and a Stream Deck + XL connected: the header shows the Current selector set to Stream Deck +"></a>
                 <figcaption>Two models connected: the header shows <strong>Current</strong> (simulated devices; not tested on two real units).</figcaption>
               </figure>
             </article>
@@ -769,10 +769,20 @@ sudo udevadm control --reload-rules</code></pre>
         <div class="doc-group" id="getting-around" style="--c: var(--fam-media)">
           <h3>Getting around</h3>
           <div class="cards">
+            <article class="card wide" id="studio-editor">
+              <h4>The Studio editor</h4>
+              <p>Under a one-line header (title, connection, <strong>Menu</strong>) and the profile bar, the window has three panels side by side.
+                 The <strong>Action library</strong> on the left holds the <strong>Actions</strong>, <strong>Dials</strong> and <strong>Binding</strong> tabs, with <strong>Add plugin</strong> (<strong>+</strong>) and <strong>Update plugins</strong> beside its title.
+                 The preview of your Stream Deck sits in the centre, under the page arrows, the page title and the page tools (<strong>Folders</strong>, <strong>New page</strong>, rename and delete); while a dial, the touch strip or a section is selected, the <strong>Touch page</strong> row and the section row (<strong>Merge with next</strong>, <strong>Split</strong>) appear under it.
+                 The <strong>Inspector</strong> on the right shows what is selected (<em>Configuring: Key 1</em> with its event and action, such as <em>Press &middot; Shortcut</em>), the selected control's settings and, always at its foot, <strong>Save binding</strong>, <strong>Test action</strong> and <strong>Remove binding</strong>.</p>
+              <p>The Action library is 250 px wide and the Inspector 298 px wide whatever you select: long names end in an ellipsis (hover them, or open the list, for the full name), long settings wrap or stack, and each panel scrolls up and down inside itself, never sideways.
+                 The preview takes the space between them and scales with the window, from 0.6&times; to 1.35&times; its drawing size (the Stream Deck Classic and the Virtual Deck never grow past 1&times;, so their background keeps its proportions); selecting a control or editing never changes its size.
+                 The window cannot be made smaller than the three panels need, about 907 px wide and 437 to 484 px tall depending on the model, so neither side panel is ever cut off.</p>
+            </article>
             <article class="card">
               <h4>Main window and connection status</h4>
               <p>The header says in plain words whether a supported device is connected (for example "No Stream Deck connected — plug one in", "Stream Deck + XL connected — keys, dials and touch strip are live"
-                 or "Stream Deck Neo connected — keys, touch buttons and info window are live") next to a colored <strong>Not connected</strong>, <strong>Unavailable</strong>, <strong>Disconnected</strong> or <strong>Connected</strong> badge;
+                 or "Stream Deck Neo connected — keys, touch buttons and info window are live"), and a colored <strong>Not connected</strong>, <strong>Unavailable</strong>, <strong>Disconnected</strong> or <strong>Connected</strong> badge at the right end of the profile bar repeats the state;
                  hover it for the USB IDs (VID <code>0x0FD9</code> and the product ids of every supported model, or of the connected one) and technical details. See <a href="#devices">Supported devices</a>. The <a href="#virtual-deck">Virtual Deck</a> names its address instead of USB IDs.</p>
               <p>If the device is absent, inaccessible or disconnected, the window stays open, reports the state and retries detection.
                  Touch gestures use Elgato's logical-pixel space of the strip (800 × 100 on the Stream Deck +, 1200 × 100 on the + XL) and are reported after the interaction completes,
@@ -780,25 +790,25 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card">
               <h4>Configure an action</h4>
-              <p>For keypad buttons, use the right-hand panel, which has three tabs. <strong>Actions</strong>: search the catalog, open a category and drag an action onto a key or a dial. Dropping on a dial asks whether it belongs to <strong>Turn clockwise</strong>, <strong>Turn counterclockwise</strong> or <strong>Press</strong>; clicking an action with a dial selected uses the event chosen in the inspector.
+              <p>For keypad buttons, use the <strong>Action library</strong> on the left, which has three tabs. <strong>Actions</strong>: search the catalog, open a category and drag an action onto a key or a dial. Dropping on a dial asks whether it belongs to <strong>Turn clockwise</strong>, <strong>Turn counterclockwise</strong> or <strong>Press</strong>; clicking an action with a dial selected uses the event chosen in the inspector.
                  <strong>Dials</strong>: drag a preset (Volume, Microphone, Brightness, Tracks, Scroll or Pages) onto a dial. A preset assigns turn and, where it makes sense, press, replaces only the events it lists and saves immediately without running anything.
                  <strong>Binding</strong>: options saved with the selected control, such as live information.
-                 Its configuration opens below the fixed-size device preview; long forms scroll inside the settings area. Actions without parameters save on drop without executing;
+                 The selected control's configuration opens in the <strong>Inspector</strong> on the right; long forms scroll inside it. Actions without parameters save on drop without executing;
                  actions that need settings keep the previous binding active until you complete the form and click <strong>Save binding</strong>.
                  You can also select a key and click a catalog action instead of dragging.
                  Choosing another action replaces the draft already on that control; if the draft is on a different control you are asked before it is discarded. Existing key-to-key dragging still swaps saved settings and artwork.</p>
               <p>The action selector remains available for dials and the touch strip; keys use the Actions catalog:</p>
               <ol>
                 <li>Select a profile tab and page, then click one of the keys (eight on the Stream Deck + and the Neo, 36 on the + XL, 15 on the Classic, 32 on the XL, six on the Mini), the touch strip or one of the dials (four or six; models without them do not show them).</li>
-                <li>For dials and the touch strip, pick an event valid for that control: dial press, clockwise or counterclockwise; touch tap, hold, flick and directional swipes. A key's Event, Action, Category and More-actions selectors are hidden: choose its action from the Actions catalog, and its own fields and description appear below. Select <strong>Hold 2 seconds</strong> to configure its optional secondary action without replacing the short action.</li>
+                <li>For dials and the touch strip, pick an event valid for that control: dial press, clockwise or counterclockwise; touch tap, hold, flick and directional swipes. A key's Event, Action, Category and More-actions selectors are hidden: choose its action from the Actions catalog, and its own fields and description appear in the Inspector. Select <strong>Hold 2 seconds</strong> to configure its optional secondary action without replacing the short action.</li>
                 <li>Pick an action and fill only its visible fields. Shortcuts accept a full chord such as <code>CTRL + D</code> or one key with the optional <strong>Ctrl</strong>, <strong>Alt</strong>, <strong>Shift</strong> and <strong>Super</strong> toggles.</li>
-                <li>The three icon buttons at the right end of the editor's heading row (beside <em>Configuring: …</em>) act on the selected control and stay visible while the form below them scrolls: the <strong>floppy disk</strong> (<strong>Save binding</strong>) creates or updates the control event, the <strong>play</strong> button (<strong>Test action</strong>) runs it once, and the <strong>red circled X</strong> (<strong>Remove binding</strong>) clears the whole control: every event of the key, dial or touch area, with its page returns and live information, whichever event is selected. Only a toast confirms it, with an <strong>Undo</strong> action for ten seconds that brings all of it back, even if you selected another control meanwhile; a later Remove or message replaces it. If you changed that control after removing it, Undo refuses and keeps your changes. Hover any of them for a tooltip that explains what it does; results and errors appear in a toast at the top center of the window, never as a line below the plugin buttons.</li>
+                <li>The three buttons at the foot of the Inspector act on the selected control and stay visible while the form above them scrolls: <strong>Save binding</strong> (floppy disk) creates or updates the control event, <strong>Test action</strong> (play) runs it once, and <strong>Remove binding</strong> (red circled X) clears the whole control: every event of the key, dial or touch area, with its page returns and live information, whichever event is selected. Only a toast confirms it, with an <strong>Undo</strong> action for ten seconds that brings all of it back, even if you selected another control meanwhile; a later Remove or message replaces it. If you changed that control after removing it, Undo refuses and keeps your changes. Hover any of them for a tooltip that explains what it does; results and errors appear in a toast at the top center of the window, never as a line in the panels.</li>
               </ol>
               <p>A toast confirms success only after the binding is written to disk and disappears after five seconds; errors stay, with an icon-only <strong>Dismiss</strong> button, until dismissed or replaced.
                  Selecting a configured event loads its saved action for editing. Bindings do not inherit or fall through between layers.</p>
               <figure>
-                <a href="screenshots/main-window.png"><img width="1032" height="982" src="screenshots/main-window.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Profile rail, Actions catalog and the selected key settings under the Save, Test and Remove icons of the editor heading row."></a>
-                <figcaption>Profile rail, Actions catalog and the selected key's settings under the Save, Test and Remove icons of its heading row.</figcaption>
+                <a href="screenshots/main-window.png"><img width="1120" height="950" src="screenshots/main-window.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="The Studio editor: the profile bar, the Action library on the left, the Stream Deck + preview in the centre and the Inspector on the right with key 1's Shortcut settings above Save binding, Test action and Remove binding."></a>
+                <figcaption>The Studio editor: Action library, preview and Inspector, with Save binding, Test action and Remove binding at the Inspector's foot.</figcaption>
               </figure>
             </article>
             <article class="card">
@@ -810,7 +820,7 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card">
               <h4>Selection, live input and swapping keys</h4>
-              <p>The control being edited has a thick violet ring. A pressed key or dial gets a green outline and brightens while held,
+              <p>The control being edited has a thick cyan ring. A pressed key or dial gets a green outline and brightens while held,
                  a dial turn flashes amber, and a touch tap, hold or flick lights the touched zone in cyan, drawn over any artwork.</p>
               <p>Drag a key onto another key in the preview to exchange their action, background image and text styling on the current page.
                  An empty key exchanges its empty configuration too. The exchange is saved automatically and never runs either action;
@@ -824,7 +834,7 @@ sudo udevadm control --reload-rules</code></pre>
           <div class="cards">
             <article class="card">
               <h4>Action types</h4>
-              <p>In the right-hand panel the search box narrows the catalog to the actions whose names match. Multimedia lists its actions in groups: Media, Output, Input and Files.</p>
+              <p>In the Action library the search box narrows the Actions tab to the actions whose names match. Multimedia lists its actions in groups: Media, Output, Input and Files.</p>
               <p>The <strong>Action</strong> menu offers layer and page switching, shell commands, launching applications, keyboard shortcuts,
                  named events, the categorized <strong>More actions</strong>, <strong>Play sound</strong> and <strong>None</strong>.
                  Untouched buttons, including those on new profiles and pages, start with <strong>None</strong>: it keeps a saved binding that does nothing,
@@ -841,7 +851,7 @@ sudo udevadm control --reload-rules</code></pre>
                  Legacy exact-tick rotation bindings remain supported and take priority over directional ones.</p>
               <p>The <strong>Dials</strong> tab provides Volume, Microphone, Brightness, Tracks, Scroll and Pages presets (Microphone: turns change the input volume, press mutes the microphone). Drag one onto a dial to save its listed events; unlisted events are preserved. For a single action, drag it from <strong>Actions</strong> and choose the dial event in the popup.</p>
               <figure>
-                <a href="screenshots/dials-tab.png"><img width="1032" height="982" src="screenshots/dials-tab.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Dials tab with the ready-to-use presets."></a>
+                <a href="screenshots/dials-tab.png"><img width="1120" height="950" src="screenshots/dials-tab.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Dials tab with the ready-to-use presets."></a>
                 <figcaption>Dials tab with the ready-to-use presets.</figcaption>
               </figure>
               <figure>
@@ -856,10 +866,10 @@ sudo udevadm control --reload-rules</code></pre>
                  not other media players.</p>
               <p>Saving a <strong>Play sound</strong> or <strong>Open file or folder</strong> binding with an absolute path creates a symbolic link to the target inside the app's data directory (<code>links/</code>) and stores that link. Relative paths are kept unchanged. The editor still shows the real file, and the same file reuses one link. If the original is moved or deleted, or a relative path such as <code>dry-fart.mp3</code> or <code>~/Music/dry-fart.mp3</code> points nowhere (playback does not expand <code>~</code>), the key or touch section shows a red cross so you can see it could not run: it replaces the key's own image while the file is missing, and any button text stays on top of the cross, otherwise it is labeled <strong>Missing file</strong>. Live information still takes priority over the warning. The warning updates when the control is redrawn (for example after saving or changing pages), not immediately when a file disappears. Images are different: they are copied into the app's own storage when chosen. Exports contain relative file references only: <code>./sonidos/name.mp3</code>, <code>./imagenes/name.png</code> and <code>./archivos/name</code>. Neither file contents nor original parent paths or symlink destinations are included.</p>
               <figure>
-                <a href="screenshots/missing-file.png"><img width="1032" height="982" src="screenshots/missing-file.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Key 8 shows a missing sound as a red cross behind its text."></a>
+                <a href="screenshots/missing-file.png"><img width="1120" height="950" src="screenshots/missing-file.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Key 8 shows a missing sound as a red cross behind its text."></a>
                 <figcaption>Key 8 shows a missing sound as a red cross behind its text.</figcaption>
               </figure>
-              <p><strong>Change audio output</strong> switches the default PipeWire output with <code>wpctl</code>; <strong>Refresh</strong> discovers new outputs with <code>pw-dump</code>.
+              <p><strong>Change audio output</strong> switches the default PipeWire output with <code>wpctl</code>; <strong>Refresh</strong>, under the output picker, discovers new outputs with <code>pw-dump</code>.
                  Bindings store the stable device name, so reconnecting does not select a different device; a disconnected saved device reports an error when used.
                  <strong>Rotate</strong> advances from the system's current output to the next connected one on each press, wrapping after the last.
                  Volume uses the default output; the step of <strong>Volume up</strong> and <strong>Volume down</strong> is configurable from 1 to 100 percent (default 5%), and raising is capped at 100%. Dial turns apply one step per event. Media transport uses the session's MPRIS player.</p>
@@ -877,7 +887,7 @@ sudo udevadm control --reload-rules</code></pre>
               <h4>Text, files, websites and processes</h4>
               <p>Text is typed through a Wayland virtual keyboard with <code>wtype</code>, so it reaches any focused window (terminals included) whatever its paste shortcuts are, and it leaves the clipboard alone; a line break in the text is typed as Return.
                  <strong>Type text</strong> can also press keys at any point, like a small macro: <code>{Enter}</code>, <code>{Tab}</code>, <code>{Esc}</code>, <code>{Up}</code>, <code>{Down}</code>, <code>{Left}</code> and <code>{Right}</code> (in any letter case) press that key there, so <code>user{Tab}password{Enter}</code> fills a login form and sends it.
-                 The <strong>Insert key</strong> buttons under the text put a key at the cursor, and the line below them shows what is typed (<code>Types: user &#8677; password &#9166;</code>); <strong>Press Enter after text</strong> still adds a final Enter. <code>{{</code> types a literal <code>{</code>; any other brace, such as <code>{Foo}</code>, is typed as written. To type a token itself, double its opening brace (<code>{{Enter}</code> types <code>{Enter}</code>); a text saved before this version that contains a token or <code>{{</code> now presses that key or types a single brace.
+                 The <strong>Insert key</strong> buttons under the text (Enter, Tab and Esc, with the four arrows under them) put a key at the cursor, and the line below them shows what is typed (<code>Types: user &#8677; password &#9166;</code>); <strong>Press Enter after text</strong> still adds a final Enter. <code>{{</code> types a literal <code>{</code>; any other brace, such as <code>{Foo}</code>, is typed as written. To type a token itself, double its opening brace (<code>{{Enter}</code> types <code>{Enter}</code>); a text saved before this version that contains a token or <code>{{</code> now presses that key or types a single brace.
                  Each part of the text is one <code>wtype</code> run with the keys after it, one run after another; if <code>wtype</code> disappears partway, the action stops with an error and nothing is typed twice.
                  Without <code>wtype</code>, or when the compositor lacks the virtual-keyboard protocol <code>wtype</code> needs (checked before anything is typed), it falls back to the Wayland clipboard (<code>wl-copy</code>): for each part of the text it replaces the clipboard and the primary selection and sends a physical Shift+Insert chord, which only works where Shift+Insert pastes, and each key is pressed as a physical key. Files, folders and HTTP(S) websites open with <code>xdg-open</code>.
                  <strong>Close application</strong> targets its exact Linux process basename (1–15 ASCII bytes), not a window title or a shell pattern.</p>
@@ -896,7 +906,7 @@ sudo udevadm control --reload-rules</code></pre>
                  Parameterless actions such as <strong>Cancel timer</strong> save automatically; otherwise fill the settings and use <strong>Save binding</strong>.
                  Release before two seconds to run only the short action; hold for two seconds to run only the secondary action. Releasing afterwards does nothing.
                  For example, assign <strong>Start timer</strong> to the short action and <strong>Cancel timer</strong> to the hold action.</p>
-              <a href="screenshots/key-hold-action.png"><img width="1032" height="982" src="screenshots/key-hold-action.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Hold 2 seconds selected for key 8 with Cancel timer as its secondary action."></a>
+              <a href="screenshots/key-hold-action.png"><img width="1120" height="950" src="screenshots/key-hold-action.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Hold 2 seconds selected for key 8 with Cancel timer as its secondary action."></a>
               <p>Clear the toggle to edit the short action again. <strong>Remove binding</strong> removes the whole key, the short and the hold action together (<strong>Undo</strong> in its toast restores both for ten seconds);
                  without a hold action, keys run immediately on key-down. Hold actions keep independent page returns and do not replace primary artwork or live information.
                  Dial presses and touch-strip gestures are unchanged.</p>
@@ -918,7 +928,7 @@ sudo udevadm control --reload-rules</code></pre>
                  Audio output, volume and theme sound availability still determine audibility. If the helper is missing or playback fails, the GTK bell is attempted
                  (it may be silent); the notification is still sent. An ignored start does not add a notification or chime. <strong>Cancel timer</strong> cancels the countdown
                  without a completion notification or chime, and <strong>Quit</strong> cancels pending timers. Saving a binding does not start it.</p>
-              <a href="screenshots/timer-countdown.png"><img width="1032" height="982" src="screenshots/timer-countdown.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="A two-hour timer shown on key 8 as 02:00 with the hh:mm units above the digits."></a>
+              <a href="screenshots/timer-countdown.png"><img width="1120" height="950" src="screenshots/timer-countdown.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="A two-hour timer shown on key 8 as 02:00 with the hh:mm units above the digits."></a>
             </article>
             <article class="card">
               <h4>Return to a page afterwards</h4>
@@ -931,7 +941,7 @@ sudo udevadm control --reload-rules</code></pre>
               <p><strong>Multi action</strong>, in the System category of the Actions catalog, runs several actions from one key in a fixed order, for example a shortcut, a short wait, a command and then a page change.
                  It is available only for a key press and for a key's <strong>Hold 2 seconds</strong> action; the catalog dims it while a dial or the touch strip is selected, and dropping it on a dial is refused with a message such as "Multi action cannot be assigned to a dial press."</p>
               <p><strong>Editing the steps.</strong> Choosing it replaces the action's fields with a numbered <strong>Steps</strong> list, empty for a new multi action. <strong>Add step</strong> opens a dialog with the editor's Action menu and fields (None is not offered);
-                 <strong>Add wait</strong> asks how long to pause, in milliseconds or seconds, from 10 ms to 60 s (seconds may have decimals). Each row shows the step's number, icon and summary, such as <em>Wait 500 ms</em>, and four buttons:
+                 <strong>Add wait</strong> asks how long to pause, in milliseconds or seconds, from 10 ms to 60 s (seconds may have decimals). Each row shows the step's number, icon and summary, such as <em>Wait 500 ms</em>, and on a second line four buttons:
                  <strong>Move up</strong>, <strong>Move down</strong>, <strong>Edit step</strong> (pencil) and <strong>Remove step</strong> (trash). A multi action holds 1 to 16 steps, at least one of them an action; Add step and Add wait are disabled at 16.
                  Changing the steps is an unsaved edit like any other field: <strong>Save binding</strong> stores the whole list, and editing or saving never runs a step. <strong>Test action</strong> runs the whole sequence.</p>
               <p><strong>What a step can be.</strong> Any action except None, another Multi action, <strong>Start timer</strong>, <strong>Cancel timer</strong> and the touchscreen page actions. <strong>Go to profile or page</strong> and the Organization page and folder actions may only be the last step.
@@ -948,7 +958,7 @@ sudo udevadm control --reload-rules</code></pre>
                  Sounds, files and applications named by steps are handled like those of a single action (app-owned links, export references, the missing-file cross); deleting a profile, page or folder removes only the steps that go to it, or the whole binding when no action step is left,
                  and renaming a folder updates its steps. Older versions of sdeck-plus keep a saved multi action unchanged but neither show nor run it.</p>
               <figure>
-                <a href="screenshots/multi-action-editor.png"><img width="406" height="456" src="screenshots/multi-action-editor.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Key 8 configured with a four-step multi action: Shortcut CTRL+S, Wait 500 ms, Run notify-send Saved and Go to Studio, each row with Move up, Move down, Edit step and Remove step buttons, then Add step and Add wait."></a>
+                <a href="screenshots/multi-action-editor.png"><img width="298" height="850" src="screenshots/multi-action-editor.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Key 8 configured with a four-step multi action: Shortcut CTRL+S, Wait 500 ms, Run notify-send Saved and Go to Studio, each row with Move up, Move down, Edit step and Remove step buttons, then Add step and Add wait."></a>
                 <figcaption>A four-step multi action: a shortcut, a 500 ms wait, a command and, as the last step, Go to profile or page.</figcaption>
               </figure>
             </article>
@@ -959,7 +969,7 @@ sudo udevadm control --reload-rules</code></pre>
                  Modifiers are never kept held between actions; failed sends attempt release cleanup. <strong>Key names and aliases</strong> opens a reference of every accepted name, with the aliases laid out as a table (key and the other names it answers to),
                  without saving or running the draft.</p>
               <figure>
-                <a href="screenshots/shortcut-reference.png"><img width="558" height="418" src="screenshots/shortcut-reference.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Shortcut reference with aligned key names and their accepted aliases."></a>
+                <a href="screenshots/shortcut-reference.png"><img width="560" height="420" src="screenshots/shortcut-reference.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Shortcut reference with aligned key names and their accepted aliases."></a>
                 <figcaption>Shortcut reference with aligned key names and their accepted aliases.</figcaption>
               </figure>
               <ul>
@@ -982,14 +992,14 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card wide">
               <h4>Live information on keys and dials</h4>
-              <p>In the <strong>Binding</strong> tab of the right-hand panel, tick <strong>Show live information on the key</strong> for the selected key or dial and choose volume (crossed out while muted), audio output device,
+              <p>In the <strong>Binding</strong> tab of the Action library, tick <strong>Show live information on the key</strong> for the selected key or dial and choose volume (crossed out while muted), audio output device,
                  Stream Deck brightness, time and date, weather, CPU, memory, temperature (bars turn amber and red under load), OBS state (recording, streaming and scene)
                  the microphone (<strong>Microphone volume and mute</strong>, crossed out while muted, or the <strong>Audio input device</strong> name, also crossed out while muted, both with a microphone icon) or <strong>Now playing</strong> (the title and artist with a play icon, greyed with a pause icon while paused, and <em>Nothing playing</em> when no media plays).
                  On a key the icon, value, bar and caption are drawn over the key's own image and always fit; on a touch section they sit on a see-through tile
                  beside the icon, leaving the page-indicator edge free. Only the control showing a value is redrawn, the binding's action still runs, and the
                  window preview matches the device. The Stream Deck Neo's info window shows a reading too, chosen with <strong>Show live information on the window</strong> (see <a href="#device-neo">Stream Deck Neo</a>).</p>
               <figure>
-                <a href="screenshots/binding-tab.png"><img src="screenshots/binding-tab.png" width="1032" height="982" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Binding tab with the live-information toggle for the selected control"></a>
+                <a href="screenshots/binding-tab.png"><img src="screenshots/binding-tab.png" width="1120" height="950" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Binding tab with the live-information toggle for the selected control"></a>
                 <figcaption>Binding tab with the live-information toggle for the selected control.</figcaption>
               </figure>
               <p>Each touch section can show information for its Tap or Hold binding. A dial's section shows its press binding first, then its turns, then a tap or hold on
@@ -1017,7 +1027,7 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card">
               <h4>Touchscreen pages and swipes</h4>
-              <p>Select a dial, the strip or a section to show <strong>Touch page</strong>. Browse with its selector and arrows, add a blank page with <strong>+</strong>,
+              <p>Select a dial, the strip or a section to show the <strong>Touch page</strong> row under the preview. Browse with its selector and arrows, add a blank page with <strong>+</strong>,
                  or delete the selected one with the trash button after confirming (keypad pages are unchanged; a profile keeps at least one). Each profile remembers its
                  selection across restarts and holds up to 64 touch pages.</p>
               <p>Swiping left shows the next touch page and right the previous one while those gestures have no binding of their own; a Flick binding also takes precedence.
@@ -1027,7 +1037,7 @@ sudo udevadm control --reload-rules</code></pre>
             <article class="card wide" id="merged-sections">
               <h4>Merged sections</h4>
               <p>On the Stream Deck + and + XL, neighbouring sections of a touch page can become one wider section with one <strong>Tap</strong>, one <strong>Hold</strong> and one picture.
-                 Select a section on the preview: under <strong>Touch page</strong> the row names it ("Section 2", or "Sections 2&ndash;3" once merged) and offers
+                 Select a section on the preview: under the <strong>Touch page</strong> row, below the preview, a row names it ("Section 2", or "Sections 2&ndash;3" once merged) and offers
                  <strong>Merge with next</strong> and <strong>Split</strong>. Merge with next joins the selected section and the next one (merge again to take in more);
                  it is unavailable on the last section. Split turns a merged section back into its sections. Each touch page has its own merges.</p>
               <p>A merged section is its first section: it keeps that section's tap, hold, live information and picture. The sections it takes in lose theirs, so when they
@@ -1058,19 +1068,19 @@ sudo udevadm control --reload-rules</code></pre>
             <article class="card">
               <h4>Profiles and application switching</h4>
               <p>Profiles are tabs, with <strong>Base</strong> always available and undeletable. The <strong>+</strong> beside <em>PROFILES</em> creates one
-                 (<strong>Create profile</strong> stays disabled until the name is new). The pencil on a profile's row (<strong>Edit</strong> plus its name) opens <strong>Edit profile</strong> for that profile; it sets an optional window class or executable
+                 (<strong>Create profile</strong> stays disabled until the name is new). The pencil on a profile's tab (<strong>Edit</strong> plus its name) opens <strong>Edit profile</strong> for that profile; it sets an optional window class or executable
                  name such as <code>kitty</code>, <code>firefox</code> or <code>obs</code>; <strong>Save changes</strong> is enabled only when the rule changed. Base cannot require an application.
                  The <strong>Return to the previous profile when focus leaves</strong> check below it (off by default, enabled only while the application field has text) makes that profile
-                 give the screen back to the profile it replaced instead of Base. The trash on the row (<strong>Delete</strong> plus its name) asks for confirmation before it deletes the profile and everything in it; Base has no usable trash.</p>
+                 give the screen back to the profile it replaced instead of Base. The trash on the tab (<strong>Delete</strong> plus its name) asks for confirmation before it deletes the profile and everything in it; Base has no usable trash.</p>
               <p>Detection uses Hyprland IPC focus events, not process polling. A matching application selects its profile; unmatched or unavailable focus returns to Base (or, with the return check on, to the profile that was shown before it, if that profile still exists and does not need another application);
                  focusing the configuration window keeps the last external context. A manual tab choice lasts until the next external focus change. Selecting a profile never
                  launches its application. Every start opens on Base's first page.</p>
               <figure>
-                <a href="screenshots/profile-rail.png"><img width="186" height="324" src="screenshots/profile-rail.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="The profile rail: the connection badge, OBS, the PROFILES heading with a + button, and one row per profile with its name followed by a pencil and a trash icon."></a>
-                <figcaption>The profile rail: + creates a profile; each row's pencil edits that profile and its trash deletes it after a confirmation (Base's trash is off).</figcaption>
+                <a href="screenshots/profile-rail.png"><img width="1120" height="45" src="screenshots/profile-rail.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="The profile bar: the PROFILES label with a + button, one tab per profile with its name followed by a pencil and a trash icon, then OBS and the connection badge at the right end."></a>
+                <figcaption>The profile bar: + creates a profile; each tab's pencil edits that profile and its trash deletes it after a confirmation (Base's trash is off).</figcaption>
               </figure>
               <figure>
-                <a href="screenshots/organize-profiles-pages.png"><img width="398" height="345" src="screenshots/organize-profiles-pages.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="The Edit profile dialog with the profile picker, the auto-switch application, the return check and the Cancel (Esc) and Save changes buttons."></a>
+                <a href="screenshots/organize-profiles-pages.png"><img width="400" height="347" src="screenshots/organize-profiles-pages.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="The Edit profile dialog with the profile picker, the auto-switch application, the return check and the Cancel (Esc) and Save changes buttons."></a>
                 <figcaption>The Edit profile dialog: Cancel and Save changes only; deleting a profile is its row's trash.</figcaption>
               </figure>
             </article>
@@ -1116,9 +1126,9 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card">
               <h4>Window layout and themes</h4>
-              <p>The window opens at 1120 × 884. Profiles sit in a vertical rail at the left, the same at every width, and the rail never scrolls: the connection badge, OBS (hover it to see what it does), then a <em>PROFILES</em> heading with a compact <em>+</em> New profile button beside it, then one row per profile: the name (long names are shortened with an ellipsis) followed by small pencil (Edit) and trash (Delete) icons, all always visible. The rail is 234 px wide. Only the content column beside it scrolls: a fixed 440 × 428 device preview with the selected control's settings; Actions, Dials and Binding tabs sit on the right. Long configuration forms scroll vertically within their own settings area rather than resizing the preview. The desk uses the window width up to 1240 px and centers beyond it; the Actions catalog always stays beside the preview, and a window narrower than about 940 px (1070 px for the Stream Deck + XL) scrolls the content column sideways instead of stacking the catalog below.
-                 Charcoal (dark) or pale-gray (light) surfaces follow the desktop GTK theme, with violet save actions and a cyan keyboard-focus outline. Buttons are 34 px high with 8 px corners; flat buttons have no border until hovered, destructive ones (Delete, Import) are red, and the catalog's category filters are rounded-rectangle toggle buttons, not pills. Popovers have no arrow or Close button, and dialogs end in one right-aligned row: Cancel with its Esc hint, then the primary or danger action.
-                 Bare information icons show their help on hover or keyboard-visible focus. A profile row's pencil and the <em>+</em> open the Edit profile and New profile dialogs, and Menu (Help, Updates, Import, Export and the Virtual Deck switch) is at the far right of the header, level with the title; the Base profile callout explains its restrictions. Transitions follow GTK's animation setting. The full layout contract is in
+              <p>The window opens at 1120 × 884 in the layout described under <a href="#studio-editor">The Studio editor</a>: a one-line header, the profile bar, then the Action library, the preview and the Inspector side by side. The profile bar starts with a <em>PROFILES</em> label and a compact <em>+</em> New profile button, then one tab per profile: the name (long names are shortened with an ellipsis) followed by small pencil (Edit) and trash (Delete) icons, all always visible (when there are more tabs than fit, the bar scrolls them); OBS (hover it to see what it does) and the connection badge end it. Long configuration forms scroll vertically inside the Inspector rather than resizing the preview or the panel. The desk uses the window width up to 1272 px and centers beyond it; the side panels keep their width and the preview takes the rest, so the panels never stack below one another or scroll sideways.
+                 Charcoal (dark) or pale-gray (light) surfaces follow the desktop GTK theme, with cyan save actions, selection ring and keyboard-focus outline. Buttons are 34 px high with 8 px corners; flat buttons have no border until hovered, destructive ones (Delete, Import) are red, and the catalog's category filters are rounded-rectangle toggle buttons, not pills. Popovers have no arrow or Close button, and dialogs end in one right-aligned row: Cancel with its Esc hint, then the primary or danger action.
+                 Bare information icons show their help on hover or keyboard-visible focus. A profile tab's pencil and the <em>+</em> open the Edit profile and New profile dialogs, and Menu (Help, Updates, Import, Export and the Virtual Deck switch) is at the far right of the header, level with the title; the Base profile callout explains its restrictions. Transitions follow GTK's animation setting. The full layout contract is in
                  <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DESIGN.md">DESIGN.md</a>.</p>
               <figure>
                 <a href="screenshots/field-help.png"><img width="397" height="212" src="screenshots/field-help.png" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Profile auto-switch help shown by hovering its information icon."></a>
@@ -1180,9 +1190,9 @@ sudo udevadm control --reload-rules</code></pre>
               <p>A plugin is a separate program that adds actions. Each installed plugin appears as its own collapsible item in the <strong>Actions</strong> catalog, below the
                  built-in categories, under a <strong>Plugins</strong> heading, with its status. Plugins live in <code>$XDG_DATA_HOME/sdeck-plus/plugins/&lt;id&gt;/</code> (or
                  <code>$HOME/.local/share/sdeck-plus/plugins/&lt;id&gt;/</code>), shared by every device model. The app only reads each <code>manifest.json</code> while browsing and
-                 never enables anything by itself; the refresh button at the right end of the binding toolbar (<strong>Update plugins</strong>) reads the folder again. Folders with a bad manifest are listed with the reason and
+                 never enables anything by itself; the refresh button beside the Action library's title (<strong>Update plugins</strong>) reads the folder again. Folders with a bad manifest are listed with the reason and
                  do not affect the others or the built-in actions.</p>
-              <p><strong>Adding a plugin.</strong> Press the <strong>Add plugin</strong> button (<strong>+</strong>) at the right end of the binding toolbar, immediately left of <strong>Update plugins</strong>, and enter an absolute folder path (or <code>~/...</code>, or use <strong>Browse&hellip;</strong>) or the <code>https://</code> address of a public repository whose root holds the plugin. <strong>Check plugin</strong> first validates it with the same rules as the validator and shows a preview (id, version, source and downloaded commit, files, actions, requirements) without installing or running anything; <strong>Install</strong> then adds it as a disabled item, and installing a plugin whose id already exists needs an explicit <strong>Replace</strong>, which disables it until you tick <strong>Enable</strong> again. Repositories are fetched with the system <code>git</code> (HTTPS only, shallow, no submodules or hooks, 60 s and 32 MiB limits); SSH, private repositories, choosing a branch or tag and removing a plugin from the app are not supported yet. Copying a plugin folder into the plugins folder by hand still works. Details for authors are in the <a href="plugin-sdk.html#installing">plugin SDK guide</a>.</p>
+              <p><strong>Adding a plugin.</strong> Press the <strong>Add plugin</strong> button (<strong>+</strong>) beside the Action library's title, immediately left of <strong>Update plugins</strong>, and enter an absolute folder path (or <code>~/...</code>, or use <strong>Browse&hellip;</strong>) or the <code>https://</code> address of a public repository whose root holds the plugin. <strong>Check plugin</strong> first validates it with the same rules as the validator and shows a preview (id, version, source and downloaded commit, files, actions, requirements) without installing or running anything; <strong>Install</strong> then adds it as a disabled item, and installing a plugin whose id already exists needs an explicit <strong>Replace</strong>, which disables it until you tick <strong>Enable</strong> again. Repositories are fetched with the system <code>git</code> (HTTPS only, shallow, no submodules or hooks, 60 s and 32 MiB limits); SSH, private repositories, choosing a branch or tag and removing a plugin from the app are not supported yet. Copying a plugin folder into the plugins folder by hand still works. Details for authors are in the <a href="plugin-sdk.html#installing">plugin SDK guide</a>.</p>
               <p><strong>Plugins run with your user's privileges, never with administrator (root) rights. Process separation is not sandboxing</strong>, so tick <strong>Enable</strong> only for plugins you trust.
                  Actions of a disabled plugin are listed but cannot be assigned or run. Assign an action like any other, complete its generated form (text, bounded number or
                  check box fields) and <strong>Save binding</strong>; saving never runs the plugin, only <strong>Test action</strong> or the control does. Each press runs the plugin
@@ -1191,6 +1201,19 @@ sudo udevadm control --reload-rules</code></pre>
                  says why. Exported bundles contain the bindings only, never plugin programs or the enabled list. See <code>docs/plugins.md</code> for the host contract.</p>
               <p><strong>Plugin values.</strong> When an enabled plugin action offers a display (for example a brightness level or the selected scene), binding it to a key, a dial or a touch section makes that control show the value the plugin reports, with an optional detail line and level bar. It shows <code>...</code> until the first answer and <code>--</code> if the plugin cannot answer. Live information you choose for the same control takes priority. The value is asked for when you change layer or page, connect the device or after one of that plugin's actions runs; it is not refreshed on a timer.</p>
               <p><strong>Writing a plugin?</strong> The <a href="plugin-sdk.html">plugin SDK guide</a> covers the project layout, the manifest, the protocol, the limits, security and testing, and <code>examples/plugin-template</code> is a starter project you can copy.</p>
+            </article>
+            <article class="card" id="plugin-images">
+              <h4>Plugin default images</h4>
+              <p>A plugin can ship background pictures for its actions (<code>image</code> in its <code>manifest.json</code>: one for every action, or one for a single action, which wins). A key or touch section bound to an action of an <strong>enabled</strong> plugin shows that picture, in the window and on the device, where you assigned no artwork of your own; a touch section uses its <strong>Tap</strong> action's picture, or its <strong>Hold</strong> action's when it has no tap.</p>
+              <p>Your own artwork always wins, and so does a Stream Deck Classic key's share of the page background. Button text and a plugin value are drawn over the picture; the action's icon is not. PNG and JPEG pictures are cropped and scaled like artwork, and SVG pictures (a plugin's or your own artwork) are rasterised at the key's or section's size.
+                 The picture is never copied into your configuration or exports, and a disabled or missing plugin shows none: the control shows its usual icon. Authors: see <a href="plugin-sdk.html#manifest-images">Default images</a> in the plugin SDK guide.</p>
+            </article>
+            <article class="card" id="plugin-presets">
+              <h4>Plugin presets</h4>
+              <p>A plugin can offer presets: ready-made layouts of its own actions on keys, dials and touch strip sections. The item of an installed and <strong>enabled</strong> plugin in the Actions tab ends with its <strong>Presets</strong>, each with its name, its description and an <strong>Apply&hellip;</strong> button; a disabled plugin lists none.
+                 Apply asks first, in one confirmation that says what will be created ("Creates a new keypad page &ldquo;Streaming&rdquo; and a new touch page in profile &ldquo;Base&rdquo;. No existing page is changed.") and lists every merge and binding ("Sections 1-2 become one section", "Key 1: Mute", "Dial 1 turn: Volume"); <strong>Cancel</strong> is the default and changes nothing.</p>
+              <p>Confirming creates a new keypad page named after the preset in the current profile and folder ("Streaming 2" when that name is taken) and, when the preset has dial or touch content, a new touch page with its merged sections, saves them together and shows both. Existing pages are never changed, and installing, enabling or browsing a plugin never applies anything.
+                 A preset that uses a key, dial or touch section your Stream Deck lacks keeps its row with <strong>Apply&hellip;</strong> disabled and says which, for example "Needs controls the Stream Deck Classic lacks: dial 1 and a touch strip.". A dial's turn action is placed on both turning directions. Authors: see <a href="plugin-sdk.html#manifest-presets">Presets</a> in the plugin SDK guide.</p>
             </article>
           </div>
         </div>
@@ -1400,17 +1423,18 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
   tests::button_text_alignment_icons_update_preview_and_save \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
-              <p>The serialized layout test checks the thirteen artwork paths and every action at 1120 × 884, horizontal fit at 1840 × 980, 1280 × 720 and 960 × 640, and scroll
-                 reachability at 640 × 480. These checks do not replace real file-chooser, accessibility or device verification.</p>
+              <p>The serialized layout test checks the thirteen artwork paths and every action at 1120 × 884, and the fit at 1840 × 980, 1280 × 720, 960 × 640 and the smallest window the three panels allow.
+                 The Studio tests (<code>studio_sidebar_tests</code>) check every model at the default size, 1024 × 640, the smallest window and 1920 × 1080: neither side panel is cut, every action form and library tab fits, and both side panels keep their width whatever is selected.
+                 These checks do not replace real file-chooser, accessibility or device verification.</p>
             </article>
             <article class="card wide" id="dev-screenshots">
               <h4>Documentation screenshots</h4>
               <p>The captures in <code>docs/screenshots</code> are generated from the production widgets with isolated demonstration profiles; they do not operate a device,
-                 change audio output or connect to OBS. Regenerate them from a graphical session (captures use a 1000 × 950 window). The same run renders the preview of every supported model, with no device, as <code>preview-&lt;model id&gt;.png</code>
-                 (<code>preview-plus.png</code>, <code>preview-plus-xl.png</code>, <code>preview-classic.png</code>, <code>preview-xl.png</code>, <code>preview-mini.png</code> and <code>preview-neo.png</code>, shown under <a href="#devices">Supported devices</a>), plus <code>main-window-xl.png</code> and <code>main-window-two-devices.png</code> (1152 × 916 and 1032 × 732, each with the window's 16 px margin: the first is the default 1120 × 884 window, the second a 1000 × 700 one; the second runs a simulated + and + XL through the real hub so the header shows the <strong>Current</strong> selector):</p>
+                 change audio output or connect to OBS. Regenerate them on a private off-screen display (as below) or in a graphical session; the whole-window captures are 1120 × 950, <code>profile-rail.png</code> is the profile bar alone and <code>multi-action-editor.png</code> the Inspector alone, each drawn at its own size. The same run renders the preview of every supported model, with no device, as <code>preview-&lt;model id&gt;.png</code>
+                 (<code>preview-plus.png</code>, <code>preview-plus-xl.png</code>, <code>preview-classic.png</code>, <code>preview-xl.png</code>, <code>preview-mini.png</code> and <code>preview-neo.png</code>, shown under <a href="#devices">Supported devices</a>), plus <code>main-window-xl.png</code> and <code>main-window-two-devices.png</code> (both the default 1120 × 884 window; the second runs a simulated + and + XL through the real hub so the header shows the <strong>Current</strong> selector):</p>
               <div class="code-block">
-<pre><code>GDK_BACKEND=x11 STREAMDECK_DOC_SCREENSHOTS_DIR="$PWD/docs/screenshots" \
-  cargo test --offline --bin sdeck-plus \
+<pre><code>STREAMDECK_DOC_SCREENSHOTS_DIR="$PWD/docs/screenshots" xvfb-run -a -s "-screen 0 1920x1080x24" \
+  env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::documentation_screenshots::regenerate_documentation_screenshots_when_explicitly_requested \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
@@ -1503,6 +1527,7 @@ cargo test --offline --test plugin_sdk</code></pre>
                   <tr><th><code>src/tray.rs</code>, <code>src/autostart.rs</code></th><td>Tray menu, About dialog, login startup entry</td></tr>
                   <tr><th><code>src/virtual_deck.rs</code>, <code>src/virtual_deck/</code>, <code>src/virtual_deck_ui.rs</code>, <code>src/event_api/virtual_device.rs</code></th><td>Virtual Deck: the plain HTTP and WebSocket server (challenge-response login, the password verifier held in memory, sessions, the port's settings file, the deck and login pages), the header menu section with its glue thread, and the virtual device the hub serves</td></tr>
                   <tr><th><code>src/ui.rs</code>, <code>DESIGN.md</code></th><td>Shared controls and panels; layout and accessibility contract</td></tr>
+                  <tr><th><code>src/ui/scaled_bin.rs</code>, <code>src/ui/stable_width.rs</code></th><td>Studio layout containers: the preview's 0.6&times;&ndash;1.35&times; scale and the side panels' fixed widths</td></tr>
                 </table>
               </div>
               <p>Keep device work off the GTK thread; closing the window must not stop bindings, polling or timers, and shutdown owns cleanup. GTK checks keep a single owning

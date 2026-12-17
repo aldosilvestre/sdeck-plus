@@ -168,12 +168,20 @@ impl PreviewView {
     ) -> Rc<Self> {
         let card = card();
         card.add_css_class("device-canvas");
-        // The fixed geometry of the chassis keeps loaded artwork and long live
-        // messages from resizing the hardware; the ScaledBin only ever shows it
-        // at its natural size.
-        let bin = scaled_bin::ScaledBin::new(&card, PREVIEW_MAX_SCALE);
+        // Scale only the presentation. Classic and Virtual Deck never grow past the
+        // original keypad-background geometry, including the background thumbnail.
+        // Every model shrinks down to PREVIEW_MIN_SCALE so the side panels keep
+        // their room in small windows.
+        let model = layers.borrow().model();
+        let max_scale = if model.has_keypad_background() {
+            1.0
+        } else {
+            PREVIEW_MAX_SCALE
+        };
+        let bin = scaled_bin::ScaledBin::new(&card, PREVIEW_MIN_SCALE, max_scale);
         bin.set_hexpand(true);
-        bin.set_vexpand(false);
+        bin.set_vexpand(true);
+        bin.set_valign(gtk::Align::Center);
         bin.add_css_class("device-preview");
         let touch_status = Label::new(Some(TOUCH_PLACEHOLDER));
         touch_status.add_css_class("touch-display");
@@ -181,7 +189,6 @@ impl PreviewView {
         touch_status.set_max_width_chars(32);
         touch_status.set_hexpand(true);
         touch_status.set_size_request(-1, 16);
-        let model = layers.borrow().model();
         touch_status.set_text(placeholder(model));
         ui.set_model(model);
         let view = Rc::new(Self {

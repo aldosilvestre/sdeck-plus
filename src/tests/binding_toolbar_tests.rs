@@ -1,4 +1,4 @@
-//! Save, Test and Remove live as icon-only buttons in the editor card's heading row.
+//! The Inspector keeps its labeled actions separate from the scrolling form.
 use super::ui_refresh_tests::fixture;
 use super::*;
 
@@ -14,7 +14,7 @@ fn collect<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget, ou
 }
 
 #[test]
-fn save_test_and_remove_are_icon_buttons_in_the_editor_heading_row() {
+fn inspector_actions_have_text_icons_and_explanatory_tooltips() {
     run_gtk_test(assert_binding_toolbar);
 }
 
@@ -46,20 +46,15 @@ fn assert_binding_toolbar() {
         .into_iter()
         .find(|label| label.has_css_class("control-heading"))
         .expect("editor heading");
-    let heading_row = heading.parent().expect("heading row");
-    assert!(
-        heading_row.has_css_class("editor-heading-row"),
-        "the heading sits in its own row"
-    );
-    // The row is the editor card's fixed top; the scrolling form below it is in the same card.
-    let card = heading_row.parent().expect("editor card");
-    assert!(card.has_css_class("editor-card"));
-    assert!(
-        sidebar_settings(widgets).is_ancestor(&card),
-        "the heading row and the form share the editor card"
-    );
-    let heading_bounds = heading.compute_bounds(&widgets.root).unwrap();
-    let mut previous_x = heading_bounds.x() + heading_bounds.width();
+    let card = settings_region(widgets);
+    assert!(heading.is_ancestor(&card));
+    let actions = card.last_child().unwrap();
+    assert!(actions.has_css_class("inspector-actions"));
+    let scroll = sidebar_settings(widgets)
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .unwrap();
+    let form = scroll.compute_bounds(&widgets.root).unwrap();
+    let mut previous = form.y() + form.height();
     for (name, icon, hint) in [
         ("Save binding", "sdeck-save-symbolic", "without running"),
         ("Test action", "media-playback-start-symbolic", "Runs"),
@@ -73,31 +68,43 @@ fn assert_binding_toolbar() {
                     .is_some_and(|tip| tip.lines().next() == Some(name))
             })
             .unwrap_or_else(|| panic!("{name} button"));
-        assert!(button.label().is_none(), "{name} shows only its icon");
-        let image = button
-            .child()
+        let contents = button.child().unwrap();
+        let caption = contents
+            .last_child()
+            .and_downcast::<Label>()
+            .expect("visible caption");
+        assert!(caption.is_mapped());
+        assert_eq!(caption.text(), name);
+        let image = contents
+            .first_child()
             .and_downcast::<gtk::Image>()
-            .unwrap_or_else(|| panic!("{name} child is an icon"));
+            .expect("button icon");
         assert_eq!(image.icon_name().as_deref(), Some(icon), "{name}");
         let tip = button.tooltip_text().unwrap();
         let (title, explanation) = tip.split_once('\n').expect("explanatory tooltip");
         assert_eq!(title, name);
         assert!(explanation.contains(hint), "{name}: {explanation}");
-        assert_eq!(
-            button.parent().as_ref(),
-            Some(&heading_row),
-            "{name} shares the heading row"
-        );
+        assert_eq!(button.parent().as_ref(), Some(&actions));
         let bounds = button.compute_bounds(&widgets.root).unwrap();
-        let centre = bounds.y() + bounds.height() / 2.0;
         assert!(
-            centre >= heading_bounds.y() && centre <= heading_bounds.y() + heading_bounds.height(),
-            "{name} is level with the heading: {bounds:?} vs {heading_bounds:?}"
+            bounds.y() >= previous,
+            "{name} follows the form and preceding buttons"
         );
-        assert!(
-            bounds.x() >= previous_x - 0.5,
-            "{name} follows the heading and the previous button"
-        );
-        previous_x = bounds.x() + bounds.width();
+        assert!(bounds.y() + bounds.height() <= widgets.root.height() as f32);
+        assert!(bounds.width() >= 220.0);
+        previous = bounds.y() + bounds.height();
     }
+    // A short form gets the whole space above the actions, including wrapped guidance.
+    let position = actions.compute_bounds(&widgets.root).unwrap().y();
+    widgets.binding_ui.action_picker.set_selected(3);
+    wait_for_frame(&fixture.window);
+    let adjustment = scroll
+        .downcast::<gtk::ScrolledWindow>()
+        .unwrap()
+        .vadjustment();
+    assert!(
+        adjustment.upper() <= adjustment.page_size(),
+        "the complete shortcut form fits at default height"
+    );
+    assert_eq!(position, actions.compute_bounds(&widgets.root).unwrap().y());
 }

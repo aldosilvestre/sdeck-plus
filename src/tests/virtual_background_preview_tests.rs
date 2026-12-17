@@ -164,6 +164,33 @@ fn assert_at_layout(geometry: &Geometry, layout: &PreviewLayout, what: &str) {
     }
 }
 
+/// Like `assert_at_layout`, but the chassis may be drawn at one uniform scale
+/// within the Studio preview's range; the controls keep their layout
+/// positions inside it.
+fn assert_at_layout_scaled(geometry: &Geometry, layout: &PreviewLayout, what: &str) {
+    let (width, height) = (geometry.chassis.2, geometry.chassis.3);
+    let scale_x = f64::from(width) / f64::from(layout.size.0);
+    let scale_y = f64::from(height) / f64::from(layout.size.1);
+    let range = (crate::PREVIEW_MIN_SCALE - 0.01)..=(crate::PREVIEW_MAX_SCALE + 0.01);
+    assert!(
+        range.contains(&scale_x) && range.contains(&scale_y),
+        "{what}: chassis {width}x{height} is outside the preview scale range for {:?}",
+        layout.size
+    );
+    assert!(
+        (scale_x - scale_y).abs() <= 0.01,
+        "{what}: chassis scaled unevenly ({scale_x:.3} x {scale_y:.3})"
+    );
+    for (control, bounds) in &geometry.controls {
+        let rect = layout.rect_of(*control).unwrap();
+        assert_eq!(
+            *bounds,
+            (rect.x, rect.y, rect.w, rect.h),
+            "{what}: {control:?}"
+        );
+    }
+}
+
 /// The preview picture registered for `target` on this preview's chassis.
 fn picture_of(
     artwork: &ArtworkUi,
@@ -445,7 +472,14 @@ fn every_model_keeps_its_preview_at_its_layout() {
                 return;
             };
             let geometry = geometry(&f.window, &f.widgets.preview);
-            assert_at_layout(&geometry, &PreviewLayout::for_model(model), model.id);
+            let layout = PreviewLayout::for_model(model);
+            if model.has_keypad_background() {
+                // The keypad background is cropped per key at the layout's
+                // pixels, so these previews stay at scale 1.
+                assert_at_layout(&geometry, &layout, model.id);
+            } else {
+                assert_at_layout_scaled(&geometry, &layout, model.id);
+            }
         }
     });
 }

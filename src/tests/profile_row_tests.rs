@@ -4,9 +4,6 @@ use super::organize_popover_tests::dialog_titled;
 use super::ui_refresh_tests::{fixture, Fixture};
 use super::*;
 
-/// The rail's width before the rows grew their icons (default window minus the content column).
-const PREVIOUS_RAIL_WIDTH: i32 = 166;
-
 pub(super) fn collect<T: IsA<gtk::Widget> + glib::object::IsClass>(
     widget: &gtk::Widget,
     out: &mut Vec<T>,
@@ -144,7 +141,7 @@ fn the_rail_has_no_organize_control_and_no_tools_heading() {
             .unwrap()
             .compute_bounds(&widgets.root)
             .unwrap();
-        assert!(obs.y() < heading.y(), "OBS sits above PROFILES");
+        assert!(obs.x() > heading.x(), "OBS follows the profile tabs");
     });
 }
 
@@ -313,7 +310,7 @@ fn choosing_a_row_name_still_switches_profile() {
 }
 
 #[test]
-fn the_rail_is_wider_than_before_and_keeps_every_name_readable() {
+fn horizontal_profile_tabs_keep_every_name_and_action_readable() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("row-width", with_profiles) else {
             return;
@@ -322,11 +319,8 @@ fn the_rail_is_wider_than_before_and_keeps_every_name_readable() {
         for (width, height) in [(DEFAULT_WIDTH, DEFAULT_HEIGHT), (1000, 700)] {
             widgets.root.set_size_request(width, height);
             wait_for_frame(&fixture.window);
-            let rail = width - widgets.scroller.width();
-            assert!(
-                rail > PREVIOUS_RAIL_WIDTH + 30,
-                "the rail grew from {PREVIOUS_RAIL_WIDTH}px: {rail}px at {width}"
-            );
+            assert_eq!(widgets.scroller.width(), width);
+            let obs = widgets.obs_menu.compute_bounds(&widgets.root).unwrap();
             for profile in ["Base", "Studio", "Mixer"] {
                 let name = all::<Label>(&row_of(widgets, profile))
                     .into_iter()
@@ -336,7 +330,7 @@ fn the_rail_is_wider_than_before_and_keeps_every_name_readable() {
                 let delete = delete_button(widgets, profile).unwrap();
                 let bounds = delete.compute_bounds(&widgets.root).unwrap();
                 assert!(
-                    bounds.x() + bounds.width() <= (width - widgets.scroller.width()) as f32,
+                    bounds.x() + bounds.width() <= obs.x(),
                     "icons stay inside the rail: {bounds:?}"
                 );
             }
