@@ -103,6 +103,7 @@ Unknown fields are rejected at every level. At most 64 KiB. Example (identical t
 | action `controls` | non-empty list of `key`, `dial_turn`, `dial_press`, `touch`; a `key` action can also be bound to a Stream Deck Neo touch button (the Neo's info window and the Classic's background take none) |
 | action `settings` | at most 16 fields, unique ids; the validated payload stays within 4096 bytes |
 | `requirements` | optional, at most 16, no duplicate (`kind`, `name`) |
+| `image` (top level or per action) | optional default background picture: plain relative path inside the folder (same rule as `executable`), `.png`/`.jpg`/`.jpeg`/`.svg`, regular file of at most 4 MiB; an action's `image` wins over the top-level one |
 
 Settings fields all take `id` (rules as above), `label` (1-64 printable) and optional `required` (default false):
 

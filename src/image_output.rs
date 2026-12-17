@@ -240,6 +240,27 @@ pub fn decode_picture(path: &Path) -> Result<Pixbuf, String> {
     }
 }
 
+/// Whether `path` names an SVG picture (by its extension, in any case). An
+/// SVG has no pixels of its own: it is rasterised at the size it is drawn at.
+pub fn is_svg(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("svg"))
+}
+
+/// `source` as `target` of `model` shows it: center-cropped to cover the
+/// target and resized to its size, an SVG rasterised at that size.
+///
+/// # Errors
+/// A target `model` lacks, or a picture that cannot be read or decoded.
+pub fn cover_picture_for(
+    model: &DeviceModel,
+    target: ArtworkTarget,
+    source: &Path,
+) -> Result<Pixbuf, String> {
+    resize_background(dimensions_for(model, target)?, source)
+}
+
 /// Resized pixels with their layout. Pixbufs are not `Send`, and the HID,
 /// information and GTK threads all draw backgrounds, so keep plain bytes.
 struct CachedBackground {
@@ -315,7 +336,7 @@ pub(crate) fn resize_background(size: ImageDimensions, source: &Path) -> Result<
 
 /// Decode `source`, center-crop it to cover `size`, and resize it.
 fn decode_background(size: ImageDimensions, source: &Path) -> Result<Pixbuf, String> {
-    let image = Pixbuf::from_file(source).map_err(|error| error.to_string())?;
+    let image = decode_covering(size, source)?;
     let width = image.width();
     let height = image.height();
     if width <= 0 || height <= 0 {
@@ -338,6 +359,43 @@ fn decode_background(size: ImageDimensions, source: &Path) -> Result<Pixbuf, Str
         .scale_simple(target_w, target_h, InterpType::Bilinear)
         .ok_or_else(|| "could not resize source image".to_string())
 }
+
+/// Decode `source`. An SVG is rasterised just large enough to cover `size`,
+/// keeping its aspect, so cropping and resizing it to `size` keeps it sharp
+/// instead of scaling up its own (often icon-sized) pixels.
+fn decode_covering(size: ImageDimensions, source: &Path) -> Result<Pixbuf, String> {
+    let intrinsic = is_svg(source)
+        .then(|| Pixbuf::file_info(source))
+        .flatten()
+        .filter(|(_, width, height)| *width > 0 && *height > 0);
+    let Some((_, width, height)) = intrinsic else {
+        return Pixbuf::from_file(source).map_err(|error| error.to_string());
+    };
+    let (across, down) = (
+        f64::from(size.width) / f64::from(width),
+        f64::from(size.height) / f64::from(height),
+    );
+    let at = |scale: f64| {
+        let side = |length: i32| (f64::from(length) * scale).ceil().max(1.0) as i32;
+        (side(width), side(height))
+    };
+    let (mut raster_w, mut raster_h) = at(across.max(down));
+    // A picture far wider or taller than the target would need a huge raster
+    // to cover it: draw it to fit inside instead; it is cropped and scaled
+    // like a bitmap then.
+    let area = i64::from(raster_w) * i64::from(raster_h);
+    if area > MAX_COVER_FACTOR * i64::from(size.width) * i64::from(size.height) {
+        (raster_w, raster_h) = at(across.min(down));
+    }
+    // A loader that cannot draw it scaled still gets its own size, as before.
+    Pixbuf::from_file_at_scale(source, raster_w, raster_h, false)
+        .or_else(|_| Pixbuf::from_file(source))
+        .map_err(|error| error.to_string())
+}
+
+/// How many times the target's area an SVG may be rasterised at to cover it
+/// (a square picture covers the Stream Deck +'s 800x100 strip at 8 times).
+const MAX_COVER_FACTOR: i64 = 16;
 
 /// Which kind of display an image is for; rotation is per kind.
 #[derive(Clone, Copy)]
@@ -1137,6 +1195,79 @@ mod tests {
         let data = image.read_pixel_bytes();
         let offset = y * stride + x * channels;
         [data[offset], data[offset + 1], data[offset + 2]]
+    }
+
+    /// A 10x10 SVG, white on its left half and black on its right half: the
+    /// edge between them shows the size it was rasterised at.
+    fn split_svg(extension: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "image-output-{}-{}.{extension}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(
+            &path,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 10 10"><rect width="10" height="10" fill="#000"/><rect width="5" height="10" fill="#fff"/></svg>"##,
+        )
+        .unwrap();
+        path
+    }
+
+    /// Mean channel of the pixel at `x` on the middle row.
+    fn grey(image: &Pixbuf, x: usize) -> u8 {
+        let [red, green, blue] = pixel(image, x, image.height() as usize / 2);
+        ((u16::from(red) + u16::from(green) + u16::from(blue)) / 3) as u8
+    }
+
+    #[test]
+    fn an_svg_is_rasterised_at_the_size_it_is_drawn_at() {
+        let key = split_svg("svg");
+        let zone = split_svg("SVG");
+        let on_key = compose_button_image_for(&PLUS, Some(&key), &ButtonText::default());
+        let on_zone = cover_picture_for(&PLUS, ArtworkTarget::EncoderZone(1), &zone);
+        fs::remove_file(&key).unwrap();
+        fs::remove_file(&zone).unwrap();
+        let (on_key, on_zone) = (on_key.unwrap(), on_zone.unwrap());
+        assert_eq!((on_key.width(), on_key.height()), (120, 120));
+        assert_eq!((on_zone.width(), on_zone.height()), (200, 100));
+        // Drawn at the target size the edge stays sharp at the middle; a
+        // 10 px picture scaled up would blur it over a dozen pixels.
+        for (image, middle) in [(&on_key, 60), (&on_zone, 100)] {
+            for x in middle - 6..middle - 1 {
+                assert!(grey(image, x) > 245, "white left of the edge at {x}");
+            }
+            for x in middle + 1..middle + 6 {
+                assert!(grey(image, x) < 10, "black right of the edge at {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_far_too_wide_svg_is_drawn_to_fit_and_still_fills_the_key() {
+        let path = split_svg("svg");
+        // 2000x10 would need a 24000x120 raster to cover a key; a 2000x1
+        // picture is one some loaders cannot draw scaled at all.
+        for height in [10, 1] {
+            fs::write(
+                &path,
+                format!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="{height}" viewBox="0 0 2000 {height}"><rect width="2000" height="{height}" fill="#fff"/></svg>"##
+                ),
+            )
+            .unwrap();
+            let image = cover_picture_for(&PLUS, ArtworkTarget::Keypad(1), &path).unwrap();
+            assert_eq!((image.width(), image.height()), (120, 120));
+            assert!(grey(&image, 60) > 200, "the white picture fills the key");
+        }
+        fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn svg_files_are_told_by_their_extension_in_any_case() {
+        assert!(is_svg(Path::new("images/plugin.svg")));
+        assert!(is_svg(Path::new("images/PLUGIN.Svg")));
+        assert!(!is_svg(Path::new("images/plugin.png")));
+        assert!(!is_svg(Path::new("images/svg")));
     }
 
     #[test]

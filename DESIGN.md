@@ -75,6 +75,14 @@ same control wins, and a running timer countdown keeps its key. A disabled or mi
 or an action without a display, leaves the control as it was (its usual icon). Values are
 asked for when the layer, page or bindings change, when the device connects, when the plugin
 list changes and after any action of the same plugin finishes; they are not polled.
+**Plugin default images.** A key or touch section bound to an enabled plugin action whose
+manifest names an `image` (the action's own, else the plugin's; a section follows its tap
+binding, else its hold, like its icon) shows that picture in the window preview and on the
+device where the user assigned no artwork. User artwork always wins, and so does a Stream Deck
+Classic key's share of the page background; button text and a plugin value are drawn over it as
+over artwork, and the `more` icon is not. PNG and JPEG pictures are cropped and scaled like
+artwork; an SVG is rasterised at the control's size. Nothing is copied into the artwork store,
+and a disabled or missing plugin shows none (the control's usual icon).
 Secondary organization and artwork tools use progressive disclosure.
 
 **Add plugin dialog.** A modal window transient for the main window, one instance at a
@@ -673,7 +681,7 @@ two columns fit.
   placement: top text puts the icon below it, bottom text above it, and
   centered or vertical text leaves the key as before. Icons are derived when
   drawing, never stored, and never replace artwork; other actions' artwork
-  hides their icon, but an idle Start timer key draws its icon and caption
+  (or a plugin action's default image) hides their icon, but an idle Start timer key draws its icon and caption
   over its own artwork instead of black, so the key stays recognizable (its
   countdown still draws over the artwork, and Cancel timer keeps the plain
   artwork). None and unassigned

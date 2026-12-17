@@ -80,6 +80,30 @@ A plugin may declare values it can report, and an action may name the one it dis
 - `PluginRegistry::query` asks for the value (see "Query protocol" below); the saved
   `PluginBinding` is unchanged, it is still just plugin, action and settings.
 
+### Default images (optional)
+
+A plugin may ship default background pictures and name them with `image`, at the top level (every
+action) and/or on an action (that action only; it wins over the top-level one):
+
+```json
+"image": "images/plugin.svg",
+"actions": [{"id": "mute", "name": "Mute", "controls": ["key"], "image": "images/mute.png"}]
+```
+
+- Path: plain relative path like `executable` (at most 128 bytes, no `.`/`..`, not absolute) with a
+  `.png`, `.jpg`, `.jpeg` or `.svg` extension (case-insensitive); otherwise the manifest is rejected.
+  At discovery (and staging) every declared image must resolve, symlinks included, to a regular file
+  inside the plugin directory of at most 4 MiB (`MAX_IMAGE_BYTES`); otherwise the plugin is listed
+  in `problems()`.
+- `PluginManifest::image_for(action)` gives the declared relative path (action, else plugin).
+  `PluginRegistry::image(plugin, action)` gives the absolute path only for an installed, enabled
+  plugin and re-checks confinement, type and size; it never reads or decodes the picture.
+- Shown by the app on keys and touch strip sections bound to the action, only where no user artwork is assigned (user artwork always
+  wins; the image is never copied into the artwork store or bundles). The binding's "More" icon is
+  not drawn over it. A disabled or missing plugin shows none. SVGs are rasterised at the target
+  size. The Neo's touch buttons are display-less and its info window takes no plugin action, so neither shows one.
+- Omitted when unused; an app build that predates `image` rejects a manifest that has it.
+
 ### Requirements (optional)
 
 A plugin may declare what it needs with a top-level `requirements` array (default: none; a

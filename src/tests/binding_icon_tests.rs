@@ -297,7 +297,7 @@ fn picture(fixture: &IconFixture, target: ArtworkTarget) -> Picture {
 
 /// Lit pixels (near-white captions or accent-colored icons) of a picture's
 /// paintable in `rows`.
-fn bright_pixels(picture: &Picture, rows: std::ops::Range<usize>) -> usize {
+pub(super) fn bright_pixels(picture: &Picture, rows: std::ops::Range<usize>) -> usize {
     let texture = picture
         .paintable()
         .and_downcast::<gtk::gdk::Texture>()
@@ -314,7 +314,7 @@ fn bright_pixels(picture: &Picture, rows: std::ops::Range<usize>) -> usize {
 }
 
 /// A key picture's texture as straight RGB triples, row by row.
-fn texture_rgb(picture: &Picture) -> Vec<[u8; 3]> {
+pub(super) fn texture_rgb(picture: &Picture) -> Vec<[u8; 3]> {
     let texture = picture
         .paintable()
         .and_downcast::<gtk::gdk::Texture>()
@@ -382,7 +382,7 @@ fn latest_snapshot(fixture: &IconFixture) -> Vec<ArtworkCommand> {
         .expect("a device snapshot")
 }
 
-fn tree_snapshot(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+pub(super) fn tree_snapshot(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {

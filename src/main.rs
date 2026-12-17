@@ -4002,10 +4002,12 @@ impl ArtworkUi {
     }
 
     /// What `target` draws over: its own artwork, else a key's share of the
-    /// page's keypad background.
+    /// page's keypad background, else the default image of the enabled
+    /// plugin action it stands for (never stored).
     fn drawn_background(&self, layer: &str, target: ArtworkTarget) -> Option<std::path::PathBuf> {
         self.info_background(layer, target)
             .or_else(|| self.key_backdrop(layer, target))
+            .or_else(|| self.plugin_image(layer, target))
     }
 
     /// The keypad background (the Stream Deck Classic's) covers the whole LCD,
@@ -4062,7 +4064,7 @@ impl ArtworkUi {
         let shown = self.zone_shown(layer, zone);
         ArtworkCommand::ComposeTouchscreenZone {
             zone,
-            path: self.info_background(layer, ArtworkTarget::EncoderZone(zone)),
+            path: self.drawn_background(layer, ArtworkTarget::EncoderZone(zone)),
             strip_path: self.info_background(layer, ArtworkTarget::TouchStripBackground),
             value: shown
                 .map(|shown| self.shown_value(layer, ArtworkTarget::EncoderZone(zone), &shown)),
@@ -4404,7 +4406,7 @@ impl ArtworkUi {
         elapsed: Duration,
     ) {
         let target = ArtworkTarget::EncoderZone(zone);
-        let background = self.info_background(layer, target);
+        let background = self.drawn_background(layer, target);
         let (previous, next) = self.layers.borrow().touchscreen_navigation(layer);
         let icon = value
             .is_none()
@@ -4552,13 +4554,9 @@ impl ArtworkUi {
                 .iter()
                 .map(|(target, picture)| {
                     (
+                        *target,
                         picture.clone(),
-                        store
-                            .assigned_path_in_layer(
-                                self.layers.borrow().artwork_owner(&layer, *target),
-                                *target,
-                            )
-                            .or_else(|| self.key_backdrop(&layer, *target)),
+                        self.drawn_background(&layer, *target),
                         store.button_text_in_layer(&layer, *target).cloned(),
                         self.control_icon(&layer, *target),
                     )
@@ -4566,7 +4564,9 @@ impl ArtworkUi {
                 .collect::<Vec<_>>();
             (
                 paths,
-                desired_artwork_commands_for_owners(store, &layer, &touch_owner),
+                desired_artwork_commands_for_owners(store, &layer, &touch_owner, &|target| {
+                    self.plugin_image(&layer, target)
+                }),
             )
         };
         let mut commands = self.with_info(&layer, commands);
@@ -4574,8 +4574,8 @@ impl ArtworkUi {
         if model.has_keypad_background() {
             self.keypad_background_first(&mut commands, send);
         }
-        for (picture, path, text, icon) in paths {
-            set_button_picture(model, &picture, path, text.as_ref(), icon.as_ref());
+        for (target, picture, path, text, icon) in paths {
+            set_button_picture(model, target, &picture, path, text.as_ref(), icon.as_ref());
         }
         self.paint_info_previews(&layer);
         self.paint_navigation_previews(&layer);
@@ -4595,23 +4595,20 @@ impl ArtworkUi {
     /// shows it over its artwork). Derived at render time from the binding;
     /// it is never written into the artwork stores.
     fn control_icon(&self, layer: &str, target: ArtworkTarget) -> Option<ControlIcon> {
-        let action = {
-            let layers = self.layers.borrow();
-            match target {
-                ArtworkTarget::Keypad(key) => layers.binding(layer, &Trigger::KeyPress(key)),
-                ArtworkTarget::EncoderZone(zone) => layers
-                    .binding(layer, &Trigger::ZoneTap(zone))
-                    .or_else(|| layers.binding(layer, &Trigger::ZonePress(zone))),
-                ArtworkTarget::TouchStripBackground => None,
-            }
-        }?;
+        let action = self.control_action(layer, target)?;
         let icon = BindingIcon::for_saved_action(&action);
         let artwork = self.info_background(layer, target);
+        let backdrop = self.key_backdrop(layer, target);
+        // A plugin's default image fills a control without either, like
+        // artwork of its own.
+        let plugin_picture = backdrop.is_none() && self.plugin_image(layer, target).is_some();
         // A missing file is an error to show over the control's own picture,
         // and a timer key draws its icon over its artwork so it stays
         // recognizable; every other icon only fills a control that has none.
         let over_artwork = icon == BindingIcon::Timer && matches!(target, ArtworkTarget::Keypad(_));
-        let own_picture = icon != BindingIcon::MissingFile && !over_artwork && artwork.is_some();
+        let own_picture = icon != BindingIcon::MissingFile
+            && !over_artwork
+            && (artwork.is_some() || plugin_picture);
         if !icon.shown_on_controls() || own_picture || self.shows_info(layer, target) {
             return None;
         }
@@ -4630,10 +4627,22 @@ impl ArtworkUi {
                 && next,
             // A key without artwork draws over its share of the page's
             // keypad background (the Classic's), if any.
-            background: artwork
-                .filter(|_| over_artwork)
-                .or_else(|| self.key_backdrop(layer, target)),
+            background: artwork.filter(|_| over_artwork).or(backdrop),
         })
+    }
+
+    /// The action a key or touch section stands for on `layer`: a key's
+    /// press, a section's tap, else its hold. Its binding icon and its
+    /// plugin's default image follow it.
+    fn control_action(&self, layer: &str, target: ArtworkTarget) -> Option<Action> {
+        let layers = self.layers.borrow();
+        match target {
+            ArtworkTarget::Keypad(key) => layers.binding(layer, &Trigger::KeyPress(key)),
+            ArtworkTarget::EncoderZone(zone) => layers
+                .binding(layer, &Trigger::ZoneTap(zone))
+                .or_else(|| layers.binding(layer, &Trigger::ZonePress(zone))),
+            ArtworkTarget::TouchStripBackground => None,
+        }
     }
 
     /// The 120x120 key picture for `text` as the key shows it: over its own
@@ -4681,26 +4690,26 @@ impl ArtworkUi {
             self.paint_info_preview(*target, &self.shown_value(&layer, *target, &shown));
             return;
         }
-        let (path, text) = {
+        let text = {
             let store = self.store.borrow();
             let Some(store) = store.as_ref() else {
                 return;
             };
-            (
-                store
-                    .assigned_path_in_layer(
-                        self.layers.borrow().artwork_owner(&layer, *target),
-                        *target,
-                    )
-                    .or_else(|| self.key_backdrop(&layer, *target)),
-                store.button_text_in_layer(&layer, *target).cloned(),
-            )
+            store.button_text_in_layer(&layer, *target).cloned()
         };
+        let path = self.drawn_background(&layer, *target);
         let icon = self.control_icon(&layer, *target);
         let model = self.layers.borrow().model();
         for (picture_target, picture) in self.pictures.borrow().iter() {
             if picture_target == target {
-                set_button_picture(model, picture, path.clone(), text.as_ref(), icon.as_ref());
+                set_button_picture(
+                    model,
+                    *target,
+                    picture,
+                    path.clone(),
+                    text.as_ref(),
+                    icon.as_ref(),
+                );
             }
         }
         if !matches!(target, ArtworkTarget::Keypad(_)) {
@@ -4811,6 +4820,7 @@ fn with_icon_under(
 
 fn set_button_picture(
     model: &sdeck_plus::device_model::DeviceModel,
+    target: ArtworkTarget,
     picture: &Picture,
     path: Option<std::path::PathBuf>,
     text: Option<&sdeck_plus::button_text::ButtonText>,
@@ -4828,8 +4838,8 @@ fn set_button_picture(
             Err(error) => eprintln!("Could not compose binding icon preview: {error}"),
         }
     }
-    match text {
-        Some(text) => {
+    match (text, path) {
+        (Some(text), path) => {
             match sdeck_plus::image_output::compose_button_image_for(model, path.as_deref(), text) {
                 Ok(image) => {
                     picture.set_paintable(Some(&gtk::gdk::Texture::for_pixbuf(&image)));
@@ -4838,7 +4848,16 @@ fn set_button_picture(
                 Err(error) => eprintln!("Could not compose button preview: {error}"),
             }
         }
-        None => set_picture_path(picture, path),
+        // An SVG is drawn at the control's size, as the device draws it.
+        (None, Some(svg)) if sdeck_plus::image_output::is_svg(&svg) => {
+            picture.set_filename(None::<&std::path::Path>);
+            match sdeck_plus::image_output::cover_picture_for(model, target, &svg) {
+                Ok(image) => picture.set_paintable(Some(&gtk::gdk::Texture::for_pixbuf(&image))),
+                Err(error) => eprintln!("Could not draw SVG preview {}: {error}", svg.display()),
+            }
+            picture.set_visible(true);
+        }
+        (None, path) => set_picture_path(picture, path),
     }
 }
 
@@ -5202,13 +5221,16 @@ fn clear_artwork_image(parent_window: &ApplicationWindow, artwork: &ArtworkUi) {
 
 #[cfg(test)]
 fn desired_artwork_commands(store: &ArtworkStore, layer: &str) -> Vec<ArtworkCommand> {
-    desired_artwork_commands_for_owners(store, layer, layer)
+    desired_artwork_commands_for_owners(store, layer, layer, &|_| None)
 }
 
+/// `plugin_image` gives the default image of the enabled plugin action a key
+/// or touch section stands for, shown where it has no picture of its own.
 fn desired_artwork_commands_for_owners(
     store: &ArtworkStore,
     layer: &str,
     touch_owner: &str,
+    plugin_image: &dyn Fn(ArtworkTarget) -> Option<std::path::PathBuf>,
 ) -> Vec<ArtworkCommand> {
     let model = store.model();
     // The page's keypad background (the Stream Deck Classic's): sent whole,
@@ -5227,11 +5249,14 @@ fn desired_artwork_commands_for_owners(
     }
     commands.extend(model.key_numbers().map(|key| {
         let target = ArtworkTarget::Keypad(key);
-        let path = store.assigned_path_in_layer(layer, target).or_else(|| {
-            background.as_deref().and_then(|background| {
-                sdeck_plus::image_output::keypad_background_crop(model, background, key)
+        let path = store
+            .assigned_path_in_layer(layer, target)
+            .or_else(|| {
+                background.as_deref().and_then(|background| {
+                    sdeck_plus::image_output::keypad_background_crop(model, background, key)
+                })
             })
-        });
+            .or_else(|| plugin_image(target));
         if let Some(text) = store.button_text_in_layer(layer, target) {
             return ArtworkCommand::ComposeButton {
                 key,
@@ -5244,13 +5269,18 @@ fn desired_artwork_commands_for_owners(
             None => ArtworkCommand::Clear { target },
         }
     }));
-    commands.extend(touch_strip_commands(store, touch_owner));
+    commands.extend(touch_strip_commands(store, touch_owner, plugin_image));
     commands
 }
 
 /// The strip (or the Neo's window) and its sections; nothing for a model
-/// without such a display, whose device would refuse the picture.
-fn touch_strip_commands(store: &ArtworkStore, layer: &str) -> Vec<ArtworkCommand> {
+/// without such a display, whose device would refuse the picture. A section
+/// without artwork shows its `plugin_image`, if any.
+fn touch_strip_commands(
+    store: &ArtworkStore,
+    layer: &str,
+    plugin_image: &dyn Fn(ArtworkTarget) -> Option<std::path::PathBuf>,
+) -> Vec<ArtworkCommand> {
     let mut commands = Vec::new();
     if !store.model().has_strip() {
         return commands;
@@ -5267,7 +5297,10 @@ fn touch_strip_commands(store: &ArtworkStore, layer: &str) -> Vec<ArtworkCommand
     }
     for zone in store.model().zone_numbers() {
         let target = ArtworkTarget::EncoderZone(zone);
-        if let Some(path) = store.assigned_path_in_layer(layer, target) {
+        let path = store
+            .assigned_path_in_layer(layer, target)
+            .or_else(|| plugin_image(target));
+        if let Some(path) = path {
             commands.push(ArtworkCommand::Assign { target, path });
         }
     }
@@ -5722,6 +5755,7 @@ mod tests {
     mod page_return_tests;
     mod page_ui_tests;
     mod plugin_add_ui_tests;
+    mod plugin_image_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;
     mod popup_design_tests;
@@ -10300,7 +10334,7 @@ mod tests {
             .assign_in_layer("Base", ArtworkTarget::EncoderZone(2), &source)
             .unwrap();
 
-        let commands = touch_strip_commands(&store, "Base");
+        let commands = touch_strip_commands(&store, "Base", &|_| None);
         assert!(matches!(
             commands.first(),
             Some(ArtworkCommand::Assign {
@@ -10320,7 +10354,7 @@ mod tests {
         store
             .clear_in_layer("Base", ArtworkTarget::EncoderZone(2))
             .unwrap();
-        let background_only = touch_strip_commands(&store, "Base");
+        let background_only = touch_strip_commands(&store, "Base", &|_| None);
         assert_eq!(background_only.len(), 1);
         assert!(matches!(
             background_only[0],
@@ -10335,7 +10369,7 @@ mod tests {
         store
             .clear_in_layer("Base", ArtworkTarget::TouchStripBackground)
             .unwrap();
-        let commands = touch_strip_commands(&store, "Base");
+        let commands = touch_strip_commands(&store, "Base", &|_| None);
         assert!(matches!(
             commands.first(),
             Some(ArtworkCommand::Clear {
@@ -10349,6 +10383,21 @@ mod tests {
                 ..
             })
         ));
+        // A section without artwork shows a plugin's default image; one with
+        // artwork keeps it.
+        let plugin = root.join("plugin.png");
+        let commands = touch_strip_commands(&store, "Base", &|_| Some(plugin.clone()));
+        let zones: Vec<_> = commands
+            .iter()
+            .filter_map(|command| match command {
+                ArtworkCommand::Assign {
+                    target: ArtworkTarget::EncoderZone(zone),
+                    path,
+                } => Some((*zone, *path == plugin)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(zones, [(1, true), (2, false), (3, true), (4, true)]);
         std::fs::remove_dir_all(root).unwrap();
     }
 }
