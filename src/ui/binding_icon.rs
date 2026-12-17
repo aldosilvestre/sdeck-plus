@@ -3,6 +3,7 @@
 use gtk::{glib, prelude::*, Box as GtkBox, Image, Label, Orientation};
 use sdeck_plus::binding_icons::{self, BindingIcon};
 use sdeck_plus::device_model::DeviceModel;
+use sdeck_plus::layers::SectionSpan;
 use sdeck_plus::local_artwork::ArtworkTarget;
 use std::rc::Rc;
 
@@ -192,8 +193,9 @@ pub(crate) type Targets = Rc<dyn Fn() -> Vec<ArtworkTarget>>;
 /// The assigned action of an artwork target: its icon and summary.
 pub(crate) type TargetAction = Rc<dyn Fn(ArtworkTarget) -> Option<(BindingIcon, String)>>;
 
-/// The model whose keys and sections the target markers map.
-pub(crate) type Model = Rc<dyn Fn() -> &'static DeviceModel>;
+/// The model whose keys and sections the target markers map, and the merged
+/// sections of the shown touch page, each drawn as one cell.
+pub(crate) type Model = Rc<dyn Fn() -> (&'static DeviceModel, Vec<SectionSpan>)>;
 
 /// A target marker (mini map of keys and strip with this control filled),
 /// drawn in the theme foreground like [`binding_icon`].
@@ -223,8 +225,9 @@ fn set_target_marker(area: &gtk::DrawingArea, target: ArtworkTarget, model: Mode
         // The map spans about 23x20 grid units: fit both directions.
         let size = (f64::from(width) * 24.0 / 23.0).min(f64::from(height) * 24.0 / 20.0);
         let center = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        let (shown, merged) = model();
         if let Err(error) =
-            binding_icons::paint_target_for(model(), cairo, target, center, size, ink)
+            binding_icons::paint_target_merged(shown, &merged, cairo, target, center, size, ink)
         {
             eprintln!("Could not draw artwork target marker: {error}");
         }

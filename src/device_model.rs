@@ -533,6 +533,17 @@ impl DeviceModel {
         }
     }
 
+    /// Touch sections `first..=last` shown as one (a merged section) in
+    /// pixels: as wide as the sections together, as high as one; `(0, 0)`
+    /// when the model lacks one of them or `last` comes before `first`.
+    pub fn span_px(&self, first: u8, last: u8) -> (u32, u32) {
+        if first > last || !self.is_valid_zone(first) || !self.is_valid_zone(last) {
+            return (0, 0);
+        }
+        let (width, height) = self.zone_px();
+        (width * u32::from(last - first + 1), height)
+    }
+
     pub const fn strip_rotation(&self) -> Rotation {
         match self.strip {
             Some(strip) => strip.rotation,

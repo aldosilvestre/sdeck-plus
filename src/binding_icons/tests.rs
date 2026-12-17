@@ -499,6 +499,85 @@ fn target_markers_draw_the_shape_of_the_xl_model() {
 }
 
 #[test]
+fn target_markers_draw_a_merged_section_as_one_cell() {
+    use crate::layers::SectionSpan;
+    use crate::local_artwork::ArtworkTarget;
+    let merged = [SectionSpan { first: 2, last: 3 }];
+    let filled = |spans: &[SectionSpan], target: ArtworkTarget, x: i32, y: i32| {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 48, 48).unwrap();
+        {
+            let context = cairo::Context::new(&surface).unwrap();
+            paint_target_merged(
+                &PLUS,
+                spans,
+                &context,
+                target,
+                (24.0, 24.0),
+                48.0,
+                (1.0, 1.0, 1.0, 1.0),
+            )
+            .unwrap();
+        }
+        let stride = surface.stride() as usize;
+        let data = surface.data().unwrap();
+        let offset = y as usize * stride + x as usize * 4;
+        u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap()) >> 24 > 0xc0
+    };
+    // Sections 2 and 3 are one cell: the gap between them (x 23) is part of
+    // it, filled whole when the merge is the target.
+    for x in [18, 23, 30] {
+        assert!(filled(&merged, ArtworkTarget::EncoderZone(2), x, 40), "{x}");
+    }
+    assert!(!filled(&merged, ArtworkTarget::EncoderZone(2), 6, 40));
+    assert!(!filled(&merged, ArtworkTarget::EncoderZone(2), 42, 40));
+    assert!(filled(&merged, ArtworkTarget::EncoderZone(4), 42, 40));
+    assert!(!filled(&merged, ArtworkTarget::EncoderZone(4), 23, 40));
+    // Unmerged sections keep their gap, and their own cells.
+    assert!(!filled(&[], ArtworkTarget::EncoderZone(2), 23, 40));
+    assert!(filled(&[], ArtworkTarget::EncoderZone(2), 18, 40));
+    assert!(!filled(&[], ArtworkTarget::EncoderZone(2), 30, 40));
+    // A section a merge takes in points at the merge.
+    assert!(filled(&merged, ArtworkTarget::EncoderZone(3), 23, 40));
+    // Without merges it is the map it always was, pixel for pixel.
+    for target in [
+        ArtworkTarget::Keypad(1),
+        ArtworkTarget::EncoderZone(3),
+        ArtworkTarget::TouchStripBackground,
+    ] {
+        let mut plain = cairo::ImageSurface::create(cairo::Format::ARgb32, 48, 48).unwrap();
+        let mut none = cairo::ImageSurface::create(cairo::Format::ARgb32, 48, 48).unwrap();
+        {
+            let context = cairo::Context::new(&plain).unwrap();
+            paint_target_for(
+                &PLUS,
+                &context,
+                target,
+                (24.0, 24.0),
+                48.0,
+                (1.0, 1.0, 1.0, 1.0),
+            )
+            .unwrap();
+            let context = cairo::Context::new(&none).unwrap();
+            paint_target_merged(
+                &PLUS,
+                &[],
+                &context,
+                target,
+                (24.0, 24.0),
+                48.0,
+                (1.0, 1.0, 1.0, 1.0),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            plain.data().unwrap().to_vec(),
+            none.data().unwrap().to_vec(),
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
 fn live_information_glyphs_come_from_the_binding_vocabulary() {
     use crate::info::Glyph;
     // Shared meanings reuse the binding icon; the rest are new vocabulary icons.
@@ -566,7 +645,7 @@ fn tile_alpha(alpha: f64, x: usize, y: usize) -> u8 {
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 200, 100).unwrap();
     {
         let context = cairo::Context::new(&surface).unwrap();
-        draw_zone_tile(&context, alpha).unwrap();
+        draw_zone_tile(&context, alpha, (200, 100)).unwrap();
     }
     let stride = surface.stride() as usize;
     let data = surface.data().unwrap();

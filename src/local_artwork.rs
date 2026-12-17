@@ -410,6 +410,36 @@ impl ArtworkStore {
         self.commit(next)
     }
 
+    /// Remove the pictures of touch sections `sections` of `layer` in one
+    /// commit: the sections a merge took in, as listed by
+    /// [`crate::layers::MergeLoss`] (`owner`, `artwork`), once
+    /// [`crate::layers::LayerStore::merge_sections`] merged them and the
+    /// layers were saved. The merged section keeps its first section's picture.
+    ///
+    /// # Errors
+    /// Sections the model lacks, invalid configuration or persistence
+    /// failures; every assignment stays then.
+    pub fn clear_sections_in_layer(&mut self, layer: &str, sections: &[u8]) -> io::Result<()> {
+        self.check_mutation(layer)?;
+        if sections
+            .iter()
+            .any(|section| !self.model.is_valid_zone(*section))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "touch section out of range",
+            ));
+        }
+        let mut next = self.assignments.clone();
+        for section in sections {
+            next.remove(&(layer.to_owned(), ArtworkTarget::EncoderZone(*section)));
+        }
+        if next == self.assignments {
+            return Ok(());
+        }
+        self.commit(next)
+    }
+
     /// Atomically swap keypad images and text within one layer.
     ///
     /// # Errors

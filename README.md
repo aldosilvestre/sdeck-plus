@@ -50,7 +50,8 @@ permissions on its own.
 ## Features
 
 - **Every control:** the keys, the dials with press and clockwise/counterclockwise
-  bindings, touch-strip sections with tap, hold, flick and swipes, the Neo's touch
+  bindings, touch-strip sections with tap, hold, flick and swipes (neighbouring
+  sections can be merged into one wider section and split again), the Neo's touch
   buttons and info window, and the Classic's background picture.
 - **Profiles, pages and folders:** a profile rail switched automatically by the
   focused application (Hyprland), with an optional return to the previous profile

@@ -168,6 +168,15 @@ pub enum MonitorEvent {
         second: u8,
         result: Result<(), String>,
     },
+    /// Result of saving a merge of touch sections `first` to `last` of touch
+    /// page `layer`, after persistence finishes; the pictures of the sections
+    /// it took in are removed only after a success. In memory only.
+    SectionMergeResult {
+        layer: String,
+        first: u8,
+        last: u8,
+        result: Result<(), String>,
+    },
     ApplicationFocus(Result<Option<crate::app_focus::FocusedApplication>, String>),
     /// Latest reading of a live information source.
     Info {
@@ -247,6 +256,16 @@ pub enum ArtworkCommand {
         /// The strip underneath a section with no artwork of its own.
         strip_path: Option<PathBuf>,
         value: crate::info::InfoValue,
+    },
+    /// A merged touch section (see [`crate::layers::SectionSpan`]): `command`
+    /// draws touch section `first` (an `Assign`, `Clear`,
+    /// `ComposeTouchscreenZone`, `ComposeInfo` or `ComposeIcon` of it), and
+    /// its picture is composed across sections `first..=last` at their
+    /// merged width, then sent as each section's share to that section's own
+    /// window. Its result and target are section `first`'s.
+    Merged {
+        last: u8,
+        command: Box<ArtworkCommand>,
     },
 }
 
@@ -531,6 +550,7 @@ fn command_target(command: &ArtworkCommand) -> Option<ArtworkTarget> {
         ArtworkCommand::ComposeTouchscreenZone { zone, .. } => {
             Some(ArtworkTarget::EncoderZone(*zone))
         }
+        ArtworkCommand::Merged { command, .. } => command_target(command),
         ArtworkCommand::Replace(_) => None,
     }
 }
@@ -664,6 +684,13 @@ fn prepare_artwork_at_for(
     elapsed: Duration,
 ) -> Result<Vec<image_output::OutputReport>, String> {
     let (target, jpeg) = match command {
+        ArtworkCommand::Merged { last, command } => {
+            let mut reports = Vec::new();
+            for (section, image) in prepare_merged(model, last, *command, elapsed)? {
+                reports.extend(image_output::encode_reports_for(model, section, &image)?);
+            }
+            return Ok(reports);
+        }
         ArtworkCommand::Assign { target, path } => {
             (target, image_output::prepare_jpeg_for(model, target, path)?)
         }
@@ -731,6 +758,71 @@ fn prepare_artwork_at_for(
         ArtworkCommand::Replace(_) => unreachable!("snapshots contain target commands"),
     };
     image_output::encode_reports_for(model, target, &jpeg)
+}
+
+/// The pictures of the merged touch section `first..=last`, where `command`
+/// draws its first section: composed at the merged width, one per section.
+fn prepare_merged(
+    model: &DeviceModel,
+    last: u8,
+    command: ArtworkCommand,
+    elapsed: Duration,
+) -> Result<Vec<(ArtworkTarget, Vec<u8>)>, String> {
+    let Some(ArtworkTarget::EncoderZone(first)) = command_target(&command) else {
+        return Err("only a touch section can be merged".into());
+    };
+    let span = crate::layers::SectionSpan { first, last };
+    match command {
+        ArtworkCommand::Assign { path, .. } => {
+            image_output::prepare_span_jpegs_for(model, span, path)
+        }
+        ArtworkCommand::Clear { .. } => image_output::prepare_clear_span_jpegs_for(model, span),
+        ArtworkCommand::ComposeTouchscreenZone {
+            path,
+            strip_path,
+            value,
+            previous,
+            next,
+            ..
+        } => image_output::prepare_touchscreen_span_jpegs_for(
+            model,
+            span,
+            (path.as_deref(), strip_path.as_deref()),
+            value.as_ref(),
+            (previous, next),
+            elapsed,
+        ),
+        ArtworkCommand::ComposeInfo {
+            path,
+            strip_path,
+            value,
+            ..
+        } => image_output::prepare_info_span_jpegs_for(
+            model,
+            span,
+            &value,
+            (path.as_deref(), strip_path.as_deref()),
+            elapsed,
+        ),
+        ArtworkCommand::ComposeIcon {
+            icon,
+            caption,
+            strip_path,
+            previous,
+            next,
+            ..
+        } => image_output::prepare_icon_span_jpegs_for(
+            model,
+            span,
+            icon,
+            &caption,
+            strip_path.as_deref(),
+            (previous, next),
+        ),
+        ArtworkCommand::ComposeButton { .. }
+        | ArtworkCommand::Merged { .. }
+        | ArtworkCommand::Replace(_) => Err("only a touch section can be merged".into()),
+    }
 }
 
 #[cfg(test)]

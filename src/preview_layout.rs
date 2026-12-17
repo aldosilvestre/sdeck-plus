@@ -26,6 +26,7 @@
 //! ([`ControlRef::Background`]); the keys themselves show their share of it.
 
 use crate::device_model::DeviceModel;
+use crate::layers::SectionSpan;
 
 /// The previews are always shown at their natural size.
 pub const PREVIEW_SCALE: f64 = 1.0;
@@ -326,6 +327,32 @@ impl PreviewLayout {
 
     pub fn zone_count(&self) -> usize {
         self.strip.as_ref().map_or(0, |strip| strip.zones.len())
+    }
+
+    /// The cells the touch strip shows with `merged` touch sections, left to
+    /// right: each merge once, as its first section, from that section's left
+    /// edge to the right edge of its last; every other section alone. Empty
+    /// without a touch strip.
+    pub fn section_cells(&self, merged: &[SectionSpan]) -> Vec<(ControlRef, Rect)> {
+        let Some(strip) = self.strip.as_ref().filter(|strip| strip.touch) else {
+            return Vec::new();
+        };
+        let mut cells = Vec::new();
+        for (number, rect) in (1u8..).zip(&strip.zones) {
+            match merged.iter().find(|span| span.contains(number)) {
+                Some(span) if span.first != number => {}
+                Some(span) => {
+                    let last = usize::from(span.last).min(strip.zones.len());
+                    let right = strip.zones[last - 1].right();
+                    cells.push((
+                        ControlRef::Zone(number),
+                        Rect::new(rect.x, rect.y, right - rect.x, rect.h),
+                    ));
+                }
+                None => cells.push((ControlRef::Zone(number), *rect)),
+            }
+        }
+        cells
     }
 
     pub fn touch_button_count(&self) -> usize {

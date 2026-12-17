@@ -723,6 +723,26 @@ pub fn paint_target_for(
     size: f64,
     ink: Ink,
 ) -> Result<(), cairo::Error> {
+    paint_target_merged(model, &[], cairo, target, center, size, ink)
+}
+
+/// [`paint_target_for`] on a touch page with `merged` sections: each merge
+/// is one cell across the sections it covers (the gaps between them
+/// included), filled when `target` is one of its sections, and the sections
+/// it takes in have no cell of their own. Without merges it draws exactly
+/// what [`paint_target_for`] draws.
+///
+/// # Errors
+/// Returns cairo drawing failures.
+pub fn paint_target_merged(
+    model: &DeviceModel,
+    merged: &[crate::layers::SectionSpan],
+    cairo: &Context,
+    target: ArtworkTarget,
+    center: (f64, f64),
+    size: f64,
+    ink: Ink,
+) -> Result<(), cairo::Error> {
     const CELL: f64 = 4.6;
     const GAP: f64 = 1.33;
     const LEFT: f64 = -11.5;
@@ -749,17 +769,37 @@ pub fn paint_target_for(
         ));
     }
     for zone in model.zone_numbers() {
+        let span = merged
+            .iter()
+            .copied()
+            .find(|span| span.contains(zone))
+            .unwrap_or(crate::layers::SectionSpan::single(zone));
+        // A merge is drawn once, from its first section.
+        if span.first != zone {
+            continue;
+        }
         let column = f64::from(zone - 1);
+        let count = f64::from(span.count());
         elements.push((
             ArtworkTarget::EncoderZone(zone),
             (
                 LEFT + column * (CELL + GAP) * zones_across,
                 4.0,
-                CELL * zones_across,
+                (CELL * count + GAP * (count - 1.0)) * zones_across,
                 6.0,
             ),
         ));
     }
+    // A section a merge takes in points at the merge.
+    let target = match target {
+        ArtworkTarget::EncoderZone(zone) => ArtworkTarget::EncoderZone(
+            merged
+                .iter()
+                .find(|span| span.contains(zone))
+                .map_or(zone, |span| span.first),
+        ),
+        other => other,
+    };
     let strip = target == ArtworkTarget::TouchStripBackground;
     let result = (|| {
         for (shown, (x, y, width, height)) in elements {
@@ -785,8 +825,6 @@ pub fn paint_target_for(
 /// Key and touch-section ink: the same near-white as live information.
 const INK: Ink = (0.94, 0.95, 0.98, 1.0);
 const KEY: i32 = 120;
-const ZONE_WIDTH: i32 = 200;
-const ZONE_HEIGHT: i32 = 100;
 
 /// Whether a key with this user text has a free band for its binding icon:
 /// no text, or horizontal text aligned to the top or bottom.
@@ -957,32 +995,64 @@ pub fn compose_zone_image(
     previous: bool,
     next: bool,
 ) -> Result<Pixbuf, String> {
+    compose_span_image_for(
+        &PLUS,
+        crate::layers::SectionSpan::single(1),
+        icon,
+        caption,
+        previous,
+        next,
+    )
+}
+
+/// [`compose_zone_image`] for touch sections `span` of `model`: one section,
+/// or a merged section drawn once at the width of the sections it covers,
+/// its tile spanning them and its caption using the room beside the icon.
+///
+/// # Errors
+/// Sections the model lacks, and cairo or allocation failures.
+pub fn compose_span_image_for(
+    model: &DeviceModel,
+    span: crate::layers::SectionSpan,
+    icon: BindingIcon,
+    caption: &str,
+    previous: bool,
+    next: bool,
+) -> Result<Pixbuf, String> {
+    let (zone_width, zone_height) = match model.span_px(span.first, span.last) {
+        (0, _) | (_, 0) => return Err("unsupported artwork target".into()),
+        (width, height) => (
+            i32::try_from(width).map_err(|error| error.to_string())?,
+            i32::try_from(height).map_err(|error| error.to_string())?,
+        ),
+    };
     // Page indicators occupy about 32px at the section's outer edge.
     let left = if previous { 30.0 } else { 0.0 };
     let right = if next { 30 } else { 0 };
-    let canvas = vec![0; (ZONE_WIDTH * ZONE_HEIGHT * 4) as usize];
+    let canvas = vec![0; (zone_width * zone_height * 4) as usize];
     let mut surface = cairo::ImageSurface::create_for_data(
         canvas,
         cairo::Format::ARgb32,
-        ZONE_WIDTH,
-        ZONE_HEIGHT,
-        ZONE_WIDTH * 4,
+        zone_width,
+        zone_height,
+        zone_width * 4,
     )
     .map_err(|error| error.to_string())?;
     {
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
-        draw_zone_tile(&cairo, ZONE_TILE_ALPHA).map_err(|error| error.to_string())?;
+        draw_zone_tile(&cairo, ZONE_TILE_ALPHA, (zone_width, zone_height))
+            .map_err(|error| error.to_string())?;
         let size = if previous || next { 50.0 } else { 58.0 };
-        let center = (left + 10.0 + size / 2.0, 50.0);
+        let center = (left + 10.0 + size / 2.0, f64::from(zone_height) / 2.0);
         paint_outlined(&cairo, icon, center, size, icon.accent())
             .map_err(|error| error.to_string())?;
         if !caption.is_empty() {
             let x = left + size + 22.0;
-            let width = ZONE_WIDTH - right - 8 - x as i32;
+            let width = zone_width - right - 8 - x as i32;
             let layout = caption_layout(caption, 17.0, width, 2);
             layout.set_alignment(pango::Alignment::Left);
             let (_, height) = layout.pixel_size();
-            let top = (f64::from(ZONE_HEIGHT) - f64::from(height)) / 2.0;
+            let top = (f64::from(zone_height) - f64::from(height)) / 2.0;
             draw_caption(&cairo, &layout, (x, top)).map_err(|error| error.to_string())?;
         }
     }
@@ -1005,9 +1075,9 @@ pub fn compose_zone_image(
         Colorspace::Rgb,
         true,
         8,
-        ZONE_WIDTH,
-        ZONE_HEIGHT,
-        ZONE_WIDTH * 4,
+        zone_width,
+        zone_height,
+        zone_width * 4,
     ))
 }
 
@@ -1020,15 +1090,22 @@ pub(crate) const ZONE_TILE_ARTWORK_ALPHA: f64 = 0.10;
 /// see-through (`alpha` at the top, fading to about half towards the bottom)
 /// so strip or section artwork stays visible, with a subtle light edge.
 /// Legibility comes from the soft shadow of icons and text, not from the
-/// fill. Binding icons and live information share it.
-pub(crate) fn draw_zone_tile(cairo: &Context, alpha: f64) -> Result<(), cairo::Error> {
-    rounded(cairo, 3.5, 4.5, 193.0, 91.0, 14.0);
-    let fill = cairo::LinearGradient::new(0.0, 4.0, 0.0, 96.0);
+/// fill. Binding icons and live information share it. `(width, height)` is
+/// the section's (or merged section's) size; the tile is inset 3.5 px at the
+/// sides and 4.5 px at the top and bottom.
+pub(crate) fn draw_zone_tile(
+    cairo: &Context,
+    alpha: f64,
+    (width, height): (i32, i32),
+) -> Result<(), cairo::Error> {
+    let (width, height) = (f64::from(width), f64::from(height));
+    rounded(cairo, 3.5, 4.5, width - 7.0, height - 9.0, 14.0);
+    let fill = cairo::LinearGradient::new(0.0, 4.0, 0.0, height - 4.0);
     fill.add_color_stop_rgba(0.0, 0.22, 0.25, 0.30, alpha);
     fill.add_color_stop_rgba(1.0, 0.12, 0.14, 0.17, alpha * 0.5);
     cairo.set_source(&fill)?;
     cairo.fill_preserve()?;
-    let edge = cairo::LinearGradient::new(0.0, 4.0, 0.0, 96.0);
+    let edge = cairo::LinearGradient::new(0.0, 4.0, 0.0, height - 4.0);
     edge.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.12);
     edge.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.04);
     cairo.set_source(&edge)?;

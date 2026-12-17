@@ -17,6 +17,7 @@ mod touch_buttons;
 mod touchscreen;
 
 pub use touch_buttons::TouchButtonPresses;
+pub use touchscreen::{MergeLoss, SectionSpan};
 
 const VERSION: &str = "streamdeck-layers-v1";
 pub const DEFAULT_LAYER: &str = "Base";
@@ -348,6 +349,9 @@ pub struct Layer {
     pub bindings: BTreeMap<Trigger, Action>,
     pub returns: BTreeMap<Trigger, PageReturn>,
     pub displays: BTreeMap<Trigger, crate::info::InfoSource>,
+    /// Merged touch sections of a touch page, sorted and never overlapping
+    /// (see [`LayerStore::merge_sections`]); always empty on a keypad layer.
+    pub merged: Vec<SectionSpan>,
 }
 
 #[derive(Clone, Debug)]
@@ -402,6 +406,7 @@ impl LayerStore {
                 bindings: BTreeMap::new(),
                 returns: BTreeMap::new(),
                 displays: BTreeMap::new(),
+                merged: Vec::new(),
             },
         );
         store.load()?;
@@ -466,6 +471,7 @@ impl LayerStore {
                 bindings: BTreeMap::new(),
                 returns: BTreeMap::new(),
                 displays: BTreeMap::new(),
+                merged: Vec::new(),
             },
         );
         Ok(())
@@ -531,6 +537,7 @@ impl LayerStore {
             self.touchscreens.page_mut(owner)
         }
         .ok_or_else(|| invalid("unknown configuration owner"))?;
+        data.check_not_merged_away(&trigger)?;
         data.bindings.insert(trigger, action);
         Ok(())
     }
@@ -703,17 +710,13 @@ impl LayerStore {
             .copied()
     }
     /// Information drawn on one section of the touch strip: a dial's own
-    /// section (press, then turns) or a tap or hold on that section.
+    /// section (press, then turns) or a tap or hold on that section. A
+    /// merged section draws only its own tap's or hold's, never that of the
+    /// dials under it (see [`Self::section_triggers`]).
     pub fn zone_info_source(&self, layer: &str, zone: u8) -> Option<crate::info::InfoSource> {
-        [
-            Trigger::EncoderPress(zone),
-            Trigger::EncoderClockwise(zone),
-            Trigger::EncoderCounterClockwise(zone),
-            Trigger::ZoneTap(zone),
-            Trigger::ZonePress(zone),
-        ]
-        .iter()
-        .find_map(|trigger| self.info_source(layer, trigger))
+        self.section_triggers(layer, zone)
+            .iter()
+            .find_map(|trigger| self.info_source(layer, trigger))
     }
     /// Every source used by any layer, so the reader knows what to poll.
     pub fn info_sources(&self) -> std::collections::BTreeSet<crate::info::InfoSource> {
@@ -780,9 +783,12 @@ impl LayerStore {
     }
 
     /// Return the winning trigger as well as its action for per-binding state.
+    /// A tap or press anywhere in a merged touch section runs the merged
+    /// section's (stored on its first section).
     pub fn matching_binding(&self, event: &Event) -> Option<(Trigger, Action)> {
         Trigger::event_triggers(self.model, event)
             .into_iter()
+            .map(|trigger| self.merged_trigger(&self.active, trigger))
             .find_map(|trigger| {
                 self.binding(&self.active, &trigger)
                     .map(|action| (trigger, action))
@@ -1405,6 +1411,7 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
             bindings: BTreeMap::new(),
             returns: BTreeMap::new(),
             displays: BTreeMap::new(),
+            merged: Vec::new(),
         },
     );
     let mut active = DEFAULT_LAYER.to_string();
@@ -1488,6 +1495,7 @@ fn apply_row(
                     bindings: BTreeMap::new(),
                     returns: BTreeMap::new(),
                     displays: BTreeMap::new(),
+                    merged: Vec::new(),
                 },
             );
         }

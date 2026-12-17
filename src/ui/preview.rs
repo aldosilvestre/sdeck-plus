@@ -704,6 +704,52 @@ impl PreviewView {
     }
 }
 
+/// Show the touch sections of the page on screen with its `merged` sections:
+/// a merge is one cell, its first section's, as wide as the sections it
+/// covers (see [`PreviewLayout::section_cells`]), and the sections it takes in
+/// are hidden. Without merges every section is shown alone, sharing the strip
+/// equally as always. `pictures` are the registered artwork pictures; a
+/// section's picture sits in its button.
+pub(crate) fn show_merged_sections(
+    model: &DeviceModel,
+    pictures: &[(ArtworkTarget, Picture)],
+    merged: &[sdeck_plus::layers::SectionSpan],
+) {
+    let cells = PreviewLayout::for_model(model).section_cells(merged);
+    for (target, picture) in pictures {
+        let ArtworkTarget::EncoderZone(zone) = *target else {
+            continue;
+        };
+        let Some(button) = picture
+            .ancestor(Button::static_type())
+            .filter(|button| button.has_css_class("strip-zone"))
+        else {
+            continue;
+        };
+        if let Some(zones) = button
+            .parent()
+            .and_then(|parent| parent.downcast::<GtkBox>().ok())
+        {
+            zones.set_homogeneous(merged.is_empty());
+        }
+        if merged.is_empty() {
+            button.set_size_request(-1, -1);
+            button.set_visible(true);
+            continue;
+        }
+        match cells
+            .iter()
+            .find(|(control, _)| *control == ControlRef::Zone(zone))
+        {
+            Some((_, cell)) => {
+                button.set_size_request(cell.w, -1);
+                button.set_visible(true);
+            }
+            None => button.set_visible(false),
+        }
+    }
+}
+
 fn put(parent: &gtk::Fixed, child: &impl IsA<gtk::Widget>, rect: &Rect) {
     parent.put(child, f64::from(rect.x), f64::from(rect.y));
 }

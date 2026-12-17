@@ -7,6 +7,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+mod merge;
+pub use merge::{MergeLoss, SectionSpan};
+
 const FILE: &str = "touchscreen.json";
 const JOURNAL: &str = "touchscreen.save-journal";
 const BACKUP: &str = "layers.conf.rollback";
@@ -42,6 +45,10 @@ struct StoredProfile {
 #[serde(deny_unknown_fields)]
 struct StoredPage {
     owner: String,
+    /// Merged sections as `[first, last]` pairs; only in version 3, which is
+    /// written only while some page has a merge.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    merged: Vec<(u8, u8)>,
     bindings: Vec<StoredBinding>,
 }
 #[derive(Serialize, Deserialize)]
@@ -72,7 +79,7 @@ impl Touchscreens {
         }
         let document: Document =
             serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)?;
-        if !matches!(document.version, 1 | 2) || document.profiles.len() > MAX_LAYERS {
+        if !matches!(document.version, 1..=3) || document.profiles.len() > MAX_LAYERS {
             return Err(invalid(
                 "unsupported or oversized touchscreen configuration",
             ));
@@ -100,6 +107,12 @@ impl Touchscreens {
                     return Err(invalid("invalid or duplicate touchscreen owner"));
                 }
                 let mut data = empty_page(page.owner);
+                if !page.merged.is_empty() && document.version < 3 {
+                    return Err(invalid(
+                        "merged touch sections need touchscreen configuration version 3",
+                    ));
+                }
+                data.merged = merge::checked_spans(model, page.merged)?;
                 for binding in page.bindings {
                     if let Some(reason) = unknown_trigger_kind(&binding.trigger) {
                         // As with an unknown action: leave the file and disable writes.
@@ -122,8 +135,9 @@ impl Touchscreens {
                     }
                     let action = decode_action(&binding.action).map_err(|error| invalid(&error))?;
                     validate_binding_action(&trigger, &action)?;
+                    data.check_not_merged_away(&trigger)?;
                     if !(trigger.is_touchscreen()
-                        || document.version == 2 && trigger.belongs_to_touchscreen_page())
+                        || document.version >= 2 && trigger.belongs_to_touchscreen_page())
                         || data
                             .bindings
                             .insert(trigger.clone(), action.clone())
@@ -251,6 +265,11 @@ impl Touchscreens {
                             .collect::<io::Result<Vec<_>>>()?;
                         Ok(StoredPage {
                             owner: page.name.clone(),
+                            merged: page
+                                .merged
+                                .iter()
+                                .map(|span| (span.first, span.last))
+                                .collect(),
                             bindings,
                         })
                     })
@@ -262,11 +281,22 @@ impl Touchscreens {
                 })
             })
             .collect::<io::Result<Vec<_>>>()?;
-        let bytes = serde_json::to_vec_pretty(&Document {
-            version: if self.needs_dial_migration { 1 } else { 2 },
-            profiles,
-        })
-        .map_err(io::Error::other)?;
+        let merged = self.all_pages().any(|page| !page.merged.is_empty());
+        if merged && self.needs_dial_migration {
+            // Never reached: merging waits for the migration.
+            return Err(invalid(
+                "touch pages must finish their migration before sections can be merged",
+            ));
+        }
+        // Version 3 only while a page has a merge: older builds then refuse
+        // the file instead of dropping the merges.
+        let version = match (self.needs_dial_migration, merged) {
+            (true, _) => 1,
+            (false, true) => 3,
+            (false, false) => 2,
+        };
+        let bytes =
+            serde_json::to_vec_pretty(&Document { version, profiles }).map_err(io::Error::other)?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(invalid("touchscreen configuration is too large"));
         }
@@ -379,6 +409,7 @@ fn empty_page(name: String) -> Layer {
         bindings: BTreeMap::new(),
         returns: BTreeMap::new(),
         displays: BTreeMap::new(),
+        merged: Vec::new(),
     }
 }
 impl Trigger {
@@ -494,6 +525,7 @@ impl LayerStore {
                     bindings,
                     returns,
                     displays,
+                    merged: Vec::new(),
                 };
                 let images = ArtworkTarget::all_for(self.model)
                     .into_iter()

@@ -1,7 +1,8 @@
 //! The preview geometry of every registry model: the Stream Deck + reproduces
 //! the shipped numbers exactly, and every other model is laid out sanely.
 use sdeck_plus::{
-    device_model::{DeviceModel, CLASSIC, PLUS, PLUS_XL, VIRTUAL_CLASSIC},
+    device_model::{DeviceModel, CLASSIC, NEO, PLUS, PLUS_XL, VIRTUAL_CLASSIC},
+    layers::SectionSpan,
     preview_layout::{ControlRef, PreviewLayout, Rect, MIN_HIT_PX},
 };
 
@@ -430,4 +431,72 @@ fn models_without_a_strip_or_dials_omit_them() {
     assert_eq!(classic.key_count(), 15);
     let mini = PreviewLayout::for_model(DeviceModel::by_id("mini").unwrap());
     assert_eq!(mini.key_count(), 6);
+}
+
+/// A merged touch section is one cell over the sections it covers
+/// (odd/tasks/plugin-presets.md S4, S12); without merges the cells are the sections.
+#[test]
+fn merged_sections_are_one_cell_over_the_sections_they_cover() {
+    let span = |first, last| SectionSpan { first, last };
+    for model in [&PLUS, &PLUS_XL] {
+        let layout = PreviewLayout::for_model(model);
+        let strip = layout.strip.as_ref().unwrap();
+        let zones: Vec<_> = (1u8..).zip(strip.zones.iter().copied()).collect();
+        let plain: Vec<_> = zones
+            .iter()
+            .map(|(number, rect)| (ControlRef::Zone(*number), *rect))
+            .collect();
+        assert_eq!(layout.section_cells(&[]), plain, "{}", model.id);
+        let whole = layout.section_cells(&[span(1, model.zones())]);
+        assert_eq!(whole, [(ControlRef::Zone(1), strip.rect)], "{}", model.id);
+    }
+    let layout = PreviewLayout::for_model(&PLUS);
+    let zones = &layout.strip.as_ref().unwrap().zones;
+    assert_eq!(
+        layout.section_cells(&[span(2, 3)]),
+        [
+            (ControlRef::Zone(1), zones[0]),
+            (
+                ControlRef::Zone(2),
+                r(zones[1].x, zones[1].y, 2 * zones[1].w, zones[1].h)
+            ),
+            (ControlRef::Zone(4), zones[3]),
+        ]
+    );
+    let xl = PreviewLayout::for_model(&PLUS_XL);
+    let zones = &xl.strip.as_ref().unwrap().zones;
+    let cells = xl.section_cells(&[span(1, 2), span(4, 6)]);
+    assert_eq!(
+        cells,
+        [
+            (
+                ControlRef::Zone(1),
+                r(
+                    zones[0].x,
+                    zones[0].y,
+                    zones[1].right() - zones[0].x,
+                    zones[0].h
+                )
+            ),
+            (ControlRef::Zone(3), zones[2]),
+            (
+                ControlRef::Zone(4),
+                r(
+                    zones[3].x,
+                    zones[3].y,
+                    zones[5].right() - zones[3].x,
+                    zones[3].h
+                )
+            ),
+        ]
+    );
+    // The cells still tile the strip exactly.
+    let strip = xl.strip.as_ref().unwrap().rect;
+    assert_eq!(cells.iter().map(|(_, cell)| cell.w).sum::<i32>(), strip.w);
+    // Models without a touch strip have no cells.
+    for model in [&CLASSIC, &NEO] {
+        assert!(PreviewLayout::for_model(model)
+            .section_cells(&[])
+            .is_empty());
+    }
 }

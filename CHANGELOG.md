@@ -16,6 +16,17 @@ All notable changes to this project are documented here. The format follows
   the "More" icon is not. SVG pictures, a plugin's or your own artwork, are rasterised at the key's
   or section's size. The picture is never copied into your configuration, and a disabled or missing
   plugin shows none.
+- **Merged touch sections:** on the Stream Deck + and + XL, neighbouring sections of a touch page
+  can be merged into one wider section with one tap, one hold and one picture, and split again:
+  select a section and use **Merge with next** or **Split** under the Touch page row. A merged
+  section keeps its first section's tap, hold and picture; when the sections it takes in have a
+  tap, a hold or a picture, the app lists exactly what will be removed and merges only after you
+  confirm. Splitting keeps everything on the first section. The dials under a merged section keep
+  their own bindings, but their live information is not drawn on it. In the window and on the
+  device the merged section is one cell, and a touch anywhere on it runs its binding. While a
+  touch page has merged sections, `touchscreen.json` is written as version 3, which earlier
+  versions cannot read (without merges it stays version 2); exported configurations carry the
+  merges unchanged.
 
 ## [1.2.0] - 2026-11-29
 

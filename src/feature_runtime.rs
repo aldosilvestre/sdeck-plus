@@ -36,6 +36,7 @@ mod page_controls;
 mod page_return_tests;
 mod pages;
 pub(crate) mod plugin_values;
+mod sections;
 mod timer_sound;
 mod touchscreen;
 
@@ -136,6 +137,19 @@ pub(crate) fn run_worker_at(
                         .map_err(|error| error.to_string()),
                 ))
             }
+            LayerCommand::SaveMerge {
+                store,
+                organization,
+                layer,
+                first,
+                last,
+            } => Some(MonitorEvent::SectionMergeResult {
+                layer,
+                first,
+                last,
+                result: persist_snapshot(&store, organization.as_ref())
+                    .map_err(|error| error.to_string()),
+            }),
             LayerCommand::ExportConfiguration {
                 store,
                 organization,
@@ -222,11 +236,15 @@ pub(crate) fn run_worker_at(
     let mut final_obs = None;
     for command in interrupted.into_iter().chain(receiver.try_iter()) {
         match command {
+            // A merge saved while closing keeps the pictures it took in.
             LayerCommand::Persist(store, organization)
             | LayerCommand::SaveBinding(store, organization)
-            | LayerCommand::SaveProfile(store, organization) => {
-                final_store = Some((store, organization))
-            }
+            | LayerCommand::SaveProfile(store, organization)
+            | LayerCommand::SaveMerge {
+                store,
+                organization,
+                ..
+            } => final_store = Some((store, organization)),
             LayerCommand::ObsSave(config) => final_obs = Some(config),
             LayerCommand::SwapKeys {
                 store,
@@ -316,6 +334,8 @@ pub(crate) struct FeatureRuntime {
     plugins: Rc<RefCell<Option<crate::plugin_runtime::PluginSender>>>,
     page_controls: page_controls::PageControls,
     touchscreen_controls: touchscreen::TouchscreenControls,
+    /// Merge with next and Split for the selected touch section.
+    section_controls: sections::SectionControls,
     organization_management: GtkBox,
     /// The Edit profile dialog the rail rows' Edit icons present (owned by the window).
     profile_editor: Rc<RefCell<Option<glib::WeakRef<gtk::Window>>>>,
@@ -485,6 +505,7 @@ impl FeatureRuntime {
             plugins: Rc::new(RefCell::new(None)),
             page_controls,
             touchscreen_controls: touchscreen::TouchscreenControls::new(),
+            section_controls: sections::SectionControls::new(),
             organization_management,
             profile_editor: Rc::new(RefCell::new(None)),
             profile_tabs,
@@ -512,6 +533,7 @@ impl FeatureRuntime {
         };
         runtime.page_controls.bind(&runtime);
         runtime.touchscreen_controls.bind(&runtime);
+        runtime.section_controls.bind(&runtime);
         let callback = runtime.clone();
         runtime
             .profile_tabs
@@ -1173,15 +1195,26 @@ impl FeatureRuntime {
     }
 
     pub(crate) fn persist(&self, store: LayerStore) {
+        self.persist_as(store, LayerCommand::Persist);
+    }
+
+    /// [`Self::persist`] with the command the worker saves `store` with;
+    /// whether it was queued (an import replaces the stores instead, and a
+    /// key swap defers the save to a plain [`Self::persist`]).
+    fn persist_as(
+        &self,
+        store: LayerStore,
+        command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
+    ) -> bool {
         if self.configuration_operation.get() == Some(configuration::Operation::Import) {
-            return;
+            return false;
         }
         self.sync_info_from(&store);
         if self.key_swap_pending.get() {
             self.key_swap_deferred_persist.set(true);
-            return;
+            return false;
         }
-        self.persist_with_feedback(store, LayerCommand::Persist);
+        self.persist_with_feedback(store, command)
     }
 
     pub(crate) fn save_binding(&self, store: LayerStore) -> bool {
@@ -1217,7 +1250,7 @@ impl FeatureRuntime {
     fn persist_with_feedback(
         &self,
         store: LayerStore,
-        command: fn(LayerStore, Option<Organization>) -> LayerCommand,
+        command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
     ) -> bool {
         let metadata = {
             let mut organization = self.organization.borrow_mut();
@@ -1258,6 +1291,7 @@ impl FeatureRuntime {
         }
         self.refresh_profiles();
         self.refresh_touchscreen_controls();
+        self.refresh_section_controls();
     }
 
     fn refresh_selection(&self) {

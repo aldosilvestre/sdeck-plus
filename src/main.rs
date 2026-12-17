@@ -4,7 +4,7 @@ use sdeck_plus::{
         format_application_args, trigger_from_selection_for, ActionKind, ControlKind, EventKind,
     },
     binding_icons::BindingIcon,
-    layers::{Action, LayerStore, RemovedBinding, Trigger},
+    layers::{Action, LayerStore, RemovedBinding, SectionSpan, Trigger},
     local_artwork::{ArtworkStore, ArtworkTarget},
     preview_layout::ControlRef,
     protocol,
@@ -84,6 +84,15 @@ enum LayerCommand {
         layer: String,
         first: u8,
         second: u8,
+    },
+    /// Save a merge of touch sections `first` to `last` of touch page
+    /// `layer` like `Persist`, answered with `MonitorEvent::SectionMergeResult`.
+    SaveMerge {
+        store: LayerStore,
+        organization: Option<sdeck_plus::organization::Organization>,
+        layer: String,
+        first: u8,
+        last: u8,
     },
     Execute {
         binding_id: String,
@@ -1530,6 +1539,8 @@ fn build_body(
     let form = GtkBox::new(Orientation::Vertical, 6);
     form.set_hexpand(true);
     form.append(feature_runtime.touchscreen_controls());
+    // Merge with next and Split, for a touch section of a model with sections.
+    form.append(feature_runtime.section_controls());
     // Keep a usable form width without padding short actions to the chassis height.
     settings_card.set_size_request(300, -1);
     settings_card.set_spacing(6);
@@ -1592,6 +1603,7 @@ fn build_body(
     binding_toolbar.append(&binding_buttons);
     let artwork_content = GtkBox::new(Orientation::Vertical, 12);
     let target_picker = add_artwork_controls(&artwork_content, &window, &artwork);
+    feature_runtime.attach_appearance_targets(&target_picker);
     let text_editor = button_text_editor::ButtonTextEditor::new(&artwork);
     *artwork.text_editor.borrow_mut() = Rc::downgrade(&text_editor);
     text_editor.follow_page_label(&feature_runtime.indicator);
@@ -2288,6 +2300,14 @@ impl EventSurface {
             } => {
                 feature_runtime.complete_key_swap(&layer, first, second, result);
             }
+            MonitorEvent::SectionMergeResult {
+                layer,
+                first,
+                last,
+                result,
+            } => {
+                feature_runtime.complete_section_merge(&layer, first, last, result);
+            }
             MonitorEvent::Connection(state) => {
                 if !state.is_connected() {
                     feature_runtime.cancel_key_holds();
@@ -2356,11 +2376,23 @@ impl EventSurface {
                     }
                     protocol::Event::TouchTap { x, y } => {
                         touch_status.set_text(&format!("TAP     ·     X {x}   /   Y {y}"));
-                        flash_zones_in(preview.model().zone_px().0, &preview.zone_widgets(), x, x);
+                        flash_zones_in(
+                            preview.model().zone_px().0,
+                            &preview.zone_widgets(),
+                            &active_merges(&artwork.layers),
+                            x,
+                            x,
+                        );
                     }
                     protocol::Event::TouchPress { x, y } => {
                         touch_status.set_text(&format!("PRESS & HOLD     ·     X {x}   /   Y {y}"));
-                        flash_zones_in(preview.model().zone_px().0, &preview.zone_widgets(), x, x);
+                        flash_zones_in(
+                            preview.model().zone_px().0,
+                            &preview.zone_widgets(),
+                            &active_merges(&artwork.layers),
+                            x,
+                            x,
+                        );
                     }
                     protocol::Event::TouchFlick {
                         start_x,
@@ -2374,6 +2406,7 @@ impl EventSurface {
                         flash_zones_in(
                             preview.model().zone_px().0,
                             &preview.zone_widgets(),
+                            &active_merges(&artwork.layers),
                             start_x.min(end_x),
                             start_x.max(end_x),
                         );
@@ -4039,24 +4072,86 @@ impl ArtworkUi {
         }
     }
 
-    /// The sections that carry the previous/next page indicators: the first and
-    /// the last of the shown model.
-    fn indicator_zones(&self) -> Vec<u8> {
-        let zones = self.layers.borrow().model().zones();
+    /// The sections that carry the previous/next page indicators on `layer`:
+    /// the first and the last of the shown model, or the merged sections
+    /// that start at the first or end at the last (by their first section).
+    fn indicator_zones(&self, layer: &str) -> Vec<u8> {
+        let layers = self.layers.borrow();
+        let zones = layers.model().zones();
         if zones == 0 {
             return Vec::new();
         }
-        let mut ends = vec![1];
-        if zones > 1 {
-            ends.push(zones);
+        let mut ends = vec![layers.section_span(layer, 1).first];
+        let last = layers.section_span(layer, zones).first;
+        if !ends.contains(&last) {
+            ends.push(last);
         }
         ends
     }
 
     fn indicated_zone(&self, layer: &str, zone: u8) -> bool {
-        let (previous, next) = self.layers.borrow().touchscreen_navigation(layer);
-        let last = self.layers.borrow().model().zones();
-        (zone == 1 && previous) || (zone == last && next)
+        let (previous, next) = self.layers.borrow().section_indicators(layer, zone);
+        previous || next
+    }
+
+    /// The merge touch section `target` of `layer` is part of, if any.
+    fn merged_span(&self, layer: &str, target: ArtworkTarget) -> Option<SectionSpan> {
+        let ArtworkTarget::EncoderZone(zone) = target else {
+            return None;
+        };
+        self.layers.borrow().merged_section(layer, zone)
+    }
+
+    /// `command` as the device draws it on `layer`: a touch section command
+    /// of a merge's first section draws the whole merge
+    /// (`ArtworkCommand::Merged`), and the sections a merge takes in draw
+    /// nothing of their own (`None`). Everything else is unchanged.
+    fn merged_command(&self, layer: &str, command: ArtworkCommand) -> Option<ArtworkCommand> {
+        let zone = match &command {
+            ArtworkCommand::Assign {
+                target: ArtworkTarget::EncoderZone(zone),
+                ..
+            }
+            | ArtworkCommand::Clear {
+                target: ArtworkTarget::EncoderZone(zone),
+            }
+            | ArtworkCommand::ComposeInfo {
+                target: ArtworkTarget::EncoderZone(zone),
+                ..
+            }
+            | ArtworkCommand::ComposeIcon {
+                target: ArtworkTarget::EncoderZone(zone),
+                ..
+            }
+            | ArtworkCommand::ComposeTouchscreenZone { zone, .. } => *zone,
+            _ => return Some(command),
+        };
+        match self.layers.borrow().merged_section(layer, zone) {
+            None => Some(command),
+            Some(span) if span.first == zone => Some(ArtworkCommand::Merged {
+                last: span.last,
+                command: Box::new(command),
+            }),
+            Some(_) => None,
+        }
+    }
+
+    /// [`Self::merged_command`] for every command of a snapshot.
+    fn merged_commands(&self, layer: &str, commands: Vec<ArtworkCommand>) -> Vec<ArtworkCommand> {
+        if self.layers.borrow().merged_sections(layer).is_empty() {
+            return commands;
+        }
+        commands
+            .into_iter()
+            .filter_map(|command| self.merged_command(layer, command))
+            .collect()
+    }
+
+    /// Send one picture command for `layer` to the device.
+    fn send_merged(&self, layer: &str, command: ArtworkCommand) {
+        if let Some(command) = self.merged_command(layer, command) {
+            let _ = self.output.send(command);
+        }
     }
 
     fn touchscreen_zone_command(&self, layer: &str, zone: u8) -> ArtworkCommand {
@@ -4150,7 +4245,7 @@ impl ArtworkUi {
         other.extend(info(|target| {
             *target == ArtworkTarget::TouchStripBackground
         }));
-        for zone in self.indicator_zones() {
+        for zone in self.indicator_zones(layer) {
             if self.indicated_zone(layer, zone) {
                 other.retain(|command| !matches!(command,
                     ArtworkCommand::Assign { target: ArtworkTarget::EncoderZone(shown), .. }
@@ -4233,18 +4328,19 @@ impl ArtworkUi {
         now: std::time::Instant,
     ) {
         let layer = self.layers.borrow().active().to_owned();
-        let indicators = |zone: u8| {
-            let (previous, next) = self.layers.borrow().touchscreen_navigation(&layer);
-            let last = self.layers.borrow().model().zones();
-            (zone == 1 && previous, zone == last && next)
-        };
         let model = self.layers.borrow().model();
         let extent = match target {
             ArtworkTarget::Keypad(_) => {
                 sdeck_plus::info_render::marquee_extent_for(model, value, None)
             }
             ArtworkTarget::EncoderZone(zone) => {
-                sdeck_plus::info_render::marquee_extent_for(model, value, Some(indicators(zone)))
+                let layers = self.layers.borrow();
+                sdeck_plus::info_render::marquee_extent_span_for(
+                    model,
+                    value,
+                    layers.section_span(&layer, zone),
+                    layers.section_indicators(&layer, zone),
+                )
             }
             ArtworkTarget::TouchStripBackground if model.has_info_window() => {
                 sdeck_plus::info_render::window_marquee_extent(model, value)
@@ -4266,11 +4362,12 @@ impl ArtworkUi {
                 background.as_deref(),
                 elapsed,
             ),
-            ArtworkTarget::EncoderZone(_) => sdeck_plus::info_render::compose_zone_image_at(
+            ArtworkTarget::EncoderZone(zone) => sdeck_plus::info_render::compose_span_image_for(
+                model,
+                self.layers.borrow().section_span(&layer, zone),
                 value,
                 background.as_deref(),
-                false,
-                false,
+                (false, false),
                 elapsed,
             ),
             ArtworkTarget::TouchStripBackground => {
@@ -4413,9 +4510,10 @@ impl ArtworkUi {
             .then(|| self.control_icon(layer, target))
             .flatten();
         let model = self.layers.borrow().model();
-        match sdeck_plus::image_output::compose_touchscreen_zone_for(
+        let span = self.layers.borrow().section_span(layer, zone);
+        match sdeck_plus::image_output::compose_touchscreen_span_for(
             model,
-            zone,
+            span,
             background.as_deref(),
             value,
             (previous, next),
@@ -4442,7 +4540,7 @@ impl ArtworkUi {
     }
 
     fn paint_navigation_previews(&self, layer: &str) {
-        for zone in self.indicator_zones() {
+        for zone in self.indicator_zones(layer) {
             // Information previews already paint their indicators with their value.
             if self.indicated_zone(layer, zone) && self.zone_shown(layer, zone).is_none() {
                 self.paint_touchscreen_zone(layer, zone, None, Duration::ZERO);
@@ -4473,7 +4571,7 @@ impl ArtworkUi {
         for (target, shown) in self.info_targets(&layer) {
             if shown == source && !self.countdown_shows(&layer, target) {
                 self.paint_info_preview(target, &value);
-                let _ = self.output.send(self.info_command(&layer, target, source));
+                self.send_merged(&layer, self.info_command(&layer, target, source));
             }
         }
     }
@@ -4554,7 +4652,7 @@ impl ArtworkUi {
                 .iter()
                 .map(|(target, picture)| {
                     (
-                        *target,
+                        (*target, self.merged_span(&layer, *target)),
                         picture.clone(),
                         self.drawn_background(&layer, *target),
                         store.button_text_in_layer(&layer, *target).cloned(),
@@ -4569,11 +4667,16 @@ impl ArtworkUi {
                 }),
             )
         };
-        let mut commands = self.with_info(&layer, commands);
+        let mut commands = self.merged_commands(&layer, self.with_info(&layer, commands));
         let model = self.layers.borrow().model();
         if model.has_keypad_background() {
             self.keypad_background_first(&mut commands, send);
         }
+        preview::show_merged_sections(
+            model,
+            &self.pictures.borrow(),
+            self.layers.borrow().merged_sections(&layer),
+        );
         for (target, picture, path, text, icon) in paths {
             set_button_picture(model, target, &picture, path, text.as_ref(), icon.as_ref());
         }
@@ -4612,19 +4715,24 @@ impl ArtworkUi {
         if !icon.shown_on_controls() || own_picture || self.shows_info(layer, target) {
             return None;
         }
-        let (previous, next) = self.layers.borrow().touchscreen_navigation(layer);
+        let (previous, next) = match target {
+            ArtworkTarget::EncoderZone(zone) => {
+                self.layers.borrow().section_indicators(layer, zone)
+            }
+            _ => (false, false),
+        };
         Some(ControlIcon {
             model: self.layers.borrow().model(),
             target,
+            span: self.merged_span(layer, target),
             icon,
             caption: if icon == BindingIcon::MissingFile {
                 "Missing file".to_owned()
             } else {
                 sdeck_plus::binding_editor::action_caption(&action)
             },
-            previous: target == ArtworkTarget::EncoderZone(1) && previous,
-            next: target == ArtworkTarget::EncoderZone(self.layers.borrow().model().zones())
-                && next,
+            previous,
+            next,
             // A key without artwork draws over its share of the page's
             // keypad background (the Classic's), if any.
             background: artwork.filter(|_| over_artwork).or(backdrop),
@@ -4700,11 +4808,12 @@ impl ArtworkUi {
         let path = self.drawn_background(&layer, *target);
         let icon = self.control_icon(&layer, *target);
         let model = self.layers.borrow().model();
+        let span = self.merged_span(&layer, *target);
         for (picture_target, picture) in self.pictures.borrow().iter() {
             if picture_target == target {
                 set_button_picture(
                     model,
-                    *target,
+                    (*target, span),
                     picture,
                     path.clone(),
                     text.as_ref(),
@@ -4750,6 +4859,9 @@ struct ControlIcon {
     /// The model whose key size the picture is composed for.
     model: &'static sdeck_plus::device_model::DeviceModel,
     target: ArtworkTarget,
+    /// The merge a touch section `target` is the first of: its picture is
+    /// drawn at the merged width.
+    span: Option<SectionSpan>,
     icon: BindingIcon,
     caption: String,
     /// A page indicator paints at this section's outer left/right edge.
@@ -4781,7 +4893,9 @@ impl ControlIcon {
                 text,
                 self.background.as_deref(),
             ),
-            ArtworkTarget::EncoderZone(_) => sdeck_plus::binding_icons::compose_zone_image(
+            ArtworkTarget::EncoderZone(zone) => sdeck_plus::binding_icons::compose_span_image_for(
+                self.model,
+                self.span.unwrap_or(SectionSpan::single(zone)),
                 self.icon,
                 &self.caption,
                 self.previous,
@@ -4818,9 +4932,11 @@ fn with_icon_under(
     Ok(base)
 }
 
+/// `span` is the merge a touch section `target` is the first of: an SVG is
+/// then drawn at the merged width.
 fn set_button_picture(
     model: &sdeck_plus::device_model::DeviceModel,
-    target: ArtworkTarget,
+    (target, span): (ArtworkTarget, Option<SectionSpan>),
     picture: &Picture,
     path: Option<std::path::PathBuf>,
     text: Option<&sdeck_plus::button_text::ButtonText>,
@@ -4851,7 +4967,11 @@ fn set_button_picture(
         // An SVG is drawn at the control's size, as the device draws it.
         (None, Some(svg)) if sdeck_plus::image_output::is_svg(&svg) => {
             picture.set_filename(None::<&std::path::Path>);
-            match sdeck_plus::image_output::cover_picture_for(model, target, &svg) {
+            let cover = match span {
+                Some(span) => sdeck_plus::image_output::cover_span_picture_for(model, span, &svg),
+                None => sdeck_plus::image_output::cover_picture_for(model, target, &svg),
+            };
+            match cover {
                 Ok(image) => picture.set_paintable(Some(&gtk::gdk::Texture::for_pixbuf(&image))),
                 Err(error) => eprintln!("Could not draw SVG preview {}: {error}", svg.display()),
             }
@@ -4941,7 +5061,7 @@ fn connect_artwork_selection(
 ) {
     let (picker, artwork) = (picker.clone(), artwork.clone());
     button.connect_clicked(move |_| {
-        let targets = ArtworkTarget::touch_for(artwork.layers.borrow().model());
+        let targets = appearance_targets(&artwork.layers.borrow());
         match targets.iter().position(|item| *item == target) {
             Some(index) => picker.set_selected(index as u32),
             // Keys are not in the picker; their right-click menu reads this target.
@@ -5049,10 +5169,18 @@ impl PreviewWiring {
         else {
             return;
         };
-        let names: Vec<String> = ArtworkTarget::touch_for(model)
-            .into_iter()
-            .map(|target| touch_target_label(model, target))
-            .collect();
+        let names: Vec<String> = {
+            let layers = self.layers.borrow();
+            if layers.model().id == model.id {
+                // The shown touch page's merged sections are listed once.
+                appearance_names(&layers)
+            } else {
+                ArtworkTarget::touch_for(model)
+                    .into_iter()
+                    .map(|target| touch_target_label(model, target))
+                    .collect()
+            }
+        };
         let shown: Vec<String> = (0..list.n_items())
             .filter_map(|index| list.string(index).map(|name| name.to_string()))
             .collect();
@@ -5084,17 +5212,98 @@ fn touch_target_label(
     }
 }
 
+/// The Appearance picker's targets on the shown touch page: the strip and
+/// its sections, a merged section once (as its first section) and none of
+/// the sections a merge takes in.
+fn appearance_targets(layers: &LayerStore) -> Vec<ArtworkTarget> {
+    let merged = layers.merged_sections(layers.active());
+    ArtworkTarget::touch_for(layers.model())
+        .into_iter()
+        .filter(|target| match target {
+            ArtworkTarget::EncoderZone(zone) => {
+                !merged.iter().any(|span| span.absorbed().contains(zone))
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+/// A target's name in the Appearance picker: a merged section names the
+/// sections it covers ("Touch zones 2–3").
+fn appearance_label(layers: &LayerStore, target: ArtworkTarget) -> String {
+    match target {
+        ArtworkTarget::EncoderZone(zone) => match layers.merged_section(layers.active(), zone) {
+            Some(span) => format!("Touch zones {}–{}", span.first, span.last),
+            None => touch_target_label(layers.model(), target),
+        },
+        _ => touch_target_label(layers.model(), target),
+    }
+}
+
+/// The Appearance picker's names for the shown touch page.
+fn appearance_names(layers: &LayerStore) -> Vec<String> {
+    appearance_targets(layers)
+        .into_iter()
+        .map(|target| appearance_label(layers, target))
+        .collect()
+}
+
+/// Make the Appearance picker list the targets of the shown touch page after
+/// its merges changed, keeping the chosen target: a section a merge took in
+/// becomes the merge, a key (chosen from the preview, never listed) stays.
+fn refresh_appearance_targets(picker: &gtk::DropDown, artwork: &ArtworkUi) {
+    let Some(list) = picker
+        .model()
+        .and_then(|model| model.downcast::<gtk::StringList>().ok())
+    else {
+        return;
+    };
+    let (targets, names, chosen) = {
+        let layers = artwork.layers.borrow();
+        let chosen = match artwork.selected_target.get() {
+            ArtworkTarget::EncoderZone(zone) => {
+                ArtworkTarget::EncoderZone(layers.section_span(layers.active(), zone).first)
+            }
+            other => other,
+        };
+        (
+            appearance_targets(&layers),
+            appearance_names(&layers),
+            chosen,
+        )
+    };
+    let shown: Vec<String> = (0..list.n_items())
+        .filter_map(|index| list.string(index).map(|name| name.to_string()))
+        .collect();
+    if shown == names {
+        return;
+    }
+    let previous = artwork.selected_target.get();
+    replace_string_list(&list, &names);
+    let index = targets.iter().position(|target| *target == chosen);
+    picker.set_selected(index.unwrap_or(0) as u32);
+    let chosen = match (index, chosen) {
+        (Some(_), chosen) | (None, chosen @ ArtworkTarget::Keypad(_)) => chosen,
+        (None, _) => targets
+            .first()
+            .copied()
+            .unwrap_or(ArtworkTarget::TouchStripBackground),
+    };
+    artwork.selected_target.set(chosen);
+    if chosen != previous {
+        if let Some(editor) = artwork.text_editor.borrow().upgrade() {
+            editor.load_context(false);
+        }
+    }
+}
+
 fn add_artwork_controls(
     parent: &GtkBox,
     window: &ApplicationWindow,
     artwork: &ArtworkUi,
 ) -> gtk::DropDown {
-    let model = artwork.layers.borrow().model();
     let targets = gtk::StringList::new(
-        &ArtworkTarget::touch_for(model)
-            .into_iter()
-            .map(|target| touch_target_label(model, target))
-            .collect::<Vec<_>>()
+        &appearance_names(&artwork.layers.borrow())
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>(),
@@ -5106,7 +5315,7 @@ fn add_artwork_controls(
     let marker_layers = artwork.layers.clone();
     binding_icon::target_dropdown(
         &picker,
-        Rc::new(move || ArtworkTarget::touch_for(target_layers.borrow().model())),
+        Rc::new(move || appearance_targets(&target_layers.borrow())),
         Rc::new(move |target| {
             let layers = layers.borrow();
             let layer = layers.active();
@@ -5121,12 +5330,18 @@ fn add_artwork_controls(
             icon.shown_on_controls()
                 .then(|| (icon, sdeck_plus::binding_editor::action_caption(&action)))
         }),
-        Rc::new(move || marker_layers.borrow().model()),
+        Rc::new(move || {
+            let layers = marker_layers.borrow();
+            (
+                layers.model(),
+                layers.merged_sections(layers.active()).to_vec(),
+            )
+        }),
     );
     parent.append(&labeled("Artwork target (active page)", &picker));
     let artwork_selection = artwork.clone();
     picker.connect_selected_notify(move |picker| {
-        let targets = ArtworkTarget::touch_for(artwork_selection.layers.borrow().model());
+        let targets = appearance_targets(&artwork_selection.layers.borrow());
         if let Some(target) = targets.get(picker.selected() as usize) {
             artwork_selection.selected_target.set(*target);
             if let Some(editor) = artwork_selection.text_editor.borrow().upgrade() {
@@ -5518,28 +5733,52 @@ fn flash(widget: &gtk::Widget, class: &'static str) {
 }
 
 /// Flash the sections the touch from `from_x` to `to_x` crosses; sections the
-/// preview has no widget for are ignored.
-fn flash_zones_in(zone_width: u32, zones: &[gtk::Widget], from_x: u16, to_x: u16) {
+/// preview has no widget for are ignored. A touch on a section of a merge
+/// flashes the merge: the widget of its first section, which covers it.
+fn flash_zones_in(
+    zone_width: u32,
+    zones: &[gtk::Widget],
+    merged: &[SectionSpan],
+    from_x: u16,
+    to_x: u16,
+) {
     let width = zone_width.max(1);
     let last = zones.len().saturating_sub(1);
     let section =
         |x: u16| usize::try_from(u32::from(x) / width).map_or(last, |zone| zone.min(last));
+    let mut flashed = None;
     for zone in section(from_x)..=section(to_x) {
-        if let Some(widget) = zones.get(zone) {
+        let number = u8::try_from(zone + 1).unwrap_or(u8::MAX);
+        let shown = merged
+            .iter()
+            .find(|span| span.contains(number))
+            .map_or(number, |span| span.first);
+        if flashed == Some(shown) {
+            continue;
+        }
+        flashed = Some(shown);
+        if let Some(widget) = zones.get(usize::from(shown) - 1) {
             flash(widget, "control-touched");
         }
     }
 }
 
-/// [`flash_zones_in`] for the Stream Deck +'s 200 px sections.
+/// [`flash_zones_in`] for the Stream Deck +'s 200 px sections, none merged.
 #[cfg(test)]
 fn flash_zones(zones: &[gtk::Widget], from_x: u16, to_x: u16) {
     flash_zones_in(
         sdeck_plus::device_model::PLUS.zone_px().0,
         zones,
+        &[],
         from_x,
         to_x,
     );
+}
+
+/// The merged touch sections of the page `layers` shows.
+fn active_merges(layers: &RefCell<LayerStore>) -> Vec<SectionSpan> {
+    let layers = layers.borrow();
+    layers.merged_sections(layers.active()).to_vec()
 }
 
 fn set_active(label: &Label, active: bool) {
@@ -5742,6 +5981,8 @@ mod tests {
     mod key_hold_integration_tests;
     mod key_hold_ui_tests;
     mod live_info_tests;
+    mod merged_sections_editor_tests;
+    mod merged_sections_tests;
     mod mixed_model_tests;
     mod model_sections_tests;
     mod model_selector_tests;

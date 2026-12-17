@@ -6,6 +6,7 @@ use crate::{
     device_model::{DeviceModel, PLUS},
     image_output::{resize_background, ImageDimensions},
     info::{Glyph, InfoValue},
+    layers::SectionSpan,
 };
 use gtk::{
     cairo::{self, Context},
@@ -17,8 +18,6 @@ use std::{f64::consts::PI, path::Path, time::Duration};
 type Color = (f64, f64, f64);
 
 const SIZE: i32 = 120;
-const ZONE_WIDTH: i32 = 200;
-const ZONE_HEIGHT: i32 = 100;
 const WHITE: Color = (0.94, 0.95, 0.98);
 const CYAN: Color = (0.40, 0.91, 0.98);
 const AMBER: Color = (0.98, 0.80, 0.48);
@@ -108,11 +107,11 @@ fn key_size(model: &DeviceModel) -> i32 {
     i32::try_from(model.key_px).unwrap_or(SIZE)
 }
 
-/// Compose one 200x100 touch-strip section: the section's own artwork (or
-/// transparency, so the strip shows) under the translucent section tile that
-/// binding icons use, with the icon on the left and the value, bar and detail
-/// beside it. `previous`/`next` keep the outer edge free for the page
-/// indicator that paints over the section afterwards.
+/// Compose one 200x100 touch-strip section of the Stream Deck +: the
+/// section's own artwork (or transparency, so the strip shows) under the
+/// translucent section tile that binding icons use, with the icon on the left
+/// and the value, bar and detail beside it. `previous`/`next` keep the outer
+/// edge free for the page indicator that paints over the section afterwards.
 ///
 /// # Errors
 /// Returns background decoding, cairo or surface allocation failures.
@@ -136,14 +135,49 @@ pub fn compose_zone_image_at(
     next: bool,
     elapsed: Duration,
 ) -> Result<Pixbuf, String> {
+    compose_span_image_for(
+        &PLUS,
+        SectionSpan::single(1),
+        value,
+        background,
+        (previous, next),
+        elapsed,
+    )
+}
+
+/// [`compose_zone_image_at`] for touch sections `span` of `model`: one
+/// section, or a merged section drawn once at the width of the sections it
+/// covers, its tile spanning them and its parts laid out across it.
+///
+/// # Errors
+/// Sections the model lacks, and background decoding, cairo or surface
+/// allocation failures.
+pub fn compose_span_image_for(
+    model: &DeviceModel,
+    span: SectionSpan,
+    value: &InfoValue,
+    background: Option<&Path>,
+    (previous, next): (bool, bool),
+    elapsed: Duration,
+) -> Result<Pixbuf, String> {
+    let (width, height) = span_size(model, span).ok_or("unsupported artwork target")?;
     compose(
         value,
-        ZONE_WIDTH,
-        ZONE_HEIGHT,
+        width,
+        height,
         background,
         Shape::Zone(previous, next),
         elapsed,
     )
+}
+
+/// The size of touch sections `span` of `model` in pixels; `None` for
+/// sections the model lacks.
+fn span_size(model: &DeviceModel, span: SectionSpan) -> Option<(i32, i32)> {
+    match model.span_px(span.first, span.last) {
+        (0, _) | (_, 0) => None,
+        (width, height) => Some((i32::try_from(width).ok()?, i32::try_from(height).ok()?)),
+    }
 }
 
 /// Pause before a long title starts scrolling, and again after every lap.
@@ -185,11 +219,25 @@ pub fn marquee_extent_for(
     value: &InfoValue,
     section: Option<(bool, bool)>,
 ) -> Option<(f64, f64)> {
-    let plan = match section {
-        None => key_plan(value, key_size(model)),
-        Some((previous, next)) => zone_plan(value, previous, next),
-    };
-    let headline = plan.headline?;
+    match section {
+        None => {
+            let headline = key_plan(value, key_size(model)).headline?;
+            Some((headline.scroll?, headline.rect.width))
+        }
+        Some(edges) => marquee_extent_span_for(model, value, SectionSpan::single(1), edges),
+    }
+}
+
+/// [`marquee_extent_for`] in touch sections `span` of `model` (a merged
+/// section scrolls in its whole width) with page indicators at `edges`;
+/// `None` also for sections the model lacks.
+pub fn marquee_extent_span_for(
+    model: &DeviceModel,
+    value: &InfoValue,
+    span: SectionSpan,
+    (previous, next): (bool, bool),
+) -> Option<(f64, f64)> {
+    let headline = section_plan(value, previous, next, span_size(model, span)?).headline?;
     Some((headline.scroll?, headline.rect.width))
 }
 
@@ -268,9 +316,12 @@ fn compose(
                 } else {
                     crate::binding_icons::ZONE_TILE_ALPHA
                 };
-                crate::binding_icons::draw_zone_tile(&cairo, alpha).and_then(|()| {
-                    draw_parts(&cairo, value, &zone_plan(value, previous, next), elapsed)
-                })
+                crate::binding_icons::draw_zone_tile(&cairo, alpha, (width, height)).and_then(
+                    |()| {
+                        let plan = section_plan(value, previous, next, (width, height));
+                        draw_parts(&cairo, value, &plan, elapsed)
+                    },
+                )
             }
             Shape::Key => draw_parts(&cairo, value, &key_plan(value, width), elapsed),
             Shape::Window => draw_parts(&cairo, value, &window_plan(value, width, height), elapsed),
@@ -500,13 +551,26 @@ fn draw_text(
     })
 }
 
-/// The section tile shared with binding icons (`binding_icons::draw_zone_tile`).
+/// The tile of one 200x100 section (see [`section_tile`]).
+#[cfg(test)]
 const SECTION_TILE: Rect = Rect {
     x: 3.5,
     y: 4.5,
     width: 193.0,
     height: 91.0,
 };
+
+/// The section tile shared with binding icons (`binding_icons::draw_zone_tile`)
+/// on a section, or merged section, `width`x`height` pixels: inset 3.5 px at
+/// the sides and 4.5 px at the top and bottom.
+fn section_tile((width, height): (i32, i32)) -> Rect {
+    Rect {
+        x: 3.5,
+        y: 4.5,
+        width: f64::from(width) - 7.0,
+        height: f64::from(height) - 9.0,
+    }
+}
 /// Room kept at a section's outer edge for a page indicator chevron.
 const CHEVRON_ROOM: f64 = 30.0;
 /// Vertical space between stacked parts.
@@ -699,12 +763,20 @@ fn text_column(
     (headline, bar, details)
 }
 
-/// Wide layout on the section tile: icon on the left; value, bar and detail
-/// stacked beside it. Without an icon the text is centered on the tile.
+/// [`section_plan`] on one 200x100 section.
+#[cfg(test)]
 fn zone_plan(value: &InfoValue, previous: bool, next: bool) -> Plan {
-    let left = SECTION_TILE.x + if previous { CHEVRON_ROOM } else { 0.0 } + 6.0;
-    let right = SECTION_TILE.right() - if next { CHEVRON_ROOM } else { 0.0 } - 6.0;
-    let vertical = (SECTION_TILE.y + 5.0, SECTION_TILE.bottom() - 5.0);
+    section_plan(value, previous, next, (200, 100))
+}
+
+/// Wide layout on the tile of a section (or merged section) `size` pixels
+/// wide and high: icon on the left; value, bar and detail stacked beside it.
+/// Without an icon the text is centered on the tile.
+fn section_plan(value: &InfoValue, previous: bool, next: bool, area: (i32, i32)) -> Plan {
+    let tile = section_tile(area);
+    let left = tile.x + if previous { CHEVRON_ROOM } else { 0.0 } + 6.0;
+    let right = tile.right() - if next { CHEVRON_ROOM } else { 0.0 } - 6.0;
+    let vertical = (tile.y + 5.0, tile.bottom() - 5.0);
     if value.glyph == Glyph::None {
         let (headline, bar, details) = text_column(
             value,
@@ -723,7 +795,7 @@ fn zone_plan(value: &InfoValue, previous: bool, next: bool) -> Plan {
     let size = if previous || next { 44.0 } else { 52.0 };
     let icon = Rect {
         x: left + 2.0,
-        y: f64::from(ZONE_HEIGHT) / 2.0 - size / 2.0,
+        y: f64::from(area.1) / 2.0 - size / 2.0,
         width: size,
         height: size,
     };
