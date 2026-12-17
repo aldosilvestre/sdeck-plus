@@ -1,6 +1,7 @@
 //! The action catalog stays beside the hardware preview at every window width,
 //! so an action can always be dragged from the catalog onto a key or dial.
-//! Below the side-by-side minimum the content column scrolls horizontally.
+//! The panels never pan: the window cannot get narrower than the library, the
+//! shrunk preview and the inspector (L-sidebars).
 use super::preview_model_tests::{class_of, model_fixture, preview_of};
 use super::*;
 use sdeck_plus::device_model::{DeviceModel, PLUS, PLUS_XL};
@@ -16,22 +17,34 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
     let content = f.widgets.scroller.child().unwrap();
     let bin = preview_of(&root);
     let preview = bin.compute_bounds(&content).unwrap();
-    let card = class_of(&root, "device-canvas")
+    let card = class_of(&root, "studio-canvas")
         .compute_bounds(&content)
         .unwrap();
     let side = class_of(&root, "settings-sidebar")
         .compute_bounds(&content)
         .unwrap();
+    let inspector = class_of(&root, "editor-card")
+        .compute_bounds(&content)
+        .unwrap();
     assert!(
-        side.x() >= card.x() + card.width(),
-        "{} at {width}: the catalog sits right of the preview card: {side:?} vs {card:?}",
+        side.x() + side.width() <= card.x() && card.x() + card.width() <= inspector.x(),
+        "{} at {width}: expected library, canvas, inspector: {side:?}, {card:?}, {inspector:?}",
         model.id
     );
     assert!(
-        (side.y() - preview.y()).abs() <= 1.0,
+        (side.y() - card.y()).abs() <= 1.0
+            && (card.y() - inspector.y()).abs() <= 1.0
+            && preview.y() >= card.y(),
         "{} at {width}: the catalog shares the preview's top row: {side:?} vs {preview:?}",
         model.id
     );
+    let library = class_of(&root, "action-catalog");
+    let list = class_of(&root, "catalog-list")
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .unwrap();
+    assert!(list.height() >= 180, "actions remain visible at {width}");
+    assert!((library.compute_bounds(&content).unwrap().height() - side.height()).abs() <= 1.0);
+    assert!((preview.x() + preview.width() / 2.0 - card.x() - card.width() / 2.0).abs() <= 1.0);
     let hadjustment = f.widgets.scroller.hadjustment();
     if width >= DEFAULT_WIDTH {
         assert!(
@@ -67,33 +80,34 @@ fn catalog_beside_preview_captures_when_explicitly_requested() {
         app_icon::register().unwrap();
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
-        for (model, width, dark) in [
-            (&PLUS, 1120, true),
-            (&PLUS, 900, true),
-            (&PLUS, 800, true),
-            (&PLUS_XL, 1000, true),
-            (&PLUS, 1120, false),
+        for (model, width, height, dark) in [
+            (&PLUS, 1120, 884, true),
+            (&PLUS, 1120, 700, true),
+            (&PLUS, 900, 700, true),
+            (&PLUS, 800, 700, true),
+            (&PLUS_XL, 1120, 884, true),
+            (&PLUS, 1120, 884, false),
         ] {
             let _look = super::preview_model_tests::ExplicitLook::apply_with(dark);
             let Some(f) = model_fixture("beside-capture", model, |_, _| {}) else {
                 return;
             };
-            f.widgets.root.set_size_request(width, 700);
-            f.widgets.root.allocate(width, 700, -1, None);
+            f.widgets.root.set_size_request(width, height);
+            f.widgets.root.allocate(width, height, -1, None);
             wait_for_frame(&f.window);
             let texture = rendered_texture(&f.window, &f.widgets.root);
             let theme = if dark { "dark" } else { "light" };
             texture
-                .save_to_png(directory.join(format!("{}-{width}x700-{theme}.png", model.id)))
+                .save_to_png(directory.join(format!("{}-{width}x{height}-{theme}.png", model.id)))
                 .unwrap();
         }
     });
 }
 
-/// Down to preview card + 16 + the 250px minimum (plus the content margins and the rail),
-/// the catalog shrinks to its minimum instead of overflowing: no horizontal scrolling.
+/// The three panels never pan: the window's minimum width is theirs, and from it up to the
+/// default width nothing scrolls and the library keeps its 250px.
 #[test]
-fn the_catalog_shrinks_to_its_250px_minimum_before_the_column_scrolls() {
+fn the_library_keeps_its_width_and_the_workspace_never_pans() {
     run_gtk_test(|| {
         for model in [&PLUS, &PLUS_XL] {
             let Some(f) = model_fixture("shrink", model, |_, _| {}) else {
@@ -101,28 +115,24 @@ fn the_catalog_shrinks_to_its_250px_minimum_before_the_column_scrolls() {
             };
             let root: gtk::Widget = f.widgets.root.clone().upcast();
             root.set_size_request(-1, -1);
-            root.allocate(DEFAULT_WIDTH, 700, -1, None);
-            let rail = DEFAULT_WIDTH - f.widgets.scroller.width();
-            let card = class_of(&root, "device-canvas").width();
-            // 16px content margins on both sides, 16px between the columns.
-            let width = rail + 16 + card + 16 + 250 + 16;
-            root.allocate(width, 700, -1, None);
             let content = f.widgets.scroller.child().unwrap();
-            let side = class_of(&root, "settings-sidebar")
-                .compute_bounds(&content)
-                .unwrap();
-            let hadjustment = f.widgets.scroller.hadjustment();
+            let width = content.measure(Orientation::Horizontal, -1).0;
             assert!(
-                hadjustment.upper() <= hadjustment.page_size(),
-                "{}: no horizontal scrolling at window {width} (content minimum {})",
-                model.id,
-                content.measure(Orientation::Horizontal, -1).0
-            );
-            assert!(
-                (250.0..300.0).contains(&side.width()),
-                "{}: the catalog is at its minimum, not its natural 352: {side:?}",
+                root.measure(Orientation::Horizontal, -1).0 >= width,
+                "{}: the window cannot get narrower than the panels",
                 model.id
             );
+            for allocated in [width, DEFAULT_WIDTH] {
+                root.allocate(allocated, 700, -1, None);
+                let side = class_of(&root, "settings-sidebar");
+                let adjustment = f.widgets.scroller.hadjustment();
+                assert!(
+                    adjustment.upper() <= adjustment.page_size(),
+                    "{} at {allocated}",
+                    model.id
+                );
+                assert_eq!(side.width(), 250, "{} at {allocated}", model.id);
+            }
         }
     });
 }
@@ -152,6 +162,29 @@ fn the_catalog_minimum_width_does_not_depend_on_its_height() {
                 );
             }
             assert!(free <= 250, "{}: the catalog minimum is {free}", model.id);
+        }
+    });
+}
+
+#[test]
+fn inspector_tracks_the_specific_action_before_saving() {
+    run_gtk_test(|| {
+        let Some(f) = model_fixture("inspector", &PLUS, |_, _| {}) else {
+            return;
+        };
+        let ui = &f.widgets.binding_ui;
+        assert_eq!(ui.inspector_summary.text(), "Press · None");
+        ui.action_picker.set_selected(5);
+        for choice in [
+            feature_editor::choice::Choice::Timer,
+            feature_editor::choice::Choice::Text,
+        ] {
+            ui.feature_editor.select_catalog_choice(choice);
+            assert_eq!(
+                ui.inspector_summary.text(),
+                format!("Press · {}", choice.label())
+            );
+            assert_eq!(ui.inspector_icon.widget_name(), choice.binding_icon().id());
         }
     });
 }

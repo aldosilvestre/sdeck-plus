@@ -239,18 +239,18 @@ fn the_add_and_rescan_controls_are_icons_at_the_right_end_of_the_binding_toolbar
                 "the old text button is gone"
             );
             let row = rescan.parent().expect("toolbar row");
-            // Save, Test and Remove now share the editor heading row; the plugin controls stay
+            // Save, Test and Remove now share the inspector action group; the plugin controls stay
             // in the side panel toolbar.
             let save = tool(widgets, "Save binding");
-            let heading_row = save.parent().expect("editor heading row");
-            assert!(heading_row.has_css_class("editor-heading-row"));
-            assert_ne!(heading_row, row, "the plugin controls are not in that row");
+            let actions = save.parent().expect("inspector action group");
+            assert!(actions.has_css_class("inspector-actions"));
+            assert_ne!(actions, row, "the plugin controls are not in that row");
             assert_eq!(
                 tool(widgets, "Test action").parent().as_ref(),
-                Some(&heading_row)
+                Some(&actions)
             );
             let remove = tool(widgets, "Remove binding");
-            assert_eq!(remove.parent().as_ref(), Some(&heading_row));
+            assert_eq!(remove.parent().as_ref(), Some(&actions));
             assert_eq!(row.last_child().as_ref(), Some(rescan.upcast_ref()));
             assert_eq!(rescan.halign(), gtk::Align::End);
             let add = add_plugin(widgets);
@@ -275,7 +275,7 @@ fn the_add_and_rescan_controls_are_icons_at_the_right_end_of_the_binding_toolbar
             let rescan_box = bounds(&rescan).unwrap();
             for name in ["Save binding", "Test action", "Remove binding"] {
                 let other = tool(widgets, name);
-                assert_eq!(other.height(), rescan.height(), "{name} height");
+                assert!(bounds(&other).unwrap().height() >= 34.0, "{name} hit area");
                 assert!(rescan.height() > 0);
             }
             let rescan_box_end = rescan_box.x() + rescan_box.width();

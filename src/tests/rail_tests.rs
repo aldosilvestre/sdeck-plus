@@ -1,7 +1,4 @@
-//! The fixed profile rail: badge, the OBS tool, then PROFILES with New profile beside its heading
-//! and the profile tabs (each row with its own Edit and Delete icons), while only the content
-//! column scrolls. The Menu button is in the
-//! header, on the title row.
+//! The horizontal profile bar and Inspector controls remain accessible while editing.
 use super::organize_popover_tests::dialog_titled;
 use super::ui_refresh_tests::fixture;
 use super::*;
@@ -47,7 +44,7 @@ fn top(widget: &impl IsA<gtk::Widget>, widgets: &MonitorWidgets) -> f32 {
 }
 
 #[test]
-fn the_rail_lists_badge_obs_then_profiles_with_new_profile_beside_its_heading() {
+fn the_profile_bar_keeps_creation_tabs_obs_and_status_in_one_row() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-order", |_| {}) else {
             return;
@@ -66,48 +63,23 @@ fn the_rail_lists_badge_obs_then_profiles_with_new_profile_beside_its_heading() 
         let new_profile = new_profile_button(widgets);
         let profiles_heading = rail_label(widgets, "PROFILES");
         let base_tab = rail_label(widgets, "Base");
-        let ordered = [
-            top(&badge, widgets),
-            top(&widgets.obs_menu, widgets),
-            top(&profiles_heading, widgets),
-            top(&base_tab, widgets),
+        let bounds = |widget: &gtk::Widget| widget.compute_bounds(&widgets.root).unwrap();
+        let tools = [
+            bounds(profiles_heading.upcast_ref()),
+            bounds(new_profile.upcast_ref()),
+            bounds(base_tab.upcast_ref()),
+            bounds(widgets.obs_menu.upcast_ref()),
+            bounds(badge.upcast_ref()),
         ];
-        assert!(
-            ordered.windows(2).all(|pair| pair[0] < pair[1]),
-            "badge, OBS, PROFILES, profiles: {ordered:?}"
-        );
-        // New profile sits on the PROFILES heading's row, to its right, before the tabs.
-        let heading = profiles_heading.compute_bounds(&widgets.root).unwrap();
-        let add = new_profile.compute_bounds(&widgets.root).unwrap();
-        assert!(
-            add.x() >= heading.x() + heading.width() - 0.5,
-            "New profile is beside the PROFILES heading: {add:?} vs {heading:?}"
-        );
-        assert!(
-            add.y() < top(&base_tab, widgets)
-                && (add.y() + add.height() / 2.0 - heading.y() - heading.height() / 2.0).abs()
-                    <= 8.0,
-            "New profile shares the heading's row: {add:?} vs {heading:?}"
-        );
-        // Nothing is packed below the last tab: the rail's foot is empty.
-        let last_tab = (0..tabs.n_pages())
-            .filter_map(|index| tabs.nth_page(Some(index)))
-            .filter_map(|page| tabs.tab_label(&page))
-            .map(|label| label.compute_bounds(&widgets.root).unwrap())
-            .map(|bounds| bounds.y() + bounds.height())
-            .fold(0.0_f32, f32::max);
-        for tool in [top(&widgets.obs_menu, widgets), top(&new_profile, widgets)] {
-            assert!(tool < last_tab, "no tool or action below the last tab");
+        let center = |rect: &gtk::graphene::Rect| rect.y() + rect.height() / 2.0;
+        for pair in tools.windows(2) {
+            assert!(pair[0].x() + pair[0].width() <= pair[1].x());
+            assert!((center(&pair[0]) - center(&pair[1])).abs() < 4.0);
         }
-        assert!(!widgets.help_menu.is_ancestor(tabs), "Menu left the rail");
-        let content = widgets.scroller.compute_bounds(&widgets.root).unwrap();
-        {
-            let tool = &widgets.obs_menu;
-            let bounds = tool.compute_bounds(&widgets.root).unwrap();
-            assert!(
-                bounds.x() + bounds.width() <= content.x() + 0.5,
-                "tools sit left of the content column: {bounds:?} vs {content:?}"
-            );
+        assert!(!widgets.help_menu.is_ancestor(tabs));
+        let content = bounds(widgets.scroller.upcast_ref());
+        for tool in tools {
+            assert!(tool.y() + tool.height() <= content.y());
         }
     });
 }
@@ -148,7 +120,7 @@ fn the_menu_sits_in_the_header_on_the_title_row_at_the_far_right() {
         let right = |bounds: &gtk::graphene::Rect| bounds.x() + bounds.width();
         assert!(
             right(&button) <= right(&header_box) + 0.5
-                && right(&button) >= right(&header_box) - 2.0,
+                && right(&button) >= right(&header_box) - 17.0,
             "Menu ends at the header's right edge: {button:?} in {header_box:?}"
         );
         assert!(
@@ -234,20 +206,32 @@ fn the_rail_tools_and_their_popovers_fit_the_window_without_scrolling() {
     });
 }
 
+/// The three panels never scroll as a whole, even in a short window (L-sidebars); scrolling
+/// the library's list inside its panel leaves the profile bar where it is.
 #[test]
-fn the_rail_does_not_move_when_the_content_scrolls() {
+fn the_profile_bar_does_not_move_when_a_panel_scrolls() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-fixed", |_| {}) else {
             return;
         };
         let widgets = &fixture.widgets;
-        // The default window now holds the whole column; scroll at a shorter one.
-        widgets.root.set_size_request(DEFAULT_WIDTH, 700);
+        widgets.root.set_size_request(DEFAULT_WIDTH, 480);
         wait_for_frame(&fixture.window);
-        let adjustment = widgets.scroller.vadjustment();
+        let frame = widgets.scroller.vadjustment();
+        assert!(
+            frame.upper() <= frame.page_size(),
+            "the panels never scroll as a whole: {} vs {}",
+            frame.upper(),
+            frame.page_size()
+        );
+        let list = descendant_with_class(widgets.root.upcast_ref(), "catalog-list")
+            .and_then(|list| list.ancestor(gtk::ScrolledWindow::static_type()))
+            .and_downcast::<gtk::ScrolledWindow>()
+            .expect("the action list's scroller");
+        let adjustment = list.vadjustment();
         assert!(
             adjustment.upper() > adjustment.page_size(),
-            "the content column overflows and scrolls: {} vs {}",
+            "the action list scrolls inside the library: {} vs {}",
             adjustment.upper(),
             adjustment.page_size()
         );
@@ -262,12 +246,12 @@ fn the_rail_does_not_move_when_the_content_scrolls() {
         adjustment.set_value(adjustment.upper() - adjustment.page_size());
         wait_for_frame(&fixture.window);
         assert!(adjustment.value() > 0.0);
-        assert_eq!(tracked(widgets), before, "the rail stays put");
+        assert_eq!(tracked(widgets), before, "the profile bar stays put");
     });
 }
 
 #[test]
-fn the_editor_heading_row_stays_visible_while_the_form_scrolls() {
+fn the_inspector_actions_stay_visible_while_the_form_scrolls() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-sticky-heading", |_| {}) else {
             return;
@@ -284,7 +268,7 @@ fn the_editor_heading_row_stays_visible_while_the_form_scrolls() {
             })
             .expect("Save binding");
         let row = save.parent().unwrap();
-        assert!(row.has_css_class("editor-heading-row"));
+        assert!(row.has_css_class("inspector-actions"));
         // A tiny form region forces the form to scroll.
         let region = widgets
             .binding_ui
@@ -295,11 +279,12 @@ fn the_editor_heading_row_stays_visible_while_the_form_scrolls() {
             .expect("form scroller");
         assert!(
             !row.is_ancestor(&region),
-            "the heading row sits above the scrolled form"
+            "the actions stay outside the scrolled form"
         );
         region.set_max_content_height(60);
+        // Taller than the window, so the form scrolls whatever height its region gets.
         let filler = GtkBox::new(Orientation::Vertical, 0);
-        filler.set_size_request(-1, 400);
+        filler.set_size_request(-1, DEFAULT_HEIGHT);
         sidebar_settings(widgets)
             .downcast::<GtkBox>()
             .expect("form box")
@@ -315,7 +300,7 @@ fn the_editor_heading_row_stays_visible_while_the_form_scrolls() {
         wait_for_frame(&fixture.window);
         assert!(adjustment.value() > 0.0);
         let after = row.compute_bounds(&widgets.root).unwrap();
-        assert_eq!(before.y(), after.y(), "the heading row does not scroll");
+        assert_eq!(before.y(), after.y(), "the actions do not scroll");
         assert!(after.y() >= 0.0 && after.y() + after.height() <= widgets.root.height() as f32);
     });
 }

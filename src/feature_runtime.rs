@@ -12,9 +12,7 @@ use sdeck_plus::{
 };
 
 pub(crate) const RETURN_OPTION_LABEL: &str = "Return to the previous profile when focus leaves";
-/// Rail profile names reserve this many characters and ellipsize past the maximum, so the rail
-/// keeps one width however long a name is.
-const PROFILE_NAME_WIDTH_CHARS: i32 = 13;
+/// Keep short profile tabs compact and long names accessible through the tooltip.
 const PROFILE_NAME_MAX_CHARS: i32 = 16;
 use std::{
     cell::{Cell, RefCell},
@@ -402,7 +400,7 @@ impl FeatureRuntime {
         let profile_tabs = gtk::Notebook::builder()
             .scrollable(true)
             .show_border(false)
-            .tab_pos(gtk::PositionType::Left)
+            .tab_pos(gtk::PositionType::Top)
             .hexpand(true)
             .vexpand(true)
             .build();
@@ -768,11 +766,10 @@ impl FeatureRuntime {
         row.add_css_class("profile-row");
         let label = Label::new(Some(profile));
         label.set_xalign(0.0);
-        label.set_hexpand(true);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // GtkNotebook uses the minimum width to size scrollable tabs.
+        label.set_width_chars(8);
         label.set_max_width_chars(PROFILE_NAME_MAX_CHARS);
-        // One width for every rail: long names ellipsize instead of widening it.
-        label.set_width_chars(PROFILE_NAME_WIDTH_CHARS);
         label.set_tooltip_text(Some(profile));
         row.append(&label);
         let action = |icon: &str, class: &str, caption: String| {

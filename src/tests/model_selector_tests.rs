@@ -830,9 +830,18 @@ fn the_header_with_two_models_renders_at_the_minimum_width_in_both_themes() {
             );
             let status = header_label(&pair.window, "status");
             let status_bounds = status.compute_bounds(&content).unwrap();
+            let detail = header_label(&pair.window, "muted");
+            let detail_bounds = detail.compute_bounds(&content).unwrap();
             assert!(
-                status_bounds.x() + status_bounds.width() <= bounds.x() + 1.0,
-                "the badge and the selector do not overlap"
+                detail_bounds.x() + detail_bounds.width() <= bounds.x() + 1.0,
+                "the connection detail ends before the selector at {width} px (dark {dark})"
+            );
+            assert!(status.is_mapped() && status_bounds.width() > 0.0);
+            assert!(!status.layout().is_ellipsized(), "status at {width} px");
+            assert!(
+                bounds.y() + bounds.height() <= status_bounds.y()
+                    && detail_bounds.y() + detail_bounds.height() <= status_bounds.y(),
+                "both header controls clear the badge on the profile row at {width} px (dark {dark})"
             );
             if let Some(directory) = &directory {
                 let texture = rendered_texture(&pair.window, &content);

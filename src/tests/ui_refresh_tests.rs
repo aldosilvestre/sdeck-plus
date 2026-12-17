@@ -106,9 +106,13 @@ fn assert_page_toolbar_hierarchy() {
         "breadcrumb follows its navigation: {group_bounds:?}, {breadcrumb:?}"
     );
 
-    // Management: New page keeps its caption; rename/delete are lighter icon actions.
+    // Management: New page keeps its caption, on its own row under the breadcrumb, so the
+    // canvas stays narrow enough for both side panels; rename/delete are lighter icon actions.
     let create = find_button(widgets, "New page");
-    assert!(breadcrumb.x() + breadcrumb.width() <= bounds(create.upcast_ref()).x());
+    assert!(
+        bounds(create.upcast_ref()).y() >= breadcrumb.y() + breadcrumb.height(),
+        "page management sits under the breadcrumb"
+    );
     for (caption, destructive) in [("Rename page", false), ("Delete page", true)] {
         let button = find_button(widgets, caption);
         assert!(
@@ -446,9 +450,9 @@ fn assert_inspector_grouping() {
     assert!(!ui.status.has_css_class("muted"));
     assert!(ui.status.has_css_class("binding-status"));
     assert!(ui.status.parent().is_none(), "no inline status line");
-    // Save/Test/Remove moved to the editor heading row; the plugin controls fill the toolbar.
+    // Save/Test/Remove stay below the form; the plugin controls fill the toolbar.
     let save = find_button(widgets, "Save binding");
-    assert!(save.parent().unwrap().has_css_class("editor-heading-row"));
+    assert!(save.parent().unwrap().has_css_class("inspector-actions"));
     let mut buttons = Vec::new();
     super::action_catalog_tests::collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
     let add_plugin = buttons

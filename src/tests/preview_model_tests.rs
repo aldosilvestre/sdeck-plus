@@ -275,12 +275,8 @@ pub(super) fn tab_order(
     visited
 }
 
-/// The 440x428 card drawn by [`software_rendered`] with [`ExplicitLook`]. Its pixels equal the
-/// middle 440 columns of the 520x428 picture the first golden (`0x9d8dea7cc9a97e57`) was taken
-/// from at ee5cdb3 (spare width was centred around the card then), drawn the same way: the look
-/// of the + did not change. That golden came from the window's GPU renderer, so it never
-/// matched another machine, driver or Xvfb, and the bin has been 440 wide since 6cca278.
-const PLUS_GOLDEN_HASH: u64 = 0x964cb53844c58062;
+/// Studio's unscaled Stream Deck + drawing, rendered with the fixed look below.
+const PLUS_GOLDEN_HASH: u64 = 0x88ee909677a17b2a;
 
 /// Unrealizes the renderer however the test ends: GSK aborts if a realized renderer is freed.
 struct Realized(gtk::gsk::Renderer);
@@ -355,10 +351,10 @@ impl Drop for ExplicitLook {
     }
 }
 
-/// The unmodified Stream Deck + preview (T4a code) at the default window size, compared through
+/// The Studio Stream Deck + preview at the default window size, compared through
 /// [`PLUS_GOLDEN_HASH`]: software-rendered, so neither the GPU nor `GSK_RENDERER` changes it.
 #[test]
-fn plus_preview_is_identical_to_the_shipped_one() {
+fn plus_preview_retains_the_shipped_geometry_and_renders_the_studio_theme() {
     run_gtk_test(|| {
         if !init_gtk_for_test() {
             return;
@@ -371,7 +367,7 @@ fn plus_preview_is_identical_to_the_shipped_one() {
         let chassis = chassis_of(&root);
         assert_eq!((chassis.width(), chassis.height()), (426, 414));
         let card = class_of(&root, "device-canvas");
-        let card_bounds = card.compute_bounds(&preview_of(&root)).unwrap();
+        let card_bounds = card.compute_bounds(&card).unwrap();
         assert_eq!(
             (
                 card_bounds.width().round() as i32,
@@ -425,14 +421,13 @@ fn plus_preview_is_identical_to_the_shipped_one() {
             buttons.iter().map(kind_of).collect::<Vec<_>>(),
             "Tab keeps visiting keys, the strip, its sections, then the dials"
         );
-        let rendered = software_rendered(&f.window, &preview_of(&root));
-        // The workspace keeps its natural width (the catalog takes the spare room), so the
-        // bin is the card itself; it was 520px wide when spare width was centred around it.
-        assert_eq!((rendered.width, rendered.height), (440, 428));
+        // Inspect the model's own pixels independently of its presentation scale.
+        let rendered = software_rendered(&f.window, &card);
+        assert_eq!((rendered.width, rendered.height), (426, 414));
         assert_eq!(
             rendered.hash(),
             PLUS_GOLDEN_HASH,
-            "the Stream Deck + preview must render exactly as before"
+            "the unscaled Stream Deck + keeps its Studio appearance"
         );
     });
 }
@@ -515,9 +510,9 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
                 "{}: the preview never scrolls inside its card",
                 model.id
             );
-            // The card is the chassis plus its 14 px frame, shown at scale 1.
+            // The card is the chassis plus its 14 px frame before presentation scaling.
             let card = class_of(&root, "device-canvas");
-            let card_bounds = card.compute_bounds(&bin).unwrap();
+            let card_bounds = card.compute_bounds(&card).unwrap();
             assert_eq!(
                 (
                     card_bounds.width().round() as i32,
@@ -534,10 +529,9 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
                 "{}",
                 model.id
             );
-            assert!(
-                (scale - 1.0).abs() < 0.001,
-                "natural size at the default window"
-            );
+            let displayed = card.compute_bounds(&bin).unwrap();
+            assert!((displayed.width() - card_bounds.width() * scale).abs() < 1.0);
+            assert!((displayed.height() - card_bounds.height() * scale).abs() < 1.0);
             // The preview sits beside the catalog, entirely inside the window.
             let window_bounds = bin
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
@@ -548,13 +542,14 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(
-                side.x() >= window_bounds.x() + card_bounds.width(),
+                side.x() + side.width() <= window_bounds.x(),
                 "{}: the catalog stays in its own column",
                 model.id
             );
             assert!(
-                (side.y() - window_bounds.y()).abs() <= 1.0,
-                "{}: the catalog shares the preview's top row",
+                side.y() <= window_bounds.y()
+                    && side.y() + side.height() >= window_bounds.y() + window_bounds.height(),
+                "{}: the library spans the full height of the preview",
                 model.id
             );
             // Every control is a usable target and is not clipped.
@@ -586,7 +581,7 @@ fn previews_render_to_images_for_every_supported_model_without_a_device() {
             let Some(f) = model_fixture("render", model, |_, _| {}) else {
                 return;
             };
-            let preview = preview_of(f.widgets.root.upcast_ref());
+            let preview = class_of(f.widgets.root.upcast_ref(), "device-canvas");
             let png = directory
                 .as_ref()
                 .map(|directory| directory.join(format!("preview-{}.png", model.id)));

@@ -1,4 +1,4 @@
-//! The device preview keeps one size; tall configuration scrolls on its own.
+//! The device preview scales with available room and stays stable during edits.
 use super::ui_refresh_tests::fixture;
 use super::*;
 
@@ -16,7 +16,7 @@ fn preview_size(widgets: &MonitorWidgets) -> (f32, f32, f64) {
 }
 
 #[test]
-fn preview_keeps_one_size_across_actions_controls_and_window_widths() {
+fn preview_grows_proportionally_with_window_size_and_stays_stable_during_edits() {
     run_gtk_test(assert_preview_is_fixed);
 }
 
@@ -43,9 +43,24 @@ fn assert_preview_is_fixed() {
         widgets.root.allocate(1000, 700, -1, None);
         same(&format!("action {action}"));
     }
-    for (width, height) in [(1280, 800), (1840, 980), (900, 700)] {
+    // 960 is near the smallest window: the preview gives way to the side panels there.
+    for (width, height) in [(1280, 800), (1840, 980), (960, 700)] {
         widgets.root.allocate(width, height, -1, None);
-        same(&format!("window {width}x{height}"));
+        let (w, h, scale) = preview_size(widgets);
+        assert!((PREVIEW_MIN_SCALE..=PREVIEW_MAX_SCALE).contains(&scale));
+        assert!((w - 440.0 * scale as f32).abs() < 1.0);
+        assert!((h - 428.0 * scale as f32).abs() < 1.0);
+        if width >= DEFAULT_WIDTH {
+            assert!(
+                scale > baseline.2,
+                "larger window should use more of the canvas"
+            );
+        } else {
+            assert!(
+                scale <= baseline.2,
+                "narrow windows do not enlarge the preview"
+            );
+        }
     }
     ui.select_control(ControlKind::Encoder, Some(1), true)
         .unwrap();
@@ -70,12 +85,14 @@ fn assert_configuration_scrolls() {
         .and_downcast::<gtk::ScrolledWindow>()
         .expect("configuration region scroller");
     assert_ne!(scroller, widgets.root, "its own scroller, not the page's");
-    widgets.root.allocate(1000, 560, -1, None);
+    // Keep the compact size when the fixed test stage allocates its next frame.
+    widgets.root.set_size_request(1000, 560);
     ui.action_picker.set_selected(5);
     ui.update_action_visibility();
     ui.return_toggle.set_active(true);
     widgets.root.allocate(1000, 560, -1, None);
     wait_for_frame(&widgets.root);
+    assert_eq!(widgets.root.height(), 560);
     let adjustment = scroller.vadjustment();
     assert!(
         adjustment.upper() > adjustment.page_size(),

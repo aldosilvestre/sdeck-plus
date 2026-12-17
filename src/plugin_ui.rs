@@ -479,6 +479,12 @@ pub(crate) fn preface(
     preface.append(&warning);
     let toggle =
         CheckButton::with_label(&format!("Enable {} (v{})", manifest.name, manifest.version));
+    // A long plugin name wraps instead of widening the Action library (L-inspector-width).
+    if let Some(label) = crate::descendant_label(toggle.upcast_ref()) {
+        label.set_wrap(true);
+        label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        label.set_xalign(0.0);
+    }
     toggle.set_active(enabled);
     let (hub, id) = (hub.clone(), manifest.id.clone());
     toggle.connect_toggled(move |toggle| {
@@ -602,8 +608,13 @@ impl PluginEditor {
         let plugin = gtk::DropDown::new(Some(plugin_model.clone()), gtk::Expression::NONE);
         let action_model = gtk::StringList::new(&[]);
         let action = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
+        // Plugin and action names are the plugin's own: long ones never widen the Inspector
+        // (L-inspector-width), and neither does a notice naming a long plugin or action id.
+        crate::bound_layer_picker(&plugin);
+        crate::bound_layer_picker(&action);
         let notice = Label::new(None);
         notice.set_wrap(true);
+        notice.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         notice.set_xalign(0.0);
         notice.set_max_width_chars(38);
         let description = crate::ui::helper("");

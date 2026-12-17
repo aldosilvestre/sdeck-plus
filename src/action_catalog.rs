@@ -144,7 +144,7 @@ pub(crate) fn connect(
                     save.emit_clicked();
                 }
             } else {
-                ui.status.set_text("Complete the action settings below, then Save binding. The previous action stays active until saved.");
+                ui.status.set_text("Complete the settings in the Inspector, then choose Save binding. The previous action stays active until saved.");
                 ui.status.add_css_class("feedback-warning");
             }
             true
@@ -356,9 +356,8 @@ pub(crate) fn connect(
     refresh();
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(320)
-        .max_content_height(640)
-        .propagate_natural_height(true)
+        .min_content_height(180)
+        .vexpand(true)
         .child(&list)
         .build();
     catalog.append(&scroll);
@@ -519,6 +518,9 @@ impl Section {
         let name = Label::new(Some(&title));
         name.set_xalign(0.0);
         name.set_hexpand(true);
+        // A long plugin name never widens the library (L-inspector-width); the header's
+        // tooltip names it whole.
+        name.set_ellipsize(gtk::pango::EllipsizeMode::End);
         name.add_css_class("catalog-category-name");
         line.append(&name);
         let count = Label::new(Some(&entries.len().to_string()));
@@ -787,6 +789,14 @@ pub(crate) fn row_button(
     let content = GtkBox::new(Orientation::Horizontal, 10);
     let tile = GtkBox::new(Orientation::Horizontal, 0);
     tile.add_css_class("catalog-icon");
+    use sdeck_plus::binding_icons::IconCategory;
+    tile.add_css_class(match icon.category() {
+        IconCategory::Media => "catalog-tone-media",
+        IconCategory::System => "catalog-tone-system",
+        IconCategory::Obs | IconCategory::Alert => "catalog-tone-obs",
+        IconCategory::Monitor | IconCategory::Navigation => "catalog-tone-device",
+        _ => "catalog-tone-default",
+    });
     tile.set_valign(gtk::Align::Center);
     tile.append(&binding_icon::binding_icon(icon));
     content.append(&tile);

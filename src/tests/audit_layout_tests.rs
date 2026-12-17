@@ -1,5 +1,5 @@
 //! Layout findings of the design audit, checked in a real render: the editor form keeps its
-//! dropdowns clear of the overlay scrollbar, and the running window keeps the 16px shell margin.
+//! dropdowns clear of the overlay scrollbar, and the shell spans the window.
 use super::preview_model_tests::model_fixture;
 use super::*;
 use sdeck_plus::device_model::PLUS;
@@ -75,9 +75,8 @@ fn touch_strip_dropdowns_stay_clear_of_the_form_scrollbar() {
     });
 }
 
-/// The shell margin is on the running root content, so window-content screenshots crop it.
 #[test]
-fn the_running_window_keeps_the_16px_shell_margin() {
+fn the_studio_shell_meets_the_window_edges() {
     run_gtk_test(|| {
         let Some(f) = model_fixture("audit-shell", &PLUS, |_, _| {}) else {
             return;
@@ -86,16 +85,15 @@ fn the_running_window_keeps_the_16px_shell_margin() {
         let root: gtk::Widget = f.widgets.root.clone().upcast();
         let shell = descendant_with_class(&root, "app-shell").expect("the app shell");
         let bounds = shell.compute_bounds(&root).unwrap();
-        eprintln!("shell bounds in root: {bounds:?}");
-        assert!(
-            bounds.x() >= 16.0 && bounds.y() >= 16.0,
-            "the shell content starts 16px inside the root: {bounds:?}"
+        assert_eq!((bounds.x(), bounds.y()), (0.0, 0.0));
+        assert_eq!(
+            (bounds.width(), bounds.height()),
+            (root.width() as f32, root.height() as f32)
         );
-        let first = shell.first_child().unwrap();
-        let inner = first.compute_bounds(&root).unwrap();
-        assert!(
-            inner.x() >= 16.0 && inner.y() >= 16.0,
-            "the first content starts 16px inside the window content: {inner:?}"
+        let header = shell.first_child().unwrap().compute_bounds(&root).unwrap();
+        assert_eq!(
+            (header.x(), header.y(), header.width()),
+            (0.0, 0.0, bounds.width())
         );
     });
 }

@@ -66,12 +66,20 @@ const APP_ID: &str = "dev.streamdeck.EventMonitor";
 const APP_NAME: &str = "sdeck-plus";
 const DEFAULT_WIDTH: i32 = 1120;
 const DEFAULT_HEIGHT: i32 = 884;
-/// The hardware preview is always shown at its natural size, so it never
-/// changes with the window or the configuration beside it.
-const PREVIEW_MAX_SCALE: f64 = 1.0;
+/// Scale the preview uniformly without stretching it across wide displays.
+const PREVIEW_MAX_SCALE: f64 = 1.35;
+/// In small windows the preview shrinks, down to this scale, so the Action library and the
+/// Inspector beside it always keep their full width (L-sidebars).
+const PREVIEW_MIN_SCALE: f64 = 0.6;
+/// The Action library's width, border included, at every window size and whatever tab or
+/// content it shows (L-inspector-width).
+const LIBRARY_WIDTH: i32 = 250;
+/// The Inspector's width, border included, at every window size and whatever is selected:
+/// forms wrap, ellipsize or scroll vertically inside it (L-inspector-width).
+const INSPECTOR_WIDTH: i32 = 298;
 /// Action icon drawn on a preview knob face.
 const DIAL_ICON_SIZE: i32 = sdeck_plus::preview_layout::DIAL_ICON_PX;
-/// Widest configuration shell (including its margins) before it centers.
+/// Widest configuration shell before it centers.
 const SHELL_MAX_WIDTH: i32 = 1272;
 
 enum LayerCommand {
@@ -726,7 +734,8 @@ fn build_session(
         send_initial,
     );
     // Editing is switched off on the body alone: the header stays usable.
-    body.attach(body.root.upcast_ref());
+    body.feature_runtime
+        .attach_configuration_root(body.root.upcast_ref());
     match body.feature_runtime.start_plugins(&events) {
         Ok(Some(worker)) => host.lifecycle.borrow_mut().plugin_workers.push(worker),
         Ok(None) => {}
@@ -811,7 +820,7 @@ impl ModelSelector {
 #[cfg(test)]
 struct MonitorWidgets {
     root: clamp::Clamp,
-    /// The content column's scroller; the header and the profile rail never scroll.
+    /// The frame of the three panels (see `Body::content_scroll`); it never scrolls.
     scroller: gtk::ScrolledWindow,
     toast: ui::Toast,
     binding_status: Label,
@@ -867,21 +876,26 @@ struct Header {
 }
 
 fn build_header(window: &ApplicationWindow) -> Header {
-    // Two rows. The title row: the title, the update indicator, the 'Current' selector (with two
-    // devices connected) and the Menu button, which sits at the far right and is centred on the
-    // title line, the selector immediately to its left. The detail row under it: the connection detail.
-    let header = GtkBox::new(Orientation::Vertical, 4);
+    let header = GtkBox::new(Orientation::Horizontal, 10);
+    header.add_css_class("studio-header");
+    let logo = gtk::Image::from_icon_name(APP_NAME);
+    logo.set_pixel_size(26);
+    header.append(&logo);
     let title_row = GtkBox::new(Orientation::Horizontal, 12);
-    let detail_row = GtkBox::new(Orientation::Horizontal, 12);
     header.append(&title_row);
-    header.append(&detail_row);
     let title = Label::new(Some("SDECK-PLUS"));
     title.add_css_class("title");
     title.set_xalign(0.0);
-    title.set_hexpand(true);
+    title.set_hexpand(false);
     title.set_valign(gtk::Align::Center);
     title_row.append(&title);
-    // The badge itself lives in the profile rail (see `build_body`); this label stays the
+    let connection_detail = Label::new(None);
+    connection_detail.set_hexpand(true);
+    connection_detail.set_xalign(1.0);
+    connection_detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    connection_detail.add_css_class("muted");
+    title_row.append(&connection_detail);
+    // The badge itself lives in the profile bar (see `build_body`); this label stays the
     // source of truth the connection code writes to, so it is kept but not shown.
     let status = Label::new(None);
     status.add_css_class("status");
@@ -929,19 +943,12 @@ fn build_header(window: &ApplicationWindow) -> Header {
     help_menu.set_valign(gtk::Align::Center);
     title_row.append(&help_menu);
 
-    let connection_detail = Label::new(None);
     show_connection_state(
         &status,
         &connection_detail,
         &ConnectionState::Searching,
         None,
     );
-    connection_detail.add_css_class("muted");
-    connection_detail.set_xalign(0.0);
-    connection_detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    connection_detail.set_max_width_chars(70);
-    connection_detail.set_hexpand(true);
-    detail_row.append(&connection_detail);
     Header {
         root: header,
         status,
@@ -959,7 +966,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
 /// Setup help, step 1, for a model with dials and a touch strip.
 const HELP_SELECT: &str = "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
 /// Setup help, step 2, for a model with dials.
-const HELP_CONFIGURE: &str = "Drag an action from the right onto a key or a dial (a dial asks for clockwise, counterclockwise or press). Actions without parameters save on drop; otherwise complete the settings below and Save binding. You can also click a catalog action for the selected control, or use the Action selector for any control.";
+const HELP_CONFIGURE: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. Actions without parameters save on drop. Otherwise, complete the settings in the Inspector and choose Save binding. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
 
 /// The steps of the setup help that name the shown model's controls.
 #[derive(Clone)]
@@ -1019,9 +1026,9 @@ fn help_configure(model: &sdeck_plus::device_model::DeviceModel) -> String {
     if model.dials > 0 {
         return HELP_CONFIGURE.to_owned();
     }
-    let mut text = "Drag an action from the right onto a key. Actions without parameters save on drop; otherwise complete the settings below and Save binding. You can also click a catalog action for the selected key.".to_owned();
+    let mut text = "Drag an action from the Action library onto a key. Actions without parameters save on drop. Otherwise, complete the settings in the Inspector and choose Save binding. You can also click an action for the selected key.".to_owned();
     if model.has_touch() || model.touch_buttons > 0 {
-        text.push_str(" Use the Action selector for any other control.");
+        text.push_str(" For touch events, use the Action selector in the Inspector.");
     }
     text
 }
@@ -1056,25 +1063,17 @@ fn info_tooltip(model: &sdeck_plus::device_model::DeviceModel) -> String {
     }
 }
 
-/// The outer margin between the window edge and the desk (DESIGN.md "Shell margins").
-const SHELL_MARGIN: i32 = 16;
-
-/// The padded, centered column the header and the shown body sit in.
+/// The panels meet the window edges. Individual tools provide their own padding.
 fn shell_box() -> GtkBox {
-    let root = GtkBox::new(Orientation::Vertical, 16);
-    // The complete desk fills the window up to SHELL_MAX_WIDTH (see the clamp
-    // below), then centers; it still shrinks to narrow desktops.
-    root.set_margin_top(SHELL_MARGIN);
-    root.set_margin_bottom(SHELL_MARGIN);
-    root.set_margin_start(SHELL_MARGIN);
-    root.set_margin_end(SHELL_MARGIN);
+    let root = GtkBox::new(Orientation::Vertical, 0);
     root.add_css_class("app-shell");
     ui::track_motion(&root);
     root
 }
 
-/// The window's fixed frame: header and profile rail never scroll, only the content column
-/// of each body does (see `build_body`). It fills the window up to SHELL_MAX_WIDTH.
+/// The window's fixed frame: the header, the profile bar and the three panels never scroll;
+/// each panel scrolls inside itself (see `build_body`). It fills the window up to
+/// SHELL_MAX_WIDTH.
 fn shell_viewport(shell: &GtkBox) -> clamp::Clamp {
     clamp::Clamp::new(shell, SHELL_MAX_WIDTH)
 }
@@ -1087,8 +1086,9 @@ struct Body {
     touch_status: Label,
     feature_runtime: feature_runtime::FeatureRuntime,
     organization_writes: Vec<Button>,
-    settings_scroll: gtk::ScrolledWindow,
-    /// The content column's scroller: the only scrolling region of the window.
+    /// The frame of the three panels. It never scrolls: the window cannot get smaller than
+    /// the panels, and each panel scrolls inside itself.
+    #[cfg(test)]
     content_scroll: gtk::ScrolledWindow,
     // Keep the weakly referenced editor callbacks alive with the body.
     _text_editor: Rc<button_text_editor::ButtonTextEditor>,
@@ -1102,24 +1102,6 @@ struct Body {
     artwork_section: gtk::Expander,
     #[cfg(test)]
     target_picker: gtk::DropDown,
-}
-
-impl Body {
-    /// Tie the body to its content column, the only part that scrolls: the form keeps
-    /// within about one window of height, and `configuration_root` is what editing
-    /// being switched off makes insensitive.
-    fn attach(&self, configuration_root: &gtk::Widget) {
-        self.feature_runtime
-            .attach_configuration_root(configuration_root);
-        let scroll = self.settings_scroll.downgrade();
-        self.content_scroll
-            .vadjustment()
-            .connect_page_size_notify(move |adjustment| {
-                if let Some(scroll) = scroll.upgrade() {
-                    scroll.set_max_content_height((adjustment.page_size() as i32 - 240).max(320));
-                }
-            });
-    }
 }
 
 #[cfg(test)]
@@ -1149,7 +1131,8 @@ fn build_widgets(
     shell.append(&header.root);
     shell.append(&body.root);
     let viewport = shell_viewport(&shell);
-    body.attach(viewport.upcast_ref());
+    body.feature_runtime
+        .attach_configuration_root(viewport.upcast_ref());
     let Body {
         content_scroll,
         binding_status,
@@ -1250,13 +1233,12 @@ fn build_body(
             false,
         );
     }
-    let root = GtkBox::new(Orientation::Vertical, 16);
+    let root = GtkBox::new(Orientation::Vertical, 0);
 
     let layer_card = card();
     layer_card.add_css_class("navigation-card");
     layer_card.set_spacing(8);
-    let layer_row = GtkBox::new(Orientation::Vertical, 4);
-    layer_row.set_valign(gtk::Align::Start);
+    let layer_row = GtkBox::new(Orientation::Horizontal, 10);
     let layer_model = gtk::StringList::new(&[]);
     for name in layers.borrow().names() {
         layer_model.append(&name);
@@ -1456,12 +1438,10 @@ fn build_body(
     let obs_menu = ui::menu_button("camera-video-symbolic", "OBS", &obs_popover);
     obs_menu.set_has_frame(false);
     layer_row.append(&obs_menu);
-    // The rail never scrolls. Its head, top-down: the connection badge (a mirror of the header's
-    // label), the OBS tool (a lone tool needs no TOOLS heading), then the PROFILES heading with
-    // a compact New profile action beside it. The profile tabs follow, each row carrying its own
-    // Edit and Delete icons; nothing sits at the foot.
     let rail_status = ui::mirror_badge(connection_badge);
-    // The tool starts at the left edge, like the profile names below it.
+    rail_status.set_margin_bottom(0);
+    rail_status.set_valign(gtk::Align::Center);
+    layer_row.append(&rail_status);
     {
         let what =
             "OBS: set the address and password used to connect to OBS Studio for OBS actions.";
@@ -1492,25 +1472,31 @@ fn build_body(
         });
     }
     let profiles_heading = ui::rail_heading("PROFILES");
-    profiles_heading.set_hexpand(true);
     profiles_heading.set_valign(gtk::Align::Center);
     let profiles_row = GtkBox::new(Orientation::Horizontal, 0);
     profiles_row.add_css_class("rail-profiles-row");
     profiles_row.append(&profiles_heading);
     profiles_row.append(&new_profile);
-    let rail_head = GtkBox::new(Orientation::Vertical, 2);
-    rail_head.append(&rail_status);
-    rail_head.append(&layer_row);
-    rail_head.append(&profiles_row);
-    feature_runtime
-        .profile_tabs()
-        .set_action_widget(&rail_head, gtk::PackType::Start);
-    // Navigation (linked arrows + breadcrumb) leads; page management trails.
-    let navigation_row = GtkBox::new(Orientation::Horizontal, 12);
+    let profiles = feature_runtime.profile_tabs();
+    profiles.set_action_widget(&profiles_row, gtk::PackType::Start);
+    profiles.set_action_widget(&layer_row, gtk::PackType::End);
+
+    // The page arrows lead the page title; page management and the model's name share the
+    // second row. Both rows stay narrow enough for the side panels in small windows.
+    let page_title = GtkBox::new(Orientation::Horizontal, 12);
+    page_title.append(feature_runtime.page_navigation());
     feature_runtime.indicator.set_hexpand(true);
-    navigation_row.append(feature_runtime.page_navigation());
-    navigation_row.append(&feature_runtime.indicator);
+    feature_runtime.indicator.add_css_class("canvas-title");
+    page_title.append(&feature_runtime.indicator);
+    layer_card.append(&page_title);
+    let navigation_row = GtkBox::new(Orientation::Horizontal, 8);
     navigation_row.append(feature_runtime.controls());
+    let model_name = Label::new(Some(&layers.borrow().model().name.to_uppercase()));
+    model_name.add_css_class("model-name");
+    model_name.set_hexpand(true);
+    model_name.set_xalign(1.0);
+    model_name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    navigation_row.append(&model_name);
     layer_card.append(&navigation_row);
     if let Some(app) = window.application() {
         let cleanup = feature_runtime.clone();
@@ -1529,24 +1515,23 @@ fn build_body(
     settings_heading.set_xalign(0.0);
     settings_heading.set_hexpand(true);
     settings_heading.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    // Save, Test and Remove join the heading in this row once they are built below.
-    let heading_row = GtkBox::new(Orientation::Horizontal, 8);
-    heading_row.add_css_class("editor-heading-row");
-    heading_row.append(&settings_heading);
-    // The heading row is the card's fixed top: only the form below it scrolls (S11), so
-    // Save, Test and Remove stay visible however tall the form is.
-    settings_card.append(&heading_row);
-    let form = GtkBox::new(Orientation::Vertical, 6);
+    settings_heading.connect_label_notify(|heading| {
+        heading.set_tooltip_text(Some(&heading.text()));
+    });
+    settings_card.append(&studio_heading("Inspector"));
+    let selection = GtkBox::new(Orientation::Horizontal, 10);
+    selection.add_css_class("inspector-selection");
+    selection.append(&binding_ui.inspector_icon);
+    let details = GtkBox::new(Orientation::Vertical, 4);
+    details.append(&settings_heading);
+    details.append(&binding_ui.inspector_summary);
+    selection.append(&details);
+    settings_card.append(&selection);
+    let form = GtkBox::new(Orientation::Vertical, 10);
     form.set_hexpand(true);
-    form.append(feature_runtime.touchscreen_controls());
-    // Merge with next and Split, for a touch section of a model with sections.
-    form.append(feature_runtime.section_controls());
-    // Keep a usable form width without padding short actions to the chassis height.
-    settings_card.set_size_request(300, -1);
-    settings_card.set_spacing(6);
-    settings_card.set_hexpand(true);
-    settings_card.set_valign(gtk::Align::Start);
-    let selector_row = GtkBox::new(Orientation::Horizontal, 12);
+    settings_card.set_spacing(12);
+    settings_card.set_hexpand(false);
+    let selector_row = GtkBox::new(Orientation::Vertical, 10);
     selector_row.append(&labeled("Event", &binding_ui.event_picker));
     selector_row.append(&labeled("Action", &binding_ui.action_picker));
     // A key has one event and takes its action from the catalog, so only
@@ -1577,15 +1562,12 @@ fn build_body(
         "Test action",
         "Runs this action now. Saving a binding never runs it.",
     );
-    // The binding actions end the editor's heading row, as in the approved artboard.
-    heading_row.append(&save_binding);
-    heading_row.append(&test_action);
-    heading_row.append(&remove_binding);
-    // Adding and rescanning plugins are not binding actions: they stay in the side panel's
-    // toolbar, at its right end.
-    let toolbar_gap = GtkBox::new(Orientation::Horizontal, 0);
-    toolbar_gap.set_hexpand(true);
-    binding_buttons.append(&toolbar_gap);
+    let binding_actions = GtkBox::new(Orientation::Vertical, 8);
+    binding_actions.add_css_class("inspector-actions");
+    binding_actions.append(&save_binding);
+    binding_actions.append(&test_action);
+    binding_actions.append(&remove_binding);
+    binding_buttons.append(&studio_heading("Action library"));
     let plugin_installed: plugin_add_ui::Notify = {
         let ui = binding_ui.clone();
         Rc::new(move |message, failed| ui.report(message, failed))
@@ -1595,9 +1577,6 @@ fn build_body(
         plugin_installed,
     ));
     binding_buttons.append(&plugin_ui::rescan_button(&binding_ui.plugins));
-    // The plugin buttons top the right-hand panel, right above its tabs: results and errors
-    // show in the window's toast, never as a line below them. Save/Test/Remove sit in the
-    // editor card's heading row; undoing a Remove lives in its toast.
     let binding_toolbar = GtkBox::new(Orientation::Vertical, 8);
     binding_toolbar.add_css_class("binding-toolbar");
     binding_toolbar.append(&binding_buttons);
@@ -1914,16 +1893,14 @@ fn build_body(
         });
     }
 
-    // Two columns that never wrap: the preview and its inspector keep their
-    // natural width and the action catalog takes the rest, shrinking down to
-    // its minimum. Narrower than that the content column scrolls sideways, so
-    // the catalog stays beside the keys it is dragged onto.
-    let body = GtkBox::new(Orientation::Horizontal, 16);
+    // Library, canvas and inspector side by side, so actions drag straight onto the deck.
+    // The side panels keep their width at every window size; the canvas takes the rest and
+    // its preview shrinks to fit.
+    let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
     body.add_css_class("configuration-grid");
-    let sidebar = GtkBox::new(Orientation::Vertical, 6);
-    sidebar.set_hexpand(true);
-    sidebar.set_valign(gtk::Align::Start);
+    let sidebar = GtkBox::new(Orientation::Vertical, 0);
+    sidebar.set_hexpand(false);
     sidebar.add_css_class("settings-sidebar");
     // The chassis is built from the shown model's layout and rebuilt inside its
     // card when the model changes; see ui/preview.rs.
@@ -1935,30 +1912,37 @@ fn build_body(
         &settings_heading,
     );
     feature_runtime.attach_preview(&preview);
-    let workspace = GtkBox::new(Orientation::Vertical, 12);
-    workspace.set_hexpand(false);
+    let workspace = GtkBox::new(Orientation::Vertical, 8);
+    workspace.add_css_class("studio-canvas");
+    workspace.set_hexpand(true);
+    workspace.append(&layer_card);
     workspace.append(preview.widget());
-    // A tall form scrolls here, within its own region, instead of stretching the page.
-    // The overlay scrollbar (15px wide) sits over the right edge: keep the fields clear of it.
+    // These two toolbars act on the preview's touch strip and exceed
+    // the reading width of the inspector on small screens.
+    for tools in [
+        feature_runtime.touchscreen_controls(),
+        feature_runtime.section_controls(),
+    ] {
+        tools.set_halign(gtk::Align::Center);
+        workspace.append(tools);
+    }
     form.set_margin_end(16);
+    // Let GTK allocate all remaining height to the form, keeping its actions fixed. The form
+    // scrolls vertically only: sideways it always shows whole.
     let settings_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .propagate_natural_height(true)
-        .max_content_height(480)
+        .vexpand(true)
         .hexpand(true)
-        .valign(gtk::Align::Start)
         .child(&form)
         .build();
     settings_scroll.add_css_class("settings-scroll");
     settings_card.append(&settings_scroll);
-    workspace.append(&settings_card);
-    body.append(&workspace);
-    // The right-hand panel: draggable actions, dial presets and per-binding options.
+    settings_card.append(&binding_actions);
     let side_panel = card();
     side_panel.add_css_class("action-catalog");
-    side_panel.set_size_request(250, -1);
-    side_panel.set_valign(gtk::Align::Start);
+    side_panel.set_vexpand(true);
+    side_panel.set_hexpand(false);
     let tabs = gtk::Stack::builder()
         .vhomogeneous(false)
         .hhomogeneous(true)
@@ -2015,20 +1999,33 @@ fn build_body(
     }
     side_panel.append(&binding_toolbar);
     side_panel.append(&switcher);
-    side_panel.append(&tabs);
-    // The catalog's width must not depend on the height the grid allocates it (see stable_width).
-    sidebar.append(&stable_width::StableWidth::new(&side_panel));
-    body.append(&sidebar);
-    let profile_content = GtkBox::new(Orientation::Vertical, 16);
-    profile_content.append(&layer_card);
-    profile_content.append(&body);
-    // Only this column scrolls: the header and the profile rail stay put.
-    let content_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
+    // The tabs scroll vertically only: sideways they always show whole.
+    let tab_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .vexpand(true)
+        .child(&tabs)
+        .build();
+    side_panel.append(&tab_scroll);
+    // Each side panel keeps one width whatever it shows: neither the height the grid allocates
+    // nor the natural width of a tab, a form or a long name changes it (see stable_width).
+    let library = stable_width::StableWidth::fixed(&side_panel, LIBRARY_WIDTH);
+    library.set_vexpand(true);
+    sidebar.append(&library);
+    let inspector = stable_width::StableWidth::fixed(&settings_card, INSPECTOR_WIDTH);
+    inspector.set_vexpand(true);
+    body.append(&sidebar);
+    body.append(&workspace);
+    body.append(&inspector);
+    // The panels never pan or scroll as a whole: panning cut the side panels at the window
+    // edges (L-sidebars). Without scrollbars this frame's minimum is the panels' minimum, so
+    // the window cannot get smaller than the library, the shrunk preview and the inspector.
+    let content_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Never)
         .hexpand(true)
         .vexpand(true)
-        .child(&profile_content)
+        .child(&body)
         .build();
     content_scroll.add_css_class("content-scroll");
     let content_column = GtkBox::new(Orientation::Vertical, 0);
@@ -2049,7 +2046,7 @@ fn build_body(
         preview,
         feature_runtime,
         organization_writes: vec![create_layer],
-        settings_scroll,
+        #[cfg(test)]
         content_scroll,
         _text_editor: text_editor,
         #[cfg(test)]
@@ -2562,6 +2559,8 @@ struct BindingUi {
     /// Swipe, tap and hold badges in the preview strip's header line.
     gesture_badges: GtkBox,
     shortcut_preview: Label,
+    inspector_icon: gtk::DrawingArea,
+    inspector_summary: Label,
     /// Fingerprint of the editor as last loaded or saved; `None` until the first load.
     baseline: std::rc::Rc<RefCell<Option<String>>>,
     /// Where results and errors show: the editor has no inline message line.
@@ -2779,9 +2778,18 @@ impl BindingUi {
                 4,
             ),
             shortcut_preview,
+            inspector_icon: binding_icon::binding_icon(BindingIcon::NoAction),
+            inspector_summary: Label::new(None),
             baseline: std::rc::Rc::new(RefCell::new(None)),
             toast,
         };
+        ui.inspector_icon.set_size_request(28, 28);
+        ui.inspector_summary.add_css_class("muted");
+        ui.inspector_summary.set_xalign(0.0);
+        ui.inspector_summary
+            .set_ellipsize(gtk::pango::EllipsizeMode::End);
+        ui.inspector_summary
+            .connect_label_notify(|label| label.set_tooltip_text(Some(&label.text())));
         ui.connect_dirty_tracking();
         let weak = ui.action_picker.downgrade();
         let hub = ui.plugins.clone();
@@ -3172,8 +3180,49 @@ impl BindingUi {
             }));
     }
 
+    fn update_inspector_summary(&self) {
+        let selected = self.action_picker.selected();
+        let icon = if selected == 5 {
+            self.feature_editor
+                .selected_icon()
+                .unwrap_or(BindingIcon::More)
+        } else {
+            BindingIcon::for_action_type(selected)
+        };
+        if self.inspector_icon.widget_name() != icon.id() {
+            binding_icon::set_binding_icon(&self.inspector_icon, icon);
+        }
+        let summary = match self.control_kind() {
+            ControlKind::Background => "Keypad artwork".to_owned(),
+            ControlKind::Window => "Picture and live information".to_owned(),
+            _ => {
+                let event =
+                    if self.hold_toggle.is_active() && self.control_kind() == ControlKind::Button {
+                        "Hold"
+                    } else {
+                        event_label(self.event_kind())
+                    };
+                let action = if selected == 5 {
+                    self.feature_editor
+                        .selected_label()
+                        .unwrap_or("More actions")
+                        .into()
+                } else {
+                    self.action_picker
+                        .selected_item()
+                        .and_downcast::<gtk::StringObject>()
+                        .map(|value| value.string())
+                        .unwrap_or_default()
+                };
+                format!("{event} · {action}")
+            }
+        };
+        self.inspector_summary.set_text(&summary);
+    }
+
     fn update_action_visibility(&self) {
         let kind = self.action_kind();
+        self.update_inspector_summary();
         self.return_toggle.set_visible(kind != ActionKind::None);
         self.return_row
             .set_visible(kind != ActionKind::None && self.return_toggle.is_active());
@@ -3399,7 +3448,13 @@ impl BindingUi {
             .buffer()
             .connect_changed(move |_| args_notify());
         self.plugin_editor.connect_changed(notify.clone());
-        self.feature_editor.connect_changed(notify);
+        let ui = self.clone();
+        self.feature_editor.connect_changed(move || {
+            if ui.action_picker.selected() == 5 {
+                ui.update_inspector_summary();
+            }
+            notify();
+        });
     }
 
     /// Selected control number; 0 means the whole touch strip.
@@ -5075,9 +5130,20 @@ fn connect_artwork_selection(
     });
 }
 
-/// An icon-only binding tool whose tooltip names it, then says what it does.
+fn studio_heading(text: &str) -> Label {
+    let heading = Label::builder()
+        .label(text)
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .hexpand(true)
+        .xalign(0.0)
+        .build();
+    heading.add_css_class("studio-heading");
+    heading
+}
+
+/// The visible caption and the tooltip identify the same action.
 fn binding_tool(icon: &str, name: &str, explanation: &str) -> Button {
-    let button = ui::icon_button(icon, name);
+    let button = ui::button(icon, name);
     button.set_tooltip_text(Some(&format!("{name}\n{explanation}")));
     button
 }
@@ -6011,6 +6077,7 @@ mod tests {
     mod shortcut_reference_tests;
     mod shortcut_table_tests;
     mod simulated_device_tests;
+    mod studio_sidebar_tests;
     mod timer_countdown_tests;
     mod timer_notification_tests;
     mod touch_button_ui_tests;
@@ -7565,7 +7632,8 @@ mod tests {
                 ("desk_ink", "desk_surface", 4.5),
                 ("desk_muted", "desk_surface", 4.5),
                 ("desk_ink", "desk_selection", 4.5),
-                ("desk_bg", "desk_violet", 4.5),
+                ("desk_bg", "desk_cyan", 4.5),
+                ("desk_cyan", "desk_selection", 4.5),
             ] {
                 let a = luminance(foreground);
                 let b = luminance(background);
@@ -7776,7 +7844,10 @@ mod tests {
             );
         }
         assert_scrollable_workspace(&widgets, &content, &artwork, "loaded long values");
-        for (width, height) in [(1840, 980), (1280, 720), (960, 640), (900, 700), (640, 480)] {
+        // Down to the smallest window the panels allow (L-sidebars).
+        let smallest = widgets.root.measure(Orientation::Horizontal, -1).0;
+        let lowest = widgets.root.measure(Orientation::Vertical, smallest).0;
+        for (width, height) in [(1840, 980), (1280, 720), (960, 640), (smallest, lowest)] {
             widgets.root.allocate(width, height, -1, None);
             assert_eq!(widgets.root.width(), width);
             assert_eq!(widgets.root.height(), height);
@@ -7838,8 +7909,8 @@ mod tests {
                             || second.y() >= first.y() + first.height() + 11.0,
                         "related action fields overlap or lose their gap: {first:?}, {second:?}"
                     );
-                    if width >= 1000 {
-                        assert!((first.y() - second.y()).abs() <= 1.0);
+                    if fields.width() < 376 {
+                        assert!(second.y() > first.y(), "narrow inspector stacks its fields");
                     }
                 }
                 let (action_minimum, _, _, _) = content.measure(Orientation::Horizontal, -1);
@@ -8079,10 +8150,7 @@ mod tests {
                 ),
             ] {
                 button.emit_clicked();
-                let heading = settings_region(widgets)
-                    .first_child()
-                    .unwrap()
-                    .first_child()
+                let heading = descendant_with_class(&settings_region(widgets), "control-heading")
                     .unwrap()
                     .downcast::<Label>()
                     .unwrap();
@@ -8815,13 +8883,11 @@ mod tests {
                     assert_eq!(widgets.binding_ui.control_picker.selected(), 2);
                     assert_eq!(widgets.binding_ui.control_number(), Some(*zone));
                     assert_eq!(widgets.binding_ui.event_model.n_items(), 7);
-                    let heading = settings_region(widgets)
-                        .first_child()
-                        .unwrap()
-                        .first_child()
-                        .unwrap()
-                        .downcast::<Label>()
-                        .unwrap();
+                    let heading =
+                        descendant_with_class(&settings_region(widgets), "control-heading")
+                            .unwrap()
+                            .downcast::<Label>()
+                            .unwrap();
                     assert_eq!(
                         heading.text().as_str(),
                         control_heading(ControlKind::Touch, Some(*zone))
@@ -8858,8 +8924,7 @@ mod tests {
         for action in 0..5 {
             widgets.binding_ui.action_picker.set_selected(action);
             widgets.binding_ui.update_action_visibility();
-            // The default window is tall enough to hold everything; exercise the
-            // scrolling layout at the former, shorter default height.
+            // The three panels should fit even at the former, shorter default height.
             widgets.root.allocate(DEFAULT_WIDTH, 700, -1, None);
             let minimum = content.measure(Orientation::Vertical, DEFAULT_WIDTH - 48).0;
             let horizontal = widgets.scroller.hadjustment();
@@ -8872,14 +8937,16 @@ mod tests {
                 horizontal.upper() <= horizontal.page_size(),
                 "normal width scrolls"
             );
-            // The requested inspector-below-preview layout intentionally scrolls.
-            assert!(vertical.upper() > vertical.page_size());
+            assert!(
+                vertical.upper() <= vertical.page_size(),
+                "the inspector fits beside the preview"
+            );
             assert_eq!(horizontal.value(), 0.0);
             assert_eq!(vertical.value(), 0.0);
             assert_visible_bounds(content, &widgets.root);
             let editor = settings_region(widgets).compute_bounds(content).unwrap();
             let preview = device_canvas(widgets).compute_bounds(content).unwrap();
-            assert!(editor.y() >= preview.y() + preview.height() + 11.0);
+            assert!(editor.x() >= preview.x() + preview.width() - 1.0);
             assert_eq!(widgets.key_labels.len(), 8);
             for (index, label) in widgets.key_labels.iter().enumerate() {
                 let button = key_button(label);
@@ -8957,30 +9024,19 @@ mod tests {
                 settings_bounds.y(),
                 device_bounds.y()
             );
-            assert_eq!(settings.clone().downcast::<GtkBox>().unwrap().spacing(), 6);
-            assert!(
-                (settings_bounds.y() - device_bounds.y() - device_bounds.height() - 12.0).abs()
-                    <= 1.0
-            );
+            assert_eq!(settings.clone().downcast::<GtkBox>().unwrap().spacing(), 10);
+            assert!(settings_bounds.x() >= device_bounds.x() + device_bounds.width() - 1.0);
             let scale = preview_scale(widgets);
             assert!(
                 (device_bounds.height() - 428.0 * scale).abs() <= 1.0,
                 "preview card scales uniformly, never stretches: {device_bounds:?} at {scale}"
             );
             let bounds = content.compute_bounds(&widgets.root).unwrap();
-            assert!(
-                bounds.y() <= 16.0,
-                "scrolling may move the shell above its top margin"
-            );
-            let scrolling = widgets.scroller.vadjustment();
-            assert!(
-                scrolling.upper() > scrolling.page_size(),
-                "inspector is reachable through the content column's vertical scrolling"
-            );
+            assert_eq!(bounds.y(), 0.0, "the header stays flush with the window");
             let window_width = DEFAULT_WIDTH as f32;
             assert_eq!(
                 bounds.width(),
-                window_width - 32.0,
+                window_width,
                 "shell uses the full window width"
             );
             assert!((bounds.x() + bounds.width() / 2.0 - window_width / 2.0).abs() <= 1.0);
@@ -9006,7 +9062,7 @@ mod tests {
             assert!(!widgets.binding_ui.action_picker.is_visible());
             assert!(!widgets.binding_ui.event_picker.is_visible());
         }
-        eprintln!("GTK 1000x700 {phase} five-action scrollable workspace assertions executed");
+        eprintln!("GTK 1120x700 {phase} five-action scrollable workspace assertions executed");
         widgets.artwork_section.set_expanded(true);
     }
 
@@ -9190,21 +9246,24 @@ mod tests {
             let offset = (y * widget.width() as usize + x) * 4;
             pixels[offset..offset + 4].to_vec()
         };
-        let expected = background(window.upcast_ref(), 5, 5);
-        assert_eq!(expected[3], 255);
-        assert_eq!(
-            background(content, 2, content.height() as usize - 2),
-            expected
-        );
-        let settings = settings_region(widgets);
+        let header = background(window.upcast_ref(), 5, 5);
+        assert_eq!(header[3], 255);
         let device = device_canvas(widgets);
-        let elevated = background(&settings, 3, settings.height() as usize / 2);
-        assert_eq!(elevated[3], 255);
-        assert_ne!(elevated, expected, "cards separate from the shell tonally");
-        for panel in [&settings, &device] {
-            assert_eq!(background(panel, 3, panel.height() as usize / 2), elevated);
+        let library = descendant_with_class(content, "action-catalog").unwrap();
+        let settings = settings_region(widgets);
+        for panel in [&settings, &library] {
+            assert_eq!(
+                background(panel, 3, panel.height() as usize / 2),
+                header,
+                "the header and the two side panels share a continuous surface"
+            );
         }
-        // Hardware surfaces intentionally contrast with the dark application shell.
+        let canvas = descendant_with_class(content, "studio-canvas").unwrap();
+        let expected = background(&canvas, 3, 3);
+        assert_ne!(
+            expected, header,
+            "the canvas contrasts with the side panels"
+        );
         let chassis = device.first_child().unwrap();
         assert!(chassis.has_css_class("hardware-chassis"));
         assert_ne!(background(&chassis, 10, 100), expected);
@@ -9349,40 +9408,39 @@ mod tests {
             .unwrap()
     }
 
-    /// The content column scrolls sideways only when the two-column layout
-    /// cannot fit; it never wraps the catalog under the preview instead.
+    /// The three panels never scroll sideways as a whole (L-sidebars): the window cannot get
+    /// narrower than their minimum, and the catalog never wraps under the preview instead.
     fn assert_horizontal_overflow_is_layout_minimum(widgets: &MonitorWidgets, width: i32) {
-        let content = widgets.scroller.child().unwrap();
-        let minimum = f64::from(content.measure(Orientation::Horizontal, -1).0);
         let horizontal = widgets.scroller.hadjustment();
-        if minimum <= horizontal.page_size() {
-            assert!(
-                horizontal.upper() <= horizontal.page_size(),
-                "no horizontal scrolling while the side-by-side layout fits at {width}"
-            );
-        } else {
-            assert!(
-                horizontal.upper() >= minimum - 1.0,
-                "below the side-by-side minimum the column scrolls horizontally at {width}"
-            );
-        }
+        assert!(
+            horizontal.upper() <= horizontal.page_size(),
+            "the panels never scroll sideways at {width}"
+        );
     }
 
-    /// The catalog sits right of the preview card, on the same top row.
+    /// Both side panels hug the canvas, even while horizontally scrolled.
     fn assert_catalog_beside_preview(widgets: &MonitorWidgets, content: &gtk::Widget, width: i32) {
-        let card = device_canvas(widgets).compute_bounds(content).unwrap();
-        let side = descendant_with_class(widgets.root.upcast_ref(), "settings-sidebar")
-            .expect("the catalog sidebar")
-            .compute_bounds(content)
-            .unwrap();
+        let bounds = |class| {
+            descendant_with_class(content, class)
+                .unwrap()
+                .compute_bounds(content)
+                .unwrap()
+        };
+        let library = bounds("settings-sidebar");
+        let canvas = bounds("studio-canvas");
+        let inspector = settings_region(widgets).compute_bounds(content).unwrap();
         assert!(
-            side.x() >= card.x() + card.width(),
-            "the catalog never wraps under the preview at {width}: {side:?} vs {card:?}"
+            (library.x() + library.width() - canvas.x()).abs() < 1.0,
+            "library at {width}"
         );
         assert!(
-            (side.y() - card.y()).abs() <= 8.0,
-            "the catalog stays on the preview's top row at {width}: {side:?} vs {card:?}"
+            (canvas.x() + canvas.width() - inspector.x()).abs() < 1.0,
+            "inspector at {width}"
         );
+        for panel in [library, inspector] {
+            assert!((panel.y() - canvas.y()).abs() < 1.0);
+            assert!((panel.height() - canvas.height()).abs() < 1.0);
+        }
     }
 
     fn descendant_with_class(root: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
@@ -9400,7 +9458,10 @@ mod tests {
     }
 
     fn assert_compact_responsive_regions(widgets: &MonitorWidgets, content: &gtk::Widget) {
-        for (width, height) in [(1840, 980), (1000, 700), (640, 480)] {
+        // The smallest window the panels allow.
+        let smallest = widgets.root.measure(Orientation::Horizontal, -1).0;
+        let lowest = widgets.root.measure(Orientation::Vertical, smallest).0;
+        for (width, height) in [(1840, 980), (1000, 700), (smallest, lowest)] {
             widgets.root.allocate(width, height, -1, None);
             let device = device_canvas(widgets).compute_bounds(content).unwrap();
             let editor = settings_region(widgets).compute_bounds(content).unwrap();
@@ -9412,57 +9473,39 @@ mod tests {
                 .unwrap();
             let tabs = widgets.feature_runtime.profile_tabs();
             let tab_header = tabs.first_child().unwrap().compute_bounds(content).unwrap();
-            let body = device_canvas(widgets)
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap();
-            let pagebar = body
-                .parent()
-                .unwrap()
-                .first_child()
+            let pagebar = descendant_with_class(content, "navigation-card")
                 .unwrap()
                 .compute_bounds(content)
                 .unwrap();
-            assert!((header.x()).abs() <= 1.0);
-            assert!(
-                (header.width() - shell.width()).abs() <= 1.0,
-                "configuration chrome must share the shell measure"
-            );
-            // The profile rail hugs the left edge; the page bar fills the rest of the measure.
-            assert!((tab_header.x()).abs() <= 1.0);
-            assert!(
-                tab_header.width() < 260.0 && tab_header.width() < shell.width() / 2.0,
-                "the profile rail stays narrow: {}px",
-                tab_header.width()
-            );
-            assert!(pagebar.x() >= tab_header.x() + tab_header.width() - 1.0);
-            // The content column scrolls horizontally when its minimum width exceeds the
-            // space beside the rail; the page bar then overhangs by exactly that much.
-            let overhang = (widgets.scroller.hadjustment().upper()
-                - widgets.scroller.hadjustment().page_size())
-            .max(0.0) as f32;
-            assert!(
-                (pagebar.x() + pagebar.width() - shell.width() - overhang).abs() <= 1.0,
-                "the page bar reaches the right edge of the shell measure at {width}x{height}"
-            );
+            assert!(header.x().abs() <= 1.0);
+            assert!((header.width() - shell.width()).abs() <= 1.0);
+            assert!(tab_header.x().abs() <= 1.0);
+            assert!((tab_header.width() - shell.width()).abs() <= 1.0);
+            assert!(tab_header.y() >= header.y() + header.height() - 1.0);
+            assert!(tab_header.height() < 60.0, "profile tools stay compact");
+            let canvas = descendant_with_class(content, "studio-canvas")
+                .unwrap()
+                .compute_bounds(content)
+                .unwrap();
+            assert!((pagebar.x() - canvas.x()).abs() <= 1.0);
+            assert!((pagebar.width() - canvas.width()).abs() <= 1.0);
             if width == 1840 {
                 assert_eq!(
                     shell.width(),
-                    (SHELL_MAX_WIDTH - 32) as f32,
+                    SHELL_MAX_WIDTH as f32,
                     "wide configuration shell stops at its maximum measure: {shell:?}"
                 );
                 assert!((shell.x() + shell.width() / 2.0 - width as f32 / 2.0).abs() <= 1.0);
                 assert!(device.x() >= 0.0 && editor.x() >= 0.0);
-            } else if width == 640 {
-                assert_eq!(shell.width(), 608.0, "narrow shell uses available width");
+            } else if width == smallest {
+                assert_eq!(
+                    shell.width(),
+                    smallest as f32,
+                    "narrow shell uses available width"
+                );
             }
             let scale = preview_scale(widgets);
-            assert!((1.0..=PREVIEW_MAX_SCALE as f32).contains(&scale));
+            assert!((PREVIEW_MIN_SCALE as f32..=PREVIEW_MAX_SCALE as f32).contains(&scale));
             assert!(
                 (device.width() - 440.0 * scale).abs() <= 1.0
                     && (device.height() - 428.0 * scale).abs() <= 1.0,
@@ -9476,12 +9519,11 @@ mod tests {
                 cell.width(),
                 cell.height()
             );
-            // Vertical room belongs to the inspector rather than preview expansion.
             assert!(
-                editor.width() <= 720.0,
-                "below-preview editor needs a bounded reading measure: {editor:?}"
+                (280.0..=385.0).contains(&editor.width()),
+                "bounded reading width: {editor:?}"
             );
-            assert!((editor.y() - device.y() - device.height() - 12.0).abs() <= 1.0);
+            assert!(editor.x() >= device.x() + device.width() - 1.0);
             assert_horizontal_overflow_is_layout_minimum(widgets, width);
             assert_catalog_beside_preview(widgets, content, width);
         }
@@ -9532,19 +9574,22 @@ mod tests {
                 .parent(),
             Some(editor_card.clone())
         );
-        let sidebar = editor_card.parent().unwrap().downcast::<GtkBox>().unwrap();
-        assert_eq!(sidebar.orientation(), Orientation::Vertical);
-        assert_eq!(sidebar.spacing(), 12);
-        // Two columns in a plain horizontal box: nothing wraps, the catalog is
-        // the second column.
-        let body = sidebar.parent().unwrap().downcast::<GtkBox>().unwrap();
+        // The card sits in its fixed-width frame (L-inspector-width), the body's last panel.
+        let frame = editor_card.parent().unwrap();
+        assert!(frame.is::<stable_width::StableWidth>());
+        let body = frame.parent().unwrap().downcast::<GtkBox>().unwrap();
         assert_eq!(body.orientation(), Orientation::Horizontal);
-        assert_eq!(body.spacing(), 16);
+        assert_eq!(body.spacing(), 0);
         assert!(body.has_css_class("configuration-grid"));
-        assert_eq!(body.first_child(), Some(sidebar.upcast()));
-        assert!(body.last_child().unwrap().has_css_class("settings-sidebar"));
+        let library = body.first_child().unwrap();
+        assert!(library.has_css_class("settings-sidebar"));
+        assert!(library
+            .next_sibling()
+            .unwrap()
+            .has_css_class("studio-canvas"));
+        assert_eq!(body.last_child(), Some(frame));
         let shell = content.clone().downcast::<GtkBox>().unwrap();
-        assert_eq!(shell.spacing(), 16);
+        assert_eq!(shell.spacing(), 0);
         assert_eq!(
             (
                 shell.margin_top(),
@@ -9552,7 +9597,7 @@ mod tests {
                 shell.margin_start(),
                 shell.margin_end()
             ),
-            (16, 16, 16, 16)
+            (0, 0, 0, 0)
         );
         for panel in [device_canvas(widgets), editor_card] {
             let panel = panel.downcast::<GtkBox>().unwrap();
@@ -9562,7 +9607,7 @@ mod tests {
                 if panel.has_css_class("device-canvas") {
                     4
                 } else {
-                    6
+                    12
                 }
             );
             assert_eq!(
@@ -9575,14 +9620,9 @@ mod tests {
                 (0, 0, 0, 0)
             );
         }
-        assert_eq!(
-            widgets.scroller.hscrollbar_policy(),
-            gtk::PolicyType::Automatic
-        );
-        assert_eq!(
-            widgets.scroller.vscrollbar_policy(),
-            gtk::PolicyType::Automatic
-        );
+        // The panels never scroll as a whole: each one scrolls inside itself (L-sidebars).
+        assert_eq!(widgets.scroller.hscrollbar_policy(), gtk::PolicyType::Never);
+        assert_eq!(widgets.scroller.vscrollbar_policy(), gtk::PolicyType::Never);
         eprintln!("GTK sidebar hierarchy and spacing assertions executed");
     }
 
@@ -9590,28 +9630,12 @@ mod tests {
         // The editor card: fixed heading row, then the scrolling form.
         let settings = settings_region(widgets);
         let device = device_canvas(widgets);
-        // The page navigation card heads the profile content above the two columns.
-        let navigation = descendant_with_class(widgets.root.upcast_ref(), "navigation-card")
-            .expect("page navigation card");
-        let navigation_bounds = navigation.compute_bounds(content).unwrap();
-        let header = widgets
-            .feature_runtime
-            .profile_tabs()
-            .first_child()
-            .unwrap();
-        let header_bounds = header.compute_bounds(content).unwrap();
-        // A narrow window may be scrolled sideways (a focused field scrolls into view);
-        // the rail does not move with the column, so add the scroll offset back.
-        let scrolled = widgets.scroller.hadjustment().value() as f32;
+        let navigation = descendant_with_class(content, "navigation-card").expect("navigation");
+        let bounds = navigation.compute_bounds(content).unwrap();
+        let preview = device.compute_bounds(content).unwrap();
         assert!(
-            navigation_bounds.x() + scrolled - header_bounds.x() - header_bounds.width() >= 7.0,
-            "the profile rail and page navigation need a visible gap"
-        );
-        let region = device.parent().unwrap().parent().unwrap();
-        let region_bounds = region.compute_bounds(content).unwrap();
-        assert!(
-            region_bounds.y() - navigation_bounds.y() - navigation_bounds.height() >= 15.0,
-            "page navigation and the main regions must remain separate"
+            preview.y() >= bounds.y() + bounds.height() + 7.0,
+            "page navigation stays above the device"
         );
         for panel in [&device, &settings] {
             let bounds = panel.compute_bounds(content).unwrap();
@@ -9643,19 +9667,12 @@ mod tests {
                 "shared CSS inner padding: {first:?}, {bounds:?}"
             );
             assert!(
-                (first.y() - bounds.y() - 17.0).abs() <= 1.0,
+                (first.y() - bounds.y() - 14.0).abs() <= 1.0,
                 "shared CSS top padding: {first:?}, {bounds:?}"
             );
         }
-        let cell = device.parent().unwrap().compute_bounds(content).unwrap();
-        // The card stays put while the form scrolls inside it.
         let settings = settings.compute_bounds(content).unwrap();
-        let device = device.compute_bounds(content).unwrap();
-        // The editor card always sits under the preview, whatever the width.
-        assert!(
-            (settings.y() - device.y() - device.height() - 12.0).abs() <= 1.0,
-            "preview and inspector keep a 12px gap: {settings:?}, {device:?}, {cell:?}"
-        );
+        assert!(settings.x() >= preview.x() + preview.width() - 1.0);
         eprintln!("GTK sidebar geometry assertions executed");
     }
 
@@ -9694,7 +9711,7 @@ mod tests {
         let front = chassis.compute_bounds(content).unwrap();
         // The preview may be scaled uniformly; hardware coordinates are unchanged.
         let scale = front.width() / 426.0;
-        assert!((1.0..=PREVIEW_MAX_SCALE as f32).contains(&scale));
+        assert!((PREVIEW_MIN_SCALE as f32..=PREVIEW_MAX_SCALE as f32).contains(&scale));
         let close = |actual: f32, expected: f32| (actual - expected * scale).abs() <= 0.5;
         assert!(
             close(front.height(), 414.0),

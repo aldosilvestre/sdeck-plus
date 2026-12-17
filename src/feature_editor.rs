@@ -105,18 +105,27 @@ fn text_key_caption(key: TextKey) -> (&'static str, &'static str) {
     }
 }
 
-/// The "Insert key:" row under the Type text field: one compact linked button per key.
-fn text_key_row() -> (GtkBox, Vec<gtk::Button>) {
-    let row = GtkBox::new(Orientation::Horizontal, 8);
-    let label = Label::new(Some("Insert key:"));
-    label.add_css_class("muted");
-    let keys = GtkBox::builder()
-        .orientation(Orientation::Horizontal)
+/// The "Insert key:" row under the Type text field: one compact button per key, in two linked
+/// groups (Enter, Tab and Esc, then the arrows under them) so the row fits the narrow inspector.
+fn text_key_row() -> (gtk::Grid, Vec<gtk::Button>) {
+    let row = gtk::Grid::builder()
+        .column_spacing(8)
+        .row_spacing(4)
         .accessible_role(gtk::AccessibleRole::Group)
         .build();
-    keys.add_css_class("linked");
-    keys.add_css_class("text-keys");
-    keys.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
+    let label = Label::new(Some("Insert key:"));
+    label.add_css_class("muted");
+    label.set_xalign(0.0);
+    row.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
+    row.attach(&label, 0, 0, 1, 1);
+    let groups = [0, 1].map(|line| {
+        let group = GtkBox::new(Orientation::Horizontal, 0);
+        group.add_css_class("linked");
+        group.add_css_class("text-keys");
+        group.set_halign(gtk::Align::Start);
+        row.attach(&group, 1, line, 1, 1);
+        group
+    });
     let buttons = TextKey::ALL
         .into_iter()
         .map(|key| {
@@ -129,12 +138,14 @@ fn text_key_row() -> (GtkBox, Vec<gtk::Button>) {
             button.update_property(&[gtk::accessible::Property::Label(&format!(
                 "Insert {name} key"
             ))]);
-            keys.append(&button);
+            let line = match key {
+                TextKey::Up | TextKey::Down | TextKey::Left | TextKey::Right => 1,
+                _ => 0,
+            };
+            groups[line].append(&button);
             button
         })
         .collect();
-    row.append(&label);
-    row.append(&keys);
     (row, buttons)
 }
 
@@ -434,6 +445,10 @@ impl FeatureEditor {
     /// The icon of the selected feature action, if one is selected.
     pub(crate) fn selected_icon(&self) -> Option<BindingIcon> {
         self.choice().ok().map(Choice::binding_icon)
+    }
+
+    pub(crate) fn selected_label(&self) -> Option<&'static str> {
+        self.choice().ok().map(Choice::label)
     }
 
     fn choice(&self) -> Result<Choice, String> {
