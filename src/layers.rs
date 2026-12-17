@@ -13,9 +13,11 @@ use std::{
     process::{Child, Command},
 };
 
+mod plugin_bindings;
 mod touch_buttons;
 mod touchscreen;
 
+pub use plugin_bindings::PluginBindingCounts;
 pub use touch_buttons::TouchButtonPresses;
 pub use touchscreen::{MergeLoss, SectionSpan};
 
@@ -282,17 +284,24 @@ fn drop_switches(
     bindings: &mut BTreeMap<Trigger, Action>,
     missing: impl Fn(&str) -> bool,
 ) -> Vec<(Trigger, bool)> {
+    drop_leaves(bindings, |leaf| switches_to(leaf, &missing))
+}
+
+/// Drop the bindings, or the multi action steps, whose action `drop` selects
+/// (see [`Action::without_steps`]). Returns each changed trigger in order,
+/// with `true` when its whole binding was removed and `false` when only steps
+/// of it were.
+fn drop_leaves(
+    bindings: &mut BTreeMap<Trigger, Action>,
+    drop: impl Fn(&Action) -> bool,
+) -> Vec<(Trigger, bool)> {
     let mut changed = Vec::new();
     bindings.retain(|trigger, action| {
-        if !action
-            .leaves()
-            .into_iter()
-            .any(|leaf| switches_to(leaf, &missing))
-        {
+        if !action.leaves().into_iter().any(&drop) {
             return true;
         }
         let taken = std::mem::replace(action, Action::None);
-        match taken.without_steps(|leaf| switches_to(leaf, &missing)) {
+        match taken.without_steps(&drop) {
             Some(kept) => {
                 *action = kept;
                 changed.push((trigger.clone(), false));

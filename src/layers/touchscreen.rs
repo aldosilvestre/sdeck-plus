@@ -329,6 +329,12 @@ impl Touchscreens {
     pub(super) fn all_pages(&self) -> impl Iterator<Item = &Layer> {
         self.profiles.values().flat_map(|profile| &profile.pages)
     }
+    /// [`Self::all_pages`], to edit them.
+    pub(super) fn all_pages_mut(&mut self) -> impl Iterator<Item = &mut Layer> {
+        self.profiles
+            .values_mut()
+            .flat_map(|profile| &mut profile.pages)
+    }
     pub(super) fn remove_references(&mut self, name: &str) {
         for page in self
             .profiles
