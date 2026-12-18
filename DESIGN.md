@@ -454,7 +454,7 @@ prototype listed under References). Top to bottom:
   - **Inspector** (right, `.editor-card`): exactly 298px (`INSPECTOR_WIDTH`), 14px 16px
     padding, a 1px `desk_edge` line on its left, 12px between its parts. The "Inspector"
     heading; the selection block (`.inspector-selection`, 1px lines above and below, 18px
-    vertical padding) with the binding icon of the current action (28px, cyan), the heading
+    vertical padding) with the binding icon of the current action (28px, in cyan, so the realistic object of its family), the heading
     ("Configuring: Key 1", ellipsized with the full text as its tooltip) and a muted one-line
     summary of the event and action ("Press · Shortcut", "Hold · Cancel timer"; "Keypad
     artwork" for the Classic's background, "Picture and live information" for the Neo's
@@ -773,13 +773,27 @@ contain secondary content. No field ever scrolls a panel sideways.
   clearing text or artwork keeps the clear icon. Profile tabs use the pencil and
   trash of the canvas header's page tools, and button text uses the plain text icon.
 - **Binding icons:** one vocabulary (`src/binding_icons.rs`) maps every
-  action to a duotone vector glyph on a 24-unit grid: a soft fill (35% of
-  the ink) under a crisp round stroke with round caps and joins, in one base
+  action to a picture of its object on a 24-unit grid, drawn in two ways
+  that the size it is painted at, in device pixels, chooses between
+  (`REALISTIC_MIN_PX` = 24). From 24px up (the chip glyph of keys and touch
+  sections of every model, down to the 72px key's 26px) each icon is a
+  realistic, dimensional object drawn in code with cairo
+  (`binding_icons/realistic/` over the materials kit `binding_icons/material.rs`;
+  no bitmaps, icon theme or generated images): solid shapes filled with
+  light-to-dark gradients in the family colour, a slightly darker rim, a bevel
+  lit on its upper edge and shaded on its lower, an inner shade at the bottom,
+  a specular highlight on glossy parts, steel, rubber, glass, screen and paper
+  beside the family colour where the object has them, and a soft contact
+  shadow under it, the light coming from the top left. Below 24px (menus
+  16px, dial knobs 20px, gesture badges 11px, mini-maps), where detail
+  collapses, the two-tone line glyph stays: a soft fill (35% of the ink)
+  under a crisp round stroke with round caps and joins, in one base
   weight of 1.85 units and one emphasis weight of 2.5 (chevrons, bars, crosses
-  and the text T; no other width), both grown together below 24px so that no
-  stroke is thinner than 1.25 device px (menus and badges), and each glyph
-  moved so that its ink box is centred on the grid's origin (`glyph_shift`;
-  the live-information muted overlays follow it): go to page, next/previous page, folder, parent folder, command,
+  and the text T; no other width), both grown together so that no stroke is
+  thinner than 1.25 device px. Each drawing is moved so that its ink box is
+  centred on the grid's origin (`glyph_shift` for the line glyph,
+  `realistic_glyph_shift` for the object, whose contact shadow is not
+  counted): go to page, next/previous page, folder, parent folder, command,
   application, shortcut, named event, play sound, media transport, volume,
   mute, audio output, scroll, text, open file, website, close application,
   shortcut toggle, timer, cancel timer, brightness, sleep, OBS scene, record,
@@ -791,27 +805,47 @@ contain secondary content. No field ever scrolls a panel sideways.
   family, drawn instead of an icon on a key or touch section whose sound or
   file target no longer exists, captioned "Missing file"; unlike other icons it
   also replaces the control's own picture and sits behind button text of any
-  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The caller
-  supplies the ink, so the same picture serves the window (theme foreground
-  for both layers, 16px, decorative with the label carrying the name) and the
-  device. On keys, touch sections and preview dials the ink is the icon
+  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The realistic pictures:
+  speaker = a glossy cabinet with a steel cone and sound waves that thin and
+  fade as they travel (three for volume up, one for down, two for the volume
+  reading); mute and the two microphone mutes = the same object desaturated
+  with a glossy red cross or slash drawn on it (whatever colour the caller
+  gives); headphones with padded band, ear cups and sliders; a studio
+  microphone with a grille capsule, metal yoke, stem and foot (a +/- sign on a
+  dark badge for the input volume steps); play, pause, stop and skip as
+  beveled glossy shapes; notes with beam and stems; a chrome-ringed red lens
+  for record; a monitor with a play mark for the OBS scene; a live dot with
+  waves; an eye with iris and pupil; a terminal window with a glowing prompt;
+  glossy application tiles; a keycap; a lightning bolt; a mouse with wheel; a
+  document with folded corner; a window with a red cross; a switch; a
+  stopwatch with crown, ticks and hand; a sun with rays; a crescent moon; a
+  shaded globe with meridians; a folder with a sheet in it; a plug with metal
+  prongs; shaded clouds with sun, drops, flakes, bolt and fog; a chip with
+  pins, a memory stick with gold contacts, a thermometer whose column is the
+  reading's colour; the missing-file badge is a glossy red disc with a white
+  cross. The caller supplies the colour the object is built from, so the same
+  picture serves every state (the line glyph also serves the window: theme
+  foreground for both layers, 16px, decorative with the label carrying the
+  name). On keys, touch sections and preview dials the colour is the icon
   family's accent from the `@desk_*` palette: navigation, folders and
   gestures neutral `#f0f2fa`, media violet `#baa3f5`, audio cyan `#85dee9`,
   OBS red `#fa7387`, system and apps amber `#facc7a`, web blue `#7db3fa`,
-  weather `#b8c9eb`, load readings green `#7de3b3`. Instead of a hard outline,
-  device icons and captions sit on a soft dark drop shadow (three rings of
-  12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6 units), so they
-  read over light artwork without a box. The Action menu shows the icon before each row name and keeps the
+  weather `#b8c9eb`, load readings green `#7de3b3`. Line glyphs and captions
+  on the device sit on a soft dark drop shadow instead of a hard outline
+  (three rings of 12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6
+  units), so they read over light artwork without a box; a realistic object
+  carries its own rim and contact shadow and gets no halo. The Action menu shows the icon before each row name and keeps the
   check mark on the selected row. Each preview dial draws its caption's icon
   (20px, in its family accent like the device) on the knob face; it never takes clicks and never
-  reaches the device. On keys and touch sections the glyph sits in an icon
-  chip: a rounded square (corner radius a quarter of its side) with a 50%
-  black scrim so the glyph keeps its contrast over light artwork, the icon
-  family's accent over it as a soft tint (28% at the top fading to 15% at
-  the bottom) and a thin 1.25px accent edge at 60%; the glyph is 68% of the chip
-  and centred in it. Live information readings on keys and touch sections
-  use the very same chip (see Live information below); preview dials and the
-  Neo's information window keep their bare glyphs, and the missing-file badge
+  reaches the device. On keys and touch sections the object sits on an icon
+  chip, a quiet dark plate and not the design: a rounded square (corner
+  radius a quarter of its side) with a 55% black scrim so the object keeps
+  its contrast over light artwork, the icon family's accent over it as a
+  faint tint (16% at the top fading to 7% at the bottom) and a hairline 1px
+  accent edge at 30%; the object is 84% of the chip and centred in it.
+  Live information readings on keys and touch sections
+  use the very same chip (see Live information below); preview dials (line
+  glyphs) and the Neo's information window (a bare object) have no chip, and the missing-file badge
   needs no chip: its red disc takes the chip's place. The key layout is on an
   8px grid of the 120px key (scaled with the model's key size): a key with no
   artwork of its own and no live information shows the 56px chip centred
@@ -846,14 +880,17 @@ contain secondary content. No field ever scrolls a panel sideways.
   slash), recording = `record`, live = `stream`, OBS idle =
   `obs-scene`, now playing = `play`, `pause` or `media-idle` (a struck-through
   note), plus `volume`, `cloud`, `partly-cloudy`, `rain`, `snow`,
-  `storm`, `fog`, `cpu`, `memory` and `temperature`, duotone and shadowed
-  like key icons and inked in the reading's accent color (cyan audio, amber sun/storm, violet
+  `storm`, `fog`, `cpu`, `memory` and `temperature`, drawn like key icons (a
+  realistic object from 24px up, the shadowed line glyph below) in the
+  reading's accent color (cyan audio, amber sun/storm, violet
   load, green temperature turning amber/red, grey when inactive). On keys and
-  touch sections the glyph sits in the same accent chip as an action's icon
+  touch sections the object sits on the same accent chip as an action's icon
   (same size and place on that control, tinted with the reading's accent, so
-  grey while inactive and amber or red under load), 68% of the chip and centred
+  grey while inactive and amber or red under load), 84% of the chip and centred
   in it; the muted speaker's red cross and the muted microphone's red slash
-  stay on the glyph, inside the chip. Time and date has no icon. Now playing
+  stay on the object, inside the chip (the realistic picture is the grey
+  object with its red mark drawn in; only the line glyphs below 24px are
+  marked over in red). Time and date has no icon. Now playing
   reads MPRIS players: playing shows a violet
   play icon, the title as value and the artist as detail; paused shows the
   pause icon and the same text in grey; no player or a stopped one shows a

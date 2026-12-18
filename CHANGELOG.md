@@ -47,16 +47,16 @@ All notable changes to this project are documented here. The format follows
 - **Binding icons look more finished:** on keys and touch sections, in the window preview and on
   the device, each action's glyph now sits in a rounded chip tinted with its family colour (a soft
   accent fill with a thin accent edge over a dark base, so it still reads over light artwork)
-  instead of thin line art on black. Glyphs use one stroke weight plus one heavier weight for
-  chevrons, bars and crosses (they no longer differ icon by icon) and keep at least 1.25 px of
-  stroke in the small menu and badge sizes; every glyph is centred on its drawn shape, so the
+  instead of thin line art on black. The line glyphs that stay in menus and badges use one stroke
+  weight plus one heavier weight for chevrons, bars and crosses (they no longer differ icon by
+  icon) and keep at least 1.25 px of stroke; every icon is centred on its drawn shape, so the
   play triangle, headphones, sleep moon, multi action and weather icons no longer sit off-centre.
   Keys follow an 8 px grid: the chip up top, the action summary (up to two bold lines) under it with
   at least 8 px to the bottom edge, mirrored under top text; touch sections put the chip at the
   left with the caption centred on it, and a merged section centres chip and caption as one group
   between its page indicators. Plugin actions get their own plug icon instead of the "More" dots
-  (which stay on the More actions row). The missing-file cross and preview dials keep their bare
-  glyphs. Nothing stored changes: icons are still derived when drawing.
+  (which stay on the More actions row). The missing-file badge and preview dials have no chip.
+  Nothing stored changes: icons are still derived when drawing.
 - **Live information gets the same chips:** the volume, microphone, audio device, input device and
   Now playing readings, and every other reading that draws a glyph (brightness, CPU, memory,
   temperature, weather, OBS), now draw it inside the same accent chip as an action's icon, at the
@@ -64,10 +64,27 @@ All notable changes to this project are documented here. The format follows
   The value, bar, device name, or title and artist sit where an action's caption sits, centred on
   the chip (a merged section centres the group; keys start the reading under the chip, and a long
   device name folds into two lines ending in an ellipsis). The red cross of a muted speaker and
-  the slash of a muted microphone stay on the glyph inside the chip, a grey chip marks an inactive
+  the slash of a muted microphone stay on the picture inside the chip, a grey chip marks an inactive
   reading, scrolling titles, values, bars and page indicators work as before, and a Now playing
   application icon takes the chip's place. The time and date, countdowns and the Neo's information
   window are unchanged. Nothing stored changes.
+- **Binding icons are realistic objects, not line art in a box:** on keys and touch sections, in
+  the window preview, on the device and in live information, each of the 60 icons is now a
+  dimensional picture of its object, drawn in code (no bitmaps, icon theme or generated images):
+  solid shapes with light-to-dark gradients in the family colour, a darker rim, a lit bevel, a
+  specular highlight and a soft contact shadow, with real-object detail: a speaker with cabinet,
+  steel cone and sound waves that thin out and fade (three, two or one for volume up, the reading
+  and down), headphones, a studio microphone with grille, yoke and stand, beveled glossy
+  play, pause, stop and skip buttons, a red record lens in a chrome ring, an OBS monitor with a play
+  mark, a shaded globe, a terminal with a prompt, glossy application tiles, a keycap, a stopwatch,
+  a sun, a folder with a sheet in it, a plug with metal prongs, clouds with rain, snow, lightning
+  and fog, a chip, a memory stick and a thermometer, and the rest of the vocabulary. A muted
+  speaker or microphone is the same grey object with a glossy red cross or slash. The chip stays,
+  as a quiet dark plate with only a faint tint and a hairline edge, and the object fills more of
+  it. Below 24 px (the menus, the preview dials and the gesture badges) the simple two-tone line
+  glyphs stay, because detail collapses there; the 72 px keys of the smaller models draw the
+  objects too. Which icon an action gets, the layouts, the captions and every stored file are
+  unchanged.
 
 ## [1.3.0] - 2026-12-16
 
