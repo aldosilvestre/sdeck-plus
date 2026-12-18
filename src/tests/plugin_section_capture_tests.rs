@@ -923,7 +923,7 @@ fn tree_full(root: &gtk::Widget) -> String {
     out
 }
 
-/// The plugin item's "Remove…" button: its tooltip starts with the line "Remove plugin…".
+/// The plugin item's trash button: its tooltip starts with the line "Remove plugin…".
 fn remove_button(within: &impl IsA<gtk::Widget>) -> Option<Button> {
     descendants_of::<Button>(within.upcast_ref())
         .into_iter()
@@ -1016,7 +1016,7 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
 
 /// Where each control of the expanded `item` of plugin `id` lands against the library's
 /// viewport and the item's own body: the header, the switch, its On/Off label, Details, the
-/// Remove… button and the two group labels; what the Remove… and Details buttons draw.
+/// Remove trash button and the two group labels; what the Remove and Details buttons draw.
 fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     let (scroll, _) = scroller(harness);
@@ -1050,7 +1050,7 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
             "Details",
             try_menu(item, "Details").map(|button| button.upcast()),
         ),
-        ("Remove…", remove_button(item).map(|button| button.upcast())),
+        ("Remove", remove_button(item).map(|button| button.upcast())),
         ("Actions label", label_with("plugin-group", Some("Actions"))),
         (
             "Bindings label",
@@ -1084,12 +1084,11 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
         ));
     }
     if let Some(remove) = remove_button(item) {
-        let caption = remove.child().and_downcast::<Label>();
         notes.add(format!(
-            "{id}: Remove… classes {:?}; caption {:?} ellipsized={:?}; draws {}",
+            "{id}: Remove classes {:?}; icon {:?}; text label {:?}; draws {}",
             remove.css_classes(),
-            caption.as_ref().map(|label| label.text().to_string()),
-            caption.as_ref().map(|label| label.layout().is_ellipsized()),
+            remove.icon_name().map(|name| name.to_string()),
+            remove.label().map(|label| label.to_string()),
             ink(harness, &remove)
         ));
     }
@@ -1452,7 +1451,7 @@ fn capture_real(directory: &Path, source: &Path) {
             }
         }
 
-        // (e) The Remove confirmation of one plugin, opened from its Remove… button, cancelled.
+        // (e) The Remove confirmation of one plugin, opened from its trash button, cancelled.
         if let Some((id, _)) = &focus {
             for other in &ids {
                 set_open(&harness, other, other == id);
@@ -1461,14 +1460,12 @@ fn capture_real(directory: &Path, source: &Path) {
             let item = item(&harness, id);
             scroll_to(&harness, &item, 0.0);
             match remove_button(&item) {
-                None => notes.add(format!(
-                    "{id}: NO Remove… button, so no Remove confirmation"
-                )),
+                None => notes.add(format!("{id}: NO Remove button, so no Remove confirmation")),
                 Some(remove) => {
                     remove.emit_clicked();
                     let open = confirmations(&harness);
                     notes.add(format!(
-                        "{id}: the Remove… button opened {} confirmation(s)",
+                        "{id}: the Remove button opened {} confirmation(s)",
                         open.len()
                     ));
                     if let Some(dialog) = open.first() {

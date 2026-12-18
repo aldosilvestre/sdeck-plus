@@ -1986,8 +1986,9 @@ fn opening_the_last_plugin_from_the_unscrolled_list_shows_its_header_switch_and_
         let switch = plugin_switch(&item);
         assert!(in_view(&window, &scroll, &switch), "{name}'s switch");
         let remove = titled::<Button>(&item, "Remove plugin\u{2026}").expect("Remove");
-        assert_eq!(remove.label().as_deref(), Some("Remove\u{2026}"));
-        assert!(in_view(&window, &scroll, &remove), "{name}'s Remove…");
+        assert_eq!(remove.label(), None, "an icon button, not the text Remove…");
+        assert_eq!(remove.icon_name().as_deref(), Some("user-trash-symbolic"));
+        assert!(in_view(&window, &scroll, &remove), "{name}'s Remove icon");
         assert!(adjustment.value() > 0.0, "the list scrolled");
     });
 }
