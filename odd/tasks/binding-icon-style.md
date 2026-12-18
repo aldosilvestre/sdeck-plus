@@ -6,7 +6,14 @@ Polish the icons drawn for bindings on keys and touch strip sections (window pre
 
 - S1 (L1): "tambien si puedes estiliza aun mas los iconos que estan en los touch o bindings."
 - S2 (derived, scope): the binding icons of `src/binding_icons.rs` as composed on keys (`compose_key_image_over_for`) and touch sections (`compose_span_image_for`), shared by the preview and the device image. No stored data changes: icons are derived from the action, ids of `BindingIcon::id()` stay.
-- S3 (derived, direction; parent's design decisions from the code map L2): one consistent line weight across all 59 glyphs at the composed sizes; optical centring of off-centre glyphs; keys get the same soft tile language as touch sections so both read as one family; icon and caption placed on a shared grid with an even bottom margin on keys; on touch sections the icon and caption are aligned to each other and centred as a group on merged (wide) sections; the plugin/"More" icon gets a clearer shape. User artwork, plugin default images, button text rules, live info meaning and the red overlays keep working.
+- S3 (derived; the parent's design decisions from the code map L2, to be judged by the user on before/after renders):
+  1. Icon chip: on keys and touch sections the glyph sits inside a rounded-square chip tinted with its family accent (soft accent fill plus a thin accent edge), so every binding reads as one family of "app-like" icons instead of thin line art on black. The glyph keeps the two-tone language (soft fill under a solid stroke) and the drop shadow.
+  2. One line weight: glyphs use the base stroke; the per-icon overrides (1.3 to 3.2) are reduced to the base and one emphasis weight. Below 24 px (menus, badges) the stroke never gets thinner than 1.25 device px.
+  3. Optical centring: every glyph is centred on its ink box inside the chip; the live-info red overlays (muted speaker/microphone cross and slash) move with their glyphs.
+  4. Key layout on an 8 px grid of the 120 px key: chip centred in the upper part, caption (bold, 14 px, at most 2 lines) under it with at least 8 px bottom margin; the top-text variant mirrors it. Rules about user text (centred/vertical text removes the icon), artwork, plugin default images, timer keys, Classic keypad backgrounds and the missing-file cross keep working.
+  5. Touch section layout: chip at the left inside the existing tile, caption (bold, 17 px, at most 2 lines) vertically centred on the chip; on merged (wide) sections chip and caption are centred as one group; page-indicator room stays clear.
+  6. Plugin bindings get their own glyph (a plug), id `plugin`; `More` stays for the other "More actions". Existing ids never change.
+  7. No stored data changes; preview and device keep sharing the same composition code.
 
 ## Tasks
 
