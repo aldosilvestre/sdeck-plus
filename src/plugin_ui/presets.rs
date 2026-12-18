@@ -1,12 +1,14 @@
-//! Plugin presets in a plugin's sidebar item (odd/tasks/plugin-presets.md S7, S8, S13): each
-//! preset of an installed, enabled plugin with its description and an "Apply…" button. A preset
-//! that uses a control the session's model lacks cannot be applied and says which. Apply asks
-//! first, stating the new pages and every binding; only the confirmation creates them, through
-//! the session's organization edit, on copies of the stores. Browsing, enabling and opening the
-//! confirmation never change anything.
+//! Plugin presets in a plugin's sidebar item (odd/tasks/plugin-presets.md S7, S8, S13), listed
+//! as its "Bindings" group (odd/tasks/plugin-sidebar-style.md S4, S6): each preset of an
+//! installed, enabled plugin is a row with a keypad-page icon and its name, which opens a popover
+//! with its description and what Apply would create, and an Apply icon button. A preset that uses
+//! a control the session's model lacks cannot be applied and says which. Apply asks first,
+//! stating the new pages and every binding; only the confirmation creates them, through the
+//! session's organization edit, on copies of the stores. Browsing, enabling, opening the popover
+//! and opening the confirmation never change anything.
 
 use super::{BindingState, HubState, PluginHub};
-use gtk::{glib, prelude::*, Box as GtkBox, Button, Label, Orientation, ResponseType};
+use gtk::{glib, prelude::*, Box as GtkBox, Button, Image, Label, Orientation, ResponseType};
 use sdeck_plus::device_model::DeviceModel;
 use sdeck_plus::layers::LayerStore;
 use sdeck_plus::organization::{
@@ -20,8 +22,15 @@ use std::{
     rc::{Rc, Weak},
 };
 
-/// The caption of each preset's button.
+/// The first tooltip line of each preset's Apply button.
 pub(crate) const APPLY: &str = "Apply…";
+
+/// The label of a plugin item's group of presets.
+pub(crate) const BINDINGS: &str = "Bindings";
+
+/// What Apply creates, when the session cannot say exactly.
+const CREATES_PAGES: &str =
+    "Apply creates new pages with these bindings. No existing page is changed.";
 
 /// An edit of a session's organization and layers.
 pub(crate) type Edit = Box<dyn FnOnce(&mut Organization, &mut LayerStore) -> io::Result<()>>;
@@ -99,65 +108,134 @@ fn unavailable(model: &DeviceModel, missing: &[MissingControl]) -> String {
     )
 }
 
-/// The presets block of one plugin's sidebar item: `None` when the plugin is disabled, has no
-/// presets or no session can take them.
+/// The "Bindings" group of one plugin's sidebar item: `None` when the plugin is disabled, has no
+/// presets or no session can take them. Its rows are never dragged: a preset is applied.
 pub(crate) fn section(hub: &PluginHub, manifest: &PluginManifest, enabled: bool) -> Option<GtkBox> {
     if !enabled || manifest.presets().is_empty() {
         return None;
     }
     let model = hub.preset_host()?.model.get();
-    let block = GtkBox::new(Orientation::Vertical, 6);
+    let block = GtkBox::new(Orientation::Vertical, 2);
     block.add_css_class("plugin-presets");
-    block.append(&crate::ui::helper("Presets"));
+    block.append(&super::group_label(BINDINGS));
     for preset in manifest.presets() {
-        let row = GtkBox::new(Orientation::Vertical, 2);
-        row.add_css_class("plugin-preset");
-        let name = Label::builder()
-            .label(&preset.name)
-            .wrap(true)
-            .xalign(0.0)
-            .max_width_chars(38)
-            .build();
-        row.append(&name);
-        if let Some(description) = &preset.description {
-            row.append(&crate::ui::helper(description));
-        }
-        let apply = crate::ui::button("list-add-symbolic", APPLY);
-        apply.set_halign(gtk::Align::Start);
-        apply.update_property(&[gtk::accessible::Property::Label(&format!(
-            "Apply preset {}",
-            preset.name
-        ))]);
-        row.append(&apply);
         let missing = missing_preset_controls(model, preset);
-        if missing.is_empty() {
-            apply.set_tooltip_text(Some(
-                "Create new pages with this preset. You confirm first.",
-            ));
+        let reason = (!missing.is_empty()).then(|| unavailable(model, &missing));
+        let row = GtkBox::new(Orientation::Horizontal, 4);
+        row.add_css_class("plugin-preset");
+        if reason.is_some() {
+            row.add_css_class("unavailable");
+        }
+        row.append(&name_button(
+            hub,
+            manifest,
+            preset,
+            model,
+            reason.as_deref(),
+        ));
+        let tooltip = reason.clone().unwrap_or_else(|| {
+            format!("{APPLY}\nCreates new pages with these bindings. You confirm first.")
+        });
+        let apply = super::tool_button(
+            "document-new-symbolic",
+            &tooltip,
+            &format!("Apply preset {}", preset.name),
+        );
+        apply.add_css_class("plugin-apply");
+        if reason.is_some() {
+            apply.set_sensitive(false);
+        } else {
             let (hub, plugin, id) = (hub.clone(), manifest.id.clone(), preset.id.clone());
             apply.connect_clicked(move |button| confirm(&hub, button, &plugin, &id));
-        } else {
-            let text = unavailable(model, &missing);
-            apply.set_sensitive(false);
-            apply.set_tooltip_text(Some(&text));
-            row.append(&crate::ui::helper(&text));
         }
+        row.append(&apply);
         block.append(&row);
     }
     Some(block)
 }
 
-/// What `plan` creates, in one sentence.
-fn what_is_created(plan: &PresetPlan) -> String {
+/// A preset's name with its keypad-page icon; it opens a popover with the description and either
+/// what Apply would create (worked out each time it opens, changing nothing) or why it cannot.
+fn name_button(
+    hub: &PluginHub,
+    manifest: &PluginManifest,
+    preset: &PluginPreset,
+    model: &DeviceModel,
+    reason: Option<&str>,
+) -> gtk::MenuButton {
+    let content = GtkBox::new(Orientation::Horizontal, 10);
+    let icon = Image::from_icon_name("view-grid-symbolic");
+    icon.add_css_class("plugin-binding-icon");
+    content.append(&icon);
+    let label = Label::new(Some(&preset.name));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    content.append(&label);
+    let mut parts: Vec<gtk::Widget> = Vec::new();
+    if let Some(description) = &preset.description {
+        parts.push(super::legend_text(description).upcast());
+    }
+    let creates = super::muted_legend(CREATES_PAGES);
+    match reason {
+        Some(reason) => parts.push(super::legend_lead("dialog-warning-symbolic", reason).upcast()),
+        None => parts.push(creates.clone().upcast()),
+    }
+    let popover = super::legend_popover(&preset.name, &parts);
+    if reason.is_none() {
+        let (hub, plugin, id) = (hub.clone(), manifest.id.clone(), preset.id.clone());
+        popover.connect_show(move |_| creates.set_text(&would_create(&hub, &plugin, &id)));
+    }
+    let name = gtk::MenuButton::new();
+    name.set_child(Some(&content));
+    name.set_popover(Some(&popover));
+    name.set_hexpand(true);
+    name.add_css_class("plugin-binding-name");
+    let (tooltip, accessible) = match reason {
+        Some(_) => (
+            format!("Not available on the {}", model.name),
+            format!("{}, not available on the {}", preset.name, model.name),
+        ),
+        None => ("What it binds".to_owned(), preset.name.clone()),
+    };
+    name.set_tooltip_text(Some(&tooltip));
+    name.update_property(&[gtk::accessible::Property::Label(&accessible)]);
+    name
+}
+
+/// What Apply would create now, as the popover says it; nothing is changed to learn it.
+fn would_create(hub: &PluginHub, plugin_id: &str, preset_id: &str) -> String {
+    let preset = hub
+        .manifest(plugin_id)
+        .and_then(|(manifest, _)| manifest.preset(preset_id).cloned());
+    match (hub.preset_host(), preset) {
+        (Some(host), Some(preset)) => match plan(&host, &preset) {
+            Ok(plan) => format!(
+                "Apply creates {}. No existing page is changed.",
+                created(&plan)
+            ),
+            Err(_) => CREATES_PAGES.to_owned(),
+        },
+        _ => CREATES_PAGES.to_owned(),
+    }
+}
+
+/// "a new keypad page “Streaming” and a new touch page in profile “Base”".
+fn created(plan: &PresetPlan) -> String {
     let touch = if plan.touch_page {
         " and a new touch page"
     } else {
         ""
     };
     format!(
-        "Creates a new keypad page \u{201c}{}\u{201d}{touch} in profile \u{201c}{}\u{201d}. No existing page is changed.",
+        "a new keypad page \u{201c}{}\u{201d}{touch} in profile \u{201c}{}\u{201d}",
         plan.page_name, plan.profile
     )
+}
+
+/// What `plan` creates, in one sentence.
+fn what_is_created(plan: &PresetPlan) -> String {
+    format!("Creates {}. No existing page is changed.", created(plan))
 }
 
 /// One line per merge and per binding: "Sections 1-2 become one section", "Key 1: Mute",

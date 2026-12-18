@@ -6029,6 +6029,7 @@ mod tests {
     use super::*;
     use sdeck_plus::layers::SwipeDirection;
     use std::sync::Mutex;
+    pub(crate) mod accessible_name;
     mod action_catalog_tests;
     mod asset_link_save_tests;
     mod audit_layout_tests;
@@ -6071,6 +6072,7 @@ mod tests {
     mod plugin_add_ui_tests;
     mod plugin_image_tests;
     mod plugin_remove_ui_tests;
+    mod plugin_section_capture_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;
     mod popup_design_tests;

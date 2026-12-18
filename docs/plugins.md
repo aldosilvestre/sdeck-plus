@@ -151,7 +151,8 @@ sections. Declaring one never binds, enables or runs anything.
   with the validated settings. `PresetSlot::control()` is the control kind; a slot prints as
   `key 1`, `dial 1 turn`, `dial 1 press`, `section 1 tap` or `section 1 press`.
 - Applying is the user's explicit act in the app: the sidebar item of an installed, enabled
-  plugin lists its presets (name, description) with an **Apply…** button; a preset that uses a
+  plugin lists its presets in a "Bindings" group (name, description in the name's popover) with an
+  **Apply…** icon button; a preset that uses a
   key, dial or section the current model lacks cannot be applied there and says which ("Needs
   controls the Stream Deck Classic lacks: dial 1 and a touch strip."). Apply opens a confirmation
   that shows what will be created and every binding; only after they confirm the app creates a
@@ -195,11 +196,14 @@ daemon or app the plugin talks to; `file` is a file the user provides. Only `com
 Unknown kinds or fields, a duplicate (`kind`, `name`) pair and over-long or control-character
 text are rejected with the manifest error, like the rest of the manifest.
 
-- **Shown**: the plugin's sidebar item has a compact "Requires" list (kind, name, version,
-  "(optional)", description as tooltip). Each required `command` not found on `PATH` gets an
-  alert line such as `Missing: hyprctl`; a missing optional command shows `Not found: <name>`
-  without an alert. The check runs again on every rescan or refresh. A plugin without
-  requirements shows nothing extra.
+- **Shown**: the **Details** popover of the plugin's sidebar item lists them under
+  "Requirements" (name and version, kind, "· optional", description as tooltip) with a status:
+  "Found", "Missing" (with "Not found on PATH. Install it, then press Update plugins."),
+  "Optional, not found", or "Not checked" for services and files. While a required `command` is
+  not found on `PATH`, the item's header shows a warning mark whose tooltip names it, such as
+  `Missing command: hyprctl. Open Details to see the requirements.`, and the Details button
+  turns amber. The check runs again on every rescan or refresh. A plugin without requirements
+  shows nothing extra.
 - **Checked**: `sdeck_plus::plugins::missing_commands` (process `PATH`) and `missing_commands_in`
   (explicit `PATH`) only look: each absolute `PATH` entry is asked, through `std::fs::metadata`,
   for a regular file named `name` with an execute bit. Relative and empty entries are skipped. A
@@ -293,13 +297,18 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   `$HOME/.local/share`, the same convention as the rest of the app's data. It is global: every
   device model sees the same plugins, and `plugins.json` there is the one enabled list. It is
   not part of exported bundles.
-- **Sidebar**: each valid plugin is its own collapsible item in the Actions catalog, titled with
-  its name plus "(disabled)" while off. The body shows the untrusted-code warning, an explicit
-  "Enable" check box and the plugin's actions with the controls they support. Malformed plugin
-  folders and an invalid `plugins.json` are shown above the items; "Update plugins" (the icon at the right end of the Action library's title row) rereads the
-  folder. An enabled plugin's item also lists its presets with **Apply…** (see "Presets"), and
-  every item ends with **Remove…** (see "Removing"). Nothing is enabled, applied, removed or
-  run by browsing.
+- **Sidebar**: each valid plugin is its own collapsible item in the Actions catalog, with a
+  header like a category's (its name, a muted "Off" while disabled, a warning mark while a
+  required command is missing, the action count). The body starts with a control row: an
+  explicit enable switch, a **Details** button whose popover holds the untrusted-code warning,
+  the full name, version, ID, folder and requirements, and a trash button that removes the plugin
+  (see "Removing"); while off, "Only enable plugins you trust." follows. Then an "Actions" group
+  with the plugin's actions (dimmed when disabled or when they do not fit the selected control)
+  and, for an enabled plugin, a "Bindings" group with its presets and their **Apply…** icon
+  buttons (see "Presets"). An invalid `plugins.json` is shown above the items, and malformed
+  plugin folders are one "N plugin folders skipped" line after them whose popover gives each
+  folder and the reason; "Update plugins" (the icon at the right end of the Action library's
+  title row) rereads the folder. Nothing is enabled, applied, removed or run by browsing.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
   manifest fields (text, bounded integer, boolean). Only actions whose `controls` include the
   selected control (key, dial turn, dial press, touch strip) can be assigned; others are dimmed.
@@ -319,8 +328,8 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
 - Windows with several device models each keep their own view of the folder; enabling in one
   becomes visible in another after "Update plugins", although runs always use the file on disk.
 - **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
-  `src/feature_runtime/model_session/plugin_removal.rs`): **Remove…** at the end of a plugin's
-  item (enabled or not) opens one confirmation at a time, "Remove “<name>”?", whose body names
+  `src/feature_runtime/model_session/plugin_removal.rs`): the trash button (**Remove plugin…**)
+  at the end of a plugin item's control row (enabled or not) opens one confirmation at a time, "Remove “<name>”?", whose body names
   the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
   many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
   summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and
@@ -511,7 +520,7 @@ the check and deletes the staged copy. Every `SourceError`, `StageError` and `In
 shown as a readable sentence. The author-facing description, with the dialog's messages and the
 repository rules, is in [the SDK guide](plugin-sdk.html#installing). Not supported yet: SSH or
 private repositories, choosing a branch, tag or commit, and automatic updates. Removing a plugin
-is the sidebar's **Remove…** (see "In the app").
+is the sidebar's trash button, **Remove plugin…** (see "In the app").
 
 ## Tests
 

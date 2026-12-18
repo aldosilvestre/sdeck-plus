@@ -46,22 +46,43 @@ assigned, with the same save-or-draft rule as keys, and clicking an action with 
 dial selected uses the event chosen in the inspector. The touch strip retains
 its existing action selector. **Plugins** (see `docs/plugins.md`) add one collapsible
 item per installed plugin below the built-in categories, never a shared "Plugins"
-category: the header shows the plugin name (with "(disabled)" while it is off; a long name
-ellipsizes, with the full name as its tooltip, so it never widens the library) and
-the body leads with the untrusted-code warning (process separation is not
-sandboxing) and an explicit "Enable <name>" check box (its label wraps), then the plugin's actions
-with the controls they support as the row subtitle. A plugin that declares
-`requirements` also shows a compact **Requires** list under the check box (kind, name,
-version, "(optional)", description as tooltip) with an alert-role error line such as
-"Missing: hyprctl" for each required command not found on `PATH`; it is rechecked on
-every rescan, never blocks enabling or assigning, and runs nothing. A thin divider and a small muted
+category (`design/plugin-section/06-sidebar-groups.html`, `src/plugin_ui.rs` `item_parts`).
+Its header is a category row: the plugin icon, the name (a long name ellipsizes, with the full
+name on the first line of its tooltip "<name>\nShow or hide its actions and bindings", so it
+never widens the library), a muted 13px "Off" while the plugin is disabled (name and icon turn
+muted too), an amber `dialog-warning-symbolic` mark while a required command is not found on
+`PATH` (tooltip "Missing command: relayd >= 2.1. Open Details to see the requirements.",
+"Missing commands: a, b. …" for several), the count capsule and the chevron; its accessible name
+is "<name>", plus ", off" and ", a required command is missing", and every category header
+reports its expanded state. The body is indented 12px under the header. First one control row
+(`plugin-controls`, 34px): the explicit enable `GtkSwitch` (accessible name "Enable <name>",
+tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it runs. Click to
+turn it on."), "On" or a muted "Off" beside it, then two quiet 28px icon buttons: **Details**
+(`help-about-symbolic`, amber while a required command is missing; accessible name "Details of
+<name>", plus ", a required command is missing") and the red trash (see **Remove plugin**
+below). While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
+draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
+"Bindings" group (see **Plugin presets**). Legends live in popovers beside the library (to its
+right, no arrow, 300px, a bold title over 13px lines; Escape or a click outside closes them):
+Details holds the untrusted-code warning (process separation is not sandboxing) beside a shield,
+the full name as title, Version, ID and Folder, and, when the manifest declares `requirements`,
+a "Requirements" list: name and version, the status (green "Found", red "Missing" with "Not
+found on PATH. Install it, then press Update plugins.", muted "Optional, not found", or muted
+"Not checked" for services and files, which are not looked up), the kind ("Command · optional")
+and the description as the row's tooltip. The lookup is redone on every rescan, never blocks
+enabling or assigning, and runs nothing. A thin divider and a small muted
 **Plugins** heading row (heading role label, not clickable) mark where the plugin entries
 begin. The row is always shown, so adding a plugin is discoverable before any plugin
 exists, and shows only the label: the add button lives in the Action library's title row (see below).
-Under the row come malformed-plugin and invalid enabled-state messages (labels with the alert role,
-error colour) or the empty-state hint ("No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin
+Under the row come an unusable plugin folder or invalid enabled-state message (labels with the
+alert role, error colour) or the empty-state hint ("No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin
 folder into <folder> and use Update plugins."; "No plugins yet. Use the Add plugin button in the toolbar to add one." when no folder is known). Adding and rescanning are not in this list: they
-are the buttons of the library's title row (see "Artwork disclosure" below).
+are the buttons of the library's title row (see "Artwork disclosure" below). Plugin folders
+whose manifest is malformed are one muted line after the plugin items, "1 plugin folder
+skipped" / "2 plugin folders skipped" with an ⓘ (tooltip "Show why it was skipped"), whose
+popover lists each folder (bold) with the reason and ends "These folders are in <folder>. Fix
+each manifest, then press Update plugins."
 Actions of a disabled plugin, or that do not fit the selected control (key, dial
 turn, dial press, touch strip), are dimmed with an explanatory tooltip. Assigning one
 always opens the generic **Plugin action** form (plugin and action drop-downs, whose closed
@@ -88,14 +109,18 @@ over artwork, and the `more` icon is not. PNG and JPEG pictures are cropped and 
 artwork; an SVG is rasterised at the control's size. Nothing is copied into the artwork store,
 and a disabled or missing plugin shows none (the control's usual icon).
 **Plugin presets** (`src/plugin_ui/presets.rs`). The item of an installed, *enabled* plugin
-whose manifest declares `presets` ends with a muted "Presets" helper and one row per preset:
-its name (wrapping, at most 38 characters wide), its description as a helper line when it has
-one, and a captioned **Apply…** button in the default style (`list-add-symbolic`, accessible
-name "Apply preset <name>", tooltip "Create new pages with this preset. You confirm first.").
-A disabled plugin lists no presets. A preset that uses a key, dial or touch section the
-session's model lacks keeps its row with Apply disabled, and the reason both as its tooltip and
-as a helper line under it: "Needs controls the Stream Deck Classic lacks: dial 1 and a touch
-strip." (ranges as in "keys 16-36"). Apply opens one confirmation at a time (another Apply
+whose manifest declares `presets` ends with a muted "Bindings" group label and one 38px row
+per preset. A row is never dragged (a preset is applied, not dropped): a `view-grid-symbolic`
+keypad-page icon (cyan) and the name (ellipsized), which open a popover (tooltip "What it
+binds") with the description and "Apply creates a new keypad page “Streaming” and a new touch
+page in profile “Base”. No existing page is changed.", worked out each time it opens without
+changing anything; then a quiet cyan **Apply** icon button (`document-new-symbolic`, accessible
+name "Apply preset <name>", tooltip "Apply…\nCreates new pages with these bindings. You
+confirm first."). A disabled plugin lists no presets. A preset that uses a key, dial or touch
+section the session's model lacks keeps its row dimmed with Apply disabled; the reason is the
+button's tooltip and, beside a warning icon, the popover's last line: "Needs controls the
+Stream Deck Classic lacks: dial 1 and a touch strip." (ranges as in "keys 16-36"; the name's
+tooltip is "Not available on the Stream Deck Classic"). Apply opens one confirmation at a time (another Apply
 replaces it) in the shared confirmation frame: the title "Apply “Streaming”?", the body
 "Creates a new keypad page “Streaming” and a new touch page in profile “Base”. No existing
 page is changed." (without "and a new touch page" for a keys-only preset; "Streaming 2" when
@@ -110,11 +135,11 @@ for a preset with dial or touch content, a new touch page with its merges on cop
 stores, saves them together (the paired layers save, then the organization) and shows both
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
-**Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends with a
-captioned danger **Remove…** button (`user-trash-symbolic`, `destructive-action`, accessible name
-"Remove plugin <name>", tooltip "Deletes this plugin, its config folder and every binding that
-uses it, on every Stream Deck. You confirm first."). It opens one confirmation at a time (another
-Remove… replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
+**Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends its
+control row with a quiet red trash icon button (`user-trash-symbolic`, `destructive-action`
+`flat`, accessible name "Remove plugin <name>", tooltip "Remove plugin…\nDeletes this plugin,
+its config folder and every binding that uses it, on every Stream Deck. You confirm first."). It
+opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
 from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a
 config folder; "Deletes 1 binding on 1 page.", "Removes its steps from 1 multi action on 1
@@ -432,7 +457,7 @@ width, so no form, label or list widens them, and their content wraps, ellipsize
 vertically inside it. What used to widen them fits instead: closed drop-downs (Event, Action,
 More actions, the plugin and plugin-action pickers, the page and profile pickers, the artwork
 target) ellipsize long names, which their lists show whole; a plugin's name ellipsizes in its
-library header (full name as its tooltip) and its "Enable <name>" check wraps; plugin notices
+library header (full name as its tooltip) and its legends wrap in their popovers; plugin notices
 wrap anywhere; Type text's Insert key buttons take two rows; the audio output and input pickers
 have **Refresh** under them; and each multi action step takes two lines (see "Multi action").
 

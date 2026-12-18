@@ -20,7 +20,7 @@ use std::{
 
 const DEMO: &str = "demo";
 const LIGHTS: &str = "lights";
-const REMOVE: &str = "Remove\u{2026}";
+const REMOVE: &str = "Remove plugin\u{2026}";
 
 fn plugins_root(roots: &feature_runtime::SessionRoots) -> PathBuf {
     roots.data_dir.join("plugins")
@@ -127,41 +127,43 @@ fn descendants<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
     }
 }
 
-/// The sidebar item body ("plugin-preface") of the plugin called `name`.
+/// The sidebar item (`catalog-section`) of the plugin called `name`.
 fn preface(harness: &Harness, name: &str) -> Option<GtkBox> {
     preface_in(harness.window.upcast_ref(), name)
 }
 
-/// [`preface`], looked for under `within` only.
+/// [`preface`], looked for under `within` only: the item whose header shows `name`.
 fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
-    let mut boxes: Vec<GtkBox> = Vec::new();
-    descendants(within, &mut boxes);
-    let enable = format!("Enable {name} (");
-    boxes
+    let mut buttons: Vec<Button> = Vec::new();
+    descendants(within, &mut buttons);
+    buttons
         .into_iter()
-        .filter(|candidate| candidate.has_css_class("plugin-preface"))
-        .find(|preface| {
-            let mut checks: Vec<CheckButton> = Vec::new();
-            descendants(preface.upcast_ref(), &mut checks);
-            checks.iter().any(|check| {
-                check
-                    .label()
-                    .is_some_and(|label| label.starts_with(enable.as_str()))
-            })
+        .filter(|header| header.has_css_class("catalog-category"))
+        .find(|header| {
+            let mut labels: Vec<Label> = Vec::new();
+            descendants(header.upcast_ref(), &mut labels);
+            labels
+                .iter()
+                .any(|label| label.has_css_class("catalog-category-name") && label.text() == name)
         })
+        .and_then(|header| header.parent())
+        .and_downcast::<GtkBox>()
 }
 
 fn remove_button(harness: &Harness, name: &str) -> Option<Button> {
     remove_button_in(harness.window.upcast_ref(), name)
 }
 
+/// The item's quiet trash button: its tooltip starts with the line "Remove plugin…".
 fn remove_button_in(within: &gtk::Widget, name: &str) -> Option<Button> {
-    let preface = preface_in(within, name)?;
+    let item = preface_in(within, name)?;
     let mut buttons: Vec<Button> = Vec::new();
-    descendants(preface.upcast_ref(), &mut buttons);
-    buttons
-        .into_iter()
-        .find(|button| button_caption(button).as_deref() == Some(REMOVE))
+    descendants(item.upcast_ref(), &mut buttons);
+    buttons.into_iter().find(|button| {
+        button
+            .tooltip_text()
+            .is_some_and(|tip| tip.lines().next() == Some(REMOVE))
+    })
 }
 
 fn confirmations(harness: &Harness) -> Vec<gtk::MessageDialog> {
@@ -267,9 +269,31 @@ fn every_installed_plugin_item_offers_remove_and_asks_first() {
         let Some(harness) = fixture("plugin-remove-asks") else {
             return;
         };
-        // Enabled or not, every plugin item has the button.
-        assert!(remove_button(&harness, "Demo").is_some());
-        assert!(remove_button(&harness, "Lights").is_some());
+        // Enabled or not, every plugin item has the button: a quiet trash icon in the control
+        // row, after the switch and the Details button.
+        for name in ["Demo", "Lights"] {
+            let remove = remove_button(&harness, name).expect("a Remove button");
+            assert!(remove.label().is_none(), "{name}: an icon button");
+            let icon = remove
+                .child()
+                .and_downcast::<gtk::Image>()
+                .expect("an icon");
+            assert_eq!(icon.icon_name().as_deref(), Some("user-trash-symbolic"));
+            assert!(remove.has_css_class("destructive-action") && remove.has_css_class("flat"));
+            super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
+            assert_eq!(
+                remove.tooltip_text().as_deref(),
+                Some(
+                    "Remove plugin\u{2026}\nDeletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."
+                )
+            );
+            let row = remove.parent().expect("the control row");
+            assert!(row.has_css_class("plugin-controls"), "{name}");
+            let mut switches: Vec<gtk::Switch> = Vec::new();
+            descendants(&row, &mut switches);
+            assert_eq!(switches.len(), 1, "{name}: beside the switch");
+            assert_eq!(row.last_child().as_ref(), Some(remove.upcast_ref()));
+        }
         let before = files(&harness);
 
         let dialog = open(&harness, "Demo");

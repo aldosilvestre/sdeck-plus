@@ -556,6 +556,96 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 .binding-toolbar { padding-bottom: 8px; border-bottom: 1px solid alpha(@desk_edge, 0.8); margin-bottom: 4px; }
 .plugin-heading { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 2px 8px 0 8px; }
 .plugin-heading-row { padding-right: 4px; }
+/* Plugin items (design/plugin-section/06-sidebar-groups.html): the header is a category row with
+   a muted name and "Off" while disabled and an amber mark while a required command is missing;
+   the body is indented 12px: one control row, the trust note while off, then the Actions and
+   Bindings groups. Legends live in popovers beside the library. */
+.catalog-category.plugin-off .catalog-category-name,
+.catalog-category.plugin-off .binding-icon { color: @desk_muted; }
+.plugin-off-mark { color: @desk_muted; font-size: 13px; }
+.plugin-warning-mark { color: @desk_warning; }
+.catalog-rows.plugin-body { padding: 2px 0 4px 12px; }
+.plugin-controls { min-height: 34px; padding-left: 6px; }
+.plugin-controls switch { margin-right: 4px; }
+.plugin-state { font-size: 13px; }
+.plugin-state.off { color: @desk_muted; }
+.plugin-note { color: @desk_muted; font-size: 13px; padding: 0 6px 2px 6px; }
+.plugin-group { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 0 6px; margin: 8px 0 2px 0; }
+/* An action of a disabled plugin, or one that does not fit the selected control, reads dimmed. */
+.plugin-body .catalog-action:disabled .catalog-icon { opacity: 0.45; }
+.plugin-body .catalog-action:disabled .catalog-grip { opacity: 0.2; }
+/* Quiet 28px icon tools: muted until hovered, ink on hover, the selection ring while open. */
+button.plugin-tool, menubutton.plugin-tool > button {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 6px;
+    border-color: transparent;
+    background-color: transparent;
+    color: @desk_muted;
+}
+button.plugin-tool:hover, menubutton.plugin-tool > button:hover { background-color: @desk_hover; color: @desk_ink; }
+menubutton.plugin-tool > button:checked {
+    background-color: @desk_selection;
+    color: @desk_ink;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+}
+menubutton.plugin-tool.plugin-warning > button { color: @desk_warning; }
+button.plugin-tool.destructive-action { color: @desk_error; font-weight: inherit; }
+button.plugin-tool.destructive-action:hover:not(:disabled) { background-color: alpha(@desk_error, 0.12); color: @desk_error; }
+button.plugin-tool.plugin-apply { color: @desk_cyan; }
+button.plugin-tool:disabled, button.plugin-tool:disabled image { color: @desk_muted; background-color: transparent; }
+button.plugin-tool:disabled { opacity: 0.5; }
+/* A binding row: its name opens the popover, the Apply icon sits at its end. */
+.plugin-preset { min-height: 38px; padding-right: 5px; border-radius: 6px; }
+.plugin-preset:hover { background-color: @desk_hover; }
+menubutton.plugin-binding-name > button {
+    min-height: 36px;
+    padding: 0 6px 0 7px;
+    border-radius: 6px;
+    border-color: transparent;
+    background-color: transparent;
+    font-size: 13px;
+    font-weight: 400;
+}
+menubutton.plugin-binding-name > button:hover { background-color: transparent; }
+menubutton.plugin-binding-name > button:checked {
+    background-color: @desk_selection;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+}
+.plugin-binding-icon { color: @desk_cyan; }
+/* Only the row's own name dims: its popover is a child of the name button too. */
+.plugin-preset.unavailable menubutton.plugin-binding-name > button label { color: @desk_muted; }
+.plugin-preset.unavailable menubutton.plugin-binding-name > button .plugin-binding-icon { opacity: 0.45; }
+/* Skipped plugin folders: one muted line after the items. */
+menubutton.plugin-skipped > button {
+    min-height: 32px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border-color: transparent;
+    background-color: transparent;
+    color: @desk_muted;
+    font-size: 13px;
+    font-weight: 400;
+}
+menubutton.plugin-skipped > button:hover { background-color: @desk_hover; color: @desk_ink; }
+menubutton.plugin-skipped > button:checked {
+    background-color: @desk_selection;
+    color: @desk_ink;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+}
+/* Plugin legend popovers: a bold title over 13px lines; keys and statuses in their tones. */
+popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
+.plugin-popover label { font-size: 13px; }
+.plugin-popover label.plugin-popover-title { font-size: 14px; font-weight: 700; }
+.plugin-popover label.plugin-popover-heading { font-weight: 700; }
+.plugin-popover .plugin-legend-muted, .plugin-popover .plugin-about-key,
+.plugin-popover .plugin-requirement-kind { color: @desk_muted; }
+.plugin-popover .plugin-legend-icon { color: @desk_warning; }
+.plugin-popover .plugin-skipped-folder { font-weight: 700; }
+.plugin-requirement-status.found, .plugin-requirement-status.found label { color: @desk_success; }
+.plugin-requirement-status.missing, .plugin-requirement-status.missing label { color: @desk_error; font-weight: 700; }
+.plugin-requirement-status.unchecked label { color: @desk_muted; }
 /* Add plugin dialog: in-content header, source selector, preview card, pinned callouts. */
 .plugin-add-header { padding: 8px 10px 8px 16px; border-bottom: 1px solid @desk_edge; background-color: @desk_bg; }
 .plugin-add-title { font-size: 14px; font-weight: 600; }

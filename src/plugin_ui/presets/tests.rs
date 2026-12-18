@@ -5,7 +5,6 @@
 //! `FeatureRuntime::change_organization` does.
 
 use super::*;
-use crate::plugin_ui::preface;
 use sdeck_plus::device_model::{CLASSIC, PLUS};
 use sdeck_plus::layers::{Action, Trigger};
 use sdeck_plus::local_artwork::ArtworkStore;
@@ -203,10 +202,13 @@ fn hub(plugins: &Plugins, session: &Session, enabled: bool) -> PluginHub {
     hub
 }
 
-/// Demo's sidebar preface, shown in a window so dialogs have a parent.
+/// Demo's Bindings group (empty when it has none), shown in a window so dialogs have a parent.
 fn item(hub: &PluginHub) -> (gtk::Window, GtkBox) {
     let (manifest, enabled) = hub.manifest("demo").expect("Demo is installed");
-    let body = preface(hub, &manifest, enabled, Rc::new(|_: &str| {}));
+    let body = GtkBox::new(Orientation::Vertical, 0);
+    if let Some(group) = section(hub, &manifest, enabled) {
+        body.append(&group);
+    }
     let window = gtk::Window::new();
     window.set_child(Some(&body));
     window.present();
@@ -234,8 +236,22 @@ fn texts(widget: &impl IsA<gtk::Widget>) -> Vec<String> {
         .collect()
 }
 
-/// Each preset row's name and its Apply button.
-fn rows(body: &GtkBox) -> BTreeMap<String, (GtkBox, Button)> {
+/// Whether `button`'s tooltip starts with the line `title`.
+fn titled(button: &impl IsA<gtk::Widget>, title: &str) -> bool {
+    button
+        .tooltip_text()
+        .is_some_and(|tip| tip.lines().next() == Some(title))
+}
+
+/// One preset row: the row, the name that opens its popover and its Apply button.
+struct Row {
+    row: GtkBox,
+    name: gtk::MenuButton,
+    apply: Button,
+}
+
+/// Each preset row by name.
+fn rows(body: &GtkBox) -> BTreeMap<String, Row> {
     let mut boxes: Vec<GtkBox> = Vec::new();
     descendants(body.upcast_ref(), &mut boxes);
     boxes
@@ -243,13 +259,23 @@ fn rows(body: &GtkBox) -> BTreeMap<String, (GtkBox, Button)> {
         .filter(|row| row.has_css_class("plugin-preset"))
         .map(|row| {
             let name = texts(&row)[0].clone();
+            let mut menus: Vec<gtk::MenuButton> = Vec::new();
+            descendants(row.upcast_ref(), &mut menus);
+            assert_eq!(menus.len(), 1, "{name}: one name button");
             let mut buttons: Vec<Button> = Vec::new();
             descendants(row.upcast_ref(), &mut buttons);
             let apply = buttons
                 .into_iter()
-                .find(|button| texts(button).iter().any(|text| text == APPLY))
+                .find(|button| titled(button, APPLY) || button.has_css_class("plugin-apply"))
                 .expect("an Apply button");
-            (name, (row, apply))
+            (
+                name,
+                Row {
+                    row,
+                    name: menus[0].clone(),
+                    apply,
+                },
+            )
         })
         .collect()
 }
@@ -259,13 +285,32 @@ fn apply_buttons(body: &GtkBox) -> usize {
     descendants(body.upcast_ref(), &mut buttons);
     buttons
         .iter()
-        .filter(|button| texts(*button).iter().any(|text| text == APPLY))
+        .filter(|button| button.has_css_class("plugin-apply"))
         .count()
+}
+
+/// Every label text of `menu`'s popover, in order, open or not.
+fn popover_texts(menu: &gtk::MenuButton) -> Vec<String> {
+    let mut labels: Vec<Label> = Vec::new();
+    descendants(menu.popover().expect("a popover").upcast_ref(), &mut labels);
+    labels
+        .iter()
+        .map(|label| label.text().to_string())
+        .collect()
+}
+
+fn has_drag_source(widget: &gtk::Widget) -> bool {
+    let controllers = widget.observe_controllers();
+    (0..controllers.n_items()).any(|index| {
+        controllers
+            .item(index)
+            .is_some_and(|controller| controller.is::<gtk::DragSource>())
+    })
 }
 
 /// Clicks the Apply button of preset `name` and returns the confirmation it opened.
 fn open(hub: &PluginHub, body: &GtkBox, name: &str) -> gtk::MessageDialog {
-    rows(body)[name].1.emit_clicked();
+    rows(body)[name].apply.emit_clicked();
     hub.preset_confirmation_for_test()
         .expect("Apply asks for confirmation first")
 }
@@ -324,19 +369,56 @@ fn only_an_enabled_plugin_lists_its_presets_and_browsing_applies_nothing() {
         let enabled = hub(&plugins, &session, true);
         let (window, body) = item(&enabled);
         let shown = texts(&body);
-        for text in ["Presets", "Streaming", "Mute and volume", "Keys", "Wide"] {
+        // A labelled "Bindings" group; names in the library, descriptions in their popovers.
+        assert_eq!(shown[0], "Bindings");
+        let group = body.first_child().expect("the Bindings group");
+        let heading = group.first_child().and_downcast::<Label>().unwrap();
+        assert!(heading.has_css_class("plugin-group"));
+        for text in ["Streaming", "Keys", "Wide"] {
             assert!(
                 shown.iter().any(|shown| shown == text),
                 "{text} in {shown:?}"
             );
         }
+        assert!(
+            !shown.iter().any(|shown| shown == "Mute and volume"),
+            "the description is a legend in the popover: {shown:?}"
+        );
         let rows = rows(&body);
         assert_eq!(
             rows.keys().map(String::as_str).collect::<Vec<_>>(),
             ["Keys", "Streaming", "Wide"]
         );
-        assert!(rows["Streaming"].1.is_sensitive());
-        assert!(rows["Keys"].1.is_sensitive());
+        for (name, row) in &rows {
+            // Not draggable: a binding is applied, never dropped on a control.
+            let mut parts: Vec<gtk::Widget> = Vec::new();
+            descendants(row.row.upcast_ref(), &mut parts);
+            assert!(!parts.iter().any(has_drag_source), "{name}");
+            // The name, with a keypad-page icon, opens the popover.
+            let mut icons: Vec<gtk::Image> = Vec::new();
+            descendants(row.name.upcast_ref(), &mut icons);
+            assert!(icons
+                .iter()
+                .any(|icon| icon.has_css_class("plugin-binding-icon")));
+            assert_eq!(popover_texts(&row.name)[0], *name);
+            // Apply is an icon button named for assistive technology.
+            assert!(row.apply.label().is_none(), "{name}");
+            let icon = row.apply.child().and_downcast::<gtk::Image>().unwrap();
+            assert_eq!(icon.icon_name().as_deref(), Some("document-new-symbolic"));
+            crate::tests::accessible_name::assert_label(
+                &row.apply,
+                &format!("Apply preset {name}"),
+            );
+        }
+        assert_eq!(popover_texts(&rows["Streaming"].name)[1], "Mute and volume");
+        assert!(rows["Streaming"].apply.is_sensitive());
+        assert!(rows["Keys"].apply.is_sensitive());
+        assert!(titled(&rows["Keys"].apply, APPLY));
+        assert_eq!(
+            rows["Keys"].apply.tooltip_text().as_deref(),
+            Some("Apply\u{2026}\nCreates new pages with these bindings. You confirm first.")
+        );
+        crate::tests::accessible_name::assert_label(&rows["Keys"].name, "Keys");
         window.destroy();
 
         // A hub without a session lists no presets.
@@ -381,22 +463,89 @@ fn a_preset_using_controls_the_model_lacks_cannot_be_applied_and_says_which() {
             let hub = hub(&plugins, &session, true);
             let (window, body) = item(&hub);
             let rows = rows(&body);
-            let (row, apply) = &rows[unavailable];
+            let Row { row, name, apply } = &rows[unavailable];
             assert!(!apply.is_sensitive(), "{} on {}", unavailable, model.name);
+            assert!(row.has_css_class("unavailable"));
+            // The reason is a legend of the name's popover, and Apply's tooltip.
             assert!(
-                texts(row).iter().any(|text| text == message),
+                popover_texts(name).iter().any(|text| text == message),
                 "{:?}",
-                texts(row)
+                popover_texts(name)
             );
+            let mut labels: Vec<Label> = Vec::new();
+            descendants(row.upcast_ref(), &mut labels);
+            let outside: Vec<String> = labels
+                .iter()
+                .filter(|label| label.ancestor(gtk::Popover::static_type()).is_none())
+                .map(|label| label.text().to_string())
+                .collect();
+            assert_eq!(outside, [unavailable], "only the name shows in the library");
             assert_eq!(apply.tooltip_text().as_deref(), Some(message));
+            assert_eq!(
+                name.tooltip_text().as_deref(),
+                Some(format!("Not available on the {}", model.name).as_str())
+            );
+            crate::tests::accessible_name::assert_label(
+                name,
+                &format!("{unavailable}, not available on the {}", model.name),
+            );
             apply.emit_clicked();
             assert!(hub.preset_confirmation_for_test().is_none());
             for name in available {
-                assert!(rows[name].1.is_sensitive(), "{name} on {}", model.name);
+                assert!(rows[name].apply.is_sensitive(), "{name} on {}", model.name);
+                assert!(!rows[name].row.has_css_class("unavailable"));
             }
             window.destroy();
             assert_eq!(session.commits.get(), 0);
         }
+    });
+}
+
+#[test]
+fn a_bindings_popover_says_what_apply_would_create_and_changes_nothing() {
+    run_gtk_test(|| {
+        init_gtk();
+        let plugins = Plugins::new();
+        let session = Session::new(&PLUS);
+        let hub = hub(&plugins, &session, true);
+        let (window, body) = item(&hub);
+        let before = session.files();
+        let rows = rows(&body);
+        for (name, expected) in [
+            (
+                "Streaming",
+                "Apply creates a new keypad page \u{201c}Streaming\u{201d} and a new touch page in profile \u{201c}Base\u{201d}. No existing page is changed.",
+            ),
+            (
+                "Keys",
+                "Apply creates a new keypad page \u{201c}Keys\u{201d} in profile \u{201c}Base\u{201d}. No existing page is changed.",
+            ),
+        ] {
+            let menu = &rows[name].name;
+            menu.popup();
+            let shown = popover_texts(menu);
+            assert_eq!(shown.last().map(String::as_str), Some(expected), "{shown:?}");
+            menu.popdown();
+        }
+        // An unavailable binding says why instead.
+        let menu = &rows["Wide"].name;
+        menu.popup();
+        let shown = popover_texts(menu);
+        assert!(
+            !shown.iter().any(|text| text.starts_with("Apply creates")),
+            "{shown:?}"
+        );
+        assert_eq!(
+            shown.last().map(String::as_str),
+            Some("Needs controls the Stream Deck + lacks: key 36, dial 6 and sections 5-6.")
+        );
+        menu.popdown();
+        assert_eq!(session.files(), before, "looking changes nothing");
+        assert_eq!(session.commits.get(), 0);
+        assert!(session.reports.borrow().is_empty());
+        assert!(hub.preset_confirmation_for_test().is_none());
+        window.destroy();
+        assert!(!plugins.ran());
     });
 }
 
