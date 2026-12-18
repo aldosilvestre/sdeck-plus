@@ -6,11 +6,12 @@
 //! a session is checked and changed in memory through its runtime, like any bulk edit
 //! (`FeatureRuntime::change_organization`), and saved by its own layer worker after any save
 //! queued before, so no later save brings the bindings back. A model without a session is read
-//! from its stored files only; when it has bindings of the plugin it is saved from them with the
-//! journaled `LayerStore::persist`: `layers.conf`, and `touchscreen.json` only where it already
-//! is (its content changes only when a touch page lost a binding). Its saved page stays
-//! selected and no other store is opened, so nothing is created there. A root without stores is
-//! skipped. Every model is checked before any binding changes: one whose stores cannot be read
+//! from its stored files only; when it has bindings of the plugin it is saved from them with
+//! `LayerStore::persist_existing`: the journaled paired save of `layers.conf`, and of
+//! `touchscreen.json` only where it already is (its content changes only when a touch page lost
+//! a binding); a root with touch pages only (`touchscreen.json`, no `layers.conf`) gets its
+//! `touchscreen.json` alone, never a new `layers.conf`. Its saved page stays selected and no
+//! other store is opened, so nothing is created there. A root without stores is skipped. Every model is checked before any binding changes: one whose stores cannot be read
 //! or saved refuses the whole removal.
 //!
 //! Every session's plugin sidebar takes the registry's one add/remove slot, so an install,
@@ -146,7 +147,7 @@ impl ModelSession {
         }
         let mut removed = Vec::new();
         for (model, layers, counts) in stored {
-            if let Err(error) = layers.persist() {
+            if let Err(error) = layers.persist_existing() {
                 return Err(BindingsError::Failed {
                     model: model.name,
                     error: error.to_string(),

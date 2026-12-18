@@ -113,4 +113,40 @@ impl LayerStore {
         }
         Ok(counts)
     }
+
+    /// [`Self::persist`] for a store read from its root and then changed by
+    /// [`Self::remove_plugin_bindings`], without creating a `layers.conf`
+    /// that would record nothing. Where `layers.conf` is missing and the
+    /// keypad pages hold nothing it would record (only an empty `Base`,
+    /// selected), only the touch pages can have changed: `touchscreen.json`
+    /// alone is written, atomically, and no other file is created. Otherwise
+    /// this is the journaled paired save of [`Self::persist`].
+    ///
+    /// # Errors
+    /// As [`Self::persist`]; also when the root cannot be inspected.
+    pub fn persist_existing(&self) -> io::Result<()> {
+        match fs::symlink_metadata(self.root.join("layers.conf")) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound && self.keypad_is_empty() => {
+                touchscreen::recover(&self.root)?;
+                self.touchscreens.persist(&self.root)?;
+                fs::File::open(&self.root)?.sync_all()
+            }
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => self.persist(),
+        }
+    }
+
+    /// Whether `layers.conf` would record only what its absence means: the
+    /// `Base` page, empty and selected, and no row kept from a newer build.
+    fn keypad_is_empty(&self) -> bool {
+        self.kept.is_empty()
+            && self.active == DEFAULT_LAYER
+            && self.layers.len() == 1
+            && self.layers.get(DEFAULT_LAYER).is_some_and(|base| {
+                base.bindings.is_empty() && base.returns.is_empty() && base.displays.is_empty()
+            })
+    }
 }
+
+#[cfg(test)]
+mod tests;

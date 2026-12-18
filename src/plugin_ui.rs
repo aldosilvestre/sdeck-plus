@@ -115,6 +115,9 @@ struct HubState {
     /// Test hook: the next removal's worker waits on it, holding the slot (`hold_next_removal`).
     #[cfg(test)]
     removal_gate: RefCell<Option<std::sync::mpsc::Receiver<()>>>,
+    /// Test hook: the next removal's worker panics (`panic_next_removal`).
+    #[cfg(test)]
+    removal_panics: Cell<bool>,
 }
 
 impl Drop for HubState {

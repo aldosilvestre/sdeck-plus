@@ -103,6 +103,13 @@ impl PluginHub {
         *self.0.removal_gate.borrow_mut() = Some(gate);
         release
     }
+
+    /// Test hook: the next removal's worker panics while it holds the slot, before it waits for
+    /// the saves or deletes anything.
+    #[cfg(test)]
+    pub(crate) fn panic_next_removal(&self) {
+        self.0.removal_panics.set(true);
+    }
 }
 
 /// "1 binding", "2 pages".
@@ -368,12 +375,18 @@ fn remove(hub: &PluginHub, id: &str) {
     let worker_id = id.to_owned();
     #[cfg(test)]
     let gate = hub.0.removal_gate.borrow_mut().take();
+    #[cfg(test)]
+    let panics = hub.0.removal_panics.take();
     let worker = std::thread::Builder::new()
         .name("plugin-remove".into())
         .spawn(move || {
             #[cfg(test)]
             if let Some(gate) = gate {
                 let _ = gate.recv();
+            }
+            #[cfg(test)]
+            if panics {
+                panic!("injected removal worker panic");
             }
             let outcome = delete_after_saves(&worker_id, &root, &config_dir, saving);
             // Released before the report goes out, so the next request is not refused.

@@ -465,6 +465,124 @@ fn a_store_that_cannot_be_saved_refuses_and_keeps_its_bindings() {
     assert_eq!(read(&scratch.0, "layers.conf"), b"streamdeck-layers-v999\n");
 }
 
+/// A Stream Deck + root with touch pages only: `touchscreen.json` and no `layers.conf` (its
+/// keypad pages were never saved, or `layers.conf` was deleted by hand). Two touch pages, the
+/// second selected; with `gone`, plugin `gone` is on both of them.
+fn touch_only(root: &Path, gone: bool) {
+    let mut layers = LayerStore::open_at_model(root, &PLUS).unwrap();
+    let organization = Organization::open_at(root, &layers).unwrap();
+    let mut artwork =
+        ArtworkStore::open_at_for_layer_model(root, Some(layers.active()), &PLUS).unwrap();
+    layers
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let first = layers.touchscreen_owner("Base").unwrap().to_owned();
+    layers.create_touchscreen_page("Base").unwrap();
+    let bind = |layers: &mut LayerStore, layer: &str, trigger: Trigger, action: Action| {
+        layers.bind(layer, trigger, action).unwrap();
+    };
+    bind(&mut layers, "Base", Trigger::ZoneTap(2), plugin(OTHER, "a"));
+    bind(&mut layers, "Base", Trigger::TouchTap, emit("keep"));
+    if gone {
+        bind(&mut layers, &first, Trigger::ZoneTap(1), plugin(GONE, "a"));
+        bind(
+            &mut layers,
+            "Base",
+            Trigger::EncoderPress(1),
+            plugin(GONE, "press"),
+        );
+    }
+    layers.persist().unwrap();
+    fs::remove_file(root.join("layers.conf")).unwrap();
+}
+
+/// The names of the files in `root`.
+fn names(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_root_with_touch_pages_only_is_saved_without_creating_a_layer_configuration() {
+    let removed = Scratch::new("touch-only");
+    let expected = Scratch::new("touch-only-expected");
+    touch_only(&removed.0, true);
+    touch_only(&expected.0, false);
+    let before = names(&removed.0);
+    assert!(before.contains(&"touchscreen.json".to_owned()));
+    assert!(!before.contains(&"layers.conf".to_owned()), "{before:?}");
+
+    let mut layers = LayerStore::open_at_model(&removed.0, &PLUS).unwrap();
+    assert!(
+        layers.diagnostics().is_empty(),
+        "{:?}",
+        layers.diagnostics()
+    );
+    let counts = PluginBindingCounts {
+        deleted: 2,
+        changed: 0,
+        pages: 2,
+    };
+    assert_eq!(layers.remove_plugin_bindings(GONE).unwrap(), counts);
+    layers.persist_existing().unwrap();
+
+    assert_eq!(names(&removed.0), before, "no file is created or deleted");
+    // touchscreen.json lost the plugin's bindings and nothing else (the selected page included).
+    assert_eq!(
+        String::from_utf8(read(&removed.0, "touchscreen.json")).unwrap(),
+        String::from_utf8(read(&expected.0, "touchscreen.json")).unwrap()
+    );
+    let reopened = LayerStore::open_at_model(&removed.0, &PLUS).unwrap();
+    assert!(reopened.diagnostics().is_empty());
+    assert!(reopened.count_plugin_bindings(GONE).is_empty());
+    assert_eq!(reopened.count_plugin_bindings(OTHER).deleted, 1);
+}
+
+#[test]
+fn a_root_with_touch_pages_only_still_records_keypad_changes() {
+    let scratch = Scratch::new("touch-only-keypad");
+    touch_only(&scratch.0, true);
+    let touch = read(&scratch.0, "touchscreen.json");
+    let mut layers = LayerStore::open_at_model(&scratch.0, &PLUS).unwrap();
+    layers
+        .bind("Base", Trigger::KeyPress(1), emit("key"))
+        .unwrap();
+
+    // Not a removal: a keypad binding is never dropped for want of a layers.conf.
+    layers.persist_existing().unwrap();
+    let reopened = LayerStore::open_at_model(&scratch.0, &PLUS).unwrap();
+    assert_eq!(
+        reopened.binding("Base", &Trigger::KeyPress(1)),
+        Some(emit("key"))
+    );
+    assert_eq!(read(&scratch.0, "touchscreen.json"), touch);
+}
+
+#[test]
+fn a_root_with_both_files_is_saved_as_persist_saves_it() {
+    let removed = Scratch::new("both-files");
+    let expected = Scratch::new("both-files-expected");
+    build(&removed.0, true).persist().unwrap();
+    build(&expected.0, false).persist().unwrap();
+
+    let mut layers = LayerStore::open_at_model(&removed.0, &PLUS).unwrap();
+    assert_eq!(layers.remove_plugin_bindings(GONE).unwrap(), EVERYWHERE);
+    layers.persist_existing().unwrap();
+
+    for name in ["layers.conf", "touchscreen.json"] {
+        assert_eq!(
+            String::from_utf8(read(&removed.0, name)).unwrap(),
+            String::from_utf8(read(&expected.0, name)).unwrap(),
+            "{name}"
+        );
+    }
+    assert_eq!(names(&removed.0), names(&expected.0));
+}
+
 // ---------------------------------------------------------------------------
 // S5, S6: plugin folder and config folder
 // ---------------------------------------------------------------------------

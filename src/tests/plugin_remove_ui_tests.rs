@@ -901,3 +901,257 @@ fn a_model_without_a_session_is_saved_from_its_own_files() {
         assert!(!ran(&harness));
     });
 }
+
+/// The + XL root with touch pages only: `touchscreen.json` and no `layers.conf` (its keypad
+/// pages were never saved, or `layers.conf` was deleted by hand). Two touch pages, the second
+/// selected: Demo on the first page's section 1 and on the second page's dial 1 press, Lights
+/// and a plain action on the second page.
+fn seed_touch_only(roots: &feature_runtime::SessionRoots) {
+    let mut layers = feature_runtime::open_session(&PLUS_XL, roots)
+        .unwrap()
+        .layers;
+    let first = layers.touchscreen_owner("Base").unwrap().to_owned();
+    let second = layers.create_touchscreen_page("Base").unwrap();
+    assert_eq!(layers.touchscreen_owner("Base"), Some(second.as_str()));
+    layers
+        .bind(&first, Trigger::ZoneTap(1), plugin(DEMO, "send"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::EncoderPress(1), plugin(DEMO, "send"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(2), plugin(LIGHTS, "toggle"))
+        .unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(3), Action::Emit("kept".into()))
+        .unwrap();
+    layers.persist().unwrap();
+    std::fs::remove_file(roots.root_for(&PLUS_XL).join("layers.conf")).unwrap();
+}
+
+#[test]
+fn a_model_with_touch_pages_only_gets_no_layer_configuration() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture_with("plugin-remove-touch-only", seed_touch_only) else {
+            return;
+        };
+        let root = harness.roots.root_for(&PLUS_XL);
+        let before = tree(&root);
+        assert!(before.contains_key(Path::new("touchscreen.json")));
+        assert!(
+            !before.contains_key(Path::new("layers.conf")),
+            "touch pages only"
+        );
+        let demo = PluginBindingCounts {
+            deleted: 2,
+            changed: 0,
+            pages: 2,
+        };
+        assert_eq!(counts(&root, &PLUS_XL, DEMO), demo);
+
+        let dialog = open(&harness, "Demo");
+        // Counted with the + (keys 1 and 4) and the Classic (keys 1 and 4).
+        let detail = dialog.secondary_text().unwrap().to_string();
+        assert!(
+            detail.contains(
+                "Deletes 4 bindings and removes its steps from 2 multi actions, on 4 pages."
+            ),
+            "{detail}"
+        );
+        dialog.response(gtk::ResponseType::Accept);
+        let watched = harness.session.clone();
+        wait_until("the removal to finish", move || {
+            watched
+                .runtime()
+                .binding_ui()
+                .status
+                .text()
+                .starts_with("Removed")
+        });
+        assert_eq!(
+            status(&harness),
+            "Removed \u{201c}Demo\u{201d}: its folder, its config folder, 4 bindings and its steps in 2 multi actions."
+        );
+
+        let after = tree(&root);
+        assert_eq!(
+            after.keys().collect::<Vec<_>>(),
+            before.keys().collect::<Vec<_>>(),
+            "no file is created or deleted"
+        );
+        for (name, bytes) in &after {
+            if name != Path::new("touchscreen.json") {
+                assert_eq!(bytes, &before[name], "{} is unchanged", name.display());
+            }
+        }
+        // touchscreen.json lost Demo's two bindings and nothing else: the second page stays
+        // selected.
+        let (rest_before, bindings_before) = touch_bindings(&before);
+        let (rest_after, bindings_after) = touch_bindings(&after);
+        assert_eq!(rest_after, rest_before);
+        assert_eq!(rest_after["profiles"][0]["selected"], 1);
+        assert_eq!(bindings_after.len() + 2, bindings_before.len());
+        assert!(bindings_after
+            .iter()
+            .all(|binding| bindings_before.contains(binding)));
+        let store = LayerStore::open_at_model(&root, &PLUS_XL).unwrap();
+        assert!(store.diagnostics().is_empty(), "{:?}", store.diagnostics());
+        assert!(store.count_plugin_bindings(DEMO).is_empty());
+        assert_eq!(
+            store.count_plugin_bindings(LIGHTS),
+            PluginBindingCounts {
+                deleted: 1,
+                changed: 0,
+                pages: 1
+            }
+        );
+        assert_eq!(harness.session.session_count(), 1, "no session was opened");
+        assert!(!ran(&harness));
+    });
+}
+
+/// `model`'s live binding on key `key` of its Base page.
+fn live_in(harness: &Harness, model: &'static DeviceModel, key: u8) -> Option<Action> {
+    harness
+        .session
+        .runtime_of(model)
+        .expect("a session")
+        .layers()
+        .borrow()
+        .binding("Base", &Trigger::KeyPress(key))
+}
+
+/// Waits until the shown session's status line starts with `start`.
+fn wait_for_status(harness: &Harness, start: &'static str) {
+    let watched = harness.session.clone();
+    wait_until(start, move || {
+        watched
+            .runtime()
+            .binding_ui()
+            .status
+            .text()
+            .starts_with(start)
+    });
+}
+
+#[test]
+fn a_second_removal_from_another_models_session_waits_for_the_first() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-two-removals") else {
+            return;
+        };
+        let (plus, _classic) = two_sessions(&harness);
+        let plugins = plugins_root(&harness.roots);
+
+        // The + session's removal of Demo runs, held before it deletes the plugin's files.
+        let release = plus.hold_next_removal();
+        open_in(&harness, &PLUS, "Demo").response(gtk::ResponseType::Accept);
+        assert!(
+            plugins.join(DEMO).is_dir(),
+            "the first removal is still running"
+        );
+
+        // Remove… in the Classic session is refused, for another plugin and for Demo itself.
+        open_in(&harness, &CLASSIC, "Lights").response(gtk::ResponseType::Accept);
+        assert_eq!(
+            status(&harness),
+            "Could not remove \u{201c}Lights\u{201d}: another plugin is being added or removed. Wait for it to finish. Nothing was removed."
+        );
+        assert!(plugins.join(LIGHTS).join("manifest.json").is_file());
+        assert_eq!(
+            std::fs::read(config_folder(&harness.roots, LIGHTS).join("token")).unwrap(),
+            b"secret"
+        );
+        for model in [&PLUS, &CLASSIC] {
+            assert_eq!(
+                live_in(&harness, model, 2),
+                Some(plugin(LIGHTS, "toggle")),
+                "{}",
+                model.name
+            );
+        }
+        harness.session.runtime().binding_ui().status.set_text("");
+        open_in(&harness, &CLASSIC, "Demo").response(gtk::ResponseType::Accept);
+        assert_eq!(status(&harness), BUSY);
+        assert!(
+            plugins.join(DEMO).is_dir(),
+            "the first removal is still running"
+        );
+
+        // The first one finishes once released.
+        drop(release);
+        wait_for_status(&harness, "Removed \u{201c}Demo");
+        assert_eq!(
+            status(&harness),
+            "Removed \u{201c}Demo\u{201d}: its folder, its config folder, 2 bindings and its steps in 2 multi actions."
+        );
+        assert!(!plugins.join(DEMO).exists());
+
+        // Then the Classic session's removal works.
+        open_in(&harness, &CLASSIC, "Lights").response(gtk::ResponseType::Accept);
+        wait_for_status(&harness, "Removed \u{201c}Lights");
+        assert_eq!(
+            status(&harness),
+            "Removed \u{201c}Lights\u{201d}: its folder, its config folder and 2 bindings."
+        );
+        assert!(std::fs::symlink_metadata(plugins.join(LIGHTS)).is_err());
+        assert!(std::fs::symlink_metadata(config_folder(&harness.roots, LIGHTS)).is_err());
+        for model in [&PLUS, &CLASSIC] {
+            assert_eq!(live_in(&harness, model, 2), None, "{}", model.name);
+            assert_eq!(
+                live_in(&harness, model, 3),
+                Some(Action::Emit("kept".into())),
+                "{}",
+                model.name
+            );
+        }
+        assert!(!ran(&harness));
+    });
+}
+
+#[test]
+fn a_removal_worker_that_panics_frees_the_slot_and_reports_the_failure() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-panic") else {
+            return;
+        };
+        let hub = hub(&harness);
+        hub.panic_next_removal();
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+        wait_for_status(&harness, "The removal of");
+
+        // A failure, saying what had gone already; never a success.
+        assert_eq!(
+            status(&harness),
+            "The removal of \u{201c}Demo\u{201d} stopped unexpectedly. Already removed: 2 bindings and its steps in 2 multi actions (Stream Deck Classic, Stream Deck +). Check the plugins folder before trying again."
+        );
+        let label = harness.session.runtime().binding_ui().status.clone();
+        assert!(label.has_css_class("feedback-error"));
+        assert!(!label.has_css_class("feedback-success"));
+        // It stopped before the plugin's files: Demo stays installed, enabled and listed.
+        let plugins = plugins_root(&harness.roots);
+        assert!(plugins.join(DEMO).join("manifest.json").is_file());
+        assert_eq!(
+            std::fs::read(config_folder(&harness.roots, DEMO).join("token")).unwrap(),
+            b"secret"
+        );
+        assert_eq!(enabled(&harness), serde_json::json!([DEMO]));
+        assert!(remove_button(&harness, "Demo").is_some());
+        assert_eq!(live(&harness, 1), None, "the bindings had gone before");
+        assert_eq!(stored(&harness, &CLASSIC, 1), None);
+
+        // The slot is free: an install can begin, and so can the next removal.
+        let installing = hub.try_begin_install();
+        assert!(installing.is_some(), "the slot is free");
+        drop(installing);
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+        wait_for_status(&harness, "Removed");
+        assert_eq!(
+            status(&harness),
+            "Removed \u{201c}Demo\u{201d}: its folder and its config folder."
+        );
+        assert!(std::fs::symlink_metadata(plugins.join(DEMO)).is_err());
+        assert!(hub.try_begin_install().is_some(), "the slot is free again");
+        assert!(!ran(&harness));
+    });
+}
