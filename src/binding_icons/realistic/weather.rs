@@ -1,4 +1,6 @@
-//! Weather: shaded cloud, sun, rain, snow, lightning and fog.
+//! Weather: cloud, sun, rain, snow, lightning and fog, each in the colours
+//! the real thing has (a white cloud, a golden sun, blue drops, a yellow
+//! bolt) whatever the reading's accent is, so no two read alike.
 
 use super::super::material::{capsule, soft_polygon, Drawn, Kit, Palette, Rgb};
 use gtk::cairo::Context;
@@ -13,29 +15,32 @@ fn cloud_at(c: &Context, (x, y): (f64, f64), scale: f64) {
     c.restore().ok();
 }
 
-fn cloud_material(kit: &Kit, shade: f64) -> Palette {
-    let base = kit.body.base.darken(shade);
+/// Cloud white, darker by `shade` (0 fair, 0.4 thunder).
+fn cloud_material(shade: f64) -> Palette {
+    let base = Rgb(0.86, 0.90, 0.97).darken(shade);
     Palette {
-        light: Rgb(0.97, 0.98, 1.0).mix(base, 0.12),
-        base: base.lighten(0.2),
-        dark: base.darken(0.25),
-        deep: base.darken(0.6),
+        light: Rgb(0.99, 0.995, 1.0).darken(shade * 0.6),
+        base,
+        dark: base.darken(0.34),
+        deep: base.darken(0.64),
     }
 }
 
 fn cloud(kit: &Kit, at: (f64, f64), scale: f64, shade: f64) -> Drawn {
     let shape = move |c: &Context| cloud_at(c, at, scale);
     kit.cast(&shape)?;
-    kit.solid_in(&cloud_material(kit, shade), &shape)
+    kit.solid_in(&cloud_material(shade), &shape)
 }
 
 pub(super) fn plain_cloud(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 9.4, 9.0)?;
     cloud(kit, (0.0, 1.0), 1.0, 0.0)
 }
 
-fn sun(kit: &Kit, (x, y): (f64, f64), radius: f64, rays: bool) -> Drawn {
-    let yellow = kit.hue(Rgb(0.99, 0.80, 0.25));
+pub(super) const GOLD: Rgb = Rgb(1.0, 0.79, 0.20);
+
+/// A golden ball with `rays` bold, tapering rays around it.
+pub(super) fn sun(kit: &Kit, (x, y): (f64, f64), radius: f64, rays: bool, gold: Rgb) -> Drawn {
+    let palette = Palette::of(gold);
     if rays {
         for index in 0..8 {
             let angle = f64::from(index) * TAU / 8.0;
@@ -46,24 +51,24 @@ fn sun(kit: &Kit, (x, y): (f64, f64), radius: f64, rays: bool) -> Drawn {
                 soft_polygon(
                     c,
                     &[
-                        (radius + 1.0, -0.9),
-                        (radius + 3.4, 0.0),
-                        (radius + 1.0, 0.9),
+                        (radius + 1.0, -1.4),
+                        (radius + 4.4, 0.0),
+                        (radius + 1.0, 1.4),
                     ],
-                    0.3,
+                    0.4,
                 );
                 c.restore().ok();
             };
-            kit.solid_in(&Palette::of(yellow), &ray)?;
+            kit.solid_in(&palette, &ray)?;
         }
     }
-    kit.sphere(&Palette::of(yellow), (x, y), radius)
+    kit.cast(&move |c: &Context| super::super::material::disc(c, x, y, radius))?;
+    kit.sphere(&palette, (x, y), radius)
 }
 
 pub(super) fn partly_cloudy(kit: &Kit) -> Drawn {
-    kit.ground(1.0, 10.6, 8.5)?;
-    sun(kit, (-4.6, -4.6), 4.2, true)?;
-    cloud(kit, (2.0, 3.6), 0.8, 0.0)
+    sun(kit, (-4.6, -4.8), 4.7, true, GOLD)?;
+    cloud(kit, (2.4, 3.6), 0.9, 0.0)
 }
 
 /// A teardrop with its point up.
@@ -93,62 +98,57 @@ fn drop(c: &Context, (x, y): (f64, f64), height: f64) {
 }
 
 pub(super) fn rain(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.6, 7.0)?;
-    cloud(kit, (0.0, -4.0), 0.92, 0.0)?;
-    let blue = Palette::of(kit.hue(Rgb(0.36, 0.62, 0.97)));
-    for (x, y) in [(-5.8, 8.0), (0.0, 9.0), (5.8, 8.0)] {
-        let shape = move |c: &Context| drop(c, (x, y), 7.6);
+    cloud(kit, (0.0, -4.6), 0.96, 0.08)?;
+    let blue = Palette::of(Rgb(0.28, 0.60, 1.0));
+    for (x, y) in [(-6.4, 8.2), (0.0, 9.6), (6.4, 8.2)] {
+        let shape = move |c: &Context| drop(c, (x, y), 8.6);
         kit.glossy_in(&blue, &shape)?;
     }
     Ok(())
 }
 
-pub(super) fn snow(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.6, 7.0)?;
-    cloud(kit, (0.0, -4.0), 0.92, 0.0)?;
-    for (x, y) in [(-6.0, 8.0), (0.0, 9.4), (6.0, 8.0)] {
-        for angle in [0.0, TAU / 6.0, TAU / 3.0] {
-            let reach = 3.4;
-            let spoke = (angle.cos() * reach, angle.sin() * reach);
-            kit.line(
-                &[(x - spoke.0, y - spoke.1), (x + spoke.0, y + spoke.1)],
-                1.1,
-                Rgb(0.2, 0.3, 0.5),
-                0.5,
-            )?;
-            kit.line(
-                &[(x - spoke.0, y - spoke.1), (x + spoke.0, y + spoke.1)],
-                0.8,
-                Rgb::WHITE,
-                0.97,
-            )?;
+/// A snowflake: three bold crossing bars in ice white.
+fn flake(kit: &Kit, (x, y): (f64, f64), reach: f64) -> Drawn {
+    let bars = move |c: &Context| {
+        for index in 0..3 {
+            let angle = f64::from(index) * TAU / 6.0 + 0.2;
+            let (dx, dy) = (angle.cos() * reach, angle.sin() * reach);
+            capsule(c, (x - dx, y - dy), (x + dx, y + dy), 1.9);
         }
-        kit.sphere(
-            &Palette::of(Rgb::WHITE.mix(kit.body.base, 0.2)),
-            (x, y),
-            1.0,
-        )?;
+    };
+    kit.flat(Rgb(0.05, 0.10, 0.25), 0.4, &move |c: &Context| {
+        c.save().ok();
+        c.translate(0.0, 0.5);
+        bars(c);
+        c.restore().ok();
+    })?;
+    kit.flat(Rgb(0.96, 0.98, 1.0), 1.0, &bars)
+}
+
+pub(super) fn snow(kit: &Kit) -> Drawn {
+    cloud(kit, (0.0, -4.6), 0.96, 0.12)?;
+    for (x, y) in [(-5.6, 8.4), (5.4, 9.2)] {
+        flake(kit, (x, y), 3.8)?;
     }
     Ok(())
 }
 
 pub(super) fn storm(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.8, 7.0)?;
-    cloud(kit, (0.0, -4.0), 0.92, 0.25)?;
-    let yellow = Palette::of(kit.hue(Rgb(0.99, 0.82, 0.22)));
+    cloud(kit, (0.0, -5.2), 0.98, 0.42)?;
+    let yellow = Palette::of(Rgb(1.0, 0.84, 0.16));
     let bolt = |c: &Context| {
         soft_polygon(
             c,
             &[
-                (3.0, 2.2),
-                (-5.4, 8.8),
-                (-1.0, 8.8),
-                (-3.6, 12.8),
-                (6.6, 5.2),
-                (2.0, 5.2),
-                (4.8, 2.2),
+                (3.8, -1.6),
+                (-5.6, 6.4),
+                (-1.0, 6.4),
+                (-4.2, 13.2),
+                (7.0, 3.6),
+                (2.0, 3.6),
+                (5.8, -1.6),
             ],
-            0.4,
+            0.5,
         );
     };
     kit.cast(&bolt)?;
@@ -156,13 +156,16 @@ pub(super) fn storm(kit: &Kit) -> Drawn {
 }
 
 pub(super) fn fog(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.6, 7.0)?;
-    cloud(kit, (0.0, -4.0), 0.92, 0.0)?;
-    for (y, half, alpha) in [(7.6, 9.2, 1.0), (11.2, 6.4, 0.6)] {
-        kit.faded(alpha, || {
-            kit.solid_in(&cloud_material(kit, 0.0), &move |c: &Context| {
-                capsule(c, (-half, y), (half, y), 2.2);
-            })
+    cloud(kit, (0.0, -5.4), 0.9, 0.1)?;
+    let mist = Palette {
+        light: Rgb(0.97, 0.98, 1.0),
+        base: Rgb(0.84, 0.87, 0.94),
+        dark: Rgb(0.56, 0.62, 0.74),
+        deep: Rgb(0.25, 0.30, 0.42),
+    };
+    for (y, from, to) in [(5.6, -10.0, 9.0), (9.1, -6.5, 10.5), (12.6, -9.0, 5.0)] {
+        kit.solid_in(&mist, &move |c: &Context| {
+            capsule(c, (from, y), (to, y), 2.4);
         })?;
     }
     Ok(())

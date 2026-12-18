@@ -3,8 +3,10 @@
 //! sections show (see [`super::REALISTIC_MIN_PX`]).
 //!
 //! Each picture lives on the same 24-unit grid as its line glyph, about 22
-//! units across, lit from the top left, and standing on a soft contact
-//! shadow. The family colour is the `ink` the caller passes (keys pass the
+//! units across, lit from the top left. It stands alone, with no plate
+//! behind it: a thin dark contour follows its silhouette and a soft shadow
+//! falls around it, so it reads over black, vivid or light artwork alike.
+//! The family colour is the `ink` the caller passes (keys pass the
 //! family's accent, live information the reading's colour, grey while
 //! inactive), so one picture serves every state.
 
@@ -33,16 +35,20 @@ pub(super) fn paint(
     ink: Ink,
 ) -> Result<(), cairo::Error> {
     cairo.save()?;
-    // The group keeps overlapping layers from doubling a translucent ink.
-    cairo.push_group();
     cairo.translate(center.0, center.1);
     let unit = size / 24.0;
     cairo.scale(unit, unit);
+    // The picture and its shadow stay within 17 units of its centre; the
+    // groups below take only that much of the canvas.
+    cairo.rectangle(-REACH, -REACH, 2.0 * REACH, 2.0 * REACH);
+    cairo.clip();
+    // The group keeps overlapping layers from doubling a translucent ink.
+    cairo.push_group();
     let (shift_x, shift_y) = shift(icon);
     cairo.translate(shift_x, shift_y);
     cairo.new_path();
     let kit = Kit::new(cairo, Rgb(ink.0, ink.1, ink.2), shadows_wanted());
-    let drawn = draw(&kit, icon);
+    let drawn = with_silhouette(cairo, || draw(&kit, icon));
     let picture = cairo.pop_group();
     let result = drawn.and(picture).and_then(|picture| {
         cairo.set_source(&picture)?;
@@ -52,9 +58,101 @@ pub(super) fn paint(
     result
 }
 
+/// How far from the centre of the 24-unit grid a picture and its shadow reach.
+const REACH: f64 = 17.0;
+
+/// The dark of an object's contour.
+const CONTOUR: Rgb = Rgb(0.02, 0.03, 0.06);
+/// How far, in grid units, and how dark the soft shadow around an object
+/// is at each of its three rings, and how far it drops.
+const SHADOW_RINGS: [(f64, f64); 3] = [(0.8, 0.30), (1.8, 0.17), (3.0, 0.09)];
+const SHADOW_DROP: f64 = 1.1;
+/// The contour's width in grid units, and the least it is in device pixels.
+const CONTOUR_UNITS: f64 = 0.5;
+const CONTOUR_MIN_PX: f64 = 1.1;
+
+/// Run `draw`, which paints one object, then put the object on a dark
+/// contour that follows its silhouette and a soft shadow that falls down
+/// around it. Both are stamps of the object's own shape, so they take any
+/// outline, holes included.
+fn with_silhouette(cairo: &Context, draw: impl FnOnce() -> Drawn) -> Drawn {
+    cairo.push_group();
+    let drawn = draw();
+    let object = cairo.pop_group()?;
+    drawn?;
+    if !shadows_wanted() {
+        cairo.set_source(&object)?;
+        return cairo.paint();
+    }
+    let pixels = cairo.user_to_device_distance(1.0, 0.0)?;
+    let per_unit = pixels.0.hypot(pixels.1).max(1e-6);
+    let contour = CONTOUR_UNITS.max(CONTOUR_MIN_PX / per_unit);
+    let ring = |reach: f64, count: u32, colour: Rgb, alpha: f64, drop: f64| {
+        (0..count)
+            .map(|index| {
+                let angle = f64::from(index) * std::f64::consts::TAU / f64::from(count);
+                (
+                    (angle.cos() * reach, angle.sin() * reach + drop),
+                    colour,
+                    alpha,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut stamps = Vec::new();
+    for (reach, alpha) in SHADOW_RINGS {
+        stamps.extend(ring(reach, 12, Rgb::BLACK, alpha, SHADOW_DROP));
+    }
+    stamps.extend(ring(contour, 20, CONTOUR, 1.0, 0.0));
+    stamps.extend(ring(contour * 0.5, 10, CONTOUR, 1.0, 0.0));
+    // Each stamp composites a whole-canvas mask, so clip them to the ink plus
+    // the farthest stamp: outside that the mask is transparent anyway.
+    cairo.save()?;
+    let mut margin = (0.0f64, 0.0f64);
+    for ((x, y), _, _) in &stamps {
+        let (x, y) = cairo.user_to_device_distance(*x, *y)?;
+        margin = (margin.0.max(x.abs()), margin.1.max(y.abs()));
+    }
+    let shown = match super::ink_extents(&object) {
+        Some(Some((x, y, width, height))) => {
+            let (grow_x, grow_y) = (margin.0.ceil() + 2.0, margin.1.ceil() + 2.0);
+            let matrix = cairo.matrix();
+            cairo.identity_matrix();
+            cairo.rectangle(
+                x - grow_x,
+                y - grow_y,
+                width + 2.0 * grow_x,
+                height + 2.0 * grow_y,
+            );
+            cairo.clip();
+            cairo.set_matrix(matrix);
+            true
+        }
+        Some(None) => false,
+        None => true,
+    };
+    let result = (|| {
+        if !shown {
+            return Ok(());
+        }
+        for ((x, y), colour, alpha) in &stamps {
+            cairo.save()?;
+            cairo.translate(*x, *y);
+            cairo.set_source_rgba(colour.0, colour.1, colour.2, *alpha);
+            let stamped = cairo.mask(&object);
+            cairo.restore()?;
+            stamped?;
+        }
+        cairo.set_source(&object)?;
+        cairo.paint()
+    })();
+    cairo.restore()?;
+    result
+}
+
 #[cfg(test)]
 thread_local! {
-    /// Whether pictures drawn on this thread carry their contact shadows;
+    /// Whether pictures drawn on this thread carry their contour and shadow;
     /// tests turn them off to look at an object alone.
     static SHADOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
@@ -70,7 +168,7 @@ fn shadows_wanted() -> bool {
 }
 
 /// Run `run` with every realistic picture drawn on this thread without its
-/// contact shadow, so a test can measure the object itself.
+/// contour and shadow, so a test can measure the object itself.
 #[cfg(test)]
 pub(super) fn without_shadows<T>(run: impl FnOnce() -> T) -> T {
     SHADOWS.with(|shadows| shadows.set(false));
@@ -171,7 +269,6 @@ fn draw(kit: &Kit, icon: BindingIcon) -> Drawn {
 /// The badge of a sound or file that is gone: a glossy red disc with a white
 /// cross raised on it.
 fn missing_file(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.4, 8.5)?;
     kit.cast(&|c: &Context| super::material::disc(c, 0.0, 0.0, 10.8))?;
     kit.sphere(&kit.body, (0.0, 0.0), 10.8)?;
     let cross = |c: &Context| cross_path(c, (0.0, 0.0), 4.2, 3.0);

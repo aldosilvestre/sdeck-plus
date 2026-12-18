@@ -1,59 +1,51 @@
 //! Audio: speakers, headphones and microphones.
 
 use super::super::material::{
-    arc_band, capsule, disc, oval, ripple, rrect, soft_polygon, Drawn, Kit, Palette, Rgb,
+    arc_band, arc_capsule, capsule, disc, rrect, soft_polygon, Drawn, Kit,
 };
 use super::{cross_path, red_mark};
 use gtk::cairo::Context;
 use std::f64::consts::PI;
 
-/// A speaker seen from the side: a cabinet, its cone opening to the right
-/// and `arcs` ripples of sound that thin and fade as they travel.
+/// The speaker: the classic loudspeaker symbol made solid. A glossy magnet
+/// box, a polished cone flaring to the right and `arcs` bold waves of sound
+/// (more waves, louder).
 pub(super) fn speaker(kit: &Kit, arcs: usize) -> Drawn {
-    speaker_body(kit)?;
+    speaker_symbol(kit)?;
     for index in 0..arcs.min(3) {
-        let (radius, thickness, spread) =
-            [(6.6, 1.9, 0.62), (9.2, 1.7, 0.6), (11.7, 1.5, 0.58)][index];
-        let alpha = [1.0, 0.72, 0.46][index];
-        kit.faded(alpha, || {
-            kit.solid(&|c: &Context| ripple(c, (0.0, 0.0), radius, thickness, (-spread, spread)))
-        })?;
+        let radius = [5.6, 9.4, 13.0][index];
+        let wave = move |c: &Context| arc_capsule(c, (-2.6, 0.0), radius, 2.5, (-0.6, 0.6));
+        kit.cast(&wave)?;
+        kit.glossy(&wave)?;
     }
     Ok(())
 }
 
-/// The cabinet and cone, pointing right, its mouth at about x = 3.
-fn speaker_body(kit: &Kit) -> Drawn {
-    kit.ground(-3.5, 10.6, 8.5)?;
-    // The cabinet: glossy, in the family colour, with a sliver of light.
-    let cabinet = |c: &Context| rrect(c, -11.5, -5.6, 8.0, 11.2, 2.2);
-    kit.cast(&cabinet)?;
-    kit.glossy(&cabinet)?;
-    // The cone: polished steel flaring to a mouth that shows its dark inside.
+/// The magnet box and cone, its mouth at about x = -0.6.
+fn speaker_symbol(kit: &Kit) -> Drawn {
+    let magnet = |c: &Context| rrect(c, -11.6, -4.0, 5.4, 8.0, 1.4);
+    kit.glossy(&magnet)?;
     let cone = |c: &Context| {
         soft_polygon(
             c,
-            &[(-4.2, -4.3), (1.4, -9.8), (1.4, 9.8), (-4.2, 4.3)],
-            0.9,
+            &[(-7.4, -4.0), (-0.6, -10.4), (-0.6, 10.4), (-7.4, 4.0)],
+            1.1,
         )
     };
     kit.cast(&cone)?;
     kit.solid_in(&kit.steel, &cone)?;
-    let mouth = |c: &Context| oval(c, 1.4, 0.0, 2.0, 9.8);
-    kit.rubber(&mouth)?;
-    let inner = |c: &Context| oval(c, 1.6, 0.0, 1.0, 6.4);
-    kit.solid_in(&Palette::of(Rgb(0.07, 0.08, 0.10)), &inner)
+    // The light runs along the cone's upper edge.
+    kit.gloss(&cone, 0.32)
 }
 
 /// The speaker in grey with a red cross where its sound would be.
 pub(super) fn muted_speaker(kit: &Kit) -> Drawn {
-    speaker_body(&kit.desaturated())?;
-    red_mark(kit, &|c: &Context| cross_path(c, (7.6, 0.0), 3.6, 2.7))
+    speaker_symbol(&kit.desaturated())?;
+    red_mark(kit, &|c: &Context| cross_path(c, (6.6, 0.0), 3.8, 3.0))
 }
 
 /// Headphones: a padded band over two glossy ear cups with cushions.
 pub(super) fn headphones(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.0, 9.5)?;
     let band = |c: &Context| arc_band(c, (0.0, 1.5), (7.4, 9.9), (PI + 0.05, 2.0 * PI - 0.05));
     kit.cast(&band)?;
     kit.rubber(&band)?;
@@ -98,7 +90,6 @@ pub(super) fn microphone(kit: &Kit) -> Drawn {
 }
 
 fn microphone_in(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.4, 6.0)?;
     let yoke = |c: &Context| arc_band(c, (0.0, -0.8), (6.9, 8.3), (0.0, PI));
     kit.cast(&yoke)?;
     kit.metal(&yoke)?;
@@ -110,16 +101,13 @@ fn microphone_in(kit: &Kit) -> Drawn {
     let capsule_shape = |c: &Context| rrect(c, -4.4, -11.2, 8.8, 13.6, 4.4);
     kit.tube(&kit.body, &capsule_shape)?;
     kit.inside(&capsule_shape, |c| {
-        c.set_source_rgba(0.0, 0.0, 0.0, 0.32);
-        c.set_line_width(0.45);
-        for row in 0..8 {
-            let y = -9.2 + f64::from(row) * 1.55;
+        // A few bold slots read as a grille at key size; fine mesh would not.
+        c.set_source_rgba(0.0, 0.0, 0.0, 0.34);
+        c.set_line_width(0.85);
+        for row in 0..4 {
+            let y = -8.3 + f64::from(row) * 2.7;
             c.move_to(-5.0, y);
             c.line_to(5.0, y);
-        }
-        for column in [-2.8, -1.0, 0.8, 2.6] {
-            c.move_to(column, -12.0);
-            c.line_to(column, 3.0);
         }
         c.stroke()
     })?;

@@ -310,6 +310,47 @@ fn software_rendered(window: &ApplicationWindow, widget: &gtk::Widget) -> Render
     }
 }
 
+/// `widget` drawn by the software renderer at `scale` times its size, the way the preview's
+/// scaled container presents it (a uniform scale of the whole subtree, applied after the widgets
+/// have drawn themselves at their own size), with the texture it came from.
+pub(super) fn software_rendered_at(
+    window: &ApplicationWindow,
+    widget: &gtk::Widget,
+    scale: f64,
+) -> (Rendered, gtk::gdk::Texture) {
+    wait_for_frame(window);
+    let renderer = Realized(gtk::gsk::CairoRenderer::new().upcast());
+    renderer
+        .0
+        .realize(window.surface().as_ref())
+        .expect("the cairo renderer realizes");
+    let width = (f64::from(widget.width()) * scale).round();
+    let height = (f64::from(widget.height()) * scale).round();
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(widget)).snapshot(&snapshot, width, height);
+    let node = snapshot.to_node().expect("the widget draws something");
+    let texture = renderer.0.render_texture(
+        &node,
+        Some(&gtk::graphene::Rect::new(
+            0.0,
+            0.0,
+            width as f32,
+            height as f32,
+        )),
+    );
+    let (width, height) = (width as i32, height as i32);
+    let mut pixels = vec![0; width as usize * height as usize * 4];
+    texture.download(&mut pixels, width as usize * 4);
+    (
+        Rendered {
+            width,
+            height,
+            pixels,
+        },
+        texture,
+    )
+}
+
 /// The look settings the golden is rendered with, so the picture does not
 /// depend on the host's theme, font or display settings (nor on HOME).
 /// Restores what it replaced when dropped.

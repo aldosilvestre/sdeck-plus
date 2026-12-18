@@ -1,5 +1,6 @@
 //! Binding icons in the window: Action menu rows, preview keys, dials and
 //! touch sections (feature: binding icons).
+use super::preview_model_tests;
 use super::ui_refresh_tests::fixture;
 use super::*;
 use sdeck_plus::binding_icons::BindingIcon;
@@ -221,6 +222,270 @@ fn assert_dial_icons() {
     widgets.binding_ui.refresh_summaries(&fixture.layers);
     assert!(!icons[1].is_visible());
     eprintln!("GTK dial icon assertions executed");
+}
+
+/// Bind the dials the knob tests look at: the first stays unassigned, the
+/// fourth is bound to `None`, the others carry an action each.
+fn bind_dial_objects(store: &mut LayerStore, dials: u8) {
+    use sdeck_plus::desktop_actions::{DesktopAction, MediaCommand, ScrollDirection};
+    use sdeck_plus::features::FeatureAction;
+    let desktop = |action| Action::Feature(FeatureAction::Desktop(action));
+    let bindings = [
+        None,
+        Some((
+            Trigger::EncoderClockwise(2),
+            desktop(DesktopAction::Media(MediaCommand::VolumeUp)),
+        )),
+        Some((
+            Trigger::EncoderPress(3),
+            Action::Shortcut {
+                modifiers: vec!["CTRL".into()],
+                key: "m".into(),
+            },
+        )),
+        Some((Trigger::EncoderPress(4), Action::None)),
+        Some((
+            Trigger::EncoderPress(5),
+            desktop(DesktopAction::Media(MediaCommand::Next)),
+        )),
+        Some((
+            Trigger::EncoderPress(6),
+            desktop(DesktopAction::MouseScroll {
+                direction: ScrollDirection::Down,
+                ticks: 1,
+            }),
+        )),
+    ];
+    for binding in bindings.into_iter().take(usize::from(dials)).flatten() {
+        store.bind("Base", binding.0, binding.1).unwrap();
+    }
+}
+
+/// How much two renderings of the same place differ at (x, y), over the
+/// three colour channels.
+fn change_at(
+    shown: &preview_model_tests::Rendered,
+    hidden: &preview_model_tests::Rendered,
+    (x, y): (i32, i32),
+) -> i32 {
+    let at = (y as usize * shown.width as usize + x as usize) * 4;
+    (0..3)
+        .map(|channel| {
+            i32::from(shown.pixels[at + channel]).abs_diff(i32::from(hidden.pixels[at + channel]))
+                as i32
+        })
+        .sum()
+}
+
+/// The brightness of a (blue, green, red, alpha) pixel of a texture download.
+fn texture_luma(pixels: &[u8], (width, x, y): (i32, i32, i32)) -> i32 {
+    let at = (y as usize * width as usize + x as usize) * 4;
+    (i32::from(pixels[at]) + i32::from(pixels[at + 1]) + i32::from(pixels[at + 2])) / 3
+}
+
+#[test]
+fn bound_dials_draw_the_realistic_object_on_their_knob_and_unbound_dials_none() {
+    run_gtk_test(assert_realistic_dial_objects);
+}
+
+fn assert_realistic_dial_objects() {
+    use sdeck_plus::device_model::{PLUS, PLUS_XL};
+    for model in [&PLUS, &PLUS_XL] {
+        let Some(f) = preview_model_tests::model_fixture("dial-objects", model, |store, _| {
+            bind_dial_objects(store, model.dials)
+        }) else {
+            return;
+        };
+        let root: gtk::Widget = f.widgets.root.clone().upcast();
+        let chassis = preview_model_tests::chassis_of(&root);
+        let icons = &f.widgets.binding_ui.dial_icons;
+        assert_eq!(icons.len(), usize::from(model.dials));
+        for scale in [0.6, 1.0, 1.35] {
+            let (shown, _) = preview_model_tests::software_rendered_at(&f.window, &chassis, scale);
+            for icon in icons.all() {
+                icon.set_visible(false);
+            }
+            let (hidden, _) = preview_model_tests::software_rendered_at(&f.window, &chassis, scale);
+            f.widgets.binding_ui.refresh_summaries(&f.layers);
+            for (index, dial) in f.widgets.encoder_widgets.iter().enumerate() {
+                let case = format!("{} dial {} at {scale}", model.id, index + 1);
+                let knob = dial.compute_bounds(&chassis).unwrap();
+                let (left, top) = (
+                    (f64::from(knob.x()) * scale).round() as i32,
+                    (f64::from(knob.y()) * scale).round() as i32,
+                );
+                let side = (f64::from(knob.width()) * scale).round() as i32;
+                let radius = f64::from(side) / 2.0;
+                let middle = (f64::from(left) + radius, f64::from(top) + radius);
+                let mut box_: Option<(i32, i32, i32, i32)> = None;
+                let (mut rim, mut dark_floor, mut dark) = (0, 255, 0);
+                let disc = |x: i32, y: i32| {
+                    (f64::from(x) + 0.5 - middle.0).hypot(f64::from(y) + 0.5 - middle.1)
+                };
+                for y in top..top + side {
+                    for x in left..left + side {
+                        let change = change_at(&shown, &hidden, (x, y));
+                        if disc(x, y) >= 0.92 * radius && change > 0 {
+                            rim += 1;
+                        }
+                        if change >= 120 {
+                            box_ = Some(match box_ {
+                                None => (x, y, x, y),
+                                Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x), b.max(y)),
+                            });
+                        }
+                        if disc(x, y) <= 0.7 * radius {
+                            dark_floor =
+                                dark_floor.min(texture_luma(&hidden.pixels, (hidden.width, x, y)));
+                        }
+                    }
+                }
+                for y in top..top + side {
+                    for x in left..left + side {
+                        if disc(x, y) <= 0.7 * radius
+                            && texture_luma(&shown.pixels, (shown.width, x, y)) < dark_floor - 10
+                        {
+                            dark += 1;
+                        }
+                    }
+                }
+                let bound = [1, 2, 4, 5].contains(&index);
+                if !bound {
+                    assert!(!icons[index].is_visible(), "{case}: no icon widget");
+                    assert!(box_.is_none() && rim == 0, "{case}: nothing is drawn");
+                    continue;
+                }
+                assert!(icons[index].is_visible(), "{case}");
+                let (l, t, r, b) = box_.unwrap_or_else(|| panic!("{case}: no object on the knob"));
+                let (width, height) = (f64::from(r - l + 1), f64::from(b - t + 1));
+                // About half the knob across in its longer direction (a mouse
+                // is narrower than it is tall), well inside the knob.
+                let longer = width.max(height);
+                assert!(
+                    (0.45 * f64::from(side)..=0.9 * f64::from(side)).contains(&longer)
+                        && width.min(height) >= 0.25 * f64::from(side),
+                    "{case}: the object is {width}x{height} px on a {side} px knob"
+                );
+                let centre = (f64::from(l + r + 1) / 2.0, f64::from(t + b + 1) / 2.0);
+                let slack = 2.0 * scale.max(1.0);
+                assert!(
+                    (centre.0 - middle.0).abs() <= slack && (centre.1 - middle.1).abs() <= slack,
+                    "{case}: the object is centred on {centre:?}, the knob on {middle:?}"
+                );
+                // No plate: nothing is drawn near the knob's rim.
+                assert_eq!(rim, 0, "{case}: something is drawn at the knob's rim");
+                // A realistic object carries its own dark contour.
+                assert!(
+                    dark as f64 >= 6.0 * scale,
+                    "{case}: no dark contour around the object ({dark} px)"
+                );
+            }
+            // The objects keep their own family colours.
+            let tinted = |index: usize, wanted: fn(i32, i32, i32) -> bool| {
+                let knob = f.widgets.encoder_widgets[index]
+                    .compute_bounds(&chassis)
+                    .unwrap();
+                let (left, top) = (
+                    (f64::from(knob.x()) * scale) as i32,
+                    (f64::from(knob.y()) * scale) as i32,
+                );
+                let side = (f64::from(knob.width()) * scale) as i32;
+                (top..top + side)
+                    .flat_map(|y| (left..left + side).map(move |x| (x, y)))
+                    .filter(|&(x, y)| {
+                        let at = (y as usize * shown.width as usize + x as usize) * 4;
+                        let (blue, green, red) = (
+                            i32::from(shown.pixels[at]),
+                            i32::from(shown.pixels[at + 1]),
+                            i32::from(shown.pixels[at + 2]),
+                        );
+                        wanted(red, green, blue)
+                    })
+                    .count()
+            };
+            let enough = (25.0 * scale * scale) as usize;
+            assert!(
+                tinted(1, |r, g, b| g > r + 30 && b > r + 30) >= enough,
+                "{} at {scale}: the volume object is cyan",
+                model.id
+            );
+            assert!(
+                tinted(2, |r, g, b| r > b + 60 && g > b + 30) >= enough,
+                "{} at {scale}: the shortcut object is amber",
+                model.id
+            );
+        }
+        eprintln!(
+            "GTK realistic dial object assertions executed for {}",
+            model.id
+        );
+    }
+}
+
+/// Opt-in visual review of the dial knobs: `STREAMDECK_DIAL_ICON_QA_DIR=<dir>`
+/// writes `dials-<model>-<scale>.png` for the Stream Deck + and the + XL with
+/// every dial bound (the user's four, then more), at the preview's smallest,
+/// natural and largest scales, drawn by the software renderer. Unset, nothing
+/// is written.
+#[test]
+fn dial_knob_previews_when_explicitly_requested() {
+    run_gtk_test(|| {
+        let Some(directory) = std::env::var_os("STREAMDECK_DIAL_ICON_QA_DIR") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        use sdeck_plus::desktop_actions::{
+            DesktopAction, MediaCommand, ScrollDirection, VolumeDirection,
+        };
+        use sdeck_plus::device_model::{PLUS, PLUS_XL};
+        use sdeck_plus::features::FeatureAction;
+        let desktop = |action| Action::Feature(FeatureAction::Desktop(action));
+        for model in [&PLUS, &PLUS_XL] {
+            let bindings = [
+                desktop(DesktopAction::VolumeStep {
+                    direction: VolumeDirection::Up,
+                    percent: 2,
+                }),
+                desktop(DesktopAction::Media(MediaCommand::Next)),
+                desktop(DesktopAction::MouseScroll {
+                    direction: ScrollDirection::Down,
+                    ticks: 1,
+                }),
+                desktop(DesktopAction::InputVolumeStep {
+                    direction: VolumeDirection::Up,
+                    percent: 5,
+                }),
+                desktop(DesktopAction::Media(MediaCommand::Mute)),
+                Action::Shortcut {
+                    modifiers: vec!["CTRL".into()],
+                    key: "m".into(),
+                },
+            ];
+            let Some(f) = preview_model_tests::model_fixture("dial-qa", model, |store, _| {
+                for (index, action) in bindings.iter().take(usize::from(model.dials)).enumerate() {
+                    store
+                        .bind(
+                            "Base",
+                            Trigger::EncoderPress(index as u8 + 1),
+                            action.clone(),
+                        )
+                        .unwrap();
+                }
+            }) else {
+                return;
+            };
+            let root: gtk::Widget = f.widgets.root.clone().upcast();
+            let chassis = preview_model_tests::chassis_of(&root);
+            for scale in [0.6, 1.0, 1.35] {
+                let (_, texture) =
+                    preview_model_tests::software_rendered_at(&f.window, &chassis, scale);
+                texture
+                    .save_to_png(directory.join(format!("dials-{}-{scale}.png", model.id)))
+                    .unwrap();
+            }
+        }
+    });
 }
 
 struct IconFixture {

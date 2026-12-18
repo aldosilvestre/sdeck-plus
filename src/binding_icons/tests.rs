@@ -405,7 +405,7 @@ fn user_text_keeps_its_placement_and_the_icon_uses_the_free_band() {
 }
 
 #[test]
-fn touch_sections_lay_the_icon_beside_its_caption_on_a_strip_tile() {
+fn touch_sections_lay_the_object_beside_its_caption_over_the_clear_strip() {
     let image =
         compose_zone_image(BindingIcon::ObsScene, "OBS scene: Camera", false, false).unwrap();
     assert_eq!((image.width(), image.height()), (200, 100));
@@ -424,19 +424,16 @@ fn touch_sections_lay_the_icon_beside_its_caption_on_a_strip_tile() {
     };
     assert!(
         bright_in(10..72) > 150,
-        "a large icon in its chip on the left: {}",
+        "a large object on the left: {}",
         bright_in(10..72)
     );
     assert!(bright_in(82..194) > 60, "the caption to its right");
-    // A translucent graphite tile, not transparent and not black, with
-    // rounded transparent corners so the strip shows around it.
-    let tile = pixel(80, 92);
-    assert!(tile[3] > 8 && tile[3] < 60, "see-through tile: {tile:?}");
-    assert!(tile[0] > 20, "graphite, not black: {tile:?}");
-    assert_eq!(pixel(0, 0)[3], 0);
-    assert_eq!(pixel(199, 99)[3], 0);
+    // (This replaced the check of the section's translucent graphite tile,
+    // which is gone: the strip shows around the object and the caption.)
+    for (x, y) in [(0, 0), (199, 99), (80, 92), (190, 50)] {
+        assert_eq!(pixel(x, y)[3], 0, "({x}, {y}) is clear");
+    }
 }
-
 #[test]
 fn edge_page_indicators_keep_their_room_beside_the_section_icon() {
     let bright_columns = |image: &gtk::gdk_pixbuf::Pixbuf, columns: std::ops::Range<usize>| {
@@ -670,37 +667,6 @@ fn long_captions_wrap_between_words_and_ellipsize_instead_of_breaking_words() {
         caption_lines("OBS scene: Camera", 17.0, 100, 2),
         ["OBS scene:", "Camera"]
     );
-}
-
-fn tile_alpha(alpha: f64, x: usize, y: usize) -> u8 {
-    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 200, 100).unwrap();
-    {
-        let context = cairo::Context::new(&surface).unwrap();
-        draw_zone_tile(&context, alpha, (200, 100)).unwrap();
-    }
-    let stride = surface.stride() as usize;
-    let data = surface.data().unwrap();
-    let offset = y * stride + x * 4;
-    (u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap()) >> 24) as u8
-}
-
-#[test]
-fn section_tiles_are_clearly_see_through() {
-    // About 0.15 over the plain strip and 0.10 over section artwork, fading
-    // softly downwards; never zero, so the section still reads as a tile.
-    for (alpha, most) in [(ZONE_TILE_ALPHA, 46), (ZONE_TILE_ARTWORK_ALPHA, 31)] {
-        for y in [12, 50, 88] {
-            let shown = tile_alpha(alpha, 100, y);
-            assert!(shown > 5 && shown <= most, "{alpha} at y={y}: {shown}");
-        }
-        assert!(
-            tile_alpha(alpha, 100, 88) < tile_alpha(alpha, 100, 12),
-            "the fill fades towards the bottom"
-        );
-    }
-    const { assert!(ZONE_TILE_ARTWORK_ALPHA < ZONE_TILE_ALPHA) };
-    // The fine light edge stays subtle.
-    assert!(tile_alpha(ZONE_TILE_ALPHA, 100, 4) < 50);
 }
 
 fn alphas(icon: BindingIcon) -> Vec<u8> {
@@ -953,7 +919,7 @@ fn icon_contact_sheet_when_explicitly_requested() {
     surface_pixbuf(zoom).savev(name, "png", &[]).unwrap();
 }
 
-fn pixbuf_surface(image: &gtk::gdk_pixbuf::Pixbuf) -> cairo::ImageSurface {
+pub(super) fn pixbuf_surface(image: &gtk::gdk_pixbuf::Pixbuf) -> cairo::ImageSurface {
     let (width, height) = (image.width(), image.height());
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).unwrap();
     let stride = surface.stride() as usize;
@@ -975,7 +941,7 @@ fn pixbuf_surface(image: &gtk::gdk_pixbuf::Pixbuf) -> cairo::ImageSurface {
     surface
 }
 
-fn surface_pixbuf(mut surface: cairo::ImageSurface) -> gtk::gdk_pixbuf::Pixbuf {
+pub(super) fn surface_pixbuf(mut surface: cairo::ImageSurface) -> gtk::gdk_pixbuf::Pixbuf {
     let (width, height) = (surface.width(), surface.height());
     let stride = surface.stride() as usize;
     let data = surface.data().unwrap();
@@ -1293,56 +1259,53 @@ fn object_ink([_, _, _, alpha]: [u8; 4]) -> bool {
     alpha >= 185
 }
 
-/// The chip of `image`: a filled, square tile tinted with the red accent
-/// whose rounded corners hold tint too, so a tinted glyph alone is no chip.
-fn chip_box(image: &gtk::gdk_pixbuf::Pixbuf) -> Found {
-    let chip = find(image, red_tint).expect("a chip tinted with the family accent");
-    assert!(
-        chip.width().abs_diff(chip.height()) <= 1,
-        "a square chip, not {}x{}",
-        chip.width(),
-        chip.height()
-    );
-    assert!(
-        chip.count as f64 > 0.7 * f64::from(chip.width() * chip.height()),
-        "a filled chip: {chip:?}"
-    );
-    for (x, y) in [
-        (chip.left + 5, chip.top + 5),
-        (chip.right - 5, chip.top + 5),
-        (chip.left + 5, chip.bottom - 5),
-        (chip.right - 5, chip.bottom - 5),
-    ] {
-        assert!(
-            red_tint(rgba_at(image, x, y)),
-            "the chip's corner ({x}, {y}) is tinted: {chip:?}"
-        );
-    }
-    chip
+/// A lit pixel: not clear and not black. With an object drawn
+/// without its contour and shadow (`realistic::without_shadows`) and no
+/// caption, these are the pixels of the object alone.
+fn lit([red, green, blue, alpha]: [u8; 4]) -> bool {
+    // As bright as it is over black, so a key (opaque) and a section or a
+    // reading (transparent around the object) are measured alike.
+    u32::from(red.max(green).max(blue)) * u32::from(alpha) / 255 > 24
+}
+
+/// The box of the object of a picture made without caption and without its
+/// contour and shadow: every lit pixel.
+fn object_box(image: &gtk::gdk_pixbuf::Pixbuf) -> Found {
+    find(image, lit).expect("an object")
 }
 
 #[test]
-fn keys_put_the_icon_in_a_chip_tinted_with_the_family_accent() {
+fn keys_stand_the_object_alone_above_the_caption() {
+    // The object as drawn, without its contour and shadow, apart from the
+    // caption: only the part of the key above it is looked at.
+    let bare = realistic::without_shadows(|| compose_key_image(BindingIcon::Record, "", None))
+        .unwrap()
+        .expect("an icon key");
+    let object = object_box(&bare);
+    assert!(
+        (54..=66).contains(&object.width()) && (54..=66).contains(&object.height()),
+        "a large object: {object:?}"
+    );
+    assert!(
+        (object.middle().0 - 60.0).abs() <= 1.0,
+        "centred on the key: {object:?}"
+    );
+    assert!(
+        (object.middle().1 - 36.0).abs() <= 1.0,
+        "in the upper part: {object:?}"
+    );
+    // The caption is white and the rest of the key stays black, so the
+    // caption is what sits under the object.
     let image = compose_key_image(BindingIcon::Record, "Record", None)
         .unwrap()
         .expect("an icon key");
-    let chip = chip_box(&image);
-    assert!((52..=60).contains(&chip.width()), "chip {chip:?}");
-    assert!(
-        (chip.middle().0 - 60.0).abs() <= 1.0,
-        "centred on the key: {chip:?}"
-    );
-    assert!((6..=10).contains(&chip.top), "in the upper part: {chip:?}");
-    // The caption is white and the rest of the key stays black, so the chip
-    // is the only tinted thing and the caption sits under it.
-    // (The objects in the chip have white highlights too: look under it.)
     let caption =
-        find_where(&image, |_, y, pixel| y >= 66 && caption_ink(pixel)).expect("a caption");
+        find_where(&image, |_, y, pixel| y >= 70 && caption_ink(pixel)).expect("a caption");
     assert!(
-        caption.top >= chip.bottom + 6,
-        "the caption sits under the chip: {caption:?} vs {chip:?}"
+        caption.top >= object.bottom + 2,
+        "the caption sits under the object: {caption:?} vs {object:?}"
     );
-    // The family decides the tint: a page icon's chip is neutral, not red.
+    // The family decides the colour: a page icon is neutral, not red.
     let neutral = compose_key_image(BindingIcon::NextPage, "Next page", None)
         .unwrap()
         .unwrap();
@@ -1350,21 +1313,30 @@ fn keys_put_the_icon_in_a_chip_tinted_with_the_family_accent() {
 }
 
 #[test]
-fn sections_put_the_icon_in_a_chip_at_the_left_of_their_tile() {
-    let image = compose_zone_image(BindingIcon::Record, "Record", false, false).unwrap();
-    let chip = chip_box(&image);
-    assert!((52..=66).contains(&chip.width()), "chip {chip:?}");
-    assert!((8..=14).contains(&chip.left), "at the left: {chip:?}");
+fn sections_put_the_object_at_the_left_clear_of_the_indicators() {
+    // Each picture without its object's contour and shadow, so the object is
+    // measured alone: everything left of the caption's column is the object.
+    let bare = |caption: &str, previous: bool, next: bool| {
+        realistic::without_shadows(|| {
+            compose_zone_image(BindingIcon::Record, caption, previous, next).unwrap()
+        })
+    };
+    let object_of = |image: &gtk::gdk_pixbuf::Pixbuf| {
+        find_where(image, |x, _, pixel| x < 78 && object_ink(pixel)).expect("an object")
+    };
+    let object = object_of(&bare("Record", false, false));
     assert!(
-        (chip.middle().1 - 50.0).abs() <= 1.0,
-        "centred in the section: {chip:?}"
+        (54..=70).contains(&object.width()) && (54..=70).contains(&object.height()),
+        "object {object:?}"
     );
-    // The page indicators' room stays clear of the chip and the caption.
-    let previous = compose_zone_image(BindingIcon::Record, "Record", true, false).unwrap();
+    assert!((4..=10).contains(&object.left), "at the left: {object:?}");
     assert!(
-        find(&previous, red_tint).is_some_and(|tint| tint.left >= 30),
-        "the left indicator column stays clear"
+        (object.middle().1 - 50.0).abs() <= 1.0,
+        "centred in the section: {object:?}"
     );
+    // The page indicators' room stays clear of the object and the caption.
+    let previous = object_of(&bare("Record", true, false));
+    assert!(previous.left >= 30, "the left indicator column stays clear");
     let next = compose_zone_image(
         BindingIcon::Record,
         "Record me again and again",
@@ -1372,13 +1344,12 @@ fn sections_put_the_icon_in_a_chip_at_the_left_of_their_tile() {
         true,
     )
     .unwrap();
-    chip_box(&next);
     assert!(
-        find(&next, red_tint).is_some_and(|tint| tint.right < 170),
-        "the right indicator column stays clear"
+        find_where(&next, |x, _, pixel| x < 78 && object_ink(pixel)).is_some(),
+        "the object is drawn beside the indicator"
     );
     assert!(
-        find_where(&next, |x, _, pixel| x >= 72 && caption_ink(pixel))
+        find_where(&next, |x, _, pixel| x >= 80 && caption_ink(pixel))
             .is_some_and(|caption| caption.right < 170),
         "the caption stays out of the right indicator column"
     );
@@ -1417,68 +1388,276 @@ fn a_two_line_key_caption_keeps_a_bottom_margin_of_eight_pixels() {
 }
 
 #[test]
-fn user_text_on_top_puts_the_chip_in_the_lower_part_of_the_key() {
+fn user_text_on_top_puts_the_object_in_the_lower_part_of_the_key() {
     use crate::button_text::VerticalAlignment;
     let text = |alignment| ButtonText {
         text: "Hi".into(),
         vertical_alignment: alignment,
         ..ButtonText::default()
     };
-    let top = compose_key_image(
-        BindingIcon::Record,
-        "Record",
-        Some(&text(VerticalAlignment::Top)),
-    )
-    .unwrap()
-    .expect("room under top text");
-    let chip = chip_box(&top);
-    assert!((chip.middle().0 - 60.0).abs() <= 1.0, "centred: {chip:?}");
-    assert!(chip.bottom <= 120 - 8, "8 px from the bottom: {chip:?}");
-    assert!(chip.top >= 50, "mirrors the upper chip: {chip:?}");
-    let bottom = compose_key_image(
-        BindingIcon::Record,
-        "Record",
-        Some(&text(VerticalAlignment::Bottom)),
-    )
-    .unwrap()
-    .expect("room above bottom text");
-    let chip = chip_box(&bottom);
+    // The object alone, without its contour and shadow; the user's text is
+    // in the other part of the key and is left out by the rows looked at.
+    let bare = |alignment| {
+        realistic::without_shadows(|| {
+            compose_key_image(BindingIcon::Record, "Record", Some(&text(alignment)))
+        })
+        .unwrap()
+        .expect("a free band beside the text")
+    };
+    let top = bare(VerticalAlignment::Top);
+    let lower = find_where(&top, |_, y, pixel| y >= 40 && lit(pixel)).expect("an object");
+    assert!((lower.middle().0 - 60.0).abs() <= 1.0, "centred: {lower:?}");
+    assert!(lower.bottom <= 120 - 4, "clear of the bottom: {lower:?}");
+    assert!(lower.top >= 50, "in the lower part: {lower:?}");
+    let upper_key = bare(VerticalAlignment::Bottom);
+    let upper = find_where(&upper_key, |_, y, pixel| y < 74 && lit(pixel)).expect("an object");
     assert!(
-        chip.top <= 10 && chip.bottom < 70,
-        "the upper chip: {chip:?}"
+        upper.top <= 10 && upper.bottom < 72,
+        "the upper part: {upper:?}"
+    );
+    // The lower object mirrors the upper one.
+    assert!(
+        (f64::from(upper.top + lower.bottom + 1) - 120.0).abs() <= 2.0,
+        "mirrored: {upper:?} and {lower:?}"
+    );
+    assert!(
+        (f64::from(upper.height()) - f64::from(lower.height())).abs() <= 1.0,
+        "the same size"
     );
 }
 
 #[test]
-fn a_section_caption_is_centred_vertically_on_its_chip() {
+fn a_section_caption_is_centred_vertically_on_its_object() {
     for caption in ["Record", "OBS scene: Camera"] {
-        let image = compose_zone_image(BindingIcon::Record, caption, false, false).unwrap();
-        let chip = chip_box(&image);
+        let image = realistic::without_shadows(|| {
+            compose_zone_image(BindingIcon::Record, caption, false, false).unwrap()
+        });
+        let object =
+            find_where(&image, |x, _, pixel| x < 78 && object_ink(pixel)).expect("an object");
         let text =
-            find_where(&image, |x, _, pixel| x >= 72 && caption_ink(pixel)).expect("a caption");
+            find_where(&image, |x, _, pixel| x >= 80 && caption_ink(pixel)).expect("a caption");
         assert!(
-            (chip.middle().1 - text.middle().1).abs() <= 3.0,
-            "{caption}: chip {chip:?}, caption {text:?}"
+            (object.middle().1 - text.middle().1).abs() <= 3.0,
+            "{caption}: object {object:?}, caption {text:?}"
         );
     }
 }
 
 #[test]
-fn a_merged_section_centres_its_chip_and_caption_as_one_group() {
+fn a_merged_section_centres_its_object_and_caption_as_one_group() {
     let span = SectionSpan { first: 1, last: 2 };
     for (previous, next, middle) in [(false, false, 200.0), (true, false, 215.0)] {
-        let image =
+        let image = realistic::without_shadows(|| {
             compose_span_image_for(&PLUS, span, BindingIcon::Record, "Record", previous, next)
-                .unwrap();
+                .unwrap()
+        });
         assert_eq!((image.width(), image.height()), (400, 100));
-        let chip = chip_box(&image);
-        let caption = find_where(&image, |x, _, pixel| x > chip.right && caption_ink(pixel))
-            .expect("a caption");
-        let group = f64::from(chip.left + caption.right + 1) / 2.0;
+        // The group runs from the object's left edge to the caption's right
+        // edge: the leftmost and the rightmost opaque pixels.
+        let group = find(&image, object_ink).expect("a group");
+        let caption = find_where(&image, |x, _, pixel| {
+            x > group.left + 70 && caption_ink(pixel)
+        })
+        .expect("a caption");
+        let centre = f64::from(group.left + caption.right + 1) / 2.0;
+        // The object is drawn a little wider than its slot (about 4 px each
+        // side), which moves the group's visible middle by half of that.
         assert!(
-            (group - middle).abs() <= 3.0,
-            "chip {chip:?} and caption {caption:?} are centred on {middle}, not {group}"
+            (centre - middle).abs() <= 4.0,
+            "object and caption are centred on {middle}, not {centre}: {group:?} {caption:?}"
         );
+    }
+}
+
+/// How far an object's soft shadow and contour reach beyond its ink at the
+/// largest picture (a 68 px object: about 4.6 grid units of 2.85 px), with
+/// room to spare; text shadows reach 3 px. Everything farther away that is
+/// not clear is something else: a plate, a tile.
+const SHADOW_REACH: i32 = 16;
+
+/// Nothing is drawn in `image` that is not an object, a caption or reading
+/// (and their shadows): every pixel that `strength` reports at all lies within
+/// [`SHADOW_REACH`] px of a pixel that `strength` reports as 64 or more.
+/// `strength` is how much a pixel differs from what lies under the picture
+/// (its alpha over nothing, a colour distance over flat artwork).
+fn assert_only_ink_and_its_shadow(
+    image: &gtk::gdk_pixbuf::Pixbuf,
+    strength: impl Fn([u8; 4]) -> u8,
+    case: &str,
+) {
+    let (width, height) = (image.width(), image.height());
+    let strengths: Vec<u8> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| strength(rgba_at(image, x, y)))
+        .collect();
+    let at = |x: i32, y: i32| strengths[(y * width + x) as usize];
+    assert!(
+        strengths.iter().any(|value| *value >= 64),
+        "{case}: nothing is drawn at all"
+    );
+    for y in 0..height {
+        for x in 0..width {
+            if at(x, y) == 0 {
+                continue;
+            }
+            let near = (y - SHADOW_REACH).max(0)..=(y + SHADOW_REACH).min(height - 1);
+            let ink_near = near.into_iter().any(|row| {
+                ((x - SHADOW_REACH).max(0)..=(x + SHADOW_REACH).min(width - 1))
+                    .any(|column| at(column, row) >= 64)
+            });
+            assert!(
+                ink_near,
+                "{case}: ({x}, {y}) is drawn ({}) but no object or text is near it",
+                at(x, y)
+            );
+        }
+    }
+}
+
+/// A pixel's opacity: its strength over a transparent picture.
+fn alpha_strength(pixel: [u8; 4]) -> u8 {
+    pixel[3]
+}
+
+#[test]
+fn touch_sections_have_no_tile_only_the_object_and_its_caption() {
+    // The section tile was a see-through graphite rectangle behind each
+    // section; it is gone, so what is not the object or the caption is clear.
+    for (name, icon, caption) in [
+        ("short", BindingIcon::Record, "Record"),
+        ("two lines", BindingIcon::ObsScene, "OBS scene: Camera"),
+        ("no caption", BindingIcon::Volume, ""),
+    ] {
+        for (previous, next) in [(false, false), (true, false), (false, true), (true, true)] {
+            let image = compose_zone_image(icon, caption, previous, next).unwrap();
+            assert_only_ink_and_its_shadow(
+                &image,
+                alpha_strength,
+                &format!("{name} section ({previous}, {next})"),
+            );
+        }
+    }
+    let merged = compose_span_image_for(
+        &PLUS,
+        SectionSpan { first: 1, last: 3 },
+        BindingIcon::Timer,
+        "Timer 5 min",
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!((merged.width(), merged.height()), (600, 100));
+    assert_only_ink_and_its_shadow(&merged, alpha_strength, "merged section");
+    // The corners and the edges the tile used to cover are clear.
+    let image = compose_zone_image(BindingIcon::Record, "Record", false, false).unwrap();
+    for (x, y) in [(100, 8), (100, 92), (190, 50), (190, 10), (190, 90), (6, 6)] {
+        assert_eq!(rgba_at(&image, x, y)[3], 0, "({x}, {y}) is clear");
+    }
+}
+
+#[test]
+fn live_information_sections_have_no_tile_over_black_or_artwork() {
+    use crate::info_render::fixtures::{live_states, other_states};
+    let artwork = std::env::temp_dir().join(format!("live-no-tile-{}.png", std::process::id()));
+    let flat = Pixbuf::new(Colorspace::Rgb, false, 8, 2, 2).unwrap();
+    flat.fill(0x2a1a66ff);
+    flat.savev(&artwork, "png", &[]).unwrap();
+    let states: Vec<_> = live_states().into_iter().chain(other_states()).collect();
+    let mut shown = Vec::new();
+    for (name, value) in &states {
+        for edges in [(false, false), (true, true)] {
+            let image = live_section(value, edges);
+            assert_only_ink_and_its_shadow(
+                &image,
+                alpha_strength,
+                &format!("{name} over black {edges:?}"),
+            );
+        }
+        let merged = crate::info_render::compose_span_image_for(
+            &PLUS,
+            SectionSpan { first: 1, last: 2 },
+            value,
+            None,
+            (false, false),
+            Duration::ZERO,
+        )
+        .unwrap();
+        assert_only_ink_and_its_shadow(&merged, alpha_strength, &format!("{name} merged"));
+        // Over artwork the picture is the artwork wherever nothing is drawn.
+        let over =
+            crate::info_render::compose_zone_image(value, Some(&artwork), false, false).unwrap();
+        let distance = |[red, green, blue, _]: [u8; 4]| {
+            red.abs_diff(0x2a)
+                .max(green.abs_diff(0x1a))
+                .max(blue.abs_diff(0x66))
+        };
+        assert_only_ink_and_its_shadow(&over, distance, &format!("{name} over artwork"));
+        shown.push(*name);
+    }
+    std::fs::remove_file(&artwork).unwrap();
+    assert_eq!(shown.len(), 8 + other_states().len());
+}
+
+/// The brightness (0 to 1) of `image` at (x, y) once it is laid over a flat
+/// `backdrop` colour, as a section is over the strip or artwork.
+fn luma_over(image: &gtk::gdk_pixbuf::Pixbuf, (x, y): (i32, i32), backdrop: [f64; 3]) -> f64 {
+    let [red, green, blue, alpha] = rgba_at(image, x, y);
+    let cover = f64::from(alpha) / 255.0;
+    let mix = |channel: u8, under: f64| f64::from(channel) / 255.0 * cover + under * (1.0 - cover);
+    0.2126 * mix(red, backdrop[0])
+        + 0.7152 * mix(green, backdrop[1])
+        + 0.0722 * mix(blue, backdrop[2])
+}
+
+/// How much brighter the text is than what lies two pixels outside its
+/// strokes, at the middle of all its left edges, over `backdrop`.
+fn text_edge_contrast(image: &gtk::gdk_pixbuf::Pixbuf, backdrop: [f64; 3]) -> f64 {
+    let mut contrasts = Vec::new();
+    for y in 0..image.height() {
+        for x in 84..image.width() - 2 {
+            let ink = |x: i32| caption_ink(rgba_at(image, x, y));
+            if ink(x) && !ink(x - 1) && !ink(x - 2) {
+                contrasts.push(
+                    luma_over(image, (x, y), backdrop) - luma_over(image, (x - 2, y), backdrop),
+                );
+            }
+        }
+    }
+    assert!(contrasts.len() > 20, "a caption: {} edges", contrasts.len());
+    contrasts.sort_by(f64::total_cmp);
+    contrasts[contrasts.len() / 2]
+}
+
+#[test]
+fn captions_and_readings_stay_legible_over_black_vivid_and_light_backdrops() {
+    // With no tile behind them the text's own outline is all that separates
+    // it from the artwork: over each kind of backdrop its edges stay clearly
+    // darker than the text.
+    use crate::info_render::fixtures::live_states;
+    let backdrops = [
+        ("black", [0.0, 0.0, 0.0]),
+        ("vivid purple", [0.48, 0.16, 0.78]),
+        ("light", [0.96, 0.95, 0.91]),
+        ("white", [1.0, 1.0, 1.0]),
+    ];
+    let action =
+        compose_zone_image(BindingIcon::ObsScene, "OBS scene: Camera", false, false).unwrap();
+    let (_, volume) = &live_states()[0];
+    let (_, device) = &live_states()[4];
+    for (name, backdrop) in backdrops {
+        for (what, image) in [
+            ("an action's caption", &action),
+            ("a reading", &live_section(volume, (false, false))),
+            ("a device name", &live_section(device, (false, false))),
+        ] {
+            let contrast = text_edge_contrast(image, backdrop);
+            // Measured at 0.53 to 0.95: the outline darkens the edges by more
+            // than half the text's brightness even over white.
+            assert!(
+                contrast >= 0.4,
+                "{what} over {name} stands out by {contrast:.2}"
+            );
+        }
     }
 }
 
@@ -1491,8 +1670,35 @@ fn decode_jpeg(jpeg: &[u8]) -> gtk::gdk_pixbuf::Pixbuf {
 }
 
 #[test]
-fn the_device_image_carries_the_chip_the_preview_shows() {
+fn the_device_image_carries_the_picture_the_preview_shows() {
     use crate::local_artwork::ArtworkTarget;
+    // The device's JPEG against the preview's picture over the black strip
+    // or key: the same pixels, apart from what JPEG compression changes.
+    let mean_difference = |device: &gtk::gdk_pixbuf::Pixbuf, preview: &gtk::gdk_pixbuf::Pixbuf| {
+        assert_eq!(
+            (device.width(), device.height()),
+            (preview.width(), preview.height())
+        );
+        let (device_bytes, preview_bytes) = (device.read_pixel_bytes(), preview.read_pixel_bytes());
+        let (device_channels, preview_channels) =
+            (device.n_channels() as usize, preview.n_channels() as usize);
+        let mut total = 0u64;
+        for pixel in 0..(device.width() * device.height()) as usize {
+            let alpha = if preview_channels == 4 {
+                u32::from(preview_bytes[pixel * 4 + 3])
+            } else {
+                255
+            };
+            for channel in 0..3 {
+                let drawn =
+                    u32::from(preview_bytes[pixel * preview_channels + channel]) * alpha / 255;
+                total += u64::from(
+                    drawn.abs_diff(u32::from(device_bytes[pixel * device_channels + channel])),
+                );
+            }
+        }
+        total as f64 / f64::from(device.width() * device.height() * 3)
+    };
     let jpeg = crate::image_output::prepare_icon_jpeg_for(
         &PLUS,
         ArtworkTarget::Keypad(1),
@@ -1503,24 +1709,12 @@ fn the_device_image_carries_the_chip_the_preview_shows() {
         (false, false),
     )
     .unwrap();
-    let device = decode_jpeg(&jpeg);
     let preview = compose_key_image(BindingIcon::Record, "Record", None)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        (device.width(), device.height()),
-        (preview.width(), preview.height())
-    );
-    // The same pixels, apart from what JPEG compression changes.
-    let (device_bytes, preview_bytes) = (device.read_pixel_bytes(), preview.read_pixel_bytes());
-    let total: u64 = device_bytes
-        .iter()
-        .zip(preview_bytes.iter())
-        .map(|(a, b)| u64::from(a.abs_diff(*b)))
-        .sum();
-    let mean = total as f64 / device_bytes.len() as f64;
+    let mean = mean_difference(&decode_jpeg(&jpeg), &preview);
     assert!(mean < 3.0, "the device draws the preview's key: {mean}");
-    // A touch section's picture on the device holds its chip too.
+    // A touch section's picture on the device is the section's picture too.
     let jpeg = crate::image_output::prepare_icon_jpeg_for(
         &PLUS,
         ArtworkTarget::EncoderZone(2),
@@ -1531,8 +1725,12 @@ fn the_device_image_carries_the_chip_the_preview_shows() {
         (false, false),
     )
     .unwrap();
-    let section = find(&decode_jpeg(&jpeg), red_tint).expect("a chip on the device");
-    assert!(section.count > 1500, "{section:?}");
+    let preview = compose_zone_image(BindingIcon::Record, "Record", false, false).unwrap();
+    let mean = mean_difference(&decode_jpeg(&jpeg), &preview);
+    assert!(mean < 3.0, "the device draws the preview's section: {mean}");
+    // And it is not blank: the red object is on it.
+    let section = find(&decode_jpeg(&jpeg), red_tint).expect("an object on the device");
+    assert!(section.count > 1000, "{section:?}");
 }
 
 /// The middle of the ink of `icon` painted `size` px square in white at the
@@ -1586,13 +1784,15 @@ fn every_glyph_is_centred_on_its_ink_box() {
 }
 
 #[test]
-fn every_icon_sits_in_the_middle_of_its_chip_within_a_pixel() {
-    // The object as the chip draws it (without the contact shadow, which is
-    // not part of it), on a transparent canvas the size of its picture.
+fn every_icon_sits_in_the_middle_of_its_slot_within_a_pixel() {
+    // The object as the layout draws it (without the contour and shadow,
+    // which are not part of it), on a transparent canvas the size of its
+    // picture.
     let grid = SectionGrid::new((200, 100), false, false);
     for icon in BindingIcon::ALL {
         for (chip, (width, height)) in [
             (KEY_CHIP_UPPER, (120, 120)),
+            (KEY_CHIP_LOWER, (120, 120)),
             (grid.chip(grid.first), (200, 100)),
         ] {
             let mut surface =
@@ -1600,13 +1800,8 @@ fn every_icon_sits_in_the_middle_of_its_chip_within_a_pixel() {
             {
                 let cairo = cairo::Context::new(&surface).unwrap();
                 realistic::without_shadows(|| {
-                    // A missing file's disc takes the chip's place and size.
-                    let size = if icon == BindingIcon::MissingFile {
-                        chip.size
-                    } else {
-                        chip.glyph()
-                    };
-                    paint_outlined(&cairo, icon, chip.centre(), size, icon.accent()).unwrap();
+                    paint_outlined(&cairo, icon, chip.centre(), chip.glyph(), icon.accent())
+                        .unwrap();
                 });
             }
             let stride = surface.stride() as usize;
@@ -1629,25 +1824,26 @@ fn every_icon_sits_in_the_middle_of_its_chip_within_a_pixel() {
             let (centre_x, centre_y) = chip.centre();
             assert!(
                 (x - centre_x).abs() <= 1.0 && (y - centre_y).abs() <= 1.0,
-                "{} is at ({x}, {y}) in a chip centred at ({centre_x}, {centre_y})",
+                "{} is at ({x}, {y}) in a slot centred at ({centre_x}, {centre_y})",
                 icon.id()
             );
-            // And it stays inside its chip, clear of the rounded corners.
-            let margin = if icon == BindingIcon::MissingFile {
-                0.0
-            } else {
-                3.0
-            };
+            // It is drawn at the object's size, which is a little more than
+            // the slot (some objects reach a tenth past their square), and
+            // stays within its picture.
+            let half = chip.glyph() * 0.56 + 1.0;
             assert!(
-                f64::from(left) >= chip.x + margin
-                    && f64::from(right + 1) <= chip.x + chip.size - margin,
-                "{} fits the chip's width: {left}..{right}",
+                (centre_x - f64::from(left)) <= half && (f64::from(right + 1) - centre_x) <= half,
+                "{} fits the object's width: {left}..{right}",
                 icon.id()
             );
             assert!(
-                f64::from(top) >= chip.y + margin
-                    && f64::from(bottom + 1) <= chip.y + chip.size - margin,
-                "{} fits the chip's height: {top}..{bottom}",
+                (centre_y - f64::from(top)) <= half && (f64::from(bottom + 1) - centre_y) <= half,
+                "{} fits the object's height: {top}..{bottom}",
+                icon.id()
+            );
+            assert!(
+                left >= 0 && top >= 0 && right < width && bottom < height,
+                "{} fits its picture",
                 icon.id()
             );
         }
@@ -1915,22 +2111,33 @@ fn a_realistic_picture_brings_its_own_shadow_not_the_soft_halo() {
 }
 
 #[test]
-fn the_chip_is_a_quiet_dark_plate() {
-    // The object carries the colour: the plate's own tint is faint.
+fn nothing_is_drawn_behind_a_key_object() {
+    // (This replaced the check that the chip was a quiet dark plate: there
+    // is no plate.) A key's black stays black wherever the object, its
+    // contour and shadow are not: the corners of the box around a round
+    // object hold no tint.
     let image = compose_key_image(BindingIcon::Record, "", None)
         .unwrap()
         .unwrap();
-    let [red, green, blue, _] = rgba_at(&image, 36, 36);
-    assert!(
-        red.max(green).max(blue) <= 44 && red > green && red > blue,
-        "a dark plate with a faint red tint: {red},{green},{blue}"
-    );
-    let plate = chip_box(&image);
-    assert!(
-        (52..=60).contains(&plate.width()),
-        "the chip keeps its size: {plate:?}"
-    );
+    let bare = realistic::without_shadows(|| compose_key_image(BindingIcon::Record, "", None))
+        .unwrap()
+        .unwrap();
+    let object = find(&bare, lit).expect("an object");
+    for (x, y) in [
+        (object.left + 3, object.top + 3),
+        (object.right - 3, object.top + 3),
+        (object.left + 3, object.bottom - 3),
+        (object.right - 3, object.bottom - 3),
+    ] {
+        let [red, green, blue, _] = rgba_at(&image, x, y);
+        assert!(
+            red.max(green).max(blue) <= 8,
+            "({x}, {y}) is black, not a plate: {red},{green},{blue}"
+        );
+    }
+    assert!(find(&image, red_tint).is_some(), "the object itself is red");
 }
+
 fn stroke_widths(icon: BindingIcon, size: f64) -> Vec<f64> {
     // Measuring where the glyph sits draws it once; keep that out of the count.
     glyph_shift(icon);
@@ -2000,12 +2207,13 @@ fn plugin_bindings_get_a_plug_and_other_more_actions_keep_the_dots() {
     assert_eq!(BindingIcon::for_saved_action(&binding), icon);
 }
 
-// --- live information: the same chip as actions ---------------------------------
+// --- live information: the same slot as actions ---------------------------------
 
-/// A chip's box: left, top and side, in pixels of its picture.
+/// A slot's box: left, top and side, in pixels of its picture. The object is
+/// drawn centred in it, a little larger than it.
 type ChipBox = (i32, i32, i32);
 
-/// The chips of an action key, and of an action section without and with a
+/// The slots of an action key, and of an action section without and with a
 /// page indicator beside it.
 const KEY_CHIP: ChipBox = (32, 8, 56);
 const SECTION_CHIP: ChipBox = (10, 20, 60);
@@ -2028,97 +2236,93 @@ fn reading_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
     alpha > 128 && (u32::from(red) + u32::from(green) + u32::from(blue)) / 3 > 100
 }
 
-/// The chip's four inner corners, which no glyph reaches, are the tinted
-/// scrim, and nothing but the tile is outside its left edge.
-fn assert_chip_behind(
-    image: &gtk::gdk_pixbuf::Pixbuf,
-    (left, top, side): ChipBox,
-    case: &str,
-) -> Vec<[u8; 4]> {
-    let corners: Vec<_> = [
-        (left + 6, top + 6),
-        (left + side - 7, top + 6),
-        (left + 6, top + side - 7),
-        (left + side - 7, top + side - 7),
-    ]
-    .into_iter()
-    .map(|(x, y)| (x, y, rgba_at(image, x, y)))
-    .collect();
-    for (x, y, pixel) in &corners {
-        assert!(pixel[3] >= 100, "{case}: no chip at ({x}, {y}): {pixel:?}");
-    }
-    let outside = rgba_at(image, left - 4, top + side / 2);
-    assert!(
-        outside[3] < 60,
-        "{case}: something left of the chip: {outside:?}"
-    );
-    corners.into_iter().map(|(_, _, pixel)| pixel).collect()
-}
-
 #[test]
-fn live_information_draws_its_glyph_in_the_chip_of_an_action() {
+fn live_information_draws_its_object_in_the_slot_of_an_action_in_its_family_colour() {
     use crate::info_render::fixtures::live_states;
-    // Volume, microphone volume and both devices are cyan: the chip is too.
+    // (This replaced the check of the chip behind the glyph: there is none.
+    // That nothing at all is drawn behind the object is checked for every
+    // state by `live_information_sections_have_no_tile_over_black_or_artwork`.)
+    // The object is in its slot, as opaque as a picture is, and its family
+    // colour is its own: volume, microphone volume and both devices are
+    // cyan.
     let cyan = [0, 2, 4, 5];
     for (index, (name, value)) in live_states().into_iter().enumerate() {
-        let mut shown = vec![
-            ("key", assert_chip_behind(&live_key(&value), KEY_CHIP, name)),
+        let layouts = [
+            ("key", live_key(&value), KEY_CHIP),
             (
                 "section",
-                assert_chip_behind(&live_section(&value, (false, false)), SECTION_CHIP, name),
+                live_section(&value, (false, false)),
+                SECTION_CHIP,
             ),
             (
                 "indicated section",
-                assert_chip_behind(&live_section(&value, (true, false)), INDICATED_CHIP, name),
+                live_section(&value, (true, false)),
+                INDICATED_CHIP,
+            ),
+            (
+                "indicated on the right",
+                live_section(&value, (false, true)),
+                (10, 24, 52),
             ),
         ];
-        shown.push((
-            "indicated on the right",
-            assert_chip_behind(&live_section(&value, (false, true)), (10, 24, 52), name),
-        ));
-        if cyan.contains(&index) {
-            for (what, corners) in shown {
-                for [red, green, ..] in corners {
-                    assert!(
-                        green > red.saturating_add(3),
-                        "{name}: the {what}'s chip is cyan, not {red},{green}"
-                    );
-                }
+        for (what, image, (left, top, side)) in layouts {
+            let inside = |x: i32, y: i32| {
+                let margin = side / 10;
+                (left - margin..left + side + margin).contains(&x)
+                    && (top - margin..top + side + margin).contains(&y)
+            };
+            let object = find_where(&image, |x, y, pixel| inside(x, y) && object_ink(pixel))
+                .unwrap_or_else(|| panic!("{name}'s {what}: no object in its slot"));
+            assert!(object.count > 300, "{name}'s {what}: {object:?}");
+            if cyan.contains(&index) {
+                let tinted = find_where(&image, |x, y, [red, green, blue, alpha]| {
+                    inside(x, y)
+                        && alpha >= 185
+                        && green > red.saturating_add(20)
+                        && blue > red.saturating_add(20)
+                });
+                assert!(
+                    tinted.is_some_and(|tinted| tinted.count > 150),
+                    "{name}'s {what} is cyan"
+                );
             }
         }
     }
 }
 
 #[test]
-fn a_live_chip_is_exactly_the_chip_of_an_action_on_that_control() {
+fn a_live_object_is_exactly_the_object_of_an_action_on_that_control() {
     use crate::device_model::PLUS_XL;
     use crate::info::{Glyph, InfoValue};
-    // Recording is red in both vocabularies, so the same tint finds both.
-    let recording = InfoValue::text(Glyph::Record, "REC");
+    // A recording reading with no text, so only its object is drawn, against
+    // an action with no caption, both without contour and shadow.
+    let recording = InfoValue::text(Glyph::Record, "");
     let boxed = |found: Found| (found.left, found.top, found.right, found.bottom);
-    for model in [&PLUS, &PLUS_XL] {
-        let action = compose_key_image_for(model, BindingIcon::Record, "Record", None)
-            .unwrap()
-            .unwrap();
-        let live =
-            crate::info_render::compose_info_image_for(model, &recording, None, Duration::ZERO)
+    realistic::without_shadows(|| {
+        for model in [&PLUS, &PLUS_XL] {
+            let action = compose_key_image_for(model, BindingIcon::Record, "", None)
+                .unwrap()
                 .unwrap();
-        assert_eq!(
-            boxed(chip_box(&live)),
-            boxed(chip_box(&action)),
-            "{}'s key",
-            model.id
-        );
-    }
-    for edges in [(false, false), (true, false), (false, true)] {
-        let action = compose_zone_image(BindingIcon::Record, "Record", edges.0, edges.1).unwrap();
-        let live = live_section(&recording, edges);
-        assert_eq!(
-            boxed(chip_box(&live)),
-            boxed(chip_box(&action)),
-            "section {edges:?}"
-        );
-    }
+            let live =
+                crate::info_render::compose_info_image_for(model, &recording, None, Duration::ZERO)
+                    .unwrap();
+            assert_eq!(
+                boxed(object_box(&live)),
+                boxed(object_box(&action)),
+                "{}'s key",
+                model.id
+            );
+        }
+        for edges in [(false, false), (true, false), (false, true)] {
+            let action = compose_zone_image(BindingIcon::Record, "", edges.0, edges.1).unwrap();
+            let live = live_section(&recording, edges);
+            assert_eq!(
+                boxed(object_box(&live)),
+                boxed(object_box(&action)),
+                "section {edges:?}"
+            );
+        }
+    });
 }
 
 /// The object inside a chip, away from the chip's own edge. Contact
@@ -2161,7 +2365,7 @@ fn a_live_glyph_is_centred_in_its_chip_within_a_pixel() {
 }
 
 #[test]
-fn a_muted_live_glyph_keeps_its_red_overlay_inside_the_chip() {
+fn a_muted_live_object_keeps_its_red_cross_inside_its_slot() {
     use crate::info_render::fixtures::live_states;
     let red = |[red, green, _, alpha]: [u8; 4]| alpha > 200 && red > 200 && green < 150;
     for (name, value) in live_states()
@@ -2178,15 +2382,15 @@ fn a_muted_live_glyph_keeps_its_red_overlay_inside_the_chip() {
         ] {
             let overlay = find(&image, red).expect("a red overlay");
             assert!(overlay.count > 30, "{name}'s {what}: {overlay:?}");
+            // The object is drawn a little larger than its slot.
+            let spill = side / 10;
             assert!(
-                overlay.left >= left
-                    && overlay.top >= top
-                    && overlay.right < left + side
-                    && overlay.bottom < top + side,
-                "{name}'s {what}: the overlay {overlay:?} leaves the chip"
+                overlay.left >= left - spill
+                    && overlay.top >= top - spill
+                    && overlay.right < left + side + spill
+                    && overlay.bottom < top + side + spill,
+                "{name}'s {what}: the overlay {overlay:?} leaves its slot"
             );
-            // The tinted chip is under it.
-            assert_chip_behind(&image, (left, top, side), name);
         }
     }
 }
@@ -2223,17 +2427,17 @@ fn a_section_reading_starts_where_an_action_caption_starts_and_centres_on_the_ch
 }
 
 #[test]
-fn a_key_reading_starts_under_the_chip_where_an_action_caption_starts() {
+fn a_key_reading_starts_under_the_object_where_an_action_caption_starts() {
     use crate::info_render::fixtures::live_states;
     let action = compose_key_image(BindingIcon::Record, "Record", None)
         .unwrap()
         .unwrap();
     let caption =
-        find_where(&action, |_, y, pixel| y >= 68 && caption_ink(pixel)).expect("a caption");
+        find_where(&action, |_, y, pixel| y >= 70 && caption_ink(pixel)).expect("a caption");
     for (name, value) in live_states() {
         let image = live_key(&value);
         let reading =
-            find_where(&image, |_, y, pixel| y >= 68 && reading_ink(pixel)).expect("a reading");
+            find_where(&image, |_, y, pixel| y >= 70 && reading_ink(pixel)).expect("a reading");
         assert!(
             (reading.top - caption.top).abs() <= 6,
             "{name}: the reading starts at y={}, the caption at {}",
@@ -2244,9 +2448,10 @@ fn a_key_reading_starts_under_the_chip_where_an_action_caption_starts() {
             reading.bottom <= 116,
             "{name}: {reading:?} reaches the edge"
         );
-        // Text and the bar's track (translucent black) are centred across it.
+        // Text and the bar's track (translucent black) are centred across it
+        // (below the object's own shadow, which the caption's row starts under).
         let block =
-            find_where(&image, |_, y, pixel| y >= 68 && pixel[3] >= 100).expect("a reading block");
+            find_where(&image, |_, y, pixel| y >= 72 && pixel[3] >= 100).expect("a reading block");
         assert!(
             (block.middle().0 - 60.0).abs() <= 3.0,
             "{name}: the reading {block:?} is centred across the key"
@@ -2295,13 +2500,16 @@ fn a_live_reading_keeps_the_page_indicator_room_clear() {
 }
 
 #[test]
-fn the_device_image_of_a_reading_carries_the_chip_the_preview_shows() {
+fn the_device_image_of_a_reading_is_the_picture_the_preview_shows() {
     use crate::info_render::fixtures::live_states;
     use crate::local_artwork::ArtworkTarget;
     let (_, volume) = &live_states()[0];
-    for (target, chip) in [
-        (ArtworkTarget::Keypad(1), KEY_CHIP),
-        (ArtworkTarget::EncoderZone(2), SECTION_CHIP),
+    for (target, preview) in [
+        (ArtworkTarget::Keypad(1), live_key(volume)),
+        (
+            ArtworkTarget::EncoderZone(2),
+            live_section(volume, (false, false)),
+        ),
     ] {
         let jpeg = crate::image_output::prepare_info_jpeg_for(
             &PLUS,
@@ -2312,17 +2520,39 @@ fn the_device_image_of_a_reading_carries_the_chip_the_preview_shows() {
         )
         .unwrap();
         let device = decode_jpeg(&jpeg);
-        // Over black the chip is a faint dark cyan, never the black of no chip.
-        for (x, y) in [
-            (chip.0 + 6, chip.1 + 6),
-            (chip.0 + chip.2 - 7, chip.1 + chip.2 - 7),
-        ] {
-            let [red, green, blue, _] = rgba_at(&device, x, y);
-            assert!(
-                green >= 8 && green > red.saturating_add(2),
-                "{target:?}: no chip at ({x}, {y}): {red},{green},{blue}"
-            );
+        // The preview's picture over the black key or strip, against the
+        // device's JPEG: the same pixels, apart from JPEG's own changes.
+        assert_eq!(
+            (device.width(), device.height()),
+            (preview.width(), preview.height())
+        );
+        let (device_bytes, preview_bytes) = (device.read_pixel_bytes(), preview.read_pixel_bytes());
+        let (device_channels, preview_channels) =
+            (device.n_channels() as usize, preview.n_channels() as usize);
+        let mut total = 0u64;
+        for pixel in 0..(device.width() * device.height()) as usize {
+            let alpha = u32::from(preview_bytes[pixel * preview_channels + 3]);
+            for channel in 0..3 {
+                let drawn =
+                    u32::from(preview_bytes[pixel * preview_channels + channel]) * alpha / 255;
+                total += u64::from(
+                    drawn.abs_diff(u32::from(device_bytes[pixel * device_channels + channel])),
+                );
+            }
         }
+        let mean = total as f64 / f64::from(device.width() * device.height() * 3);
+        assert!(
+            mean < 3.0,
+            "{target:?}: the device draws the preview: {mean}"
+        );
+        // And it is not blank: the cyan speaker is on it.
+        assert!(
+            find(&device, |[red, green, blue, _]| {
+                green > red.saturating_add(30) && blue > red.saturating_add(30)
+            })
+            .is_some_and(|object| object.count > 300),
+            "{target:?}: the object is on the device"
+        );
     }
 }
 

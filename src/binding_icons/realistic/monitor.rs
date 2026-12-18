@@ -6,7 +6,6 @@ use std::f64::consts::PI;
 
 /// A processor: pins all around a package with a metal heat spreader.
 pub(super) fn cpu(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.4, 9.0)?;
     for p in [-4.2, 0.0, 4.2] {
         for (from, to) in [
             ((p, -11.0), (p, -6.0)),
@@ -28,7 +27,6 @@ pub(super) fn cpu(kit: &Kit) -> Drawn {
 
 /// A memory stick: a board with chips and a row of gold contacts.
 pub(super) fn memory(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 9.6, 10.0)?;
     let board = |c: &Context| rrect(c, -11.4, -6.8, 22.8, 13.2, 1.6);
     kit.cast(&board)?;
     kit.glossy(&board)?;
@@ -47,30 +45,30 @@ pub(super) fn memory(kit: &Kit) -> Drawn {
     Ok(())
 }
 
-/// A glass thermometer with a column of colour and a scale.
+/// A glass thermometer with a bold column of colour and three scale marks.
 pub(super) fn temperature(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.8, 6.5)?;
     let tube = |c: &Context| {
         c.new_sub_path();
         // The bulb's circle meets the tube where its width is the tube's.
-        let join = (3.2_f64 / 5.3).acos();
-        let top = 6.4 - 5.3 * join.sin();
-        c.move_to(-3.2, top);
-        c.line_to(-3.2, -8.0);
-        c.arc(0.0, -8.0, 3.2, PI, 2.0 * PI);
-        c.line_to(3.2, top);
-        c.arc(0.0, 6.4, 5.3, -join, PI + join);
+        let join = (3.6_f64 / 6.0).acos();
+        let top = 6.0 - 6.0 * join.sin();
+        c.move_to(-3.6, top);
+        c.line_to(-3.6, -8.0);
+        c.arc(0.0, -8.0, 3.6, PI, 2.0 * PI);
+        c.line_to(3.6, top);
+        c.arc(0.0, 6.0, 6.0, -join, PI + join);
         c.close_path();
     };
     kit.cast(&tube)?;
     kit.glass(&tube)?;
     // The column: the family colour, rising from the bulb.
-    let column = |c: &Context| rrect(c, -1.2, -3.8, 2.4, 10.4, 1.2);
+    let column = |c: &Context| rrect(c, -1.5, -5.4, 3.0, 12.0, 1.5);
     kit.glossy(&column)?;
-    kit.sphere(&kit.body, (0.0, 6.4), 3.6)?;
-    for y in [-7.0, -4.0, -1.0] {
-        kit.line(&[(5.2, y), (8.2, y)], 0.7, kit.steel.light, 0.9)?;
+    kit.sphere(&kit.body, (0.0, 6.0), 4.2)?;
+    for (y, to) in [(-7.0, 9.4), (-3.0, 8.0), (1.0, 9.4)] {
+        kit.solid_in(&kit.steel, &move |c: &Context| {
+            capsule(c, (5.6, y), (to, y), 1.4)
+        })?;
     }
-    kit.line(&[(5.2, -5.5), (6.8, -5.5)], 0.5, kit.steel.light, 0.65)?;
-    kit.line(&[(5.2, -2.5), (6.8, -2.5)], 0.5, kit.steel.light, 0.65)
+    Ok(())
 }

@@ -1551,7 +1551,7 @@ mod tests {
                 let image =
                     compose_touchscreen_zone(zone, Some(&own), Some(&value), true, true).unwrap();
                 assert_eq!(pixel(&image, x, 50), [255, 255, 255]);
-                // The artwork stays visible around the section tile.
+                // The artwork stays visible around the section's object and text.
                 assert_eq!(pixel(&image, 100, 2), [0, 0, 255]);
                 let jpeg = prepare_touchscreen_zone_jpeg(
                     zone,

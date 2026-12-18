@@ -32,8 +32,14 @@ use crate::layers::SectionSpan;
 pub const PREVIEW_SCALE: f64 = 1.0;
 /// Smallest side of any interactive control, in pixels at [`PREVIEW_SCALE`].
 pub const MIN_HIT_PX: i32 = 24;
-/// Side of the action icon drawn on a dial's knob.
-pub const DIAL_ICON_PX: i32 = 20;
+/// Side of the box that holds the action icon drawn on a dial's knob, centred
+/// on it: room for the realistic object, its dark contour and its soft shadow,
+/// all inside the knob's 46 px.
+pub const DIAL_ICON_PX: i32 = 40;
+/// Side the realistic object itself is drawn at in that box: about half the
+/// knob's diameter, and above the size from which icons are objects rather
+/// than line glyphs (`binding_icons::REALISTIC_MIN_PX`).
+pub const DIAL_OBJECT_PX: i32 = 26;
 
 const BRAND_Y: i32 = 6;
 const BRAND_H: i32 = 24;

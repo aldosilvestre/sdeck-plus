@@ -134,7 +134,7 @@ pub(super) struct Kit<'a> {
     pub(super) steel: Palette,
     pub(super) rubber: Palette,
     pub(super) paper: Palette,
-    /// Contact shadows are drawn only when asked: measuring an object's ink
+    /// Part shadows are drawn only when asked: measuring an object's ink
     /// box for centring leaves them out.
     pub(super) shadows: bool,
 }
@@ -465,46 +465,24 @@ impl<'a> Kit<'a> {
     }
 
     /// A soft shadow of `shape` falling down and a little away from the
-    /// light, for flat things that lie on their plate.
+    /// light onto whatever is already drawn under it, so a part shades the
+    /// part behind it. It never leaves the object: the silhouette's own
+    /// shadow is the caller's (see `realistic::paint`).
     pub(super) fn cast(&self, shape: Shape) -> Drawn {
         if !self.shadows {
             return Ok(());
         }
         let cairo = self.cairo;
-        for (down, alpha) in [(2.0, 0.07), (1.4, 0.09), (0.9, 0.12), (0.5, 0.16)] {
+        cairo.save()?;
+        cairo.set_operator(cairo::Operator::Atop);
+        for (down, alpha) in [(1.6, 0.10), (1.1, 0.13), (0.7, 0.16), (0.4, 0.2)] {
             cairo.save()?;
-            cairo.translate(0.35, down);
+            cairo.translate(0.3, down);
             shape(cairo);
             source(cairo, Rgb::BLACK, alpha);
             cairo.fill()?;
             cairo.restore()?;
         }
-        Ok(())
-    }
-
-    /// A soft elliptical shadow under an object that stands, `half_width`
-    /// wide either side of `x`, its centre at `y`.
-    pub(super) fn ground(&self, x: f64, y: f64, half_width: f64) -> Drawn {
-        if !self.shadows {
-            return Ok(());
-        }
-        let cairo = self.cairo;
-        cairo.save()?;
-        cairo.translate(x, y);
-        cairo.scale(half_width, 1.6);
-        let fade = RadialGradient::new(0.0, 0.0, 0.0, 0.0, 0.0, 1.0);
-        stops(
-            &fade,
-            &[
-                (0.0, Rgb::BLACK, 0.55),
-                (0.55, Rgb::BLACK, 0.3),
-                (1.0, Rgb::BLACK, 0.0),
-            ],
-        );
-        cairo.set_source(&fade)?;
-        cairo.new_path();
-        cairo.arc(0.0, 0.0, 1.0, 0.0, TAU);
-        cairo.fill()?;
         cairo.restore()
     }
 
@@ -520,18 +498,6 @@ impl<'a> Kit<'a> {
         poly(cairo, points);
         cairo.stroke()?;
         cairo.restore()
-    }
-
-    /// Everything `draw` paints, as one picture `alpha` opaque, so that parts
-    /// that overlap do not show through each other.
-    pub(super) fn faded(&self, alpha: f64, draw: impl FnOnce() -> Drawn) -> Drawn {
-        let cairo = self.cairo;
-        cairo.push_group();
-        let drawn = draw();
-        let picture = cairo.pop_group()?;
-        drawn?;
-        cairo.set_source(&picture)?;
-        cairo.paint_with_alpha(alpha)
     }
 
     /// `shape` filled flat with `colour`.
@@ -703,42 +669,24 @@ pub(super) fn arc_band(
     cairo.close_path();
 }
 
-/// A curved band around `(x, y)` between two radii, from angle `from` to
-/// `to`, thickest in its middle and tapering to points at both ends, like a
-/// ripple of sound. `thickness` is its width in the middle.
-pub(super) fn ripple(
+/// An arc around `(x, y)` at `radius`, `width` across, from angle `from` to
+/// `to`, round at both ends: a bold curved stroke as one outline.
+pub(super) fn arc_capsule(
     cairo: &Context,
     (x, y): (f64, f64),
     radius: f64,
-    thickness: f64,
+    width: f64,
     (from, to): (f64, f64),
 ) {
-    let steps = 24;
-    let middle = (from + to) / 2.0;
-    let half = (to - from) / 2.0;
-    let point = |angle: f64, offset: f64| {
-        let reach = radius + offset;
-        (x + reach * angle.cos(), y + reach * angle.sin())
-    };
-    let taper = |angle: f64| {
-        let along = ((angle - middle) / half).abs().min(1.0);
-        (1.0 - along * along).max(0.0).sqrt() * thickness / 2.0
-    };
+    let half = width / 2.0;
+    let end = |angle: f64| (x + radius * angle.cos(), y + radius * angle.sin());
     cairo.new_sub_path();
-    for step in 0..=steps {
-        let angle = from + (to - from) * f64::from(step) / f64::from(steps);
-        let (px, py) = point(angle, taper(angle));
-        if step == 0 {
-            cairo.move_to(px, py);
-        } else {
-            cairo.line_to(px, py);
-        }
-    }
-    for step in (0..=steps).rev() {
-        let angle = from + (to - from) * f64::from(step) / f64::from(steps);
-        let (px, py) = point(angle, -taper(angle));
-        cairo.line_to(px, py);
-    }
+    cairo.arc(x, y, radius + half, from, to);
+    let (tx, ty) = end(to);
+    cairo.arc(tx, ty, half, to, to + PI);
+    cairo.arc_negative(x, y, radius - half, to, from);
+    let (fx, fy) = end(from);
+    cairo.arc(fx, fy, half, from + PI, from + 2.0 * PI);
     cairo.close_path();
 }
 
@@ -821,30 +769,21 @@ mod tests {
     }
 
     #[test]
-    fn shadows_are_drawn_only_when_asked() {
+    fn part_shadows_fall_on_the_object_and_never_outside_it() {
         let drawn = |shadows: bool| {
             render(40, 40, |cairo| {
                 let kit = Kit::new(cairo, Rgb(0.9, 0.9, 0.9), shadows);
-                kit.ground(20.0, 20.0, 12.0).unwrap();
+                kit.solid(&|c| rrect(c, 4.0, 4.0, 32.0, 32.0, 2.0)).unwrap();
                 kit.cast(&|c| rrect(c, 10.0, 10.0, 20.0, 10.0, 2.0))
                     .unwrap();
             })
         };
-        assert!(drawn(false).iter().all(|pixel| pixel[3] == 0));
-        assert!(drawn(true).iter().any(|pixel| pixel[3] > 40));
-    }
-
-    #[test]
-    fn a_ripple_tapers_to_points_and_is_thickest_in_the_middle() {
-        let pixels = render(60, 60, |cairo| {
-            cairo.set_source_rgb(1.0, 1.0, 1.0);
-            ripple(cairo, (10.0, 30.0), 30.0, 8.0, (-0.8, 0.8));
-            cairo.fill().unwrap();
-        });
-        let alpha_run = |x: usize| (0..60).filter(|&y| pixels[y * 60 + x][3] > 128).count();
-        // At the middle (x = 40) the band is wide; near its ends it is thin.
-        assert!(alpha_run(39) >= 6, "{}", alpha_run(39));
-        assert!(alpha_run(29) <= 3, "{}", alpha_run(29));
+        let (without, with) = (drawn(false), drawn(true));
+        // A shadow darkens what lies under it...
+        assert!(luma(with[17 * 40 + 20]) + 8.0 < luma(without[17 * 40 + 20]));
+        // ...and never spills past the body it falls on.
+        assert_eq!(with[0][3], 0);
+        assert!(with.iter().zip(&without).all(|(a, b)| a[3] == b[3]));
     }
 
     #[test]

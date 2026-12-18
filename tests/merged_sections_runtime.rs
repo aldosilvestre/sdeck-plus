@@ -443,8 +443,11 @@ fn a_merged_section_draws_over_its_span_of_the_strip_and_keeps_its_own_content()
         ink(140..200) > 20 && ink(200..260) > 20,
         "the text is centered on the merge"
     );
-    // The section tile spans the merge.
-    assert!(pixel(&picture, 390, 50)[3] > 0 && pixel(&picture, 200, 50)[3] > 0);
+    // Nothing is drawn behind the reading across the merge (it had a tile
+    // spanning it): the strip shows everywhere the text is not.
+    for (x, y) in [(390, 50), (10, 50), (200, 8), (200, 92)] {
+        assert_eq!(pixel(&picture, x, y)[3], 0, "({x}, {y}) is clear");
+    }
 
     let icon = image_output::prepare_icon_span_jpegs_for(
         &PLUS,

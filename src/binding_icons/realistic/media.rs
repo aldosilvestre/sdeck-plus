@@ -15,7 +15,6 @@ fn triangle(c: &Context, x: f64, width: f64, height: f64) {
 
 /// Two beamed eighth notes.
 pub(super) fn play_sound(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.8, 9.0)?;
     let beam = |c: &Context| polygon(c, &[(-3.8, -9.2), (9.4, -11.6), (9.4, -8.2), (-3.8, -5.8)]);
     let stems = |c: &Context| {
         rrect(c, -4.4, -9.0, 1.7, 15.5, 0.6);
@@ -33,7 +32,6 @@ pub(super) fn play_sound(kit: &Kit) -> Drawn {
 
 /// A play triangle beside two pause bars.
 pub(super) fn play_pause(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.2, 9.0)?;
     let play = |c: &Context| triangle(c, -11.4, 11.6, 19.0);
     let bars = |c: &Context| {
         rrect(c, 3.4, -9.5, 3.6, 19.0, 1.5);
@@ -46,7 +44,6 @@ pub(super) fn play_pause(kit: &Kit) -> Drawn {
 }
 
 pub(super) fn pause(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.4, 8.0)?;
     for x in [-8.2, 2.4] {
         let bar = move |c: &Context| rrect(c, x, -9.6, 5.8, 19.2, 2.2);
         kit.cast(&bar)?;
@@ -56,7 +53,6 @@ pub(super) fn pause(kit: &Kit) -> Drawn {
 }
 
 pub(super) fn stop(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.6, 8.5)?;
     let square = |c: &Context| rrect(c, -9.6, -9.6, 19.2, 19.2, 3.8);
     kit.cast(&square)?;
     kit.glossy(&square)
@@ -65,7 +61,6 @@ pub(super) fn stop(kit: &Kit) -> Drawn {
 /// A triangle against a bar: skip forward (`forward`) or back.
 pub(super) fn skip(kit: &Kit, forward: bool) -> Drawn {
     let side = if forward { 1.0 } else { -1.0 };
-    kit.ground(0.0, 10.2, 9.0)?;
     let triangle_shape = move |c: &Context| {
         soft_polygon(
             c,
@@ -82,7 +77,6 @@ pub(super) fn skip(kit: &Kit, forward: bool) -> Drawn {
 
 /// The big play triangle of Now playing.
 pub(super) fn play(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.6, 8.0)?;
     let shape = |c: &Context| triangle(c, -7.4, 18.0, 20.4);
     kit.cast(&shape)?;
     kit.glossy(&shape)
@@ -91,7 +85,6 @@ pub(super) fn play(kit: &Kit) -> Drawn {
 /// A single note in grey with a slash: nothing is playing.
 pub(super) fn media_idle(kit: &Kit) -> Drawn {
     let kit = kit.desaturated();
-    kit.ground(0.0, 10.8, 7.0)?;
     let head = |c: &Context| tilted_oval(c, -3.6, 6.6, (4.2, 3.3), -0.4);
     let stem = |c: &Context| rrect(c, 0.0, -10.4, 1.9, 16.6, 0.7);
     let flag = |c: &Context| {

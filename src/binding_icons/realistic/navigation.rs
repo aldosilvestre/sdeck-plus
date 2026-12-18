@@ -2,14 +2,14 @@
 //! a plug, a pill and a sparkle.
 
 use super::super::material::{
-    arc_band, capsule, chevron, disc, oval, ring, rrect, soft_polygon, Drawn, Kit, Palette, Rgb,
+    arc_band, arc_capsule, capsule, chevron, disc, ring, rrect, soft_polygon, Drawn, Kit, Palette,
+    Rgb,
 };
 use gtk::cairo::Context;
 use std::f64::consts::PI;
 
 /// The prohibition sign: a ring with a bar across it.
 pub(super) fn no_action(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.2, 8.5)?;
     let sign = |c: &Context| ring(c, (0.0, 0.0), (7.2, 10.6));
     kit.cast(&sign)?;
     kit.glossy(&sign)?;
@@ -20,7 +20,6 @@ pub(super) fn no_action(kit: &Kit) -> Drawn {
 
 /// A page with a bold arrow going into it.
 pub(super) fn go_to_page(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.4, 9.5)?;
     let page = |c: &Context| rrect(c, -1.0, -10.5, 12.0, 21.0, 2.2);
     kit.cast(&page)?;
     kit.solid_in(&kit.steel, &page)?;
@@ -50,7 +49,6 @@ pub(super) fn go_to_page(kit: &Kit) -> Drawn {
 /// `forward` (right) or back.
 pub(super) fn page_button(kit: &Kit, forward: bool) -> Drawn {
     let side = if forward { 1.0 } else { -1.0 };
-    kit.ground(0.0, 11.4, 8.0)?;
     kit.cast(&|c: &Context| disc(c, 0.0, 0.0, 10.8))?;
     kit.glossy(&|c: &Context| disc(c, 0.0, 0.0, 10.8))?;
     let tip = 3.6 * side;
@@ -66,7 +64,6 @@ pub(super) fn page_button(kit: &Kit, forward: bool) -> Drawn {
 
 /// A manila folder: tabbed back, a sheet peeking out, a glossy front.
 pub(super) fn folder(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 10.8, 10.0)?;
     let back = |c: &Context| {
         soft_polygon(
             c,
@@ -113,7 +110,6 @@ pub(super) fn parent_folder(kit: &Kit) -> Drawn {
 
 /// A plug: a glossy body with two metal prongs and its cord.
 pub(super) fn plugin(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.6, 7.5)?;
     for x in [-3.3, 3.3] {
         let prong = move |c: &Context| rrect(c, x - 1.6, -11.2, 3.2, 7.6, 0.8);
         kit.metal(&prong)?;
@@ -132,7 +128,6 @@ pub(super) fn plugin(kit: &Kit) -> Drawn {
 
 /// A glossy pill holding three recessed dots.
 pub(super) fn more(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 7.4, 9.5)?;
     let pill = |c: &Context| rrect(c, -11.0, -5.8, 22.0, 11.6, 5.8);
     kit.cast(&pill)?;
     kit.glossy(&pill)?;
@@ -146,7 +141,6 @@ pub(super) fn more(kit: &Kit) -> Drawn {
 
 /// A four-pointed glossy sparkle with a smaller one beside it.
 pub(super) fn generic(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.4, 6.5)?;
     let star = |c: &Context, x: f64, y: f64, reach: f64| {
         let mut from = (x, y - reach);
         c.move_to(from.0, from.1);
@@ -172,54 +166,61 @@ pub(super) fn generic(kit: &Kit) -> Drawn {
     kit.glossy(&small)
 }
 
-/// A fingertip sweeping left (`side` -1) or right (1), chevrons fading
-/// behind it... ahead of it, in the way it goes.
+/// A swipe to the left (`side` -1) or right (1): a fingertip ball and a bold
+/// arrow running away from it.
 pub(super) fn swipe(kit: &Kit, side: f64) -> Drawn {
-    kit.ground(0.0, 9.0, 9.0)?;
-    for (index, alpha) in [(0.0, 1.0), (1.0, 0.62), (2.0, 0.34)] {
-        let x = side * (2.2 + index * 4.6);
-        kit.faded(alpha, || {
-            kit.glossy(&move |c: &Context| chevron(c, (x, 0.0), side, 4.6, 2.2))
-        })?;
-    }
-    let pad = (-6.8 * side, 0.0);
-    kit.cast(&|c: &Context| disc(c, pad.0, pad.1, 4.6))?;
-    kit.sphere(&kit.steel, pad, 4.6)
+    let arrow = move |c: &Context| {
+        soft_polygon(
+            c,
+            &[
+                (-2.4 * side, -2.3),
+                (4.6 * side, -2.3),
+                (4.6 * side, -6.8),
+                (12.0 * side, 0.0),
+                (4.6 * side, 6.8),
+                (4.6 * side, 2.3),
+                (-2.4 * side, 2.3),
+            ],
+            1.0,
+        );
+    };
+    kit.cast(&arrow)?;
+    kit.glossy(&arrow)?;
+    let pad = (-7.4 * side, 0.0);
+    kit.cast(&|c: &Context| disc(c, pad.0, pad.1, 4.8))?;
+    kit.sphere(&kit.steel, pad, 4.8)
 }
 
-/// A fingertip touching down: a finger meeting the plate over two ripples
-/// that spread out from the point it touches.
+/// A tap: the pointer arrow with pulses spreading from its tip.
 pub(super) fn tap(kit: &Kit) -> Drawn {
-    // The ripples lie flat on the plate, so they are ellipses.
-    for (rx, ry, alpha) in [(10.4, 3.8, 0.5), (6.6, 2.4, 0.85)] {
-        let ripple_ring = move |c: &Context| {
-            oval(c, 0.0, 8.0, rx, ry);
-            oval(c, 0.0, 8.0, rx - 1.5, ry - 0.55);
-        };
-        kit.faded(alpha, || {
-            kit.flat(kit.body.base, 1.0, &|c: &Context| {
-                c.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
-                ripple_ring(c);
-            })
-        })?;
+    let tip = (-3.6_f64, -3.8_f64);
+    for radius in [4.6, 8.0] {
+        let pulse = move |c: &Context| arc_capsule(c, tip, radius, 1.8, (1.75, 6.7));
+        kit.glossy(&pulse)?;
     }
-    // The finger comes down from the upper left, rounded at its tip.
-    let finger = |c: &Context| capsule(c, (-4.6, -9.6), (0.2, 4.6), 7.0);
-    kit.cast(&finger)?;
-    kit.glossy_in(&kit.steel, &finger)?;
-    // The nail.
-    kit.inside(&finger, |_| {
-        kit.line(&[(-5.8, -8.4), (-3.2, -9.9)], 0.9, Rgb::WHITE, 0.45)
-    })
+    let pointer = move |c: &Context| {
+        let at = |x: f64, y: f64| (tip.0 + x * 0.92, tip.1 + y * 0.92);
+        let points = [
+            at(0.0, 0.0),
+            at(0.0, 12.8),
+            at(3.1, 9.6),
+            at(5.3, 14.4),
+            at(7.9, 13.3),
+            at(5.7, 8.6),
+            at(10.0, 8.6),
+        ];
+        soft_polygon(c, &points, 0.5);
+    };
+    kit.cast(&pointer)?;
+    kit.solid_in(&kit.paper, &pointer)
 }
 
-/// A fingertip inside a ring that is three quarters full.
+/// A press and hold: a fingertip ball in a ring that is three quarters full.
 pub(super) fn hold(kit: &Kit) -> Drawn {
-    kit.ground(0.0, 11.6, 8.0)?;
-    let track = |c: &Context| ring(c, (0.0, 0.0), (8.3, 10.6));
-    kit.faded(0.28, || kit.solid(&track))?;
-    let progress = |c: &Context| arc_band(c, (0.0, 0.0), (8.3, 10.6), (-PI / 2.0, PI));
+    let track = |c: &Context| ring(c, (0.0, 0.0), (8.0, 11.0));
+    kit.rubber(&track)?;
+    let progress = |c: &Context| arc_band(c, (0.0, 0.0), (8.0, 11.0), (-PI / 2.0, PI));
     kit.glossy(&progress)?;
-    kit.cast(&|c: &Context| disc(c, 0.0, 0.0, 4.6))?;
-    kit.sphere(&kit.body, (0.0, 0.0), 4.6)
+    kit.cast(&|c: &Context| disc(c, 0.0, 0.0, 4.8))?;
+    kit.sphere(&kit.steel, (0.0, 0.0), 4.8)
 }
