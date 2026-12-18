@@ -1,6 +1,6 @@
 //! Removing an installed plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8).
-//! Every plugin item, enabled or not, has a quiet "Remove…" text button in the error colour at
-//! the end of its control row (odd/tasks/plugin-sidebar-style.md S3, S6, S9.4). It asks first,
+//! Every plugin item, enabled or not, has a quiet trash icon button in the error colour at the
+//! end of its control row (odd/tasks/plugin-sidebar-style.md S3, S6, S9.4). It asks first,
 //! naming the plugin folder, the config folder when there is one and the bindings that go with it
 //! on every model; only the confirmation removes anything. Then, holding the add/remove slot that
 //! every model's session shares (no install, replace or second removal meanwhile, from any
@@ -22,9 +22,6 @@ use std::{
 
 /// The first tooltip line of each plugin item's Remove button.
 pub(crate) const REMOVE: &str = "Remove plugin\u{2026}";
-
-/// The caption of each plugin item's Remove button.
-const REMOVE_CAPTION: &str = "Remove\u{2026}";
 
 /// How long the removal waits for one session's save before it keeps the plugin.
 const SAVE_WAIT: Duration = Duration::from_secs(60);
@@ -229,22 +226,19 @@ fn bindings_message(name: &str, error: &BindingsError) -> String {
     }
 }
 
-/// The quiet "Remove…" text button at the end of a plugin item's control row (flat, no icon, in
-/// the error colour); `None` while no session can remove plugins.
+/// The quiet trash icon button (the profile rows' icon, in the error colour, a 28px hit box) at
+/// the end of a plugin item's control row, after Details; `None` while no session can remove
+/// plugins.
 pub(crate) fn button(hub: &PluginHub, manifest: &PluginManifest) -> Option<Button> {
     hub.removal_host()?;
-    let remove = Button::with_label(REMOVE_CAPTION);
-    remove.add_css_class("flat");
+    let remove = super::tool_button(
+        "user-trash-symbolic",
+        &format!(
+            "{REMOVE}\nDeletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."
+        ),
+        &format!("Remove plugin {}", manifest.name),
+    );
     remove.add_css_class("destructive-action");
-    remove.add_css_class("plugin-remove");
-    remove.set_valign(gtk::Align::Center);
-    remove.set_tooltip_text(Some(&format!(
-        "{REMOVE}\nDeletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."
-    )));
-    remove.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Remove plugin {}",
-        manifest.name
-    ))]);
     let (hub, id) = (hub.clone(), manifest.id.clone());
     remove.connect_clicked(move |button| confirm(&hub, button, &id));
     Some(remove)

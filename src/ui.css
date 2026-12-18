@@ -576,8 +576,8 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 .plugin-body .catalog-action:disabled .catalog-grip { opacity: 0.2; }
 /* Quiet 28px icon tools: muted until hovered, ink on hover, the selection ring while open. */
 button.plugin-tool, menubutton.plugin-tool > button {
-    min-width: 26px;
-    min-height: 26px;
+    min-width: 28px;
+    min-height: 28px;
     padding: 0;
     border-radius: 6px;
     border-color: transparent;
@@ -593,9 +593,6 @@ menubutton.plugin-tool > button:checked {
 menubutton.plugin-tool.plugin-warning > button { color: @desk_warning; }
 button.plugin-tool.destructive-action { color: @desk_error; font-weight: inherit; }
 button.plugin-tool.destructive-action:hover:not(:disabled) { background-color: alpha(@desk_error, 0.12); color: @desk_error; }
-/* "Remove..." in the control row: a quiet text button in the error colour (flat, no icon; the
-   generic flat danger rules above keep its fill and edge off until hovered). */
-button.plugin-remove { min-width: 0; min-height: 20px; padding: 3px 8px; border-radius: 6px; font-size: 13px; font-weight: 400; }
 button.plugin-tool.plugin-apply { color: @desk_cyan; }
 button.plugin-tool:disabled, button.plugin-tool:disabled image { color: @desk_muted; background-color: transparent; }
 button.plugin-tool:disabled { opacity: 0.5; }

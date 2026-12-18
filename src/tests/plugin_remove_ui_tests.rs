@@ -177,7 +177,7 @@ fn confirmations(harness: &Harness) -> Vec<gtk::MessageDialog> {
         .collect()
 }
 
-/// Clicks the Remove… button of `name` and returns the one confirmation it opened.
+/// Clicks the Remove trash button of `name` and returns the one confirmation it opened.
 fn open(harness: &Harness, name: &str) -> gtk::MessageDialog {
     remove_button(harness, name)
         .unwrap_or_else(|| panic!("{name}'s item has a {REMOVE} button"))
@@ -269,21 +269,29 @@ fn every_installed_plugin_item_offers_remove_and_asks_first() {
         let Some(harness) = fixture("plugin-remove-asks") else {
             return;
         };
-        // Enabled or not, every plugin item has the button: a quiet text button "Remove…" (no
-        // icon, no fill) at the end of the control row, after the switch and the Details button.
+        // Enabled or not, every plugin item has the button: a quiet red trash icon, the profile
+        // rows' trash, with no text, at the end of the control row after the switch and the
+        // Details button.
         for name in ["Demo", "Lights"] {
             let remove = remove_button(&harness, name).expect("a Remove button");
+            assert_eq!(remove.label(), None, "{name}: no text label");
             assert_eq!(
-                remove.label().as_deref(),
-                Some("Remove\u{2026}"),
-                "{name}: a captioned text button"
+                remove.icon_name().as_deref(),
+                Some("user-trash-symbolic"),
+                "{name}: the trash icon the profile rows use"
             );
-            let caption = remove
+            let image = remove
                 .child()
-                .and_downcast::<Label>()
-                .expect("the caption is its only content: no icon");
-            assert_eq!(caption.text(), "Remove\u{2026}");
-            assert!(remove.has_css_class("destructive-action") && remove.has_css_class("flat"));
+                .and_downcast::<gtk::Image>()
+                .expect("an image is its only content");
+            assert_eq!(image.icon_name().as_deref(), Some("user-trash-symbolic"));
+            let mut captions: Vec<Label> = Vec::new();
+            descendants(remove.upcast_ref(), &mut captions);
+            assert!(captions.is_empty(), "{name}: no \"Remove\u{2026}\" caption");
+            for class in ["flat", "plugin-tool", "destructive-action"] {
+                assert!(remove.has_css_class(class), "{name}: {class}");
+            }
+            assert!(!remove.has_css_class("plugin-remove"), "{name}");
             super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
             assert_eq!(
                 remove.tooltip_text().as_deref(),
@@ -297,6 +305,16 @@ fn every_installed_plugin_item_offers_remove_and_asks_first() {
             descendants(&row, &mut switches);
             assert_eq!(switches.len(), 1, "{name}: beside the switch");
             assert_eq!(row.last_child().as_ref(), Some(remove.upcast_ref()));
+            let details = remove
+                .prev_sibling()
+                .and_downcast::<gtk::MenuButton>()
+                .expect("Details comes right before Remove");
+            assert!(
+                details
+                    .tooltip_text()
+                    .is_some_and(|tip| tip.starts_with("Details")),
+                "{name}"
+            );
         }
         let before = files(&harness);
 
@@ -385,12 +403,22 @@ fn strongest_ink(harness: &Harness, widget: &impl IsA<gtk::Widget>) -> [u32; 3] 
     ]
 }
 
-/// odd/tasks/plugin-sidebar-style.md S9.4: "Remove…" is a flat text button in the error colour
-/// that fits the opened item's control row in the 250px library, whole, beside the switch.
+/// The alpha of the pixel at `(x, y)` of `widget`'s own drawing.
+fn alpha_at(harness: &Harness, widget: &impl IsA<gtk::Widget>, x: usize, y: usize) -> u8 {
+    let texture = rendered_texture(&harness.window, widget);
+    let (width, height) = (texture.width() as usize, texture.height() as usize);
+    let mut pixels = vec![0u8; width * height * 4];
+    texture.download(&mut pixels, width * 4);
+    pixels[(y.min(height - 1) * width + x.min(width - 1)) * 4 + 3]
+}
+
+/// odd/tasks/plugin-sidebar-style.md S9.4 (L18): Remove is a quiet trash icon in the error
+/// colour, a 28x28 hit box at the right end of the opened item's control row after the Details
+/// button, whole inside the 250px library, with no fill.
 #[test]
-fn the_remove_text_button_is_quiet_error_coloured_and_fits_the_control_row() {
+fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_after_details() {
     run_gtk_test(|| {
-        let Some(harness) = fixture("plugin-remove-text") else {
+        let Some(harness) = fixture("plugin-remove-icon") else {
             return;
         };
         for dark in [true, false] {
@@ -410,40 +438,59 @@ fn the_remove_text_button_is_quiet_error_coloured_and_fits_the_control_row() {
                         .emit_clicked();
                 }
                 super::wait_for_frame(&harness.window);
+                let look = if dark { "dark" } else { "light" };
                 let remove = remove_button(&harness, name).expect("a Remove button");
-                let caption = remove.child().and_downcast::<Label>().expect("a caption");
-                // No ellipsis, the whole word on one line, wholly inside the library.
-                assert!(!caption.layout().is_ellipsized(), "{name}");
-                assert_eq!(caption.ellipsize(), gtk::pango::EllipsizeMode::None);
+                assert!(remove.is_sensitive());
+                assert_eq!(
+                    (remove.width(), remove.height()),
+                    (28, 28),
+                    "{name} ({look}): a 28x28 hit box"
+                );
+                let details = remove.prev_sibling().expect("Details");
+                let hit = details.first_child().expect("Details' own button");
+                assert_eq!(
+                    (hit.width(), hit.height()),
+                    (28, 28),
+                    "{name} ({look}): Details is the same size"
+                );
+                let (button, before) = (
+                    remove.compute_bounds(&window).unwrap(),
+                    details.compute_bounds(&window).unwrap(),
+                );
+                assert!(
+                    button.x() >= before.x() + before.width() - 0.5,
+                    "{name} ({look}): after Details: {button:?} vs {before:?}"
+                );
+                // At the right end of the row, inside the library.
                 let row = remove.parent().expect("the control row");
-                let mut state = Vec::<Label>::new();
-                descendants(&row, &mut state);
-                for label in &state {
-                    assert!(!label.layout().is_ellipsized(), "{name}: {}", label.text());
-                }
                 let library = row
                     .ancestor(gtk::ScrolledWindow::static_type())
                     .expect("the library's scroller");
-                let (button, view) = (
-                    remove.compute_bounds(&window).unwrap(),
+                let (row_bounds, view) = (
+                    row.compute_bounds(&window).unwrap(),
                     library.compute_bounds(&window).unwrap(),
                 );
                 assert!(
                     button.x() + button.width() <= view.x() + view.width() + 0.5,
-                    "{name}: Remove… ends inside the library: {button:?} in {view:?}"
+                    "{name} ({look}): inside the library: {button:?} in {view:?}"
                 );
                 assert!(
-                    button.width() >= remove.measure(Orientation::Horizontal, -1).0 as f32 - 0.5,
-                    "{name}: Remove\u{2026} has the width it asks for"
+                    (row_bounds.x() + row_bounds.width() - (button.x() + button.width())).abs()
+                        <= 8.0,
+                    "{name} ({look}): at the row's right end: {button:?} in {row_bounds:?}"
                 );
-                assert!(remove.is_sensitive());
-                // Quiet: no fill, no border; the label is in the error colour.
-                assert!(remove.has_css_class("flat"));
+                // Quiet: no fill, no edge; the icon is in the error colour.
+                for (x, y) in [(1, 1), (26, 1), (1, 26), (26, 26)] {
+                    assert_eq!(
+                        alpha_at(&harness, &remove, x, y),
+                        0,
+                        "{name} ({look}): the corner ({x}, {y}) has no fill"
+                    );
+                }
                 let [red, green, blue] = strongest_ink(&harness, &remove);
                 assert!(
                     red > green + 60 && red > blue + 40,
-                    "{name} ({}): the caption is red, drawn rgb({red}, {green}, {blue})",
-                    if dark { "dark" } else { "light" }
+                    "{name} ({look}): the icon is red, drawn rgb({red}, {green}, {blue})"
                 );
             }
         }
@@ -709,7 +756,7 @@ fn session_page(harness: &Harness, model: &'static DeviceModel) -> gtk::Widget {
     pages[0].clone()
 }
 
-/// Clicks Remove… of `name` in `model`'s session and returns the one confirmation it opened.
+/// Clicks Remove of `name` in `model`'s session and returns the one confirmation it opened.
 fn open_in(harness: &Harness, model: &'static DeviceModel, name: &str) -> gtk::MessageDialog {
     remove_button_in(&session_page(harness, model), name)
         .unwrap_or_else(|| panic!("{name}'s item in the {} session has a button", model.name))
@@ -1167,7 +1214,7 @@ fn a_second_removal_from_another_models_session_waits_for_the_first() {
             "the first removal is still running"
         );
 
-        // Remove… in the Classic session is refused, for another plugin and for Demo itself.
+        // Remove in the Classic session is refused, for another plugin and for Demo itself.
         open_in(&harness, &CLASSIC, "Lights").response(gtk::ResponseType::Accept);
         assert_eq!(
             status(&harness),
