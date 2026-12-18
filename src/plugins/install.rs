@@ -12,6 +12,7 @@ mod stage;
 #[cfg(test)]
 mod tests;
 
+pub(super) use place::unused_name;
 pub use place::{install, InstallError, InstallMode, Installed};
 pub use source::{parse_source, parse_source_in, PluginSource, SourceError};
 pub use stage::{

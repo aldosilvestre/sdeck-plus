@@ -8,6 +8,7 @@
 mod host;
 mod install;
 mod manifest;
+mod remove;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +33,7 @@ pub use manifest::{
     PresetSlot, PresetTouch, Requirement, RequirementKind, SettingField, Settings, MAX_IMAGE_BYTES,
     MAX_MANIFEST_BYTES, MAX_PRESETS, MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
 };
+pub use remove::{plugin_config_folder, remove, RemoveError, Removed};
 
 const STATE_FILE: &str = "plugins.json";
 const MAX_STATE_BYTES: u64 = 16 * 1024;

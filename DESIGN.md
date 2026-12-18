@@ -110,6 +110,29 @@ for a preset with dial or touch content, a new touch page with its merges on cop
 stores, saves them together (the paired layers save, then the organization) and shows both
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
+**Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends with a
+captioned danger **Remove…** button (`user-trash-symbolic`, `destructive-action`, accessible name
+"Remove plugin <name>", tooltip "Deletes this plugin, its config folder and every binding that
+uses it, on every Stream Deck. You confirm first."). It opens one confirmation at a time (another
+Remove… replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
+"Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
+from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a
+config folder; "Deletes 1 binding on 1 page.", "Removes its steps from 1 multi action on 1
+page." or "No binding uses it."; bindings and pages are summed over every model), then
+**Cancel** with its `Esc` hint (the default) and a red **Remove**. Cancel, Escape or closing the
+window change nothing. When a model's configuration cannot be read the button opens no question
+and the toast says "Could not remove “Demo”: the Stream Deck Classic configuration cannot be
+changed: <reason>. Nothing was removed."; the same check runs again on Remove. Installs,
+replaces and removals share one slot across every model's session: while an install, a replace
+or another removal runs (from any model's window page), Remove says "Could not remove “Demo”:
+another plugin is being added or removed. Wait for it to finish. Nothing was removed.", and
+while a removal runs the Add plugin dialog's Install or Replace says "A plugin is being removed.
+Wait for it to finish.". A removal that finishes says "Removed
+“Demo”: its folder, its config folder, 2 bindings and its steps in 1 multi action." and the
+sidebar no longer lists the plugin; a failure after the bindings went says what was already
+removed ("… Already removed: 2 bindings (Stream Deck +). Its folder and config folder were
+kept.", or "Could not delete the files of “Demo”: <reason>. Its bindings were removed before
+that: …").
 Secondary organization and artwork tools use progressive disclosure.
 
 **Add plugin dialog.** A modal window transient for the main window, one instance at a
@@ -173,7 +196,9 @@ system git (hardened by the library; a missing git is explained and a folder sug
 checking and installing run on a worker thread, never the GTK thread; a candidate is validated
 with the registry rules before anything is installed; installed plugins are never enabled;
 Replace is used only after an explicit press on a valid preview and disables the plugin;
-installs are serialised through one hub-wide slot (a second request is refused); closing the
+installs, replaces and removals are serialised through one slot shared by every model's
+session (a second request is refused: "Another plugin install is already running. Wait for it to
+finish.", or "A plugin is being removed. Wait for it to finish."); closing the
 dialog never blocks: it cancels a running check and returns, and the main-loop poll joins the
 finished worker later (a cancelled check leaves no staging directory; an install already
 started completes, then the Action library is rescanned and the toast reports it). Errors are sentences, never debug output.
@@ -1084,7 +1109,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   pages and bindings: "2 pages and 14 bindings go with it."). One right-aligned row: **Cancel**,
   with an `Esc` key hint and the default, then a red destructive **Delete**; Escape or Cancel changes
   nothing. Page, folder, touchscreen-page and profile deletion share this dialog; the import
-  confirmation uses the same layout with an **Import** button.
+  confirmation uses the same layout with an **Import** button, and removing a plugin with the
+  title `Remove “Demo”?` and a red **Remove** button (see "Remove plugin").
 - **Menu popover:** the header's Menu is a headerless command menu (6px padding, 38px rows, no
   title row, no arrow and no Close button) of Help, Updates, Import configuration... and Export
   configuration..., then a 1px separator and the **Virtual Deck** section below;

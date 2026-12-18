@@ -15,12 +15,13 @@ use std::{
     path::PathBuf,
     rc::{Rc, Weak},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
         Arc,
     },
 };
 
 pub(crate) mod presets;
+pub(crate) mod remove;
 
 /// The action-type row the plugin editor answers to (after "None").
 pub(crate) const PLUGIN_PICKER: u32 = 8;
@@ -91,9 +92,9 @@ struct HubState {
     control: Cell<Option<PluginControl>>,
     changed: RefCell<Vec<Listener>>,
     control_changed: RefCell<Vec<Listener>>,
-    /// Set while an install runs on a worker; installs are one at a time because the library
-    /// does not serialise replacements of the same plugin.
-    installing: Arc<AtomicBool>,
+    /// The add/remove slot this hub takes: its own until the app shares its one slot
+    /// (`share_slot`).
+    slot: RefCell<PluginSlot>,
     add_dialog: RefCell<Weak<crate::plugin_add_ui::State>>,
     /// Staging options tests inject (a fake git, a scratch temp directory); never configuration.
     stage_override: RefCell<Option<StageOptions>>,
@@ -101,26 +102,73 @@ struct HubState {
     preset_host: RefCell<Option<presets::Host>>,
     /// The single open "Apply preset" confirmation.
     preset_confirmation: RefCell<Option<gtk::MessageDialog>>,
+    /// The app side of plugin removals (`remove::Host`); the sidebar offers Remove only with it.
+    removal_host: RefCell<Option<remove::Host>>,
+    /// The single open "Remove plugin" confirmation.
+    removal_confirmation: RefCell<Option<gtk::MessageDialog>>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
     worker_panics: Cell<bool>,
     #[cfg(test)]
     spawn_fails: Cell<bool>,
+    /// Test hook: the next removal's worker waits on it, holding the slot (`hold_next_removal`).
+    #[cfg(test)]
+    removal_gate: RefCell<Option<std::sync::mpsc::Receiver<()>>>,
+    /// Test hook: the next removal's worker panics (`panic_next_removal`).
+    #[cfg(test)]
+    removal_panics: Cell<bool>,
 }
 
 impl Drop for HubState {
     fn drop(&mut self) {
         presets::close_confirmation(self);
+        remove::close_confirmation(self);
     }
 }
 
-/// Held by the worker that installs; releases the hub's install slot when dropped.
-pub(crate) struct InstallGuard(Arc<AtomicBool>);
+/// What holds the plugin add/remove slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SlotWork {
+    /// An install or a replace (the Add plugin dialog).
+    Install,
+    /// A removal (a plugin item's Remove…).
+    Removal,
+}
+
+impl SlotWork {
+    /// The slot's value while nothing holds it.
+    const FREE: u8 = 0;
+
+    fn code(self) -> u8 {
+        match self {
+            Self::Install => 1,
+            Self::Removal => 2,
+        }
+    }
+
+    fn from_code(code: u8) -> Self {
+        if code == Self::Removal.code() {
+            Self::Removal
+        } else {
+            Self::Install
+        }
+    }
+}
+
+/// The plugin add/remove slot: installs, replaces and removals run one at a time, because the
+/// library does not serialise changes to the plugins folder. The app gives every session's hub
+/// the same slot (`PluginHub::share_slot`), so a request from one model's session is refused
+/// while one from another model's session runs.
+#[derive(Clone, Default)]
+pub(crate) struct PluginSlot(Arc<AtomicU8>);
+
+/// Held by the worker that installs, replaces or removes a plugin; frees the slot when dropped.
+pub(crate) struct InstallGuard(Arc<AtomicU8>);
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.store(SlotWork::FREE, Ordering::SeqCst);
     }
 }
 
@@ -165,13 +213,30 @@ impl PluginHub {
             .map(|registry| registry.root().to_owned())
     }
 
-    /// Takes the single install slot; `None` while another install is running.
+    /// Makes this hub take `slot`, the app's one slot that every session's hub shares. Called
+    /// as the session joins the app, before anything can take this hub's own slot.
+    pub(crate) fn share_slot(&self, slot: &PluginSlot) {
+        *self.0.slot.borrow_mut() = slot.clone();
+    }
+
+    /// Takes the add/remove slot for `work`; while an install, a replace or a removal holds it,
+    /// says which one.
+    pub(crate) fn try_begin(&self, work: SlotWork) -> Result<InstallGuard, SlotWork> {
+        let slot = self.0.slot.borrow().0.clone();
+        slot.compare_exchange(
+            SlotWork::FREE,
+            work.code(),
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        )
+        .map(|_| InstallGuard(slot))
+        .map_err(SlotWork::from_code)
+    }
+
+    /// Takes the slot as an install does; `None` while an install, a replace or a removal runs.
+    #[cfg(test)]
     pub(crate) fn try_begin_install(&self) -> Option<InstallGuard> {
-        self.0
-            .installing
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()
-            .map(|_| InstallGuard(self.0.installing.clone()))
+        self.try_begin(SlotWork::Install).ok()
     }
 
     /// How the add dialog stages candidates: defaults, aimed at this hub's plugins folder.
@@ -461,7 +526,8 @@ pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
     bar
 }
 
-/// The warning and the explicit enable switch at the top of one plugin's sidebar item.
+/// The warning and the explicit enable switch at the top of one plugin's sidebar item, and its
+/// Remove… button at the end.
 pub(crate) fn preface(
     hub: &PluginHub,
     manifest: &PluginManifest,
@@ -471,6 +537,7 @@ pub(crate) fn preface(
     let preface = GtkBox::new(Orientation::Vertical, 6);
     preface.add_css_class("plugin-preface");
     let presets = presets::section(hub, manifest, enabled);
+    let removal = remove::button(hub, manifest);
     let warning = Label::new(Some(UNTRUSTED_WARNING));
     warning.set_wrap(true);
     warning.set_xalign(0.0);
@@ -503,6 +570,9 @@ pub(crate) fn preface(
         preface.append(&crate::ui::helper(
             "Disabled: its actions are listed but cannot be assigned or run.",
         ));
+    }
+    if let Some(button) = removal {
+        preface.append(&button);
     }
     preface
 }

@@ -1,7 +1,7 @@
 //! The "Add plugin" dialog: a folder path or an `https://` repository address is checked on a
 //! worker thread (`sdeck_plus::plugins::{parse_source_in, stage}`), previewed, and only then
 //! installed (disabled) by an explicit press of Install or Replace. Nothing here runs a plugin.
-use crate::plugin_ui::{control_name, PluginHub};
+use crate::plugin_ui::{control_name, PluginHub, SlotWork};
 use gtk::{
     glib, prelude::*, Box as GtkBox, Button, Entry, Image, Label, Orientation, ToggleButton,
 };
@@ -139,6 +139,15 @@ fn clean(text: &str) -> String {
                     | '\u{FEFF}')
         })
         .collect()
+}
+
+/// Why Install or Replace is refused while the app's plugin add/remove slot is held (by any
+/// model's session).
+fn busy_message(running: SlotWork) -> &'static str {
+    match running {
+        SlotWork::Install => "Another plugin install is already running. Wait for it to finish.",
+        SlotWork::Removal => "A plugin is being removed. Wait for it to finish.",
+    }
 }
 
 /// Removes a staged copy without making the GTK thread wait for the deletion.
@@ -786,11 +795,14 @@ impl AddPluginDialog {
         if self.busy() {
             return;
         }
-        let Some(guard) = self.0.hub.try_begin_install() else {
-            // Replace, not append: repeated clicks must not stack identical lines.
-            self.clear_errors();
-            self.add_error("Another plugin install is already running. Wait for it to finish.");
-            return;
+        let guard = match self.0.hub.try_begin(SlotWork::Install) {
+            Ok(guard) => guard,
+            Err(running) => {
+                // Replace, not append: repeated clicks must not stack identical lines.
+                self.clear_errors();
+                self.add_error(busy_message(running));
+                return;
+            }
         };
         let Some(root) = self.0.hub.root() else {
             return;

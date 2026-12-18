@@ -17,6 +17,8 @@ use sdeck_plus::{
     local_artwork::ArtworkStore,
 };
 
+mod plugin_removal;
+
 /// Where sessions keep their data and the last-model preference.
 #[derive(Clone, Debug)]
 pub(crate) struct SessionRoots {
@@ -253,6 +255,10 @@ pub(crate) struct SharedHeader {
 /// The registry: which sessions exist, which one the window shows and which
 /// devices are connected to them.
 pub(crate) struct ModelSession {
+    /// The registry itself, for what its sessions hold of it (plugin removal).
+    me: std::rc::Weak<ModelSession>,
+    /// The one plugin add/remove slot every session's plugin sidebar takes.
+    plugin_slot: crate::plugin_ui::PluginSlot,
     roots: SessionRoots,
     header: SharedHeader,
     stack: gtk::Stack,
@@ -296,14 +302,16 @@ impl ModelSession {
         stack.set_visible_child(&first.root);
         header.menu.bind(first.runtime.clone());
         header.help.follow(shown);
-        let registry = Rc::new(Self {
+        let registry = Rc::new_cyclic(|me| Self {
+            me: me.clone(),
+            plugin_slot: crate::plugin_ui::PluginSlot::default(),
             roots,
             header,
             stack,
             window: window.downgrade(),
             toast,
             factory,
-            sessions: RefCell::new(vec![first]),
+            sessions: RefCell::new(vec![first.clone()]),
             shown: Cell::new(shown),
             last_used: Cell::new(shown),
             user_chose: Cell::new(false),
@@ -314,6 +322,7 @@ impl ModelSession {
             last_focus: RefCell::new(None),
             syncing: Cell::new(false),
         });
+        registry.attach_plugin_removal(&first);
         let weak = Rc::downgrade(&registry);
         registry
             .header
@@ -621,6 +630,7 @@ impl ModelSession {
             artwork_error,
         } = (self.factory)(model, opened, false)?;
         let session = Rc::new(session);
+        self.attach_plugin_removal(&session);
         self.stack.add_named(&session.root, Some(model.id));
         if let Some(focus) = self.last_focus.borrow().clone() {
             session.runtime.focus_changed(focus);

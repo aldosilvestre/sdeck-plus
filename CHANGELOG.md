@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Remove a plugin from the app:** every plugin's item in the Actions sidebar, enabled or not,
+  ends with **Remove…**. It asks first, naming the plugin's folder, its config folder
+  (`~/.config/sdeck-plus/plugins/<id>/`, where plugins keep settings and tokens) when there is one,
+  and how many bindings will be deleted on how many pages; Cancel is the default and changes
+  nothing. Remove then deletes, in this order, every binding that uses the plugin on every
+  Stream Deck model (selected or not, connected or not; a multi action loses only that plugin's
+  steps, and goes when none of its action steps is left; artwork and button text stay), the
+  plugin's folder (an enabled plugin is disabled first) and its config folder (a symbolic link
+  there is removed, never followed). Every model's configuration is checked first: when one cannot
+  be saved, nothing is removed and the message names the model; a failure after that says exactly
+  what was already removed. While a plugin is being added or removed, another removal or install
+  is refused and says so. There is no undo; installing the plugin again starts it disabled.
+
 ## [1.3.0] - 2026-12-16
 
 ### Added

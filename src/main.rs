@@ -84,6 +84,13 @@ const SHELL_MAX_WIDTH: i32 = 1272;
 
 enum LayerCommand {
     Persist(LayerStore, Option<sdeck_plus::organization::Organization>),
+    /// Save like `Persist`, then answer on `done`: a plugin removal deletes the plugin's files
+    /// only once this save succeeded.
+    PersistReported {
+        store: LayerStore,
+        organization: Option<sdeck_plus::organization::Organization>,
+        done: mpsc::Sender<Result<(), String>>,
+    },
     SaveBinding(LayerStore, Option<sdeck_plus::organization::Organization>),
     SaveProfile(LayerStore, Option<sdeck_plus::organization::Organization>),
     SwapKeys {
@@ -6063,6 +6070,7 @@ mod tests {
     mod page_ui_tests;
     mod plugin_add_ui_tests;
     mod plugin_image_tests;
+    mod plugin_remove_ui_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;
     mod popup_design_tests;

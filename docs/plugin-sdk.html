@@ -647,7 +647,7 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
                 <li><strong>Where it appears.</strong> Under the <strong>Plugins</strong> heading of the Actions catalog, each valid plugin is its own collapsible item titled with its name (plus "(disabled)" while off), with the untrusted-code warning, the <strong>Enable</strong> check box, the <strong>Requires</strong> list and its actions. A folder that fails validation is listed above the items with the reason. With no plugins the heading shows a hint pointing at the add button and at the plugins folder.</li>
                 <li><strong>Disabled by default.</strong> Installing never enables, by either way. Until the user ticks <strong>Enable</strong>, its actions are listed but cannot be assigned or run. The enabled list lives in <code>plugins.json</code> in the plugin root, written only by the app.</li>
                 <li><strong>Updating.</strong> From a repository or folder, add it again and press <strong>Replace</strong> (the plugin is disabled until enabled again). By hand, overwrite the files and press <strong>Update plugins</strong>; every run rereads the manifest and the enabled list from disk, so a new <code>run</code> applies at the next press. Bump <code>version</code> whenever the manifest changes. Nothing updates itself.</li>
-                <li><strong>Removing.</strong> Delete the folder. The app has no remove button yet. Existing bindings are kept, and the editor says the plugin is not installed until it returns.</li>
+                <li><strong>Removing.</strong> The user presses <strong>Remove&hellip;</strong> at the end of the plugin's sidebar item and confirms. The app first deletes every binding that uses the plugin on every Stream Deck model (a multi action loses only the plugin's steps), then the plugin's folder (disabling it first), then its config folder <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/</code> (fallback <code>$HOME/.config</code>) with everything in it, tokens included; a symbolic link there is removed, never followed. Keep nothing there that must outlive the plugin. Deleting the plugin folder by hand still works: its bindings are then kept, and the editor says the plugin is not installed until it returns.</li>
                 <li><strong>Not exported.</strong> Configuration bundles contain bindings only, never plugin programs, credentials or the enabled list.</li>
               </ul>
             </article>
@@ -656,7 +656,6 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
               <ul>
                 <li><strong>Private repositories and SSH.</strong> Only public <code>https://</code> addresses work.</li>
                 <li><strong>Choosing a branch, tag or commit.</strong> Only the default branch's latest commit can be installed, so a release tag cannot be pinned from the app.</li>
-                <li><strong>Removing a plugin from the app.</strong> Delete its folder by hand.</li>
                 <li><strong>Updating automatically.</strong> The user adds the plugin again and chooses Replace.</li>
               </ul>
             </article>

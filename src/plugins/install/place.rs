@@ -239,8 +239,9 @@ fn create_sibling(root: &Path, id: &str, role: &str) -> io::Result<PathBuf> {
     Err(io::Error::other("no unused temporary name"))
 }
 
-/// A hidden name nothing occupies (the rename target must not exist).
-fn unused_name(root: &Path, id: &str, role: &str) -> PathBuf {
+/// A hidden name nothing occupies (the rename target must not exist). Also used by
+/// [`crate::plugins::remove()`] for the folder it moves aside before deleting it.
+pub(crate) fn unused_name(root: &Path, id: &str, role: &str) -> PathBuf {
     loop {
         let path = candidate(root, id, role);
         if fs::symlink_metadata(&path).is_err() {
