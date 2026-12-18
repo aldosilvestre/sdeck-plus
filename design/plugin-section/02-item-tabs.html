@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=420, initial-scale=1">
+<title>Plugins in the Action library: tabs inside the item</title>
+<style>
+/* Tokens: src/ui.css (dark, Studio cyan palette) and src/ui-light.css (light). */
+:root{color-scheme:dark;--bg:#111419;--surface:#1c2027;--field:#15191f;--hover:#303943;--edge:#343b45;--control-edge:#76828f;--ink:#f1f4f7;--muted:#b0bac6;--violet:#b6a1ef;--selection:#253c46;--cyan:#85dce8;--cyan-hover:#a3e8f0;--cyan-pressed:#61c2d2;--error:#fb778a;--success:#7de2b3;--warning:#f9cc7a;--pop-shadow:0 8px 24px rgba(0,0,0,.45);--dot:rgba(241,244,247,.10)}
+[data-theme=light]{color-scheme:light;--bg:#f3f5f7;--surface:#ffffff;--field:#f7f8fa;--hover:#e6eaef;--edge:#d7dde4;--control-edge:#7a8491;--ink:#242c35;--muted:#536170;--violet:#6746bb;--selection:#d9edf0;--cyan:#0e7183;--cyan-hover:#0b6272;--cyan-pressed:#075467;--error:#b4223b;--success:#176d49;--warning:#815900;--pop-shadow:0 8px 24px rgba(36,44,53,.18);--dot:rgba(36,44,53,.10)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:13px/1.35 system-ui,"Cantarell","Noto Sans",sans-serif;overflow:hidden}
+button{font:inherit;color:inherit}
+h2,h3,h4,p,ul{margin:0}
+ul{padding:0;list-style:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.s12{width:12px;height:12px}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+/* artboard controls (not part of the design) */
+.board{height:88px;padding:8px 10px;background:var(--field);border-bottom:1px solid var(--edge);display:flex;flex-wrap:wrap;align-content:flex-start;gap:4px}
+.board .lbl{width:100%;font-size:11px;font-weight:700;color:var(--muted)}
+.board button{height:24px;padding:0 8px;font-size:12px;border-radius:6px;background:var(--surface);border:1px solid var(--control-edge);cursor:pointer}
+.board button:hover{background:var(--hover)}
+.board button[aria-pressed=true]{background:var(--selection);box-shadow:inset 0 0 0 1px var(--cyan);font-weight:600}
+/* window slice */
+.win{display:flex;height:calc(100% - 88px)}
+.panel{width:250px;flex:none;display:flex;flex-direction:column;min-height:0;padding:14px 12px;background:var(--surface);border-right:1px solid var(--edge);font-size:14px}
+.canvas{flex:1;background-color:var(--bg);background-image:radial-gradient(circle,var(--dot) .7px,transparent 1px);background-size:15px 15px}
+.toolbar{display:flex;align-items:center;gap:6px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--edge) 80%,transparent)}
+.toolbar h2{flex:1;font-size:15px;font-weight:700}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:0 12px;border-radius:8px;background:var(--field);border:1px solid var(--control-edge);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn:disabled{color:var(--muted);background:var(--field);border-color:var(--edge);cursor:default}
+.btn.icon-only{width:34px;padding:0}
+.btn.sm{min-height:28px;padding:0 10px;font-size:13px}
+.btn.suggested{background:var(--cyan);color:var(--bg);border-color:transparent;font-weight:600}
+.btn.suggested:hover{background:var(--cyan-hover)}
+.btn.suggested:active{background:var(--cyan-pressed)}
+.btn.danger{color:var(--error);background:color-mix(in srgb,var(--error) 14%,transparent);border-color:color-mix(in srgb,var(--error) 50%,transparent);font-weight:600}
+.btn.danger:hover{border-color:var(--error)}
+.btn.flat-danger{color:var(--error);background:transparent;border-color:transparent;padding:0 6px}
+.btn.flat-danger:hover{background:color-mix(in srgb,var(--error) 12%,transparent)}
+.tabs{display:flex;margin-bottom:6px}
+.tabs button{flex:1;min-height:34px;padding:0 4px;border:1px solid var(--control-edge);background:transparent;color:var(--muted);cursor:default}
+.tabs button:first-child{border-radius:8px 0 0 8px}
+.tabs button:last-child{border-radius:0 8px 8px 0}
+.tabs button+button{border-left-width:0}
+.tabs button[aria-selected=true]{background:var(--selection);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--cyan)}
+.search{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;margin:2px 0 6px;border-radius:8px;background:var(--field);border:1px solid var(--control-edge);color:var(--muted)}
+.search input{all:unset;flex:1;min-width:0;font-size:14px;color:var(--ink);caret-color:var(--cyan)}
+.search input::placeholder{color:var(--muted)}
+.search:focus-within{box-shadow:inset 0 0 0 1px var(--cyan)}
+.search input:focus-visible{outline:none}
+.list{position:relative;flex:1;min-height:0;overflow-y:auto;margin-right:-6px;padding:0 2px 12px;font-size:13px;scrollbar-width:thin;scrollbar-color:var(--control-edge) transparent}
+.list::-webkit-scrollbar{width:6px}
+.list::-webkit-scrollbar-thumb{background:var(--control-edge);border-radius:3px}
+.cat{padding:3px 0;border-bottom:1px solid color-mix(in srgb,var(--edge) 60%,transparent)}
+.head{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:4px 8px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer}
+.head:hover{background:var(--hover)}
+.head .ic{color:var(--cyan)}
+.name{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.count{flex:none;font-size:11px;line-height:16px;color:var(--muted);padding:1px 7px;border-radius:999px;background:var(--field)}
+.chev{color:var(--muted);transition:transform 140ms ease-out}
+[aria-expanded=true]>.chev{transform:rotate(90deg)}
+.cat-note{padding:4px 8px 8px 32px;font-size:11px;color:var(--muted)}
+/* plugins region */
+.plugins{margin-top:4px;padding-top:12px;border-top:1px solid var(--edge)}
+.plugins-head{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px 8px}
+.plugins-head h3{font-size:14px;font-weight:600}
+.plugins-head .sp{flex:1}
+.badge{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:999px;font-size:11px;color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent);border:1px solid color-mix(in srgb,var(--error) 55%,transparent);cursor:pointer}
+.badge:hover,.badge[aria-expanded=true]{border-color:var(--error)}
+/* plugin item: an expander row with its own switch, then a sheet with tabs */
+.phead{display:flex;align-items:center;gap:8px;padding-right:8px}
+.phead .head{flex:1;min-width:0}
+.ic-miss{display:none;color:var(--error)}
+.plug[data-missing][data-enabled=true] .ic-miss{display:block}
+.plug[data-missing][data-enabled=true] .ic-plug{display:none}
+.plug[data-enabled=false] .phead .name{color:var(--muted)}
+.switch{position:relative;flex:none;width:40px;height:22px;padding:0;border-radius:999px;background:var(--field);border:1px solid var(--control-edge);cursor:pointer}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform 140ms ease-out}
+.switch[aria-checked=true]{background:var(--cyan);border-color:var(--cyan)}
+.switch[aria-checked=true]::after{transform:translateX(18px);background:var(--bg)}
+.switch:focus-visible{outline-offset:2px}
+.sheet{margin:0 0 8px 12px;padding:6px;display:flex;flex-direction:column;gap:8px;background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.seg{display:flex}
+.seg button{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;padding:0 4px;border:1px solid var(--control-edge);background:transparent;color:var(--muted);cursor:pointer;font-size:13px}
+.seg button:first-child{border-radius:8px 0 0 8px}
+.seg button:last-child{border-radius:0 8px 8px 0}
+.seg button+button{border-left-width:0}
+.seg button:hover{background:var(--hover);color:var(--ink)}
+.seg button[aria-selected=true]{background:var(--selection);color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.seg .n{font-size:11px;font-weight:400;color:var(--muted)}
+.seg .alert{color:var(--error)}
+.plug[data-enabled=false] .tab-presets{display:none}
+.ibtn{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer}
+.ibtn:hover,.ibtn[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.note{display:flex;align-items:center;gap:6px;padding:0 4px;font-size:11px;color:var(--muted)}
+.rows{display:flex;flex-direction:column;gap:2px}
+.act{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:3px 4px 3px 6px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:grab}
+.act:hover{background:var(--hover);border-color:var(--edge)}
+.act .ic{color:var(--success)}
+.txt{flex:1;min-width:0;display:flex;flex-direction:column}
+.txt .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grip{width:12px;margin-left:-4px;color:var(--muted);opacity:.45;stroke-width:3}
+.act:hover .grip,.act:focus-visible .grip{opacity:1}
+.act[aria-disabled=true]{color:var(--muted);cursor:not-allowed}
+.act[aria-disabled=true] .ic{opacity:.5}
+.act[aria-disabled=true]:hover{background:transparent;border-color:transparent}
+.act[aria-disabled=true] .grip{opacity:.25}
+.preset{display:flex;align-items:center;gap:4px;min-height:36px;padding-left:6px}
+.preset .btn{margin-left:4px}
+.preset.na .t{color:var(--muted)}
+.about li{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 0 0 6px;border-top:1px solid var(--edge)}
+.about li:first-child{border-top:0}
+.about .k{flex:1;color:var(--muted)}
+.about .t{flex:1;min-width:0}
+.about .warn{color:var(--warning)}
+.about .ok{color:var(--success)}
+.about .err{color:var(--error)}
+.sheet-foot{display:flex;padding-top:6px;border-top:1px solid var(--edge)}
+.chip{flex:none;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;padding:0 7px;border-radius:999px;border:1px solid var(--edge);background:var(--field);color:var(--muted);white-space:nowrap}
+.chip.err{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent);border-color:color-mix(in srgb,var(--error) 55%,transparent)}
+.chip.ok{color:var(--success);background:color-mix(in srgb,var(--success) 16%,transparent);border-color:color-mix(in srgb,var(--success) 55%,transparent)}
+.chip.mono{font-family:monospace;border-radius:6px;color:var(--ink);background:var(--surface)}
+/* popovers */
+.pop{position:fixed;z-index:20;width:272px;max-height:calc(100vh - 16px);overflow:auto;padding:12px;display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;box-shadow:var(--pop-shadow);font-size:13px}
+.pop:focus{outline:none}
+.pop-title{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.pop p{color:var(--muted)}
+.pop p.ink{color:var(--ink)}
+.pop .acts{display:flex;justify-content:flex-end;gap:8px}
+.callout{display:flex;gap:8px;padding:8px 10px;border-radius:8px;background:var(--field);border:1px solid var(--edge);border-left:3px solid var(--warning)}
+.callout svg{color:var(--warning);margin-top:1px}
+.callout p{color:var(--ink)}
+.req li,.plist li{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--edge)}
+.req li:first-child,.plist li:first-child{border-top:0;padding-top:0}
+.req .txt,.plist .txt{gap:2px}
+.req .t,.req .sub,.plist .sub{white-space:normal}
+.req .ok{color:var(--success)}
+.req .err{color:var(--error)}
+.req .dim{color:var(--muted)}
+.why{display:flex;gap:6px;align-items:flex-start;color:var(--ink)}
+.why svg{color:var(--warning);margin-top:1px}
+.foot{font-size:11px;color:var(--muted)}
+.mono{font-family:monospace}
+.kbd{font:11px monospace;color:var(--muted);background:var(--field);border:1px solid var(--edge);border-radius:6px;padding:0 6px}
+.btn.danger .kbd{color:inherit}
+.dialog{position:fixed;z-index:30;left:50%;top:50%;transform:translate(-50%,-50%);width:384px;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;box-shadow:var(--pop-shadow)}
+.dialog h2{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.dialog p,.dialog li{color:var(--muted);overflow-wrap:anywhere}
+.dialog .acts{display:flex;justify-content:flex-end;gap:8px}
+@media (prefers-reduced-motion:reduce){*,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-plugin" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="M12 8v4M12 15.5v.01"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-xc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+<symbol id="i-dash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
+<symbol id="i-grip" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-basic" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></symbol>
+<symbol id="i-system" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
+<symbol id="i-media" viewBox="0 0 24 24"><path d="M4 6l7 6-7 6z"/><path d="M15 6v12M19 6v12"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-obs" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></symbol>
+</svg>
+
+<nav class="board" aria-label="Artboard states and theme, not part of the design">
+<span class="lbl">02 · TABS INSIDE THE ITEM — ARTBOARD STATES</span>
+<button type="button" data-state="default" aria-pressed="true">Aurora</button>
+<button type="button" data-state="collapsed" aria-pressed="false">Collapsed</button>
+<button type="button" data-state="presets" aria-pressed="false">Presets tab</button>
+<button type="button" data-state="about" aria-pressed="false">About tab</button>
+<button type="button" data-state="safety" aria-pressed="false">Safety info</button>
+<button type="button" data-state="enable" aria-pressed="false">Enable Beacon</button>
+<button type="button" data-state="relay" aria-pressed="false">Relay missing</button>
+<button type="button" data-state="skipped" aria-pressed="false">Skipped</button>
+<button type="button" id="theme" aria-pressed="false">Light theme</button>
+</nav>
+
+<main class="win" aria-label="sdeck-plus main window, Action library slice">
+<aside class="panel" aria-labelledby="lib-title">
+  <div class="toolbar">
+    <h2 id="lib-title">Action library</h2>
+    <button type="button" class="btn icon-only" aria-label="Add plugin" title="Add plugin…"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <button type="button" class="btn icon-only" aria-label="Update plugins" title="Update plugins"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Library">
+    <button type="button" role="tab" aria-selected="true">Actions</button>
+    <button type="button" role="tab" aria-selected="false" tabindex="-1">Dials</button>
+    <button type="button" role="tab" aria-selected="false" tabindex="-1">Binding</button>
+  </div>
+  <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search actions" aria-label="Search actions"></div>
+
+  <div class="list" id="list">
+    <section class="cat"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-basic"><svg class="i ic" aria-hidden="true"><use href="#i-basic"/></svg><span class="name">Basic</span><span class="count">9</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-basic" hidden>Built-in actions are unchanged in this design.</p></section>
+    <section class="cat"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-system"><svg class="i ic" aria-hidden="true"><use href="#i-system"/></svg><span class="name">System</span><span class="count">7</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-system" hidden>Built-in actions are unchanged in this design.</p></section>
+    <section class="cat"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-media"><svg class="i ic" aria-hidden="true"><use href="#i-media"/></svg><span class="name">Multimedia</span><span class="count">14</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-media" hidden>Built-in actions are unchanged in this design.</p></section>
+    <section class="cat"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-org"><svg class="i ic" aria-hidden="true"><use href="#i-folder"/></svg><span class="name">Organization</span><span class="count">5</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-org" hidden>Built-in actions are unchanged in this design.</p></section>
+    <section class="cat"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-device"><svg class="i ic" aria-hidden="true"><use href="#i-sun"/></svg><span class="name">Device</span><span class="count">6</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-device" hidden>Built-in actions are unchanged in this design.</p></section>
+    <section class="cat" id="obs-cat" style="border-bottom:0"><button type="button" class="head" data-disclose aria-expanded="false" aria-controls="n-obs"><svg class="i ic" aria-hidden="true"><use href="#i-obs"/></svg><span class="name">OBS</span><span class="count">13</span><svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg></button><p class="cat-note" id="n-obs" hidden>Built-in actions are unchanged in this design.</p></section>
+
+    <section class="plugins" id="plugins" aria-labelledby="plugins-h">
+      <div class="plugins-head">
+        <h3 id="plugins-h">Plugins</h3><span class="count" aria-label="3 plugins">3</span><span class="sp"></span>
+        <button type="button" class="badge" id="skipped-btn" data-pop="pop-skipped" aria-haspopup="dialog" aria-expanded="false" aria-label="2 plugin folders skipped. Show why." title="2 plugin folders were skipped"><svg class="i s12" aria-hidden="true"><use href="#i-alert"/></svg>2 skipped</button>
+      </div>
+      <p class="vh" role="alert">2 plugin folders were skipped.</p>
+
+      <!-- Aurora Studio: enabled -->
+      <section class="cat plug" id="aurora" data-enabled="true" data-name="Aurora Studio Lights, Scenes and Streaming Desk Controller" aria-label="Aurora Studio Lights, Scenes and Streaming Desk Controller">
+        <div class="phead">
+          <button type="button" class="head" id="aurora-head" data-disclose aria-expanded="true" aria-controls="aurora-body" title="Aurora Studio Lights, Scenes and Streaming Desk Controller">
+            <svg class="i ic ic-plug" aria-hidden="true"><use href="#i-plugin"/></svg>
+            <span class="name">Aurora Studio Lights, Scenes and Streaming Desk Controller</span>
+            <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </button>
+          <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Enable Aurora Studio Lights, Scenes and Streaming Desk Controller" title="On"></button>
+        </div>
+        <div class="sheet" id="aurora-body">
+          <div class="seg" role="tablist" aria-label="Aurora Studio sections">
+            <button type="button" role="tab" id="aurora-t1" aria-controls="aurora-p1" aria-selected="true">Actions <span class="n">5</span></button>
+            <button type="button" role="tab" id="aurora-t2" class="tab-presets" aria-controls="aurora-p2" aria-selected="false" tabindex="-1">Presets <span class="n">3</span></button>
+            <button type="button" role="tab" id="aurora-t3" aria-controls="aurora-p3" aria-selected="false" tabindex="-1">About</button>
+          </div>
+          <div role="tabpanel" id="aurora-p1" aria-labelledby="aurora-t1">
+            <p class="note off-note" hidden><svg class="i s12" aria-hidden="true"><use href="#i-info"/></svg>Turn on to assign these.</p>
+            <ul class="rows">
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Toggle lights onto a key or the touch strip, or click to assign it to the selected control." title="Drag Toggle lights onto a key or the touch strip, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Toggle lights</span><span class="sub">Key · Touch strip</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Scene onto a key or dial, or click to assign it to the selected control." title="Drag Scene onto a key or dial, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Scene</span><span class="sub">Key · Dial press</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Brightness dial onto a dial, or click to assign it to the selected control." title="Drag Brightness dial onto a dial, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Brightness dial</span><span class="sub">Dial turn · Dial press</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Colour temperature dial onto a dial, or click to assign it to the selected control." title="Drag Colour temperature dial onto a dial, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Colour temperature dial</span><span class="sub">Dial turn</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Touch strip meter onto the touch strip, or click to assign it to the selected control." title="Drag Touch strip meter onto the touch strip, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Touch strip meter</span><span class="sub">Touch strip</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="aurora-p2" aria-labelledby="aurora-t2" hidden>
+            <ul>
+              <li class="preset"><span class="txt"><span class="t">Streaming</span></span><button type="button" class="ibtn" data-pop="pop-p-streaming" aria-haspopup="dialog" aria-expanded="false" aria-label="What the Streaming preset does" title="What it does"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button><button type="button" class="btn sm" data-confirm="apply-streaming" aria-label="Apply preset Streaming">Apply…</button></li>
+              <li class="preset"><span class="txt"><span class="t">Desk</span></span><button type="button" class="ibtn" data-pop="pop-p-desk" aria-haspopup="dialog" aria-expanded="false" aria-label="What the Desk preset does" title="What it does"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button><button type="button" class="btn sm" data-confirm="apply-desk" aria-label="Apply preset Desk">Apply…</button></li>
+              <li class="preset na"><span class="txt"><span class="t">Big wall</span><span class="sub" id="bigwall-why">Needs key 32</span></span><button type="button" class="ibtn" data-pop="pop-p-bigwall" aria-haspopup="dialog" aria-expanded="false" aria-label="What the Big wall preset does and why it is unavailable" title="Why it is unavailable"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button><button type="button" class="btn sm" disabled aria-label="Apply preset Big wall" aria-describedby="bigwall-why">Apply…</button></li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="aurora-p3" aria-labelledby="aurora-t3" hidden>
+            <ul class="about">
+              <li><span class="k">Version</span><span class="chip mono">v2.14.0-beta.12</span></li>
+              <li><svg class="i warn" aria-hidden="true"><use href="#i-shield"/></svg><span class="t">Not sandboxed</span><button type="button" class="ibtn" id="aurora-safety" data-pop="pop-trust" aria-haspopup="dialog" aria-expanded="false" aria-label="What running with your privileges means" title="Safety"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></li>
+              <li><svg class="i ok" aria-hidden="true"><use href="#i-check"/></svg><span class="t">Requirements found</span><button type="button" class="ibtn" data-pop="pop-req-aurora" aria-haspopup="dialog" aria-expanded="false" aria-label="Aurora Studio requirements" title="Requirements"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></li>
+            </ul>
+            <div class="sheet-foot"><button type="button" class="btn sm flat-danger" data-confirm="remove-aurora" aria-label="Remove plugin Aurora Studio Lights, Scenes and Streaming Desk Controller" title="Deletes this plugin, its config folder and every binding that uses it. You confirm first."><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Remove plugin…</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Beacon Notifications: disabled -->
+      <section class="cat plug" id="beacon" data-enabled="false" data-name="Beacon Notifications" aria-label="Beacon Notifications">
+        <div class="phead">
+          <button type="button" class="head" id="beacon-head" data-disclose aria-expanded="false" aria-controls="beacon-body" title="Beacon Notifications (off)">
+            <svg class="i ic ic-plug" aria-hidden="true"><use href="#i-plugin"/></svg>
+            <span class="name">Beacon Notifications</span>
+            <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </button>
+          <button type="button" class="switch" id="beacon-sw" role="switch" aria-checked="false" aria-label="Enable Beacon Notifications" title="Off"></button>
+        </div>
+        <div class="sheet" id="beacon-body" hidden>
+          <div class="seg" role="tablist" aria-label="Beacon Notifications sections">
+            <button type="button" role="tab" id="beacon-t1" aria-controls="beacon-p1" aria-selected="true">Actions <span class="n">2</span></button>
+            <button type="button" role="tab" id="beacon-t3" aria-controls="beacon-p3" aria-selected="false" tabindex="-1">About</button>
+          </div>
+          <div role="tabpanel" id="beacon-p1" aria-labelledby="beacon-t1">
+            <p class="note off-note"><svg class="i s12" aria-hidden="true"><use href="#i-info"/></svg>Turn on to assign these.</p>
+            <ul class="rows">
+              <li><button type="button" class="act" draggable="false" aria-disabled="true" data-tip="Drag Send notification onto a key, or click to assign it to the selected control." title="Enable this plugin to assign its actions."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Send notification</span><span class="sub">Key</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+              <li><button type="button" class="act" draggable="false" aria-disabled="true" data-tip="Drag Clear notifications onto a key or dial, or click to assign it to the selected control." title="Enable this plugin to assign its actions."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Clear notifications</span><span class="sub">Key · Dial press</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="beacon-p3" aria-labelledby="beacon-t3" hidden>
+            <ul class="about">
+              <li><span class="k">Version</span><span class="chip mono">v1.0.0</span></li>
+              <li><svg class="i warn" aria-hidden="true"><use href="#i-shield"/></svg><span class="t">Not sandboxed</span><button type="button" class="ibtn" data-pop="pop-trust" aria-haspopup="dialog" aria-expanded="false" aria-label="What running with your privileges means" title="Safety"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></li>
+            </ul>
+            <div class="sheet-foot"><button type="button" class="btn sm flat-danger" data-confirm="remove-beacon" aria-label="Remove plugin Beacon Notifications" title="Deletes this plugin, its config folder and every binding that uses it. You confirm first."><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Remove plugin…</button></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Relay Bridge: enabled, required command missing -->
+      <section class="cat plug" id="relay" data-enabled="true" data-missing data-name="Relay Bridge" aria-label="Relay Bridge" style="border-bottom:0">
+        <div class="phead">
+          <button type="button" class="head" id="relay-head" data-disclose aria-expanded="false" aria-controls="relay-body" title="Relay Bridge: missing relayd >= 2.1">
+            <svg class="i ic ic-plug" aria-hidden="true"><use href="#i-plugin"/></svg>
+            <svg class="i ic-miss" role="img" aria-label="Missing requirement"><use href="#i-alert"/></svg>
+            <span class="name">Relay Bridge</span>
+            <svg class="i chev" aria-hidden="true"><use href="#i-chev"/></svg>
+          </button>
+          <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Enable Relay Bridge" title="On"></button>
+        </div>
+        <div class="sheet" id="relay-body" hidden>
+          <div class="seg" role="tablist" aria-label="Relay Bridge sections">
+            <button type="button" role="tab" id="relay-t1" aria-controls="relay-p1" aria-selected="true">Actions <span class="n">1</span></button>
+            <button type="button" role="tab" id="relay-t3" aria-controls="relay-p3" aria-selected="false" tabindex="-1" aria-label="About, 1 problem">About <svg class="i s12 alert" aria-hidden="true"><use href="#i-alert"/></svg></button>
+          </div>
+          <div role="tabpanel" id="relay-p1" aria-labelledby="relay-t1">
+            <p class="note off-note" hidden><svg class="i s12" aria-hidden="true"><use href="#i-info"/></svg>Turn on to assign these.</p>
+            <ul class="rows">
+              <li><button type="button" class="act" draggable="true" data-tip="Drag Forward event onto a key or the touch strip, or click to assign it to the selected control." title="Drag Forward event onto a key or the touch strip, or click to assign it to the selected control."><svg class="i ic" aria-hidden="true"><use href="#i-plugin"/></svg><span class="txt"><span class="t">Forward event</span><span class="sub">Key · Touch strip</span></span><svg class="i grip" aria-hidden="true"><use href="#i-grip"/></svg></button></li>
+            </ul>
+          </div>
+          <div role="tabpanel" id="relay-p3" aria-labelledby="relay-t3" hidden>
+            <ul class="about">
+              <li><span class="k">Version</span><span class="chip mono">v0.9.1</span></li>
+              <li role="alert"><svg class="i err" aria-hidden="true"><use href="#i-alert"/></svg><span class="t">Missing: relayd</span><button type="button" class="ibtn" id="relay-req" data-pop="pop-req-relay" aria-haspopup="dialog" aria-expanded="false" aria-label="Relay Bridge requirements" title="Requirements"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></li>
+              <li><svg class="i warn" aria-hidden="true"><use href="#i-shield"/></svg><span class="t">Not sandboxed</span><button type="button" class="ibtn" data-pop="pop-trust" aria-haspopup="dialog" aria-expanded="false" aria-label="What running with your privileges means" title="Safety"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button></li>
+            </ul>
+            <div class="sheet-foot"><button type="button" class="btn sm flat-danger" data-confirm="remove-relay" aria-label="Remove plugin Relay Bridge" title="Deletes this plugin, its config folder and every binding that uses it. You confirm first."><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Remove plugin…</button></div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </div>
+</aside>
+<div class="canvas" aria-hidden="true"></div>
+</main>
+
+<!-- Popovers -->
+<div class="pop" id="pop-enable" role="dialog" aria-labelledby="pe-t" aria-describedby="pe-b" tabindex="-1" hidden>
+  <h3 class="pop-title" id="pe-t">Enable Beacon Notifications?</h3>
+  <div class="callout"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><p id="pe-b">Plugins are separate programs that run with your user's privileges: no administrator (root) rights are requested or given, but a plugin can do what you can do. Process separation is not sandboxing, so enable only plugins you trust.</p></div>
+  <div class="acts"><button type="button" class="btn sm" id="pe-cancel" data-autofocus>Cancel <span class="kbd">Esc</span></button><button type="button" class="btn sm suggested" id="pe-ok">Enable</button></div>
+</div>
+
+<div class="pop" id="pop-trust" role="dialog" aria-labelledby="pt-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="pt-t">Runs with your privileges</h3>
+  <div class="callout"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><p>Plugins are separate programs that run with your user's privileges: no administrator (root) rights are requested or given, but a plugin can do what you can do. Process separation is not sandboxing, so enable only plugins you trust.</p></div>
+</div>
+
+<div class="pop" id="pop-req-aurora" role="dialog" aria-labelledby="pra-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="pra-t">Requirements</h3>
+  <ul class="req">
+    <li><svg class="i ok" aria-hidden="true"><use href="#i-check"/></svg><span class="txt"><span class="t"><b>sh</b> · command</span><span class="sub">Runs the helper scripts</span></span><span class="chip ok">Found</span></li>
+    <li><svg class="i dim" aria-hidden="true"><use href="#i-dash"/></svg><span class="txt"><span class="t"><b>bluetooth</b> · service, optional</span><span class="sub">Pairs wireless lights</span></span><span class="chip">Not checked</span></li>
+  </ul>
+  <p class="foot">Only commands are looked up on PATH.</p>
+</div>
+
+<div class="pop" id="pop-req-relay" role="dialog" aria-labelledby="prr-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="prr-t">Requirements</h3>
+  <ul class="req">
+    <li><svg class="i err" aria-hidden="true"><use href="#i-xc"/></svg><span class="txt"><span class="t"><b>relayd</b> &gt;= 2.1 · command</span><span class="sub">The relay daemon</span></span><span class="chip err">Missing</span></li>
+    <li><svg class="i ok" aria-hidden="true"><use href="#i-check"/></svg><span class="txt"><span class="t"><b>sh</b> · command</span><span class="sub">Runs the bridge script</span></span><span class="chip ok">Found</span></li>
+  </ul>
+  <p>relayd is not on PATH, so Forward event may fail. Install it, then use Update plugins. The plugin stays enabled.</p>
+</div>
+
+<div class="pop" id="pop-p-streaming" role="dialog" aria-labelledby="pps-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="pps-t">Streaming</h3>
+  <p class="ink">Scene keys on the first row, brightness and colour temperature on the dials, lights on the touch strip.</p>
+  <p class="foot">Apply adds a keypad page and a touch page after you confirm.</p>
+</div>
+<div class="pop" id="pop-p-desk" role="dialog" aria-labelledby="ppd-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="ppd-t">Desk</h3>
+  <p class="ink">Two light keys.</p>
+  <p class="foot">Apply adds a keypad page after you confirm.</p>
+</div>
+<div class="pop" id="pop-p-bigwall" role="dialog" aria-labelledby="ppb-t" tabindex="-1" hidden>
+  <h3 class="pop-title" id="ppb-t">Big wall</h3>
+  <p class="ink">Uses the last key of a 32-key Stream Deck XL.</p>
+  <p class="why"><svg class="i s12" aria-hidden="true"><use href="#i-alert"/></svg><span>Needs controls the Stream Deck + lacks: key 32.</span></p>
+</div>
+
+<div class="pop" id="pop-skipped" role="dialog" aria-labelledby="ps-t" tabindex="-1" hidden>
+  <div><h3 class="pop-title" id="ps-t">2 plugin folders skipped</h3>
+  <p style="margin-top:4px">They are not loaded. Fix or remove them, then use Update plugins.</p></div>
+  <ul class="plist">
+    <li><svg class="i" style="color:var(--error)" aria-hidden="true"><use href="#i-alert"/></svg><span class="txt"><span class="t mono">broken</span><span class="sub">Invalid plugin manifest: key must be a string at line 1 column 2.</span></span></li>
+    <li><svg class="i" style="color:var(--error)" aria-hidden="true"><use href="#i-alert"/></svg><span class="txt"><span class="t mono">legacy-tool</span><span class="sub">Invalid plugin manifest: unsupported protocol_version 2.</span></span></li>
+  </ul>
+  <p class="foot mono">~/.local/share/sdeck-plus/plugins</p>
+</div>
+
+<div class="dialog" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b" hidden>
+  <h2 id="dlg-t"></h2>
+  <p id="dlg-b"></p>
+  <ul id="dlg-l"></ul>
+  <div class="acts"><button type="button" class="btn" id="dlg-cancel">Cancel <span class="kbd">Esc</span></button><button type="button" class="btn" id="dlg-ok"></button></div>
+</div>
+
+<script>
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const list = $('#list');
+  const later = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+  function setOpen(btn, open) {
+    btn.setAttribute('aria-expanded', String(open));
+    const body = document.getElementById(btn.getAttribute('aria-controls'));
+    if (body) body.hidden = !open;
+  }
+  $$('[data-disclose]').forEach(b => b.addEventListener('click', () => setOpen(b, b.getAttribute('aria-expanded') !== 'true')));
+
+  // Item tabs: Actions | Presets | About, arrow keys move between them.
+  function selectTab(t) {
+    $$('[role=tab]', t.parentElement).forEach(x => {
+      const on = x === t;
+      x.setAttribute('aria-selected', String(on)); x.tabIndex = on ? 0 : -1;
+      document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+    });
+  }
+  $$('.seg').forEach(seg => seg.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const tabs = $$('[role=tab]', seg).filter(x => x.offsetParent !== null);
+    const i = tabs.indexOf(document.activeElement); if (i < 0) return;
+    const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    selectTab(n); n.focus(); e.preventDefault();
+  }));
+  $$('.seg [role=tab]').forEach(t => t.addEventListener('click', () => selectTab(t)));
+
+  function setEnabled(item, on) {
+    item.dataset.enabled = String(on);
+    const sw = $('.switch', item); sw.setAttribute('aria-checked', String(on)); sw.title = on ? 'On' : 'Off';
+    $$('.off-note', item).forEach(n => { n.hidden = on; });
+    $$('.act', item).forEach(a => {
+      if (on) { a.removeAttribute('aria-disabled'); a.draggable = true; a.title = a.dataset.tip; }
+      else { a.setAttribute('aria-disabled', 'true'); a.draggable = false; a.title = 'Enable this plugin to assign its actions.'; }
+    });
+    const presets = $('.tab-presets', item);
+    if (!on && presets && presets.getAttribute('aria-selected') === 'true') selectTab($('[role=tab]', item));
+  }
+
+  // Popovers.
+  let pop = null, trig = null;
+  function place(p, t) {
+    const r = t.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+    const w = p.offsetWidth, h = p.offsetHeight;
+    const x = Math.max(8, Math.min(Math.round(r.left + r.width / 2 - w / 2), W - w - 8));
+    let y = Math.round(r.bottom + 4);
+    if (y + h > H - 8) { const up = Math.round(r.top - 4 - h); y = up >= 8 ? up : Math.max(8, H - 8 - h); }
+    p.style.left = x + 'px'; p.style.top = y + 'px';
+  }
+  function openPop(t, id) {
+    const p = document.getElementById(id || t.dataset.pop);
+    if (pop === p && trig === t) { closePop(true); return; }
+    closePop(false);
+    p.hidden = false; place(p, t);
+    if (t.hasAttribute('aria-expanded') && !t.hasAttribute('data-disclose')) t.setAttribute('aria-expanded', 'true');
+    pop = p; trig = t;
+    (p.querySelector('[data-autofocus]') || p).focus({ preventScroll: true });
+  }
+  function closePop(back) {
+    if (!pop) return;
+    pop.hidden = true;
+    if (trig.hasAttribute('aria-expanded') && !trig.hasAttribute('data-disclose')) trig.setAttribute('aria-expanded', 'false');
+    if (back) trig.focus({ preventScroll: true });
+    pop = null; trig = null;
+  }
+  $$('.pop').forEach(p => p.addEventListener('focusout', e => {
+    if (pop === p && e.relatedTarget && !p.contains(e.relatedTarget) && e.relatedTarget !== trig) closePop(false);
+  }));
+  list.addEventListener('scroll', () => { if (pop) place(pop, trig); });
+
+  // The switch: turning a plugin off is immediate; turning it on asks once, beside the switch.
+  let pending = null;
+  $$('.switch').forEach(sw => sw.addEventListener('click', () => {
+    const item = sw.closest('.plug');
+    if (sw.getAttribute('aria-checked') === 'true') { setEnabled(item, false); return; }
+    pending = item;
+    $('#pe-t').textContent = 'Enable ' + item.dataset.name + '?';
+    openPop(sw, 'pop-enable');
+  }));
+  $('#pe-ok').addEventListener('click', () => { const item = pending; closePop(true); if (item) setEnabled(item, true); pending = null; });
+  $('#pe-cancel').addEventListener('click', () => { pending = null; closePop(true); });
+
+  $$('.act').forEach(a => a.addEventListener('dragstart', e => {
+    if (a.getAttribute('aria-disabled') === 'true') { e.preventDefault(); return; }
+    e.dataTransfer.setData('text/plain', $('.t', a).textContent);
+  }));
+
+  const Q = {
+    'remove-aurora': { title: 'Remove “Aurora Studio Lights, Scenes and Streaming Desk Controller”?', body: 'Deletes its folder ~/.local/share/sdeck-plus/plugins/aurora-studio and its config folder ~/.config/sdeck-plus/plugins/aurora-studio. Deletes 3 bindings on 2 pages. This cannot be undone.', ok: 'Remove', danger: true },
+    'remove-beacon': { title: 'Remove “Beacon Notifications”?', body: 'Deletes its folder ~/.local/share/sdeck-plus/plugins/beacon. No binding uses it. This cannot be undone.', ok: 'Remove', danger: true },
+    'remove-relay': { title: 'Remove “Relay Bridge”?', body: 'Deletes its folder ~/.local/share/sdeck-plus/plugins/relay-bridge. Deletes 1 binding on 1 page. This cannot be undone.', ok: 'Remove', danger: true },
+    'apply-streaming': { title: 'Apply “Streaming”?', body: 'Creates a new keypad page “Streaming” and a new touch page in profile “Base”. No existing page is changed.', lines: ['It binds:', 'Key 1: Scene', 'Key 2: Scene', 'Dial 1 turn: Brightness dial', 'Dial 2 turn: Colour temperature dial', 'Sections 1-4 become one section', 'Sections 1-4 tap: Toggle lights'], ok: 'Apply' },
+    'apply-desk': { title: 'Apply “Desk”?', body: 'Creates a new keypad page “Desk” in profile “Base”. No existing page is changed.', lines: ['It binds:', 'Key 1: Toggle lights', 'Key 2: Toggle lights'], ok: 'Apply' }
+  };
+  const dlg = $('#dlg'), ok = $('#dlg-ok'), cancel = $('#dlg-cancel');
+  let dlgFrom = null;
+  function openDlg(key, from) {
+    const q = Q[key]; closePop(false);
+    $('#dlg-t').textContent = q.title; $('#dlg-b').textContent = q.body;
+    const l = $('#dlg-l'); l.textContent = '';
+    (q.lines || []).forEach(s => { const li = document.createElement('li'); li.textContent = s; l.appendChild(li); });
+    ok.textContent = q.ok; ok.className = 'btn ' + (q.danger ? 'danger' : 'suggested');
+    dlg.hidden = false; dlgFrom = from; cancel.focus();
+  }
+  function closeDlg() { dlg.hidden = true; if (dlgFrom) dlgFrom.focus({ preventScroll: true }); dlgFrom = null; }
+  cancel.addEventListener('click', closeDlg);
+  ok.addEventListener('click', closeDlg);
+
+  document.addEventListener('click', e => {
+    if (!dlg.hidden) return;
+    const c = e.target.closest('[data-confirm]');
+    if (c) { openDlg(c.dataset.confirm, pop && pop.contains(c) ? trig : c); return; }
+    const t = e.target.closest('[data-pop]');
+    if (t) { openPop(t); return; }
+    if (e.target.closest('.switch')) return;
+    if (pop && !pop.contains(e.target)) { pending = null; closePop(false); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (!dlg.hidden) { e.preventDefault(); closeDlg(); }
+      else if (pop) { e.preventDefault(); pending = null; closePop(true); }
+    } else if (e.key === 'Tab' && !dlg.hidden) {
+      const f = [cancel, ok];
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+    }
+  });
+
+  // Artboard states.
+  const items = { aurora: $('#aurora-head'), beacon: $('#beacon-head'), relay: $('#relay-head') };
+  function expand(ids) { Object.keys(items).forEach(k => setOpen(items[k], ids.includes(k))); }
+  function scrollTo(el) { list.scrollTop = el.offsetTop - 4; }
+  function reset() {
+    setEnabled($('#aurora'), true); setEnabled($('#beacon'), false); setEnabled($('#relay'), true);
+    ['aurora-t1', 'beacon-t1', 'relay-t1'].forEach(id => selectTab($('#' + id)));
+  }
+  const states = {
+    default() { expand(['aurora']); scrollTo($('#plugins')); },
+    collapsed() { expand([]); scrollTo($('#obs-cat')); },
+    presets() { expand(['aurora']); selectTab($('#aurora-t2')); scrollTo($('#plugins')); },
+    about() { expand(['aurora']); selectTab($('#aurora-t3')); scrollTo($('#plugins')); },
+    safety() { expand(['aurora']); selectTab($('#aurora-t3')); scrollTo($('#plugins')); later(() => openPop($('#aurora-safety'))); },
+    enable() { expand(['beacon']); scrollTo($('#plugins')); later(() => $('#beacon-sw').click()); },
+    relay() { expand(['relay']); selectTab($('#relay-t3')); scrollTo($('#plugins')); },
+    skipped() { expand([]); scrollTo($('#obs-cat')); later(() => openPop($('#skipped-btn'))); }
+  };
+  $$('[data-state]').forEach(b => b.addEventListener('click', () => {
+    if (!dlg.hidden) closeDlg();
+    closePop(false); pending = null; reset();
+    $$('[data-state]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    states[b.dataset.state]();
+  }));
+  $('#theme').addEventListener('click', e => {
+    const light = document.documentElement.dataset.theme !== 'light';
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    e.currentTarget.setAttribute('aria-pressed', String(light));
+  });
+  // #state=<name>&theme=light opens the artboard in a given state.
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('theme') === 'light') $('#theme').click();
+  const start = $('[data-state="' + (h.get('state') || 'default') + '"]') || $('[data-state="default"]');
+  start.click();
+})();
+</script>
+</body>
+</html>
