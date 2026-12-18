@@ -5,13 +5,16 @@
 //! the default 1120x884 with: a disabled plugin, an enabled plugin with several actions (key,
 //! dial and touch controls), settings, descriptions, presets with descriptions (one the + cannot
 //! take), default images, requirements that are found and a long name and version, an enabled
-//! plugin whose required commands are missing, and two malformed plugin folders. Every item is
-//! captured collapsed and each one expanded, dark and light: the library panel (scrolled to the
-//! plugin section and, for the long item, page by page), the whole window, tall renders of each
-//! expanded item and of the whole plugin region, a widget tree (classes, bounds, box spacing,
-//! fonts, wrapped lines) of each expanded item, and the legend popovers: each item's Details, the
-//! unavailable binding's popover and the skipped folders'. No plugin runs: each executable would
-//! leave a marker, checked at the end.
+//! plugin whose required commands are missing, and two malformed plugin folders. The Plugins
+//! group is the first of the Actions list, its heading row holds the captioned "Add plugin…"
+//! button and the Update plugins icon, and the built-in categories follow under "Built-in".
+//! Every item is captured collapsed and each one expanded (the library scrolls itself to the item
+//! that was just opened, so each capture waits for that), dark and light: the library panel
+//! (scrolled to the plugin section and, for the long item, page by page), the whole window, tall
+//! renders of each expanded item and of the whole plugin region, a widget tree (classes, bounds,
+//! box spacing, fonts, wrapped lines) of each expanded item, and the legend popovers: each item's
+//! Details, the unavailable binding's popover and the skipped folders'. No plugin runs: each
+//! executable would leave a marker, checked at the end.
 //!
 //! A second opt-in mode, for diagnosing what a person's own plugins look like:
 //! `STREAMDECK_PLUGIN_SECTION_REAL_ROOT` names a plugins folder (the caller makes it a scratch
@@ -22,9 +25,10 @@
 //! the Plugins heading (dark and light), then, dark, every plugin's item expanded (the library
 //! scrolled to its header, the window, a tall render), each plugin's widget tree with sizes and
 //! visibility, the Details and a binding popover of each plugin, one plugin's Remove
-//! confirmation, cancelled, and a disabled plugin with presets enabled in the scratch copy (the
-//! Bindings group only shows while a plugin is on). `real-info.txt` records where the heading and every item sit before
-//! any scrolling and where each control of an expanded item lands against the library's viewport.
+//! confirmation, cancelled, and a disabled plugin with presets enabled in the scratch copy (a
+//! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
+//! heading, its tools and every item sit before any scrolling and where each control of an
+//! expanded item lands against the library's viewport.
 use super::model_session_tests::{start, Harness};
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
@@ -42,7 +46,7 @@ use std::{
 const QA_DIR: &str = "STREAMDECK_PLUGIN_SECTION_QA_DIR";
 const REAL_ROOT: &str = "STREAMDECK_PLUGIN_SECTION_REAL_ROOT";
 
-/// The first tooltip line of a plugin item's trash button.
+/// The first tooltip line of a plugin item's Remove button.
 const REMOVE: &str = "Remove plugin\u{2026}";
 
 /// Replaces every executable of a copied real plugin: harmless, and a run leaves a marker.
@@ -326,7 +330,28 @@ fn save_popover(menu: &gtk::MenuButton, directory: &Path, name: &str) {
     menu.popdown();
 }
 
-/// Opens or closes plugin `id`'s item through its header, as a click does.
+/// Waits until the library has stopped scrolling by itself: opening an item scrolls it into view
+/// once it is laid out, a few frames later, and a capture must not be moved by that afterwards.
+fn settle(harness: &Harness) {
+    let adjustment = scroller(harness).0.vadjustment();
+    let (mut steady, mut last) = (0, adjustment.value());
+    for _ in 0..40 {
+        wait_for_frame(&harness.window);
+        let now = adjustment.value();
+        steady = if (now - last).abs() < 0.01 {
+            steady + 1
+        } else {
+            0
+        };
+        last = now;
+        if steady >= 4 {
+            break;
+        }
+    }
+}
+
+/// Opens or closes plugin `id`'s item through its header, as a click does; after opening it the
+/// library has scrolled the item into view ([`settle`]).
 fn set_open(harness: &Harness, id: &str, open: bool) {
     let item = item(harness, id);
     let revealer = item
@@ -338,6 +363,9 @@ fn set_open(harness: &Harness, id: &str, open: bool) {
             .and_downcast::<Button>()
             .expect("the item's header")
             .emit_clicked();
+        if open {
+            settle(harness);
+        }
     }
     assert_eq!(revealer.reveals_child(), open);
 }
@@ -895,8 +923,8 @@ fn tree_full(root: &gtk::Widget) -> String {
     out
 }
 
-/// The plugin item's trash button: its tooltip starts with the line "Remove plugin…".
-fn trash_button(within: &impl IsA<gtk::Widget>) -> Option<Button> {
+/// The plugin item's "Remove…" button: its tooltip starts with the line "Remove plugin…".
+fn remove_button(within: &impl IsA<gtk::Widget>) -> Option<Button> {
     descendants_of::<Button>(within.upcast_ref())
         .into_iter()
         .find(|button| {
@@ -988,7 +1016,7 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
 
 /// Where each control of the expanded `item` of plugin `id` lands against the library's
 /// viewport and the item's own body: the header, the switch, its On/Off label, Details, the
-/// trash button and the two group labels; what the trash and Details buttons draw.
+/// Remove… button and the two group labels; what the Remove… and Details buttons draw.
 fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     let (scroll, _) = scroller(harness);
@@ -1022,7 +1050,7 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
             "Details",
             try_menu(item, "Details").map(|button| button.upcast()),
         ),
-        ("trash", trash_button(item).map(|button| button.upcast())),
+        ("Remove…", remove_button(item).map(|button| button.upcast())),
         ("Actions label", label_with("plugin-group", Some("Actions"))),
         (
             "Bindings label",
@@ -1055,11 +1083,14 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
             widget.tooltip_text().map(|tip| tip.to_string()).unwrap_or_default(),
         ));
     }
-    if let Some(trash) = trash_button(item) {
+    if let Some(remove) = remove_button(item) {
+        let caption = remove.child().and_downcast::<Label>();
         notes.add(format!(
-            "{id}: trash classes {:?}; draws {}",
-            trash.css_classes(),
-            ink(harness, &trash)
+            "{id}: Remove… classes {:?}; caption {:?} ellipsized={:?}; draws {}",
+            remove.css_classes(),
+            caption.as_ref().map(|label| label.text().to_string()),
+            caption.as_ref().map(|label| label.layout().is_ellipsized()),
+            ink(harness, &remove)
         ));
     }
     if let Some(details) = try_menu(item, "Details") {
@@ -1212,7 +1243,8 @@ fn capture_real(directory: &Path, source: &Path) {
         if dark {
             notes.add("-- not scrolled, items as the window opens --");
             report_position(&harness, &ids, &mut notes);
-            // The icon buttons above the scroller (Add plugin, Update plugins).
+            // The plugin tools (Add plugin…, Update plugins) in the Plugins heading row, and any
+            // button left above the scroller (the title row has none).
             let window: &gtk::Widget = harness.window.upcast_ref();
             let viewport = scroller(&harness).0.compute_bounds(window);
             for button in descendants_of::<Button>(library.upcast_ref()) {
@@ -1221,10 +1253,18 @@ fn capture_real(directory: &Path, source: &Path) {
                     .as_ref()
                     .zip(viewport.as_ref())
                     .is_some_and(|(button, viewport)| button.y() < viewport.y());
-                if let (true, Some(icon)) = (above, button.icon_name()) {
+                let tool = button
+                    .tooltip_text()
+                    .is_some_and(|tip| tip == "Add plugin…" || tip == "Update plugins");
+                if above || tool {
                     notes.add(format!(
-                        "library header button icon={icon} window {} mapped={} tooltip={:?}",
+                        "{} button {:?} caption {:?} icon {:?} window {} = {} the library viewport, mapped={} tooltip={:?}",
+                        if above { "title-row" } else { "Plugins heading row" },
+                        button.css_classes(),
+                        button.label().map(|text| text.to_string()),
+                        button.icon_name().map(|name| name.to_string()),
                         rect_text(bounds.as_ref()),
+                        placement(bounds.as_ref(), viewport.as_ref()),
                         button.is_mapped(),
                         button.tooltip_text().map(|tip| tip.to_string()),
                     ));
@@ -1248,9 +1288,8 @@ fn capture_real(directory: &Path, source: &Path) {
                 wait_for_frame(&harness.window);
                 let focused = scroll.vadjustment().value();
                 set_open(&harness, first, true);
-                wait_for_frame(&harness.window);
                 notes.add(format!(
-                    "-- {first} opened from the top without scrolling: scroll value {before:.0}, {focused:.0} after its header took focus, {:.0} after opening (at most {:.0}) --",
+                    "-- {first} opened from the top (the library scrolls it into view): scroll value {before:.0}, {focused:.0} after its header took focus, {:.0} after opening (at most {:.0}) --",
                     scroll.vadjustment().value(),
                     (scroll.vadjustment().upper() - scroll.vadjustment().page_size()).max(0.0),
                 ));
@@ -1411,7 +1450,7 @@ fn capture_real(directory: &Path, source: &Path) {
             }
         }
 
-        // (e) The Remove confirmation of one plugin, opened from its trash button, cancelled.
+        // (e) The Remove confirmation of one plugin, opened from its Remove… button, cancelled.
         if let Some((id, _)) = &focus {
             for other in &ids {
                 set_open(&harness, other, other == id);
@@ -1419,13 +1458,15 @@ fn capture_real(directory: &Path, source: &Path) {
             wait_for_frame(&harness.window);
             let item = item(&harness, id);
             scroll_to(&harness, &item, 0.0);
-            match trash_button(&item) {
-                None => notes.add(format!("{id}: NO trash button, so no Remove confirmation")),
-                Some(trash) => {
-                    trash.emit_clicked();
+            match remove_button(&item) {
+                None => notes.add(format!(
+                    "{id}: NO Remove… button, so no Remove confirmation"
+                )),
+                Some(remove) => {
+                    remove.emit_clicked();
                     let open = confirmations(&harness);
                     notes.add(format!(
-                        "{id}: the trash button opened {} confirmation(s)",
+                        "{id}: the Remove… button opened {} confirmation(s)",
                         open.len()
                     ));
                     if let Some(dialog) = open.first() {
@@ -1457,8 +1498,9 @@ fn capture_real(directory: &Path, source: &Path) {
                 }
             }
         }
-        // (f) A disabled plugin with presets shows no Bindings group; enabled in the scratch copy
-        // (its plugins.json only), its item and a binding popover, then disabled again.
+        // (f) A disabled plugin with presets shows its Bindings group dimmed (captured above, in
+        // (c)); enabled in the scratch copy (its plugins.json only), its item and a binding
+        // popover, then disabled again.
         for (manifest, _) in plugins.iter().filter(|(manifest, enabled)| {
             !enabled && !manifest.presets().is_empty() && ids.contains(&manifest.id)
         }) {

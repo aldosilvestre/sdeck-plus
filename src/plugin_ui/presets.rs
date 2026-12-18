@@ -1,8 +1,9 @@
 //! Plugin presets in a plugin's sidebar item (odd/tasks/plugin-presets.md S7, S8, S13), listed
-//! as its "Bindings" group (odd/tasks/plugin-sidebar-style.md S4, S6): each preset of an
-//! installed, enabled plugin is a row with a keypad-page icon and its name, which opens a popover
-//! with its description and what Apply would create, and an Apply icon button. A preset that uses
-//! a control the session's model lacks cannot be applied and says which. Apply asks first,
+//! as its "Bindings" group (odd/tasks/plugin-sidebar-style.md S4, S6, S9.5): each preset of an
+//! installed plugin is a row with a keypad-page icon and its name, which opens a popover with its
+//! description and what Apply would create, and an Apply icon button. While the plugin is off the
+//! group is dimmed and Apply is insensitive ("Enable the plugin to apply."); a preset that uses a
+//! control the session's model lacks cannot be applied and says which. Apply asks first,
 //! stating the new pages and every binding; only the confirmation creates them, through the
 //! session's organization edit, on copies of the stores. Browsing, enabling, opening the popover
 //! and opening the confirmation never change anything.
@@ -27,6 +28,9 @@ pub(crate) const APPLY: &str = "Apply…";
 
 /// The label of a plugin item's group of presets.
 pub(crate) const BINDINGS: &str = "Bindings";
+
+/// The tooltip of Apply while the plugin is off.
+pub(crate) const ENABLE_TO_APPLY: &str = "Enable the plugin to apply.";
 
 /// What Apply creates, when the session cannot say exactly.
 const CREATES_PAGES: &str =
@@ -108,23 +112,31 @@ fn unavailable(model: &DeviceModel, missing: &[MissingControl]) -> String {
     )
 }
 
-/// The "Bindings" group of one plugin's sidebar item: `None` when the plugin is disabled, has no
-/// presets or no session can take them. Its rows are never dragged: a preset is applied.
+/// The "Bindings" group of one plugin's sidebar item: `None` when the plugin has no presets or no
+/// session can take them. While the plugin is off the group is dimmed and no Apply works. Its
+/// rows are never dragged: a preset is applied.
 pub(crate) fn section(hub: &PluginHub, manifest: &PluginManifest, enabled: bool) -> Option<GtkBox> {
-    if !enabled || manifest.presets().is_empty() {
+    if manifest.presets().is_empty() {
         return None;
     }
     let model = hub.preset_host()?.model.get();
     let block = GtkBox::new(Orientation::Vertical, 2);
     block.add_css_class("plugin-presets");
+    if !enabled {
+        block.add_css_class("off");
+    }
     block.append(&super::group_label(BINDINGS));
     for preset in manifest.presets() {
         let missing = missing_preset_controls(model, preset);
+        // A control the model lacks is permanent, so it is told before the plugin being off.
         let reason = (!missing.is_empty()).then(|| unavailable(model, &missing));
         let row = GtkBox::new(Orientation::Horizontal, 4);
         row.add_css_class("plugin-preset");
         if reason.is_some() {
             row.add_css_class("unavailable");
+        }
+        if !enabled {
+            row.add_css_class("off");
         }
         row.append(&name_button(
             hub,
@@ -132,9 +144,14 @@ pub(crate) fn section(hub: &PluginHub, manifest: &PluginManifest, enabled: bool)
             preset,
             model,
             reason.as_deref(),
+            enabled,
         ));
         let tooltip = reason.clone().unwrap_or_else(|| {
-            format!("{APPLY}\nCreates new pages with these bindings. You confirm first.")
+            if enabled {
+                format!("{APPLY}\nCreates new pages with these bindings. You confirm first.")
+            } else {
+                ENABLE_TO_APPLY.to_owned()
+            }
         });
         let apply = super::tool_button(
             "document-new-symbolic",
@@ -142,7 +159,7 @@ pub(crate) fn section(hub: &PluginHub, manifest: &PluginManifest, enabled: bool)
             &format!("Apply preset {}", preset.name),
         );
         apply.add_css_class("plugin-apply");
-        if reason.is_some() {
+        if reason.is_some() || !enabled {
             apply.set_sensitive(false);
         } else {
             let (hub, plugin, id) = (hub.clone(), manifest.id.clone(), preset.id.clone());
@@ -155,13 +172,15 @@ pub(crate) fn section(hub: &PluginHub, manifest: &PluginManifest, enabled: bool)
 }
 
 /// A preset's name with its keypad-page icon; it opens a popover with the description and either
-/// what Apply would create (worked out each time it opens, changing nothing) or why it cannot.
+/// what Apply would create (worked out each time it opens, changing nothing) or why it cannot,
+/// and, while the plugin is off, that it must be enabled first.
 fn name_button(
     hub: &PluginHub,
     manifest: &PluginManifest,
     preset: &PluginPreset,
     model: &DeviceModel,
     reason: Option<&str>,
+    enabled: bool,
 ) -> gtk::MenuButton {
     let content = GtkBox::new(Orientation::Horizontal, 10);
     let icon = Image::from_icon_name("view-grid-symbolic");
@@ -180,6 +199,9 @@ fn name_button(
     match reason {
         Some(reason) => parts.push(super::legend_lead("dialog-warning-symbolic", reason).upcast()),
         None => parts.push(creates.clone().upcast()),
+    }
+    if reason.is_none() && !enabled {
+        parts.push(super::muted_legend(ENABLE_TO_APPLY).upcast());
     }
     let popover = super::legend_popover(&preset.name, &parts);
     if reason.is_none() {

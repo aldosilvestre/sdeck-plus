@@ -450,7 +450,8 @@ fn assert_inspector_grouping() {
     assert!(!ui.status.has_css_class("muted"));
     assert!(ui.status.has_css_class("binding-status"));
     assert!(ui.status.parent().is_none(), "no inline status line");
-    // Save/Test/Remove stay below the form; the plugin controls fill the toolbar.
+    // Save/Test/Remove stay below the form; the library's title row keeps its title alone, and
+    // the plugin tools sit in the Plugins heading row of the Actions list.
     let save = find_button(widgets, "Save binding");
     assert!(save.parent().unwrap().has_css_class("inspector-actions"));
     let mut buttons = Vec::new();
@@ -459,9 +460,13 @@ fn assert_inspector_grouping() {
         .iter()
         .find(|button| button.tooltip_text().as_deref() == Some("Add plugin…"))
         .expect("the Add plugin button");
-    let actions = add_plugin.parent().expect("the plugin buttons row");
-    assert_ne!(save.parent().as_ref(), Some(&actions));
-    assert!(actions.parent().unwrap().has_css_class("binding-toolbar"));
+    let tools = add_plugin.parent().expect("the Plugins heading row");
+    assert!(tools.has_css_class("plugin-heading-row"));
+    assert_ne!(save.parent().as_ref(), Some(&tools));
+    assert!(
+        !add_plugin.is_ancestor(&super::control_remove_tests::binding_toolbar(widgets)),
+        "the title row no longer holds Add plugin"
+    );
 
     // Appearance: a clearly separated section with an ink heading.
     let appearance = widgets.artwork_section.parent().unwrap();

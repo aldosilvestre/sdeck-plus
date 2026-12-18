@@ -354,28 +354,35 @@ fn plugins_json(scratch: &Scratch) -> Option<String> {
 }
 
 #[test]
-fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
+fn the_add_button_sits_in_the_plugins_heading_row_beside_update_plugins_and_opens_one_dialog() {
     run_gtk_test(|| {
         catalog_fixture("add-button", |widgets, _layers, _requests| {
             let hub = &widgets.binding_ui.plugins;
-            // No plugin folder and no plugin: the heading is still there and the add button lives
-            // in the binding toolbar, right before Update plugins.
+            // No plugin folder and no plugin: the heading is still there, and the captioned
+            // "Add plugin…" button sits in its row, right before Update plugins.
             let heading: Vec<Label> = labels_in(widgets.root.upcast_ref())
                 .into_iter()
                 .filter(|label| label.has_css_class("plugin-heading"))
                 .collect();
             assert_eq!(heading.len(), 1, "the heading is always visible");
             let add = add_button(widgets);
-            assert!(add.label().is_none(), "icon only");
-            let image = add.child().and_downcast::<gtk::Image>().expect("icon");
-            assert_eq!(image.icon_name().as_deref(), Some("list-add-symbolic"));
+            assert_eq!(
+                add.label().as_deref(),
+                Some("Add plugin\u{2026}"),
+                "captioned"
+            );
+            assert!(
+                add.child().is_some_and(|child| child.is::<Label>()),
+                "no icon"
+            );
             assert_eq!(add.tooltip_text().as_deref(), Some("Add plugin…"));
+            super::accessible_name::assert_label(&add, "Add plugin");
             assert!(add.is_focusable() && add.is_sensitive());
-            let row = add.parent().expect("toolbar row");
-            assert_ne!(
+            let row = add.parent().expect("heading row");
+            assert_eq!(
                 heading[0].parent().as_ref(),
                 Some(&row),
-                "the heading row holds only the label"
+                "the heading row holds the label and the tools"
             );
             let reload = add.next_sibling().expect("Update plugins follows");
             assert_eq!(reload.tooltip_text().as_deref(), Some("Update plugins"));
@@ -388,7 +395,7 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
                 .expect("empty-state hint");
             assert_eq!(
                 hint,
-                "No plugins yet. Use the Add plugin button in the toolbar to add one."
+                "No plugins yet. Choose Add\u{a0}plugin\u{2026} above to add one."
             );
             let root = Scratch::new("hint");
             hub.load(root.plugins());
@@ -400,7 +407,7 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
             assert_eq!(
                 rooted,
                 format!(
-                    "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
+                    "No plugins yet. Choose Add\u{a0}plugin\u{2026} above, or copy a plugin folder into {} and use Update plugins.",
                     root.plugins().display()
                 )
             );

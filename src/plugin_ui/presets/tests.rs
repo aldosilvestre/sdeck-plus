@@ -353,18 +353,60 @@ fn path(root: &Path, name: &str) -> PathBuf {
 }
 
 #[test]
-fn only_an_enabled_plugin_lists_its_presets_and_browsing_applies_nothing() {
+fn only_an_enabled_plugin_can_apply_its_presets_and_browsing_applies_nothing() {
     run_gtk_test(|| {
         init_gtk();
         let plugins = Plugins::new();
         let session = Session::new(&PLUS);
         let before = session.files();
 
+        // A disabled plugin still shows its Bindings group, dimmed, and nothing can be
+        // applied from it: every Apply is off with the reason as its tooltip.
         let disabled = hub(&plugins, &session, false);
         let (window, body) = item(&disabled);
-        assert_eq!(apply_buttons(&body), 0, "a disabled plugin offers no Apply");
-        assert!(!texts(&body).iter().any(|text| text == "Streaming"));
+        assert_eq!(texts(&body)[0], "Bindings", "the group is listed while off");
+        assert_eq!(apply_buttons(&body), 3, "one Apply per preset, none usable");
+        let off = rows(&body);
+        assert_eq!(
+            off.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["Keys", "Streaming", "Wide"]
+        );
+        for (name, row) in &off {
+            assert!(row.row.has_css_class("off"), "{name} reads dimmed");
+            assert!(
+                !row.apply.is_sensitive(),
+                "{name}: nothing applies while off"
+            );
+            crate::tests::accessible_name::assert_label(
+                &row.apply,
+                &format!("Apply preset {name}"),
+            );
+            row.apply.emit_clicked();
+            assert!(disabled.preset_confirmation_for_test().is_none(), "{name}");
+        }
+        for name in ["Keys", "Streaming"] {
+            assert_eq!(
+                off[name].apply.tooltip_text().as_deref(),
+                Some("Enable the plugin to apply."),
+                "{name}"
+            );
+            assert!(!off[name].row.has_css_class("unavailable"), "{name}");
+        }
+        // A preset this model can never take keeps saying so: enabling would not help.
+        assert!(off["Wide"].row.has_css_class("unavailable"));
+        assert_eq!(
+            off["Wide"].apply.tooltip_text().as_deref(),
+            Some("Needs controls the Stream Deck + lacks: key 36, dial 6 and sections 5-6.")
+        );
+        // The names still open their descriptions in a popover, and the group stays plain text.
+        assert_eq!(popover_texts(&off["Streaming"].name)[0], "Streaming");
+        assert!(popover_texts(&off["Streaming"].name)
+            .iter()
+            .any(|text| text == "Mute and volume"));
+        assert!(off["Streaming"].name.is_sensitive());
         window.destroy();
+        assert_eq!(session.files(), before, "a disabled plugin applies nothing");
+        assert_eq!(session.commits.get(), 0);
 
         let enabled = hub(&plugins, &session, true);
         let (window, body) = item(&enabled);

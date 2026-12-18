@@ -51,11 +51,13 @@ impl CatalogAction {
 }
 
 /// What the user did to the catalog, kept across the rebuilds a model change
-/// causes: the search text and which categories are open.
+/// causes: the search text, which categories and plugin items are open, and the latest opening.
 #[derive(Clone, Default)]
 pub(crate) struct CatalogMemory {
     query: Rc<RefCell<String>>,
     open: Rc<RefCell<std::collections::HashMap<String, bool>>>,
+    /// The latest item opened by the user: only its scroll into view still runs.
+    reveal: Rc<Cell<u32>>,
 }
 
 pub(crate) fn connect(
@@ -187,6 +189,16 @@ pub(crate) fn connect(
             apply(action, target)
         })
     };
+    // The Plugins group is first, right under the search field; the built-in categories follow
+    // under their own small heading (odd/tasks/plugin-sidebar-style.md S9.1).
+    let plugin_region = GtkBox::new(Orientation::Vertical, 6);
+    list.append(&plugin_region);
+    let built_in = GtkBox::new(Orientation::Vertical, 6);
+    let built_in_rule = gtk::Separator::new(Orientation::Horizontal);
+    let built_in_heading = list_heading("Built-in");
+    built_in.append(&built_in_rule);
+    built_in.append(&built_in_heading);
+    list.append(&built_in);
     let mut sections = Vec::new();
     let wiring = Wiring {
         memory,
@@ -215,7 +227,7 @@ pub(crate) fn connect(
     })
     .collect();
     sections.push(Section::new(
-        &list,
+        &built_in,
         "Basic",
         BindingIcon::for_action_type(1),
         basic,
@@ -260,7 +272,7 @@ pub(crate) fn connect(
             Vec::new()
         };
         sections.push(Section::new(
-            &list,
+            &built_in,
             label,
             Choice::category_icon(category as u32),
             entries,
@@ -271,9 +283,7 @@ pub(crate) fn connect(
             &wiring,
         ));
     }
-    // Every plugin is its own sidebar item below the built-in categories.
-    let plugin_region = GtkBox::new(Orientation::Vertical, 6);
-    list.append(&plugin_region);
+    // Every plugin is its own sidebar item in the Plugins group.
     let plugin_sections: Rc<RefCell<Vec<Section>>> = Rc::default();
     // Reapplies the search; filled in once the section list is complete.
     let refresh_view: RefreshHook = Rc::default();
@@ -333,10 +343,14 @@ pub(crate) fn connect(
         Rc::new(move || {
             let query = query.borrow().to_lowercase();
             // Every section must be updated, so this cannot short-circuit.
-            let mut found = false;
+            let mut found_built_in = false;
             for section in sections.iter() {
-                found |= section.filter(&query);
+                found_built_in |= section.filter(&query);
             }
+            // The Built-in heading goes with its categories.
+            built_in_rule.set_visible(found_built_in);
+            built_in_heading.set_visible(found_built_in);
+            let mut found = found_built_in;
             for section in plugins.borrow().iter() {
                 found |= section.filter(&query);
             }
@@ -597,14 +611,20 @@ impl Section {
         section.dim_unfit(ui.plugins.control());
         let revealer = section.revealer.downgrade();
         let chevron = section.chevron.downgrade();
+        let container = section.container.downgrade();
         let state = section.expanded.clone();
         let remembered = memory.open.clone();
+        let ticket = memory.reveal.clone();
         section.header.connect_clicked(move |header| {
             let open = !state.get();
             state.set(open);
             remembered.borrow_mut().insert(key.clone(), open);
             if let (Some(revealer), Some(chevron)) = (revealer.upgrade(), chevron.upgrade()) {
                 show_open(header, &revealer, &chevron, open);
+                // Opening scrolls the item into view once it is laid out; closing never scrolls.
+                if let (true, Some(container)) = (open, container.upgrade()) {
+                    reveal_when_laid_out(&container, &revealer, &ticket);
+                }
             }
         });
         section
@@ -655,15 +675,46 @@ impl Section {
     }
 }
 
-/// Rebuilds the plugin sidebar items: a "Plugins" heading, one collapsible item per plugin, then
-/// one line for the plugin folders that were skipped.
+/// The small muted heading of a group of the Actions list ("Plugins", "Built-in").
+pub(crate) fn list_heading(text: &str) -> Label {
+    let heading = Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .valign(gtk::Align::Center)
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    heading.add_css_class("catalog-heading");
+    heading
+}
+
+/// Rebuilds the plugin sidebar items: the "Plugins" heading block (built once, its notes redone),
+/// one collapsible item per plugin, then one line for the plugin folders that were skipped.
 fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wiring) {
-    while let Some(child) = region.first_child() {
-        region.remove(&child);
-    }
     built.borrow_mut().clear();
     let hub = &wiring.ui.plugins;
-    region.append(&plugin_ui::heading(hub));
+    // The heading row and its buttons stay across rebuilds (focus is kept on a rescan); what
+    // follows them is rebuilt.
+    let kept = region
+        .first_child()
+        .and_downcast::<GtkBox>()
+        .filter(|bar| bar.has_css_class("plugin-toolbar"));
+    match kept {
+        Some(bar) => {
+            plugin_ui::refresh_heading(&bar, hub);
+            while let Some(child) = bar.next_sibling() {
+                region.remove(&child);
+            }
+        }
+        None => {
+            while let Some(child) = region.first_child() {
+                region.remove(&child);
+            }
+            let ui = wiring.ui.clone();
+            let installed: crate::plugin_add_ui::Notify =
+                Rc::new(move |message, failed| ui.report(message, failed));
+            region.append(&plugin_ui::heading(hub, installed));
+        }
+    }
     // The items have a box of their own, so the last one ends without a divider.
     let items = GtkBox::new(Orientation::Vertical, 6);
     region.append(&items);
@@ -714,6 +765,75 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
     }
     if let Some(line) = plugin_ui::skipped_line(hub) {
         region.append(&line);
+    }
+}
+
+/// How many frames [`reveal_when_laid_out`] waits for an item to settle before it scrolls anyway.
+const REVEAL_FRAMES: u32 = 90;
+
+/// After the user opened `container` (a plugin's item or a category), scrolls the library so its
+/// header and the start of its body show (odd/tasks/plugin-sidebar-style.md S9.3). It waits on the
+/// frame clock until the item has its final size (the transition has finished and the layout
+/// after it left the height unchanged), so it never relies on a delay; it stops when the item is
+/// closed again, when the user opens another one, or when either is gone.
+fn reveal_when_laid_out(container: &GtkBox, revealer: &gtk::Revealer, ticket: &Rc<Cell<u32>>) {
+    let mine = ticket.get().wrapping_add(1);
+    ticket.set(mine);
+    let (container, revealer, ticket) =
+        (container.downgrade(), revealer.downgrade(), ticket.clone());
+    let (frames, last_height) = (Cell::new(0u32), Cell::new(-1));
+    let Some(anchor) = container.upgrade() else {
+        return;
+    };
+    anchor.add_tick_callback(move |_, _| {
+        let (Some(container), Some(revealer)) = (container.upgrade(), revealer.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        if ticket.get() != mine || !revealer.reveals_child() {
+            return glib::ControlFlow::Break;
+        }
+        frames.set(frames.get() + 1);
+        let settled = revealer.is_child_revealed() && container.height() == last_height.get();
+        last_height.set(container.height());
+        if !settled && frames.get() < REVEAL_FRAMES {
+            return glib::ControlFlow::Continue;
+        }
+        scroll_into_view(&container);
+        glib::ControlFlow::Break
+    });
+}
+
+/// Scrolls the library's scroller, if `item` is in one: when the whole item does not fit the
+/// viewport its header goes to the top, otherwise the list moves just enough to show all of it.
+fn scroll_into_view(item: &GtkBox) {
+    let Some(scroll) = item
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+    else {
+        return;
+    };
+    let Some(list) = scroll
+        .child()
+        .and_downcast::<gtk::Viewport>()
+        .and_then(|view| view.child())
+    else {
+        return;
+    };
+    let Some(bounds) = item.compute_bounds(&list) else {
+        return;
+    };
+    let adjustment = scroll.vadjustment();
+    let (top, height) = (f64::from(bounds.y()), f64::from(bounds.height()));
+    let (value, page) = (adjustment.value(), adjustment.page_size());
+    let target = if height > page || top < value {
+        top
+    } else if top + height > value + page {
+        top + height - page
+    } else {
+        value
+    };
+    if (target - value).abs() >= 0.5 {
+        adjustment.set_value(target);
     }
 }
 
