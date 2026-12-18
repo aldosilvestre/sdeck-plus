@@ -18,7 +18,7 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
   1. (rewritten by L15) The order of the Actions list stays as it always was: the built-in categories first (Basic … OBS), then the "Plugins" heading and the plugin items after the last built-in category. There is no "Built-in" heading.
   2. (rewritten by L15) The Add plugin and Update plugins buttons stay where they were before PR #43: icon buttons in the "Action library" title row, with their tooltips and accessible names; the "Plugins" heading is a plain heading again and the empty hint reads as before PR #43.
   3. Expanding any item of the list (plugin or built-in category) scrolls the library so the item's header and the start of its body are visible: the header goes to the top of the viewport when the whole item does not fit, otherwise the list scrolls just enough to show the whole item. Collapsing never scrolls.
-  4. (rewritten by L18) Control row of an opened plugin: switch, "On"/"Off", the Details ⓘ button and a red trash ICON button for Remove, as in the chosen artboard 06 (no "Remove…" text). Tooltip "Remove plugin…" with the same explanation, accessible name "Remove plugin <name>", same confirmation.
+  4. (rewritten by L20) Removing a plugin must be visible without opening anything: every plugin's HEADER row in the Action library carries a red trash icon button (tooltip "Remove plugin…" with the explanation, accessible name "Remove plugin <name>", same confirmation), always visible, placed before the count and the chevron; clicking it never expands or collapses the item. The control row inside the opened item keeps the switch, "On"/"Off" and the Details ⓘ button, and no longer repeats the trash.
   5. A disabled plugin that has presets still shows its "Bindings" group, dimmed, with Apply insensitive and the tooltip "Enable the plugin to apply."; nothing can be applied while it is off.
   6. The plugin name uses all the width the row has left (no fixed 126 px cap); it still ends in an ellipsis with the full name in the tooltip.
 
@@ -28,6 +28,7 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - T2 [S3 S8] fix what the real-plugin captures show: findability of the Plugins section and of the enable/remove controls, labels and icons that need a caption, spacing; tests, captures, docs — gentle-ai-worker — commit: 61aceb9 (captures db76d49)
 - T3 [S9.1 S9.2] restore the list order and the title-row buttons (L15), keeping S9.3-S9.6; tests, captures, docs — gentle-ai-worker — commit: 0147b64
 - T4 [S9.4] trash icon button for Remove instead of the "Remove…" text (L18); tests, captures, docs — gentle-ai-worker — commit: 329eed8 (docs 937cf34)
+- T5 [S9.4] trash icon on the plugin header row (L20), verified with the user's real plugins AND the system look (no forced test font); tests, captures, docs — worker — commit: pending
 
 ## Log
 
@@ -51,3 +52,4 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - L18 (user, verbatim): "Y tampoco esta el icono para borrar el plugin." The chosen artboard 06 has a red trash icon; PR #43 replaced it with a "Remove…" text button on the parent's own decision. The icon comes back.
 - L19 (evidence, worker mxt7km1r-3-r4w8): `remove::button` is a quiet icon button (`user-trash-symbolic`, destructive-action, 28x28, rgb(251,119,138)); `.plugin-tool` is 28 px for Details, Remove and Apply; RED 3 tests then GREEN. Real-plugin capture target/plugin-section/real-icon/real-open-from-top-discord-dark.png checked by the parent: red trash after ⓘ in Discord's control row.
 - (evidence) full checks at 937cf34 on feat/live-info-chips: fmt, clippy clean; headless 1747 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 591 passed, 0 failed, 2 ignored; `cargo build --release --locked --offline` OK. Published without asking as the user instructed.
+- L20 (user, verbatim, running target/debug built 18:03 from main f063146): "Y aun sigo sin ver la posibilidad de borrar un plugin." Third report of the same thing (L9 "donde esta la opcion de eliminar los plugin?", L18 "tampoco esta el icono para borrar el plugin"), each time with the control inside the opened item. The control has to be visible on the plugin's row itself.
