@@ -43,6 +43,19 @@ All notable changes to this project are documented here. The format follows
   presets still lists its **Bindings**, dimmed, with Apply off ("Enable the plugin to apply.")
   instead of hiding them. Enabling, Apply and Remove ask and behave as before, actions are still
   dragged or clicked onto a control and dimmed when they do not fit it, and no file changes.
+- **Binding icons look more finished:** on keys and touch sections, in the window preview and on
+  the device, each action's glyph now sits in a rounded chip tinted with its family colour (a soft
+  accent fill with a thin accent edge over a dark base, so it still reads over light artwork)
+  instead of thin line art on black. Glyphs use one stroke weight plus one heavier weight for
+  chevrons, bars and crosses (they no longer differ icon by icon) and keep at least 1.25 px of
+  stroke in the small menu and badge sizes; every glyph is centred on its drawn shape, so the
+  play triangle, headphones, sleep moon, multi action and weather icons no longer sit off-centre.
+  Keys follow an 8 px grid: the chip up top, the action summary (up to two bold lines) under it with
+  at least 8 px to the bottom edge, mirrored under top text; touch sections put the chip at the
+  left with the caption centred on it, and a merged section centres chip and caption as one group
+  between its page indicators. Plugin actions get their own plug icon instead of the "More" dots
+  (which stay on the More actions row). The missing-file cross, live information and preview dials
+  keep their bare glyphs. Nothing stored changes: icons are still derived when drawing.
 
 ## [1.3.0] - 2026-12-16
 

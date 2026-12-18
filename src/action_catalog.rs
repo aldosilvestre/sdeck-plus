@@ -692,7 +692,7 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
                 (
                     action.name.clone(),
                     None,
-                    BindingIcon::More,
+                    BindingIcon::Plugin,
                     CatalogAction {
                         picker: plugin_ui::PLUGIN_PICKER,
                         feature: None,
@@ -704,7 +704,7 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
         let mut section = Section::new(
             &items,
             &manifest.name,
-            BindingIcon::More,
+            BindingIcon::Plugin,
             entries,
             Extras {
                 expanded: false,

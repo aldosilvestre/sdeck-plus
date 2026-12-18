@@ -1,7 +1,7 @@
 //! Plugin default images (odd/tasks/plugin-default-images.md, T2): a key or touch section bound to
 //! an enabled plugin action that declares an `image` shows that picture where the user assigned
 //! none, on the device and in the window, with button text and plugin values drawn over it and no
-//! "More" icon. User artwork and a key's share of a keypad background win; a disabled plugin
+//! "More" or plug icon. User artwork and a key's share of a keypad background win; a disabled plugin
 //! shows none; nothing is written to the stores.
 use super::binding_icon_tests::{bright_pixels, texture_rgb, tree_snapshot};
 use super::*;
@@ -168,11 +168,11 @@ fn assigns(snapshot: &[ArtworkCommand], target: ArtworkTarget, path: &Path) -> b
     )
 }
 
-fn shows_more_icon(snapshot: &[ArtworkCommand], target: ArtworkTarget) -> bool {
+fn shows_plugin_icon(snapshot: &[ArtworkCommand], target: ArtworkTarget) -> bool {
     matches!(
         &drawing(snapshot, target)[..],
         [ArtworkCommand::ComposeIcon {
-            icon: BindingIcon::More,
+            icon: BindingIcon::Plugin,
             ..
         }]
     )
@@ -181,7 +181,7 @@ fn shows_more_icon(snapshot: &[ArtworkCommand], target: ArtworkTarget) -> bool {
 // ---- the device snapshot ----------------------------------------------------------------------
 
 #[test]
-fn keys_and_touch_sections_bound_to_a_plugin_action_show_its_image_instead_of_the_more_icon() {
+fn keys_and_touch_sections_bound_to_a_plugin_action_show_its_image_instead_of_the_plug_icon() {
     let ui = Bare::new("shown", &PLUS, |layers, _, _| {
         layers
             .bind("Base", Trigger::KeyPress(1), plugin_action("own"))
@@ -216,7 +216,7 @@ fn keys_and_touch_sections_bound_to_a_plugin_action_show_its_image_instead_of_th
         assert_eq!(ui.artwork.control_icon("Base", target), None, "{target:?}");
     }
     // An action without an image keeps its icon, and unbound controls stay empty.
-    assert!(shows_more_icon(&snapshot, ArtworkTarget::Keypad(2)));
+    assert!(shows_plugin_icon(&snapshot, ArtworkTarget::Keypad(2)));
     assert!(matches!(
         &drawing(&snapshot, ArtworkTarget::Keypad(3))[..],
         [ArtworkCommand::Clear { .. }]
@@ -238,7 +238,7 @@ fn keys_and_touch_sections_bound_to_a_plugin_action_show_its_image_instead_of_th
 }
 
 #[test]
-fn without_its_image_a_plugin_action_shows_the_more_icon_again() {
+fn without_its_image_a_plugin_action_shows_the_plug_icon_again() {
     let ui = Bare::new("disabled", &PLUS, |layers, _, _| {
         layers
             .bind("Base", Trigger::KeyPress(1), plugin_action("own"))
@@ -255,8 +255,8 @@ fn without_its_image_a_plugin_action_shows_the_more_icon_again() {
     assert!(ui.artwork.set_plugin_images(BTreeMap::new()));
     let after = ui.snapshot();
     for snapshot in [&before, &after] {
-        assert!(shows_more_icon(snapshot, ArtworkTarget::Keypad(1)));
-        assert!(shows_more_icon(snapshot, ArtworkTarget::EncoderZone(2)));
+        assert!(shows_plugin_icon(snapshot, ArtworkTarget::Keypad(1)));
+        assert!(shows_plugin_icon(snapshot, ArtworkTarget::EncoderZone(2)));
     }
 }
 
@@ -396,11 +396,11 @@ fn a_classic_keys_share_of_the_page_background_wins_over_a_plugin_image() {
         .unwrap();
     let share = sdeck_plus::image_output::keypad_background_crop(&CLASSIC, &asset, 1).unwrap();
     let snapshot = ui.snapshot();
-    // As before: the More icon over the key's share of the background.
+    // As before: the plugin's plug icon over the key's share of the background.
     assert!(
         matches!(
             &drawing(&snapshot, ArtworkTarget::Keypad(1))[..],
-            [ArtworkCommand::ComposeIcon { icon: BindingIcon::More, path: Some(path), .. }]
+            [ArtworkCommand::ComposeIcon { icon: BindingIcon::Plugin, path: Some(path), .. }]
                 if *path == share
         ),
         "{:?}",
@@ -581,7 +581,7 @@ fn assert_window_and_device_images() {
         }
     }
 
-    // Disabling the plugin brings the More icon back, in the window and on the device.
+    // Disabling the plugin brings the plug icon back, in the window and on the device.
     hub.set_enabled("demo", false).unwrap();
     let snapshot = latest(&hardware);
     for target in [
@@ -590,7 +590,7 @@ fn assert_window_and_device_images() {
         ArtworkTarget::EncoderZone(2),
     ] {
         assert!(
-            shows_more_icon(&snapshot, target),
+            shows_plugin_icon(&snapshot, target),
             "{target:?}: {:?}",
             drawing(&snapshot, target)
         );

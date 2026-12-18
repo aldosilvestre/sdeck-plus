@@ -377,7 +377,7 @@ impl ActionForm {
         let more_icon = Rc::new(Cell::new(BindingIcon::More));
         let closed_more = more_icon.clone();
         let menu_icon = |position| match position {
-            STEP_PLUGIN => BindingIcon::More,
+            STEP_PLUGIN => BindingIcon::Plugin,
             other => BindingIcon::for_action_type(other),
         };
         binding_icon::icon_dropdown_with(

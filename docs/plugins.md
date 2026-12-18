@@ -99,7 +99,7 @@ action) and/or on an action (that action only; it wins over the top-level one):
   `PluginRegistry::image(plugin, action)` gives the absolute path only for an installed, enabled
   plugin and re-checks confinement, type and size; it never reads or decodes the picture.
 - Shown by the app on keys and touch strip sections bound to the action, only where no user artwork is assigned (user artwork always
-  wins; the image is never copied into the artwork store or bundles). The binding's "More" icon is
+  wins; the image is never copied into the artwork store or bundles). The binding's plug icon is
   not drawn over it. A disabled or missing plugin shows none. SVGs are rasterised at the target
   size. The Neo's touch buttons are display-less and its info window takes no plugin action, so neither shows one.
 - Omitted when unused; an app build that predates `image` rejects a manifest that has it.

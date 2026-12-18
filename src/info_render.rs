@@ -444,11 +444,15 @@ fn draw_icon(
     let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     let ink = |color: Color| (color.0, color.1, color.2, 1.0);
     binding_icons::paint_outlined(cairo, icon, center, rect.width, ink(color))?;
+    // The overlays are placed by the glyph's drawn coordinates, which the
+    // picture moves by this much to center the glyph's ink.
+    let (shift_x, shift_y) = binding_icons::glyph_shift(icon);
+    let unit = rect.width / 24.0;
     if value.glyph == Glyph::SpeakerMuted {
         // The cross sits right of the speaker (x > 2 on the 24-unit grid).
         cairo.save()?;
         cairo.rectangle(
-            center.0 + rect.width * 2.0 / 24.0,
+            center.0 + unit * (2.0 + shift_x),
             rect.y,
             rect.width,
             rect.height,
@@ -461,8 +465,7 @@ fn draw_icon(
     if value.glyph == Glyph::MicrophoneMuted {
         // The slash runs from (-9.5, -9.5) to (9.5, 9.5) on the 24-unit grid;
         // a band two units wide around it repaints only the slash in red.
-        let unit = rect.width / 24.0;
-        let (x, y) = center;
+        let (x, y) = (center.0 + unit * shift_x, center.1 + unit * shift_y);
         cairo.save()?;
         cairo.move_to(x + unit * -12.0, y + unit * -10.0);
         cairo.line_to(x + unit * -10.0, y + unit * -12.0);
@@ -1119,14 +1122,35 @@ mod tests {
         let value = volume("Volume: 0.50 [MUTED]");
         let muted = compose_info_image(&value, None).unwrap();
         let icon = key_plan(&value, SIZE).icon.unwrap();
-        let cross = (
-            (icon.x + icon.width * (0.5 + 7.5 / 24.0)) as usize,
-            (icon.y + icon.height / 2.0) as usize,
-        );
-        let [red, green, _] = pixel(&muted, cross.0, cross.1);
+        // A point of the glyph by its drawn coordinates on the 24-unit grid,
+        // which the picture moves to center the glyph's ink.
+        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::Mute);
+        let at = |x: f64, y: f64| {
+            pixel(
+                &muted,
+                (icon.x + icon.width * (0.5 + (x + shift_x) / 24.0)) as usize,
+                (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
+            )
+        };
+        // The whole cross is red, its centre and both strokes near their ends.
+        for (x, y) in [
+            (7.5, 0.0),
+            (5.0, -2.5),
+            (10.0, 2.5),
+            (5.0, 2.5),
+            (10.0, -2.5),
+        ] {
+            let [red, green, _] = at(x, y);
+            assert!(
+                red > 200 && green < 150,
+                "cross at ({x}, {y}) is red: {red},{green}"
+            );
+        }
+        // The speaker keeps its grey.
+        let [red, green, _] = at(-10.5, 0.0);
         assert!(
-            red > 200 && green < 150,
-            "cross centre is red: {red},{green}"
+            red < 200 && green > 100,
+            "speaker stays grey: {red},{green}"
         );
         let ((low, y), _) = bar_points(&value);
         assert!(near(pixel(&muted, low, y), GREY));
@@ -1142,15 +1166,21 @@ mod tests {
             .unwrap();
         let muted = compose_info_image(&value, None).unwrap();
         let icon = key_plan(&value, SIZE).icon.unwrap();
+        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::MicrophoneMute);
         let at = |x: f64, y: f64| {
             pixel(
                 &muted,
-                (icon.x + icon.width * (0.5 + x / 24.0)) as usize,
-                (icon.y + icon.height * (0.5 + y / 24.0)) as usize,
+                (icon.x + icon.width * (0.5 + (x + shift_x) / 24.0)) as usize,
+                (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
             )
         };
-        let [red, green, _] = at(7.0, 7.0);
-        assert!(red > 200 && green < 150, "slash is red: {red},{green}");
+        for (x, y) in [(7.0, 7.0), (-7.0, -7.0), (0.0, 0.0)] {
+            let [red, green, _] = at(x, y);
+            assert!(
+                red > 200 && green < 150,
+                "slash at ({x}, {y}) is red: {red},{green}"
+            );
+        }
         let [red, green, _] = at(3.75, -6.0);
         assert!(
             red < 200 && green > 100,

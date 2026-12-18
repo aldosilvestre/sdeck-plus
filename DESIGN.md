@@ -112,7 +112,7 @@ manifest names an `image` (the action's own, else the plugin's; a section follow
 binding, else its hold, like its icon) shows that picture in the window preview and on the
 device where the user assigned no artwork. User artwork always wins, and so does a Stream Deck
 Classic key's share of the page background; button text and a plugin value are drawn over it as
-over artwork, and the `more` icon is not. PNG and JPEG pictures are cropped and scaled like
+over artwork, and the `plugin` icon is not. PNG and JPEG pictures are cropped and scaled like
 artwork; an SVG is rasterised at the control's size. Nothing is copied into the artwork store,
 and a disabled or missing plugin shows none (the control's usual icon).
 **Plugin presets** (`src/plugin_ui/presets.rs`). The item of an installed plugin, enabled or not,
@@ -773,13 +773,19 @@ contain secondary content. No field ever scrolls a panel sideways.
   trash of the canvas header's page tools, and button text uses the plain text icon.
 - **Binding icons:** one vocabulary (`src/binding_icons.rs`) maps every
   action to a duotone vector glyph on a 24-unit grid: a soft fill (35% of
-  the ink) under a crisp 1.85-unit round stroke (2.2-2.6 for chevrons, bars
-  and the text T), round caps and joins: go to page, next/previous page, folder, parent folder, command,
+  the ink) under a crisp round stroke with round caps and joins, in one base
+  weight of 1.85 units and one emphasis weight of 2.5 (chevrons, bars, crosses
+  and the text T; no other width), both grown together below 24px so that no
+  stroke is thinner than 1.25 device px (menus and badges), and each glyph
+  moved so that its ink box is centred on the grid's origin (`glyph_shift`;
+  the live-information muted overlays follow it): go to page, next/previous page, folder, parent folder, command,
   application, shortcut, named event, play sound, media transport, volume,
   mute, audio output, scroll, text, open file, website, close application,
   shortcut toggle, timer, cancel timer, brightness, sleep, OBS scene, record,
   stream, microphone mute, visibility and `multi` for a multi action (three bars
-  beside a timeline of three dots, in the system amber family), plus `more` for More actions, `none`
+  beside a timeline of three dots, in the system amber family), `plugin` for a
+  plugin's action (a plug, neutral family; saved plugin bindings and the Action
+  menu's plugin row use it), plus `more` for the More actions row of the Action menu, `none`
   (menus only), `missing-file` (a red cross in a soft circle, its own red
   family, drawn instead of an icon on a key or touch section whose sound or
   file target no longer exists, captioned "Missing file"; unlike other icons it
@@ -797,15 +803,29 @@ contain secondary content. No field ever scrolls a panel sideways.
   read over light artwork without a box. The Action menu shows the icon before each row name and keeps the
   check mark on the selected row. Each preview dial draws its caption's icon
   (20px, in its family accent like the device) on the knob face; it never takes clicks and never
-  reaches the device. A key with no artwork of its own and no live information
-  shows the icon (50px) with the action summary in up to two 14px bold lines
-  below it, on black. A touch section with no artwork shows a see-through
+  reaches the device. On keys and touch sections the glyph sits in an icon
+  chip: a rounded square (corner radius a quarter of its side) with a 50%
+  black scrim so the glyph keeps its contrast over light artwork, the icon
+  family's accent over it as a soft tint (28% at the top fading to 15% at
+  the bottom) and a thin 1.25px accent edge at 60%; the glyph is 68% of the chip
+  and centred in it. Live information readings and preview dials keep their
+  bare glyphs, and the missing-file badge needs no chip: its red disc takes the
+  chip's place. The key layout is on an 8px grid of the 120px key (scaled
+  with the model's key size): a key with no artwork of its own and no live
+  information shows the 56px chip centred across the key 8px from its top,
+  and under it, 8px below, the action summary in up to two 14px bold lines
+  (about 14px above the key's bottom edge, never closer than 8px), on black.
+  A touch section with no artwork shows a see-through
   graphite veil (rounded 14px, 15% alpha at the top fading to half at the
   bottom, light edge fading 12% to 4%) over the strip, so strip artwork shows
-  through and around it and legibility comes from the shadowed icon and text, with a 58px icon on the left and
-  up to two 17px bold caption lines beside it; a section that carries a page
-  indicator reserves 30px at that outer edge and uses a 50px icon. User button text keeps its
-  placement: top text puts the icon below it, bottom text above it, and
+  through and around it and legibility comes from the shadowed icon and text, with the
+  60px chip on the left, 10px inside the tile's inner edge, centred vertically, and up to two
+  17px bold caption lines 12px beside it, vertically centred on the chip; a
+  section that carries a page indicator reserves 30px at that outer edge and uses
+  a 52px chip; a merged section centres the chip and the caption as one group between its
+  page indicators (or its edges). User button text keeps its
+  placement: top text puts the chip below it (the upper chip mirrored, 8px
+  from the key's bottom), bottom text puts it above, and
   centered or vertical text leaves the key as before. Icons are derived when
   drawing, never stored, and never replace artwork; other actions' artwork
   (or a plugin action's default image) hides their icon, but an idle Start timer key draws its icon and caption
