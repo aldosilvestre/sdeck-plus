@@ -260,9 +260,8 @@ fn removing_a_control_says_so_only_in_the_toast_and_leaves_no_undo_button() {
     });
 }
 
-/// The side panel's toolbar, found from the window body: it holds only the title row
-/// ("Action library").
-pub(super) fn binding_toolbar(widgets: &MonitorWidgets) -> gtk::Widget {
+/// The side panel's toolbar, found from the window body: it holds only the plugin buttons row.
+fn binding_toolbar(widgets: &MonitorWidgets) -> gtk::Widget {
     fn find(widget: &gtk::Widget) -> Option<gtk::Widget> {
         if widget.has_css_class("binding-toolbar") {
             return Some(widget.clone());
@@ -280,13 +279,13 @@ pub(super) fn binding_toolbar(widgets: &MonitorWidgets) -> gtk::Widget {
 }
 
 #[test]
-fn no_status_message_shows_below_the_library_title() {
+fn no_status_message_shows_below_the_plugin_buttons() {
     run_gtk_test(|| {
         catalog_fixture("remove-no-status-row", |widgets, layers, _requests| {
             let ui = &widgets.binding_ui;
             let toolbar = binding_toolbar(widgets);
-            let buttons = toolbar.first_child().expect("the title row");
-            assert!(buttons.next_sibling().is_none(), "only the title row");
+            let buttons = toolbar.first_child().expect("plugin buttons row");
+            assert!(buttons.next_sibling().is_none(), "only the buttons row");
             toolbar
                 .next_sibling()
                 .and_downcast::<gtk::StackSwitcher>()

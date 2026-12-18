@@ -298,10 +298,10 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   `$HOME/.local/share`, the same convention as the rest of the app's data. It is global: every
   device model sees the same plugins, and `plugins.json` there is the one enabled list. It is
   not part of exported bundles.
-- **Sidebar**: each valid plugin is its own collapsible item in the **Plugins** group, the first
-  group of the Actions catalog, right under the search field (the built-in categories follow
-  under a "Built-in" heading); opening an item scrolls the list so its header and the start of its
-  body show. Its header is like a category's (its name, a muted "Off" while disabled, a warning mark while a
+- **Sidebar**: each valid plugin is its own collapsible item in the Actions catalog, below the
+  built-in categories and under a "Plugins" heading; opening an item (a plugin or a category)
+  scrolls the list so its header and the start of its body show. Its header is like a category's
+  (its name, a muted "Off" while disabled, a warning mark while a
   required command is missing, the action count). The body starts with a control row: an
   explicit enable switch, a **Details** button whose popover holds the untrusted-code warning,
   the full name, version, ID, folder and requirements, and a quiet red **Remove…** text button that
@@ -309,11 +309,10 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   an "Actions" group with the plugin's actions (dimmed when disabled or when they do not fit the
   selected control) and, for a plugin with presets, a "Bindings" group with its presets and
   their **Apply…** icon buttons (dimmed, Apply off, while the plugin is disabled; see
-  "Presets"). The "Plugins" heading row holds a small captioned **Add plugin…** button and the
-  **Update plugins** icon, which rereads the folder. An invalid `plugins.json` is shown above
-  the items, and malformed plugin folders are one "N plugin folders skipped" line after them
-  whose popover gives each folder and the reason. Nothing is enabled, applied, removed or run
-  by browsing.
+  "Presets"). An invalid `plugins.json` is shown above the items, and malformed plugin folders are
+  one "N plugin folders skipped" line after them whose popover gives each folder and the reason;
+  "Update plugins" (the icon at the right end of the Action library's title row) rereads the
+  folder. Nothing is enabled, applied, removed or run by browsing.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
   manifest fields (text, bounded integer, boolean). Only actions whose `controls` include the
   selected control (key, dial turn, dial press, touch strip) can be assigned; others are dimmed.
@@ -514,8 +513,8 @@ All implement `Display` with user-facing text.
 
 ## Add plugin dialog
 
-The **Plugins** heading row (the first thing of the Actions list in the left panel) always shows a small captioned **Add plugin…** button, immediately left of
-the **Update plugins** icon (`src/plugin_add_ui.rs`, behaviour contract in `DESIGN.md`). The dialog is a thin, asynchronous
+The binding toolbar (the Action library's title row, at the top of the left panel) always shows an icon-only **Add plugin** button, immediately left of
+**Update plugins** (the Actions sidebar keeps a **Plugins** heading) (`src/plugin_add_ui.rs`, behaviour contract in `DESIGN.md`). The dialog is a thin, asynchronous
 client of the library above: it checks the entry with `parse_source_in` and `stage` on a worker
 thread, shows the `PluginPreview`, and calls `install` only for a preview of exactly the text in
 the entry; Replace is offered only after `AlreadyInstalled` and needs its own press. It never

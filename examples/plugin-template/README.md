@@ -51,9 +51,10 @@ cargo run --offline --example plugin_validate -- /path/to/sdeck-plugin-hello \
 
 Copy `manifest.json` and `run` to `<data dir>/sdeck-plus/plugins/hello/` (usually
 `~/.local/share/sdeck-plus/plugins/hello/`; the folder name must equal the manifest `id`, and
-`run` must stay executable). In the app press **Update plugins** in the **Plugins** heading row at the top of the Actions list, open
-the **Hello** item under **Plugins** and turn on its switch. Only `manifest.json` and `run` are
-needed at runtime. Plugins run with your user's privileges: read `run` before enabling it.
+`run` must stay executable). In the app press **Update plugins** in the binding toolbar, open
+the **Hello** item under **Plugins** (below the built-in categories) and turn on its switch. Only
+`manifest.json` and `run` are needed at runtime. Plugins run with your user's privileges: read
+`run` before enabling it.
 
 To remove it, press **Remove…** at the end of the **Hello** item and confirm: the app deletes
 every binding that uses it (on every Stream Deck model), its folder and its config folder

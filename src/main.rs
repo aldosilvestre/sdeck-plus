@@ -1574,9 +1574,16 @@ fn build_body(
     binding_actions.append(&save_binding);
     binding_actions.append(&test_action);
     binding_actions.append(&remove_binding);
-    // The title row holds the title alone: the plugin tools sit in the Plugins heading row of
-    // the Actions list (odd/tasks/plugin-sidebar-style.md S9.2).
     binding_buttons.append(&studio_heading("Action library"));
+    let plugin_installed: plugin_add_ui::Notify = {
+        let ui = binding_ui.clone();
+        Rc::new(move |message, failed| ui.report(message, failed))
+    };
+    binding_buttons.append(&plugin_ui::add_button(
+        &binding_ui.plugins,
+        plugin_installed,
+    ));
+    binding_buttons.append(&plugin_ui::rescan_button(&binding_ui.plugins));
     let binding_toolbar = GtkBox::new(Orientation::Vertical, 8);
     binding_toolbar.add_css_class("binding-toolbar");
     binding_toolbar.append(&binding_buttons);

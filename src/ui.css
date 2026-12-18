@@ -554,13 +554,8 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 .catalog-action:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
 .catalog-icon { padding: 0; }
 .binding-toolbar { padding-bottom: 8px; border-bottom: 1px solid alpha(@desk_edge, 0.8); margin-bottom: 4px; }
-/* The small muted headings of the Actions list: "Plugins" (first) and "Built-in". */
-.catalog-heading { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 2px 8px 0 8px; }
-/* The Plugins heading row holds the plugin tools: a small captioned Add plugin... button and the
-   Update plugins icon, 26px high. */
+.plugin-heading { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 2px 8px 0 8px; }
 .plugin-heading-row { padding-right: 4px; }
-button.plugin-heading-tool { min-width: 0; min-height: 20px; padding: 2px 10px; border-radius: 6px; font-size: 12px; }
-button.plugin-heading-tool.icon-only { min-width: 20px; padding: 2px 4px; }
 /* Plugin items (design/plugin-section/06-sidebar-groups.html): the header is a category row with
    a muted name and "Off" while disabled and an amber mark while a required command is missing;
    the body is indented 12px: one control row, the trust note while off, then the Actions and

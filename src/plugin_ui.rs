@@ -482,28 +482,23 @@ impl PluginHub {
     }
 }
 
-/// The icon-only "Update plugins" control at the right end of the Plugins heading row. It only
-/// reads the plugin folder again; nothing is run.
+/// The icon-only rescan control at the right end of the binding toolbar. It only reads the
+/// plugin folder again; nothing is run.
 pub(crate) fn rescan_button(hub: &PluginHub) -> Button {
     let rescan = crate::ui::icon_button("view-refresh-symbolic", "Update plugins");
-    rescan.add_css_class("plugin-heading-tool");
     rescan.set_halign(gtk::Align::End);
-    rescan.set_valign(gtk::Align::Center);
     let hub = hub.clone();
     rescan.connect_clicked(move |_| hub.rescan());
     rescan
 }
 
-/// The captioned "Add plugin…" control, left of the rescan control in the Plugins heading row.
-/// It opens the single add dialog over the window it sits in; `installed` receives the message
-/// of a finished install. Its tooltip is "Add plugin…" and its accessible name "Add plugin".
+/// The icon-only "Add plugin…" control, left of the rescan control in the binding toolbar. It
+/// opens the single add dialog over the window it sits in; `installed` receives the message of
+/// a finished install.
 pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notify) -> Button {
-    let add = Button::with_label(ADD_PLUGIN);
-    add.add_css_class("plugin-heading-tool");
-    add.set_tooltip_text(Some(ADD_PLUGIN));
+    let add = crate::ui::icon_button("list-add-symbolic", "Add plugin…");
     add.update_property(&[gtk::accessible::Property::Label("Add plugin")]);
     add.set_halign(gtk::Align::End);
-    add.set_valign(gtk::Align::Center);
     let hub = hub.clone();
     add.connect_clicked(move |button| {
         let parent = button
@@ -514,45 +509,27 @@ pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notif
     add
 }
 
-/// The caption and tooltip of the Add plugin button.
-const ADD_PLUGIN: &str = "Add plugin\u{2026}";
-
-/// Where the plugin entries of the sidebar begin, first under the search field: the "Plugins"
-/// heading row (the label, the captioned Add plugin… button and the Update plugins icon), then an
+/// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then an
 /// unusable plugin folder or enabled-state file, or the empty-state hint. Always shown, so the
-/// way to add a plugin is in reach before any plugin exists. The row is built once; what follows
-/// it is [`refresh_heading`]'s. Skipped plugin folders are one line after the items
-/// ([`skipped_line`]).
-pub(crate) fn heading(hub: &PluginHub, installed: crate::plugin_add_ui::Notify) -> GtkBox {
-    let bar = GtkBox::new(Orientation::Vertical, 6);
-    bar.add_css_class("plugin-toolbar");
-    let row = GtkBox::new(Orientation::Horizontal, 6);
-    row.add_css_class("plugin-heading-row");
-    let title = crate::action_catalog::list_heading("Plugins");
-    title.set_hexpand(true);
-    title.add_css_class("plugin-heading");
-    row.append(&title);
-    row.append(&add_button(hub, installed));
-    row.append(&rescan_button(hub));
-    bar.append(&row);
-    add_notes(&bar, hub);
-    bar
-}
-
-/// Rebuilds what follows the heading row of `bar` ([`heading`]): the folder problems and the
-/// empty-state hint. The row and its buttons stay, so keyboard focus is not lost on a rescan.
-pub(crate) fn refresh_heading(bar: &GtkBox, hub: &PluginHub) {
-    while let Some(note) = bar.first_child().and_then(|row| row.next_sibling()) {
-        bar.remove(&note);
-    }
-    add_notes(bar, hub);
-}
-
-/// The notes under the Plugins heading row: an unusable plugin folder or enabled-state file, or
-/// the empty-state hint pointing at the Add plugin… button above it.
-fn add_notes(bar: &GtkBox, hub: &PluginHub) {
+/// way to add a plugin (the toolbar's Add plugin button) is explained before any plugin exists.
+/// Skipped plugin folders are one line after the items ([`skipped_line`]).
+pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
     let problems = hub.problems();
     let root = hub.root();
+    let bar = GtkBox::new(Orientation::Vertical, 6);
+    bar.add_css_class("plugin-toolbar");
+    bar.append(&gtk::Separator::new(Orientation::Horizontal));
+    let row = GtkBox::new(Orientation::Horizontal, 6);
+    row.add_css_class("plugin-heading-row");
+    let title = Label::builder()
+        .label("Plugins")
+        .xalign(0.0)
+        .hexpand(true)
+        .accessible_role(gtk::AccessibleRole::Heading)
+        .build();
+    title.add_css_class("plugin-heading");
+    row.append(&title);
+    bar.append(&row);
     for problem in problems {
         let label = Label::builder()
             .label(&problem)
@@ -565,17 +542,16 @@ fn add_notes(bar: &GtkBox, hub: &PluginHub) {
         bar.append(&label);
     }
     if hub.plugins().is_empty() {
-        // The button's name never breaks across two lines of the hint.
-        let add = ADD_PLUGIN.replace(' ', "\u{a0}");
         let hint = match root {
             Some(root) => format!(
-                "No plugins yet. Choose {add} above, or copy a plugin folder into {} and use Update plugins.",
+                "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
                 root.display()
             ),
-            None => format!("No plugins yet. Choose {add} above to add one."),
+            None => "No plugins yet. Use the Add plugin button in the toolbar to add one.".to_owned(),
         };
         bar.append(&crate::ui::helper(&hint));
     }
+    bar
 }
 
 /// "Invalid plugin manifest: …" from "invalid plugin manifest: …".

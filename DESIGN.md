@@ -28,9 +28,7 @@ dial, or clicking it with a dial selected, binds every event it lists in one
 validated, atomic save without executing anything and without touching the
 dial's other events, and refuses while edits are unsaved. Binding holds the
 live-information option for the selected control and explains when it is not
-available. The Actions tab lists the **Plugins** group first, right under the search field
-(see below), then the built-in actions under a small muted "Built-in" heading (the same style as
-the "Plugins" heading, a hairline above it), grouped into collapsible categories (Basic open by default,
+available. The Actions tab groups actions into collapsible categories (Basic open by default,
 then System, Multimedia, Organization, Device and OBS), each header showing an
 icon, its name and an action count. Rows are frameless 30px targets (13px text, 6px radius)
 with the action icon, without a tile, inked by family (cyan by default, violet media, amber
@@ -47,9 +45,7 @@ Turn clockwise, Turn counterclockwise and Press; only the chosen event is
 assigned, with the same save-or-draft rule as keys, and clicking an action with a
 dial selected uses the event chosen in the inspector. The touch strip retains
 its existing action selector. **Plugins** (see `docs/plugins.md`) add one collapsible
-item per installed plugin to the Plugins group, the first group of the list, above the built-in
-categories and visible as the window opens (the four plugins of a real library show under the
-heading with the window's default height), never a shared "Plugins"
+item per installed plugin below the built-in categories, never a shared "Plugins"
 category (`design/plugin-section/06-sidebar-groups.html`, `src/plugin_ui.rs` `item_parts`).
 **Opening any item** of the list (a plugin or a built-in category: one shared piece of code,
 `Section` in `src/action_catalog.rs`) scrolls the library so its header and the start of its
@@ -82,19 +78,14 @@ a "Requirements" list: name and version, the status (green "Found", red "Missing
 found on PATH. Install it, then press Update plugins.", muted "Optional, not found", or muted
 "Not checked" for services and files, which are not looked up), the kind ("Command · optional")
 and the description as the row's tooltip. The lookup is redone on every rescan, never blocks
-enabling or assigning, and runs nothing. A small muted
-**Plugins** heading row (heading role label, not clickable) opens the group, right under the
-search field. The row is always shown, so adding a plugin is discoverable before any plugin
-exists, and it carries the plugin tools after the label: a small captioned button **Add plugin…**
-(tooltip "Add plugin…", accessible name "Add plugin"; it opens the Add plugin dialog below) and the
-**Update plugins** icon button (`view-refresh-symbolic`, tooltip and accessible name "Update
-plugins"; it rereads the plugin folder and never runs a plugin), refresh right-most, both 26px
-high. They are built once, so a rescan keeps keyboard focus on them, and they stay in the row
-while the search filters the list. They are not in the library's title row any more: an
-unlabelled "+" beside "Action library" read as "add an action".
+enabling or assigning, and runs nothing. A thin divider and a small muted
+**Plugins** heading row (heading role label, not clickable) mark where the plugin entries
+begin, after the last built-in category. The row is always shown, so adding a plugin is
+discoverable before any plugin exists, and shows only the label: the add button lives in the Action library's title row (see below).
 Under the row come an unusable plugin folder or invalid enabled-state message (labels with the
-alert role, error colour) or the empty-state hint ("No plugins yet. Choose Add plugin… above, or copy a plugin
-folder into <folder> and use Update plugins."; "No plugins yet. Choose Add plugin… above to add one." when no folder is known). Plugin folders
+alert role, error colour) or the empty-state hint ("No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin
+folder into <folder> and use Update plugins."; "No plugins yet. Use the Add plugin button in the toolbar to add one." when no folder is known). Adding and rescanning are not in this list: they
+are the buttons of the library's title row (see "Artwork disclosure" below). Plugin folders
 whose manifest is malformed are one muted line after the plugin items, "1 plugin folder
 skipped" / "2 plugin folders skipped" with an ⓘ (tooltip "Show why it was skipped"), whose
 popover lists each folder (bold) with the reason and ends "These folders are in <folder>. Fix
@@ -449,9 +440,9 @@ prototype listed under References). Top to bottom:
 - **Three panels** side by side with no gap (`.configuration-grid`):
   - **Action library** (left, `.action-catalog`): exactly 250px (`LIBRARY_WIDTH`), 14px 12px
     padding, a 1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline
-    under it) holds the "Action library" heading alone; the Add plugin… and Update plugins
-    buttons are in the Plugins heading row of the Actions list (see "Artwork disclosure"). Then
-    come the Actions | Dials | Binding switcher and the visible tab, which scrolls vertically only.
+    under it) holds the "Action library" heading and the Add plugin… and Update plugins buttons;
+    then come the Actions | Dials | Binding switcher and the visible tab, which scrolls
+    vertically only.
   - **Canvas** (centre, `.studio-canvas`): the remaining width, `desk_bg` with a faint dotted
     grid (10% ink dots every 15px). Its header has two rows: the previous, next and parent
     arrows before the page title (`.canvas-title`, for example "Base / Everyday · Page 1 of 2"),
@@ -1101,14 +1092,13 @@ contain secondary content. No field ever scrolls a panel sideways.
   shows in the panels: results and errors go to the toast at the top center of the window. The
   floppy and circled X are bundled symbolic icons (`sdeck-save-symbolic`,
   `sdeck-remove-symbolic`) so they do not depend on the desktop theme.
-  The **Plugins** heading row of the Action library's Actions list ends with **Add plugin…** and
-  **Update plugins**: a small captioned button and an icon-only one (26px high), add immediately
-  before refresh so refresh stays right-most; the library's title row keeps the "Action
-  library" heading alone. Add plugin's
+  The Action library's title row ends with **Add plugin…** and **Update plugins**, two icon-only
+  34px buttons after the "Action library" heading, add (`list-add-symbolic`) immediately before
+  refresh so refresh stays right-most. Add plugin's
   tooltip is "Add plugin…" (accessible name "Add plugin"); it opens the add dialog below.
   Update plugins' tooltip is exactly "Update plugins" (also its accessible name); it rereads
-  the plugin folder and never runs a plugin. The row is the first thing of the Actions list, so
-  both controls are visible whenever that tab is shown, whatever control is selected.
+  the plugin folder and never runs a plugin. The title row is always visible, whatever tab is
+  shown and whatever control is selected, so both controls are always reachable.
   Test action remains neutral and explicitly
   labeled, with guidance that testing executes and saving only persists.
 - **Button text and image:** right-clicking a key selects it and opens a small

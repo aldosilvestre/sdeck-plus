@@ -415,7 +415,7 @@ most 256 files, and the unit tests pass.
 
 Prefer, in this order:
 
-**(a) The user adds it in the app.** The **Plugins** heading row (the first thing of the Actions list in the left panel) has a small captioned **Add plugin…** button
+**(a) The user adds it in the app.** The Action library's title row (top of the left panel) has an icon-only **Add plugin** button (+)
 right before the **Update plugins** icon at its right end. The dialog has a **Folder | Repository**
 selector (it follows what is typed and only changes the hints and the Browse button) and takes an
 absolute folder path (or `~/...`; a relative path is refused) or an `https://` repository address,
@@ -434,7 +434,7 @@ download (`.git` counts). Keep the default branch always passing the validator.
 **(b) Manual copy, only if the user asked you to install it.** Copy `manifest.json`, `run` (keep mode 0755)
 and any helper files to `<data dir>/sdeck-plus/plugins/<id>/`, where the data dir is `$XDG_DATA_HOME` (if
 absolute) or `$HOME/.local/share`. The folder name must equal the id. Then tell the user to press the
-**Update plugins** icon (right end of the **Plugins** heading row) and turn on the plugin's switch themselves.
+**Update plugins** icon (right end of the Action library's title row) and turn on the plugin's switch themselves.
 
 **(c) Leave the project in place** and print the exact instructions for (a) or (b).
 
