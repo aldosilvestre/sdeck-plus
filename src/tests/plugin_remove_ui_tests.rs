@@ -1,4 +1,5 @@
-//! Removing a plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S4, S7, S8) in the
+//! Removing a plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S4, S7, S8;
+//! odd/tasks/plugin-sidebar-style.md S9.4: the trash icon is on the item's header row) in the
 //! real window over scratch roots: the shown Stream Deck + session is live, the Stream Deck
 //! Classic root exists only on disk (until a test connects one). The plugin folder lives in the
 //! scratch data dir and the config folders in the scratch config dir, so nothing of the user's is
@@ -132,6 +133,78 @@ fn preface(harness: &Harness, name: &str) -> Option<GtkBox> {
     preface_in(harness.window.upcast_ref(), name)
 }
 
+/// The item (`catalog-section`) a header belongs to: the header's parent, or, for a plugin, the
+/// header row it shares with its Remove button.
+fn section_of(header: &Button) -> Option<GtkBox> {
+    let mut up = header.parent();
+    while let Some(widget) = up {
+        if widget.has_css_class("catalog-section") {
+            return widget.downcast::<GtkBox>().ok();
+        }
+        up = widget.parent();
+    }
+    None
+}
+
+/// The header toggle of `item`: its first `catalog-category` button.
+fn header_of(item: &GtkBox) -> Button {
+    let mut buttons: Vec<Button> = Vec::new();
+    descendants(item.upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|button| button.has_css_class("catalog-category"))
+        .expect("the item's header")
+}
+
+/// The item's body: the revealer that holds the control row, the actions and the bindings.
+fn revealer_of(item: &GtkBox) -> gtk::Revealer {
+    item.last_child()
+        .and_downcast::<gtk::Revealer>()
+        .expect("the item's revealer")
+}
+
+/// What a header's row holds, in order: the icon, the name, the marks, the count, the chevron.
+fn header_line(header: &Button) -> Vec<gtk::Widget> {
+    let line = header.child().expect("the header's row");
+    let mut parts = Vec::new();
+    let mut child = line.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        parts.push(widget);
+    }
+    parts
+}
+
+/// The library's scroller, from an item's header.
+fn library_of(item: &GtkBox) -> gtk::ScrolledWindow {
+    item.ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+        .expect("the library's scroller")
+}
+
+/// Whether a pointer click at the centre of `widget` is delivered to it (or to something in it)
+/// rather than to a widget under or around it.
+fn click_lands_on(window: &gtk::Widget, widget: &impl IsA<gtk::Widget>) -> bool {
+    let bounds = widget.compute_bounds(window).expect("bounds in the window");
+    window
+        .pick(
+            f64::from(bounds.x() + bounds.width() / 2.0),
+            f64::from(bounds.y() + bounds.height() / 2.0),
+            gtk::PickFlags::DEFAULT,
+        )
+        .is_some_and(|picked| picked == *widget.upcast_ref() || picked.is_ancestor(widget))
+}
+
+/// Scrolls the library to its end, where the Plugins group is, and lets the window draw it.
+fn scroll_to_plugins(harness: &Harness) {
+    // Laid out first: the scroller knows its range only then.
+    super::wait_for_frame(&harness.window);
+    let item = preface(harness, "Demo").expect("a plugin item");
+    let adjustment = library_of(&item).vadjustment();
+    adjustment.set_value(adjustment.upper() - adjustment.page_size());
+    super::wait_for_frame(&harness.window);
+}
+
 /// [`preface`], looked for under `within` only: the item whose header shows `name`.
 fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
     let mut buttons: Vec<Button> = Vec::new();
@@ -146,8 +219,7 @@ fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
                 .iter()
                 .any(|label| label.has_css_class("catalog-category-name") && label.text() == name)
         })
-        .and_then(|header| header.parent())
-        .and_downcast::<GtkBox>()
+        .and_then(|header| section_of(&header))
 }
 
 fn remove_button(harness: &Harness, name: &str) -> Option<Button> {
@@ -167,12 +239,16 @@ fn remove_button_in(within: &gtk::Widget, name: &str) -> Option<Button> {
 }
 
 fn confirmations(harness: &Harness) -> Vec<gtk::MessageDialog> {
+    confirmations_of(&harness.window)
+}
+
+/// The confirmations open over `window`.
+fn confirmations_of(window: &ApplicationWindow) -> Vec<gtk::MessageDialog> {
     gtk::Window::list_toplevels()
         .into_iter()
-        .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
+        .filter_map(|toplevel| toplevel.downcast::<gtk::MessageDialog>().ok())
         .filter(|dialog| {
-            dialog.is_visible()
-                && dialog.transient_for().as_ref() == Some(harness.window.upcast_ref())
+            dialog.is_visible() && dialog.transient_for().as_ref() == Some(window.upcast_ref())
         })
         .collect()
 }
@@ -270,8 +346,7 @@ fn every_installed_plugin_item_offers_remove_and_asks_first() {
             return;
         };
         // Enabled or not, every plugin item has the button: a quiet red trash icon, the profile
-        // rows' trash, with no text, at the end of the control row after the switch and the
-        // Details button.
+        // rows' trash, with no text, on the item's header row (not in its opened body).
         for name in ["Demo", "Lights"] {
             let remove = remove_button(&harness, name).expect("a Remove button");
             assert_eq!(remove.label(), None, "{name}: no text label");
@@ -299,21 +374,15 @@ fn every_installed_plugin_item_offers_remove_and_asks_first() {
                     "Remove plugin\u{2026}\nDeletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."
                 )
             );
-            let row = remove.parent().expect("the control row");
-            assert!(row.has_css_class("plugin-controls"), "{name}");
-            let mut switches: Vec<gtk::Switch> = Vec::new();
-            descendants(&row, &mut switches);
-            assert_eq!(switches.len(), 1, "{name}: beside the switch");
-            assert_eq!(row.last_child().as_ref(), Some(remove.upcast_ref()));
-            let details = remove
-                .prev_sibling()
-                .and_downcast::<gtk::MenuButton>()
-                .expect("Details comes right before Remove");
+            let item = preface(&harness, name).expect("the item");
+            assert_eq!(
+                remove.parent(),
+                header_of(&item).parent(),
+                "{name}: on the header row, beside the header toggle"
+            );
             assert!(
-                details
-                    .tooltip_text()
-                    .is_some_and(|tip| tip.starts_with("Details")),
-                "{name}"
+                !remove.is_ancestor(&revealer_of(&item)),
+                "{name}: not in the opened body"
             );
         }
         let before = files(&harness);
@@ -412,11 +481,11 @@ fn alpha_at(harness: &Harness, widget: &impl IsA<gtk::Widget>, x: usize, y: usiz
     pixels[(y.min(height - 1) * width + x.min(width - 1)) * 4 + 3]
 }
 
-/// odd/tasks/plugin-sidebar-style.md S9.4 (L18): Remove is a quiet trash icon in the error
-/// colour, a 28x28 hit box at the right end of the opened item's control row after the Details
-/// button, whole inside the 250px library, with no fill.
+/// odd/tasks/plugin-sidebar-style.md S9.4 (L18, L20): Remove is a quiet trash icon in the error
+/// colour, a 28x28 hit box on the plugin's header row before the count and the chevron, whole
+/// inside the 250px library, with no fill, whether the plugin is on or off.
 #[test]
-fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_after_details() {
+fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_before_the_count() {
     run_gtk_test(|| {
         let Some(harness) = fixture("plugin-remove-icon") else {
             return;
@@ -424,21 +493,11 @@ fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_after_details() {
         for dark in [true, false] {
             let _look = super::preview_model_tests::ExplicitLook::apply_with(dark);
             let window: gtk::Widget = harness.window.clone().upcast();
+            scroll_to_plugins(&harness);
+            let look = if dark { "dark" } else { "light" };
             for name in ["Demo", "Lights"] {
-                // Open the item, as the header does.
                 let item = preface(&harness, name).expect("the plugin's item");
-                let revealer = item
-                    .last_child()
-                    .and_downcast::<gtk::Revealer>()
-                    .expect("the item's revealer");
-                if !revealer.reveals_child() {
-                    item.first_child()
-                        .and_downcast::<Button>()
-                        .expect("the header")
-                        .emit_clicked();
-                }
-                super::wait_for_frame(&harness.window);
-                let look = if dark { "dark" } else { "light" };
+                assert!(!revealer_of(&item).reveals_child(), "{name} is closed");
                 let remove = remove_button(&harness, name).expect("a Remove button");
                 assert!(remove.is_sensitive());
                 assert_eq!(
@@ -446,38 +505,29 @@ fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_after_details() {
                     (28, 28),
                     "{name} ({look}): a 28x28 hit box"
                 );
-                let details = remove.prev_sibling().expect("Details");
-                let hit = details.first_child().expect("Details' own button");
-                assert_eq!(
-                    (hit.width(), hit.height()),
-                    (28, 28),
-                    "{name} ({look}): Details is the same size"
+                let header = header_of(&item);
+                let line = header_line(&header);
+                let (count, chevron) = (
+                    line[line.len() - 2].compute_bounds(&window).unwrap(),
+                    line[line.len() - 1].compute_bounds(&window).unwrap(),
                 );
-                let (button, before) = (
-                    remove.compute_bounds(&window).unwrap(),
-                    details.compute_bounds(&window).unwrap(),
-                );
+                let button = remove.compute_bounds(&window).unwrap();
                 assert!(
-                    button.x() >= before.x() + before.width() - 0.5,
-                    "{name} ({look}): after Details: {button:?} vs {before:?}"
+                    button.x() + 28.0 <= count.x() + 0.5 && button.x() + 28.0 <= chevron.x() + 0.5,
+                    "{name} ({look}): before the count and the chevron: {button:?}, {count:?}, {chevron:?}"
                 );
-                // At the right end of the row, inside the library.
-                let row = remove.parent().expect("the control row");
-                let library = row
-                    .ancestor(gtk::ScrolledWindow::static_type())
-                    .expect("the library's scroller");
-                let (row_bounds, view) = (
-                    row.compute_bounds(&window).unwrap(),
-                    library.compute_bounds(&window).unwrap(),
-                );
+                // Inside the library, and on the header's own line.
+                let library = library_of(&item).compute_bounds(&window).unwrap();
                 assert!(
-                    button.x() + button.width() <= view.x() + view.width() + 0.5,
-                    "{name} ({look}): inside the library: {button:?} in {view:?}"
+                    button.x() >= library.x() - 0.5
+                        && button.x() + button.width() <= library.x() + library.width() + 0.5,
+                    "{name} ({look}): inside the library: {button:?} in {library:?}"
                 );
+                let row = header.compute_bounds(&window).unwrap();
                 assert!(
-                    (row_bounds.x() + row_bounds.width() - (button.x() + button.width())).abs()
-                        <= 8.0,
-                    "{name} ({look}): at the row's right end: {button:?} in {row_bounds:?}"
+                    button.y() >= row.y() - 0.5
+                        && button.y() + button.height() <= row.y() + row.height() + 0.5,
+                    "{name} ({look}): on the header's line: {button:?} in {row:?}"
                 );
                 // Quiet: no fill, no edge; the icon is in the error colour.
                 for (x, y) in [(1, 1), (26, 1), (1, 26), (26, 26)] {
@@ -495,6 +545,439 @@ fn the_remove_icon_is_quiet_error_coloured_and_a_28px_hit_box_after_details() {
             }
         }
     });
+}
+
+/// The Remove button sits on the header row of every plugin item, collapsed: in the header's own
+/// line before the count and the chevron, after the name and its marks, whole in the library
+/// viewport once the Plugins group is scrolled into view; a click lands on it, not on the header.
+#[test]
+fn every_plugin_header_row_shows_the_trash_without_opening_anything() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-header-row") else {
+            return;
+        };
+        let window: gtk::Widget = harness.window.clone().upcast();
+        scroll_to_plugins(&harness);
+        for name in ["Demo", "Lights"] {
+            let item = preface(&harness, name).expect("the item");
+            let revealer = revealer_of(&item);
+            assert!(!revealer.reveals_child(), "{name}: collapsed");
+            let header = header_of(&item);
+            let remove = remove_button(&harness, name)
+                .unwrap_or_else(|| panic!("{name}: the header row has a trash button"));
+            assert!(remove.is_visible() && remove.is_mapped(), "{name}: mapped");
+            assert_eq!(
+                remove.parent(),
+                header.parent(),
+                "{name}: on the header row"
+            );
+            assert!(!remove.is_ancestor(&revealer), "{name}: not in the body");
+            // In the viewport: the library's scroller clips what is below the fold.
+            let (view, button) = (
+                library_of(&item).compute_bounds(&window).unwrap(),
+                remove.compute_bounds(&window).unwrap(),
+            );
+            assert!(
+                button.y() >= view.y() && button.y() + button.height() <= view.y() + view.height(),
+                "{name}: in the viewport: {button:?} in {view:?}"
+            );
+            assert!(
+                button.x() >= view.x() && button.x() + button.width() <= view.x() + view.width(),
+                "{name}: inside the library's width: {button:?} in {view:?}"
+            );
+            // After the name and the marks, before the count and the chevron.
+            let line = header_line(&header);
+            let at = |index: usize| line[index].compute_bounds(&window).unwrap();
+            let name_bounds = at(1);
+            // The last mark, or the name when there is none; then the gap the trash sits over.
+            let last_mark = at(line.len() - 4);
+            assert!(
+                name_bounds.x() + name_bounds.width() <= button.x() + 0.5
+                    && last_mark.x() + last_mark.width() <= button.x() + 0.5,
+                "{name}: after the name and its marks: {name_bounds:?}, {last_mark:?}, {button:?}"
+            );
+            let (gap, count, chevron) =
+                (at(line.len() - 3), at(line.len() - 2), at(line.len() - 1));
+            assert!(
+                gap.x() <= button.x() + button.width() && button.x() <= gap.x() + gap.width(),
+                "{name}: over the gap of the line: {button:?} and {gap:?}"
+            );
+            assert!(
+                button.x() + button.width() <= count.x() + 0.5
+                    && count.x() + count.width() <= chevron.x() + 0.5,
+                "{name}: before the count and the chevron: {button:?}, {count:?}, {chevron:?}"
+            );
+            // A click at its centre lands on it, so the header never gets that click.
+            assert!(
+                click_lands_on(&window, &remove),
+                "{name}: a click on the trash lands on the trash"
+            );
+            // ... and one at the header's name still reaches the header.
+            let over_name = window
+                .pick(
+                    f64::from(name_bounds.x() + 4.0),
+                    f64::from(name_bounds.y() + name_bounds.height() / 2.0),
+                    gtk::PickFlags::DEFAULT,
+                )
+                .expect("something is under the name");
+            assert!(
+                over_name == *header.upcast_ref::<gtk::Widget>() || over_name.is_ancestor(&header),
+                "{name}: the header still takes the click on its name, not {over_name:?}"
+            );
+        }
+    });
+}
+
+/// Clicking the header's trash opens the confirmation and nothing else: the item stays as it
+/// was, closed or open, and cancelling changes nothing.
+#[test]
+fn clicking_the_header_trash_opens_the_confirmation_and_never_toggles_the_item() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-header-click") else {
+            return;
+        };
+        for open_first in [false, true] {
+            let item = preface(&harness, "Demo").expect("the item");
+            let (header, revealer) = (header_of(&item), revealer_of(&item));
+            if revealer.reveals_child() != open_first {
+                header.emit_clicked();
+            }
+            for _ in 0..4 {
+                super::wait_for_frame(&harness.window);
+            }
+            let chevron = |header: &Button| {
+                header_line(header)
+                    .pop()
+                    .and_downcast::<gtk::Image>()
+                    .and_then(|image| image.icon_name())
+            };
+            let (reveals, arrow) = (revealer.reveals_child(), chevron(&header));
+            assert_eq!(reveals, open_first);
+            // The trash is on screen to be clicked, and a click on it is not the header's.
+            scroll_to_plugins(&harness);
+            let remove = remove_button(&harness, "Demo").expect("a Remove button");
+            assert!(
+                remove.is_mapped(),
+                "open_first {open_first}: the trash is shown"
+            );
+            assert!(
+                click_lands_on(harness.window.upcast_ref(), &remove),
+                "open_first {open_first}: a click lands on the trash"
+            );
+            let before = files(&harness);
+
+            let dialog = open(&harness, "Demo");
+
+            assert_eq!(
+                dialog.text().as_deref(),
+                Some("Remove \u{201c}Demo\u{201d}?"),
+                "open_first {open_first}"
+            );
+            assert_eq!(
+                revealer.reveals_child(),
+                reveals,
+                "open_first {open_first}: the item was not opened or closed"
+            );
+            assert_eq!(
+                chevron(&header),
+                arrow,
+                "open_first {open_first}: its chevron"
+            );
+            for _ in 0..4 {
+                super::wait_for_frame(&harness.window);
+            }
+            assert_eq!(revealer.reveals_child(), reveals);
+            dialog.response(gtk::ResponseType::Cancel);
+            assert!(confirmations(&harness).is_empty());
+            assert_eq!(files(&harness), before, "asking changes nothing");
+            assert_eq!(revealer.reveals_child(), reveals);
+        }
+        assert_nothing_removed(&harness);
+    });
+}
+
+/// The opened item's control row keeps the switch, "On"/"Off" and the Details button; the trash
+/// is not repeated there, so a plugin has exactly one Remove button.
+#[test]
+fn the_opened_items_control_row_has_no_trash() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-no-repeat") else {
+            return;
+        };
+        for name in ["Demo", "Lights"] {
+            let item = preface(&harness, name).expect("the item");
+            if !revealer_of(&item).reveals_child() {
+                header_of(&item).emit_clicked();
+            }
+            super::wait_for_frame(&harness.window);
+            let mut rows: Vec<GtkBox> = Vec::new();
+            descendants(item.upcast_ref(), &mut rows);
+            let controls = rows
+                .into_iter()
+                .find(|row| row.has_css_class("plugin-controls"))
+                .expect("the control row");
+            let mut kinds = Vec::new();
+            let mut child = controls.first_child();
+            while let Some(widget) = child {
+                kinds.push(widget.type_().name().to_owned());
+                child = widget.next_sibling();
+            }
+            assert_eq!(
+                kinds,
+                ["GtkSwitch", "GtkLabel", "GtkMenuButton"],
+                "{name}: the switch, its state and Details only"
+            );
+            let mut buttons: Vec<Button> = Vec::new();
+            descendants(item.upcast_ref(), &mut buttons);
+            let trashes = buttons
+                .iter()
+                .filter(|button| {
+                    button
+                        .tooltip_text()
+                        .is_some_and(|tip| tip.lines().next() == Some(REMOVE))
+                })
+                .count();
+            assert_eq!(trashes, 1, "{name}: one Remove button in the whole item");
+            assert!(
+                buttons
+                    .iter()
+                    .filter(|button| button.is_ancestor(&controls))
+                    .all(|button| !button.has_css_class("destructive-action")),
+                "{name}: nothing red in the control row"
+            );
+        }
+    });
+}
+
+/// Built-in category rows have no trash: they keep their header as the first child of the item
+/// and their line of icon, name, count and chevron.
+#[test]
+fn built_in_category_rows_have_no_trash() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-built-ins") else {
+            return;
+        };
+        for name in [
+            "Basic",
+            "System",
+            "Multimedia",
+            "Organization",
+            "Device",
+            "OBS",
+        ] {
+            let item = preface(&harness, name).unwrap_or_else(|| panic!("the {name} category"));
+            let header = header_of(&item);
+            assert_eq!(
+                item.first_child().as_ref(),
+                Some(header.upcast_ref()),
+                "{name}: the header is the item's first child"
+            );
+            let kinds: Vec<String> = header_line(&header)
+                .iter()
+                .map(|part| part.type_().name().to_owned())
+                .collect();
+            assert_eq!(
+                kinds,
+                ["GtkDrawingArea", "GtkLabel", "GtkLabel", "GtkImage"],
+                "{name}: icon, name, count, chevron"
+            );
+            let mut buttons: Vec<Button> = Vec::new();
+            descendants(item.upcast_ref(), &mut buttons);
+            assert!(
+                buttons.iter().all(|button| {
+                    !button.has_css_class("destructive-action")
+                        && button
+                            .tooltip_text()
+                            .is_none_or(|tip| !tip.starts_with("Remove"))
+                }),
+                "{name}: no trash"
+            );
+        }
+    });
+}
+
+/// Tab reaches the header's trash right after its header, and the keyboard's activation (Enter or
+/// Space on a focused button) opens the confirmation without toggling the item.
+#[test]
+fn the_header_trash_is_reachable_by_tab_and_activates_like_a_button() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-header-tab") else {
+            return;
+        };
+        harness.window.present();
+        scroll_to_plugins(&harness);
+        let item = preface(&harness, "Lights").expect("the item");
+        let (header, revealer) = (header_of(&item), revealer_of(&item));
+        let remove = remove_button(&harness, "Lights").expect("a Remove button");
+        assert!(remove.is_focusable() && remove.is_sensitive());
+        assert!(header.grab_focus(), "the header takes focus");
+        assert!(harness.window.child_focus(gtk::DirectionType::TabForward));
+        assert_eq!(
+            gtk::prelude::GtkWindowExt::focus(&harness.window).as_ref(),
+            Some(remove.upcast_ref()),
+            "Tab goes from the header to its trash"
+        );
+        assert!(harness.window.child_focus(gtk::DirectionType::TabBackward));
+        assert_eq!(
+            gtk::prelude::GtkWindowExt::focus(&harness.window).as_ref(),
+            Some(header.upcast_ref()),
+            "Shift+Tab goes back"
+        );
+        assert!(remove.grab_focus(), "the trash takes keyboard focus");
+        // Enter and Space activate a focused button: its `activate` action clicks it.
+        assert!(remove.activate(), "the trash is activatable");
+        let shown = harness.window.clone();
+        wait_until("the confirmation", move || {
+            !confirmations_of(&shown).is_empty()
+        });
+        let dialogs = confirmations(&harness);
+        assert_eq!(dialogs.len(), 1);
+        assert_eq!(
+            dialogs[0].text().as_deref(),
+            Some("Remove \u{201c}Lights\u{201d}?")
+        );
+        assert!(!revealer.reveals_child(), "the item stayed closed");
+        dialogs[0].response(gtk::ResponseType::Cancel);
+    });
+}
+
+/// At the default 1120x884 window and an 11 pt font, a long plugin name that is also off and has
+/// a missing required command leaves the trash, the count and the chevron whole inside the 250px
+/// panel: the name ellipsizes, the marks and the trash keep their room.
+#[test]
+fn a_long_plugin_name_never_pushes_the_trash_count_or_chevron_out_of_the_library() {
+    run_gtk_test(|| {
+        const LONG: &str = "An extremely long plugin name that fits no library at all";
+        let Some(harness) = fixture_with("plugin-remove-header-long", |roots| {
+            let plugins = plugins_root(roots);
+            write_plugin(&plugins, "long", LONG, "go");
+            let path = plugins.join("long/manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            manifest["requirements"] = serde_json::json!([
+                {"kind": "command", "name": "sdeck-absent-helper-command"}
+            ]);
+            std::fs::write(&path, manifest.to_string()).unwrap();
+        }) else {
+            return;
+        };
+        for dark in [true, false] {
+            let _look = super::preview_model_tests::ExplicitLook::apply_with(dark);
+            let _font = Font::set("Sans 11");
+            let window: gtk::Widget = harness.window.clone().upcast();
+            scroll_to_plugins(&harness);
+            assert_eq!(
+                (harness.window.width(), harness.window.height()),
+                (DEFAULT_WIDTH, DEFAULT_HEIGHT)
+            );
+            let panel = descendants_with_class(&window, "settings-sidebar");
+            assert_eq!(panel.width(), 250, "the library keeps its 250px");
+            let panel_bounds = panel.compute_bounds(&window).unwrap();
+            for name in [LONG, "Demo", "Lights"] {
+                let item = preface(&harness, name).unwrap_or_else(|| panic!("{name}'s item"));
+                let header = header_of(&item);
+                let line = header_line(&header);
+                // icon, name, marks (Off, warning), the trash's gap, count, chevron.
+                let marks = line.len() - 5;
+                assert_eq!(
+                    marks,
+                    match name {
+                        LONG => 2,
+                        "Lights" => 1,
+                        _ => 0,
+                    },
+                    "{name}: its marks"
+                );
+                let remove = remove_button(&harness, name).expect("a Remove button");
+                let mut parts: Vec<(String, gtk::graphene::Rect)> = Vec::new();
+                for (index, part) in line.iter().enumerate() {
+                    if index == line.len() - 3 {
+                        // The empty gap the trash sits over.
+                        parts.push(("trash".to_owned(), remove.compute_bounds(&window).unwrap()));
+                    }
+                    parts.push((
+                        format!("part {index}"),
+                        part.compute_bounds(&window).unwrap(),
+                    ));
+                }
+                let right = panel_bounds.x() + panel_bounds.width();
+                for (what, bounds) in &parts {
+                    assert!(
+                        bounds.x() >= panel_bounds.x() - 0.5
+                            && bounds.x() + bounds.width() <= right + 0.5,
+                        "{name} ({what}): inside the 250px panel: {bounds:?} in {panel_bounds:?}"
+                    );
+                }
+                // Left to right with no overlap: icon, name, marks, trash, count, chevron.
+                let trash = parts.iter().position(|(what, _)| what == "trash").unwrap();
+                let order: Vec<&gtk::graphene::Rect> = parts
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| *index != trash + 1)
+                    .map(|(_, (_, bounds))| bounds)
+                    .collect();
+                for pair in order.windows(2) {
+                    assert!(
+                        pair[0].x() + pair[0].width() <= pair[1].x() + 0.5,
+                        "{name}: no overlap in the row: {:?} then {:?}",
+                        pair[0],
+                        pair[1]
+                    );
+                }
+                let trash_bounds = remove.compute_bounds(&window).unwrap();
+                assert!(
+                    trash_bounds.x() + 28.0 <= right,
+                    "{name}: the trash is whole in the panel"
+                );
+                assert_eq!((remove.width(), remove.height()), (28, 28), "{name}");
+                let title = header_line(&header)[1].clone().downcast::<Label>().unwrap();
+                assert_eq!(
+                    title.layout().is_ellipsized(),
+                    name == LONG,
+                    "{name}: ellipsis"
+                );
+                assert!(title.width() >= 12, "{name}: the name keeps some room");
+                if name == LONG {
+                    assert_eq!(
+                        header.tooltip_text().as_deref(),
+                        Some(format!("{LONG}\nShow or hide its actions and bindings").as_str()),
+                        "the full name is in the tooltip"
+                    );
+                }
+            }
+        }
+    });
+}
+
+/// `gtk-font-name` set for a while; restores what it replaced when dropped.
+struct Font {
+    settings: gtk::Settings,
+    saved: Option<glib::GString>,
+}
+
+impl Font {
+    fn set(font: &str) -> Self {
+        let settings = gtk::Settings::default().unwrap();
+        let saved = settings.gtk_font_name();
+        settings.set_gtk_font_name(Some(font));
+        Self { settings, saved }
+    }
+}
+
+impl Drop for Font {
+    fn drop(&mut self) {
+        self.settings.set_gtk_font_name(self.saved.as_deref());
+    }
+}
+
+/// The first widget under `within` with CSS class `class`.
+fn descendants_with_class(within: &gtk::Widget, class: &str) -> gtk::Widget {
+    let mut found: Vec<gtk::Widget> = Vec::new();
+    descendants(within, &mut found);
+    found
+        .into_iter()
+        .find(|widget| widget.has_css_class(class) && widget.is_drawable())
+        .unwrap_or_else(|| panic!("no widget with class {class}"))
 }
 
 #[test]

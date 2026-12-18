@@ -58,16 +58,16 @@ name on the first line of its tooltip "<name>\nShow or hide its actions and bind
 never widens the library), a muted 13px "Off" while the plugin is disabled (name and icon turn
 muted too), an amber `dialog-warning-symbolic` mark while a required command is not found on
 `PATH` (tooltip "Missing command: relayd >= 2.1. Open Details to see the requirements.",
-"Missing commands: a, b. …" for several), the count capsule and the chevron; its accessible name
+"Missing commands: a, b. …" for several), the red **Remove** trash icon button (always shown,
+open or closed, on or off; see **Remove plugin** below), the count capsule and the chevron; its accessible name
 is "<name>", plus ", off" and ", a required command is missing", and every category header
 reports its expanded state. The body is indented 12px under the header. First one control row
 (`plugin-controls`, 34px): the explicit enable `GtkSwitch` (accessible name "Enable <name>",
 tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it runs. Click to
-turn it on."), "On" or a muted "Off" beside it, then the quiet 28px icon button **Details**
-(`help-about-symbolic`, amber while a required command is missing; accessible name "Details of
-<name>", plus ", a required command is missing") and the quiet 28px icon button **Remove** at
-the right end (`user-trash-symbolic`, the profile rows' trash, in the error colour with no fill;
-see **Remove plugin** below). The whole row fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+turn it on."), "On" or a muted "Off" beside it, then, at the right end, the quiet 28px icon button
+**Details** (`help-about-symbolic`, amber while a required command is missing; accessible name
+"Details of <name>", plus ", a required command is missing"); Remove is not repeated here. The
+whole row fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
 "Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
@@ -144,12 +144,19 @@ for a preset with dial or touch content, a new touch page with its merges on cop
 stores, saves them together (the paired layers save, then the organization) and shows both
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
-**Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends its
-control row, after Details, with a quiet trash icon button (`user-trash-symbolic`, the icon the
-profile rows use, a 28x28 hit box like the other plugin tools; `destructive-action` `flat`:
-error-coloured icon, no fill, tinted only on hover; no text; accessible name "Remove plugin
-<name>", tooltip "Remove plugin…\nDeletes this plugin, its config folder and every binding that
-uses it, on every Stream Deck. You confirm first."). It
+**Remove plugin** (`src/plugin_ui/remove.rs`, laid out by `src/action_catalog.rs`). Every plugin
+item, enabled or not, open or closed, carries a quiet trash icon button on its **header row**
+(`user-trash-symbolic`, the icon the profile rows use, a 28x28 hit box like the other plugin
+tools; `destructive-action` `flat`: error-coloured icon, no fill, tinted only on hover; no text;
+accessible name "Remove plugin <name>", tooltip "Remove plugin…\nDeletes this plugin, its config
+folder and every binding that uses it, on every Stream Deck. You confirm first."). It sits after
+the name and its marks ("Off", the warning) and before the count capsule and the chevron, so the
+user sees how to remove a plugin without opening anything; built-in category rows have none. The
+header is a `GtkOverlay`: the toggle `GtkButton` (icon, name, marks, a 16px gap, count, chevron)
+with the trash laid over the gap, so the trash is a button of its own, not inside the toggle: Tab
+goes from the toggle to it, Enter and Space activate it, and a click on it never opens or closes
+the item. The name keeps the rest of the 250px row and ellipsizes sooner (about 24px less); the
+tooltip names it whole. It
 opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
 from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a

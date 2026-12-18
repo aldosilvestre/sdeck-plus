@@ -56,7 +56,7 @@ the **Hello** item under **Plugins** (below the built-in categories) and turn on
 `manifest.json` and `run` are needed at runtime. Plugins run with your user's privileges: read
 `run` before enabling it.
 
-To remove it, open the **Hello** item, press the red trash button in its first row and confirm: the app deletes
+To remove it, press the red trash button on the **Hello** item's header row (no need to open it) and confirm: the app deletes
 every binding that uses it (on every Stream Deck model), its folder and its config folder
 `~/.config/sdeck-plus/plugins/hello/` (Hello keeps nothing there). There is no undo.
 

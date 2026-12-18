@@ -25,10 +25,16 @@
 //! the Plugins heading (dark and light), then, dark, every plugin's item expanded (the library
 //! scrolled to its header, the window, a tall render), each plugin's widget tree with sizes and
 //! visibility, the Details and a binding popover of each plugin, one plugin's Remove
-//! confirmation, cancelled, and a disabled plugin with presets enabled in the scratch copy (a
+//! confirmation (opened from the trash button on its header row), cancelled, and a disabled plugin with presets enabled in the scratch copy (a
 //! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
 //! heading, the title row's buttons and every item sit before any scrolling and where each
 //! control of an expanded item lands against the library's viewport.
+//!
+//! A third switch, `STREAMDECK_PLUGIN_SECTION_SYSTEM_LOOK=1` (only with the real-root mode), renders
+//! with the look of a person's desktop instead of the forced test look (Adwaita, Sans 10, 96 dpi):
+//! the dark Adwaita theme and the font "Adwaita Sans 11". Xvfb has no desktop settings, so the
+//! font is set explicitly when it is not already that one; `real-info.txt` says what GTK reported
+//! and what was applied. Only the dark pass runs, as on that desktop.
 use super::model_session_tests::{start, Harness};
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
@@ -45,6 +51,11 @@ use std::{
 
 const QA_DIR: &str = "STREAMDECK_PLUGIN_SECTION_QA_DIR";
 const REAL_ROOT: &str = "STREAMDECK_PLUGIN_SECTION_REAL_ROOT";
+const SYSTEM_LOOK: &str = "STREAMDECK_PLUGIN_SECTION_SYSTEM_LOOK";
+
+/// The desktop's UI font, which the system look sets when GTK does not report it (Xvfb has no
+/// desktop settings).
+const SYSTEM_FONT: &str = "Adwaita Sans 11";
 
 /// The first tooltip line of a plugin item's Remove button.
 const REMOVE: &str = "Remove plugin\u{2026}";
@@ -266,8 +277,28 @@ fn try_item(harness: &Harness, id: &str) -> Option<GtkBox> {
                     label.has_css_class("catalog-category-name") && label.text() == manifest.name
                 })
         })
-        .and_then(|header| header.parent())
-        .and_downcast::<GtkBox>()
+        .and_then(|header| section_of(&header))
+}
+
+/// The item (`catalog-section`) a header belongs to: the header's parent, or, for a plugin, the
+/// header row it shares with its Remove button.
+fn section_of(header: &Button) -> Option<GtkBox> {
+    let mut up = header.parent();
+    while let Some(widget) = up {
+        if widget.has_css_class("catalog-section") {
+            return widget.downcast::<GtkBox>().ok();
+        }
+        up = widget.parent();
+    }
+    None
+}
+
+/// The header toggle of `item`: its first `catalog-category` button.
+fn header_of(item: &GtkBox) -> Button {
+    descendants_of::<Button>(item.upcast_ref())
+        .into_iter()
+        .find(|button| button.has_css_class("catalog-category"))
+        .expect("the item's header")
 }
 
 /// The popover button under `within` whose tooltip starts with `title`, or whose own text
@@ -359,10 +390,7 @@ fn set_open(harness: &Harness, id: &str, open: bool) {
         .and_downcast::<gtk::Revealer>()
         .expect("the item's revealer");
     if revealer.reveals_child() != open {
-        item.first_child()
-            .and_downcast::<Button>()
-            .expect("the item's header")
-            .emit_clicked();
+        header_of(&item).emit_clicked();
         if open {
             settle(harness);
         }
@@ -1008,7 +1036,9 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
         None => notes.add("no Plugins heading label"),
     }
     for id in ids {
-        if let Some(header) = try_item(harness, id).and_then(|item| item.first_child()) {
+        if let Some(header) =
+            try_item(harness, id).map(|item| header_of(&item).upcast::<gtk::Widget>())
+        {
             notes.add(line(&format!("item header {id}"), &header));
         }
     }
@@ -1016,7 +1046,8 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
 
 /// Where each control of the expanded `item` of plugin `id` lands against the library's
 /// viewport and the item's own body: the header, the switch, its On/Off label, Details, the
-/// Remove trash button and the two group labels; what the Remove and Details buttons draw.
+/// Remove trash button (on the header row, so "outside the item body") and the two group labels;
+/// what the Remove and Details buttons draw.
 fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     let (scroll, _) = scroller(harness);
@@ -1024,7 +1055,7 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
     let body = item
         .last_child()
         .and_then(|body| body.compute_bounds(window));
-    let header = item.first_child();
+    let header = Some(header_of(item).upcast::<gtk::Widget>());
     let header_bounds = header
         .as_ref()
         .and_then(|header| header.compute_bounds(window));
@@ -1144,6 +1175,67 @@ fn is_open(harness: &Harness, id: &str) -> Option<bool> {
         .map(|revealer| revealer.reveals_child())
 }
 
+/// The look of a person's desktop (see the module docs): the dark Adwaita theme and
+/// [`SYSTEM_FONT`], the rest as GTK has it. Restores what it replaced when dropped.
+struct SystemLook {
+    settings: gtk::Settings,
+    saved: Vec<(&'static str, glib::Value)>,
+}
+
+impl SystemLook {
+    fn apply(dark: bool, notes: &mut Notes) -> Self {
+        let settings = gtk::Settings::default().unwrap();
+        let reported = settings.gtk_font_name().map(|name| name.to_string());
+        let mut wanted: Vec<(&'static str, glib::Value)> = vec![
+            ("gtk-enable-animations", false.to_value()),
+            ("gtk-application-prefer-dark-theme", dark.to_value()),
+        ];
+        if dark {
+            wanted.push(("gtk-theme-name", "Adwaita-dark".to_value()));
+        }
+        if reported.as_deref() != Some(SYSTEM_FONT) {
+            wanted.push(("gtk-font-name", SYSTEM_FONT.to_value()));
+        }
+        let mut saved = Vec::new();
+        for (name, value) in wanted {
+            saved.push((name, settings.property_value(name)));
+            settings.set_property_from_value(name, &value);
+        }
+        notes.add(format!(
+            "system look (dark {dark}): theme {:?}, prefer-dark {}, font {:?} (GTK reported {reported:?}; set explicitly: {}), xft-dpi {}",
+            settings.gtk_theme_name().map(|name| name.to_string()),
+            settings.is_gtk_application_prefer_dark_theme(),
+            settings.gtk_font_name().map(|name| name.to_string()),
+            reported.as_deref() != Some(SYSTEM_FONT),
+            settings.gtk_xft_dpi(),
+        ));
+        Self { settings, saved }
+    }
+}
+
+impl Drop for SystemLook {
+    fn drop(&mut self) {
+        for (name, value) in &self.saved {
+            self.settings.set_property_from_value(name, value);
+        }
+    }
+}
+
+/// The font `widget` draws with, as the loaded font describes itself (its family shows whether
+/// the wanted one was found), and the family and size its context asks for.
+fn loaded_font(widget: &gtk::Widget) -> String {
+    let context = widget.pango_context();
+    let asked = context.font_description();
+    let loaded = asked
+        .as_ref()
+        .and_then(|description| context.load_font(description))
+        .map(|font| font.describe().to_string());
+    format!(
+        "asked {:?}, loaded {loaded:?}",
+        asked.map(|description| description.to_string())
+    )
+}
+
 /// The second mode (see the module docs): a person's own plugins, copied.
 fn capture_real(directory: &Path, source: &Path) {
     std::fs::create_dir_all(directory).unwrap();
@@ -1214,10 +1306,27 @@ fn capture_real(directory: &Path, source: &Path) {
     notes.add(format!("single-plugin captures use {focus:?}"));
     notes.save(directory);
 
+    let system = std::env::var_os(SYSTEM_LOOK).is_some_and(|on| on == "1");
     for dark in [true, false] {
-        let _look = ExplicitLook::apply_with(dark);
+        if system && !dark {
+            break;
+        }
+        let _look: Box<dyn std::any::Any> = if system {
+            Box::new(SystemLook::apply(dark, &mut notes))
+        } else {
+            Box::new(ExplicitLook::apply_with(dark))
+        };
         let theme = if dark { "dark" } else { "light" };
         wait_for_frame(&harness.window);
+        if let Some(name) = descendants_of::<Label>(harness.window.upcast_ref())
+            .into_iter()
+            .find(|label| label.has_css_class("catalog-category-name"))
+        {
+            notes.add(format!(
+                "{theme}: font of a category name: {}",
+                loaded_font(name.upcast_ref())
+            ));
+        }
         let library = library(&harness);
         for (id, open) in &initially {
             set_open(&harness, id, *open);
@@ -1283,9 +1392,7 @@ fn capture_real(directory: &Path, source: &Path) {
             if let Some((first, open)) = initially.first() {
                 let item = item(&harness, first);
                 let before = scroll.vadjustment().value();
-                if let Some(header) = item.first_child().and_downcast::<Button>() {
-                    header.grab_focus();
-                }
+                header_of(&item).grab_focus();
                 wait_for_frame(&harness.window);
                 let focused = scroll.vadjustment().value();
                 set_open(&harness, first, true);

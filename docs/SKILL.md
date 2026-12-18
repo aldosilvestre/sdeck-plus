@@ -362,8 +362,8 @@ $EDITOR ~/.config/sdeck-plus/plugins/<id>/token   # paste the token only
 In the plugin: path `$XDG_CONFIG_HOME/sdeck-plus/plugins/<id>/token` (fallback `$HOME/.config/...`), read at
 run time; require a regular file, not a symlink, owned by the user, mode 0600 (no group or other bits), and
 a small size bound. On failure name the path and the rule, never the contents. Document it in the README
-and declare it as a `file` requirement. When the user removes the plugin in the app (the red trash icon button, tooltip "Remove plugin…", in its
-sidebar item), that whole folder `$XDG_CONFIG_HOME/sdeck-plus/plugins/<id>/` is deleted with the plugin, the
+and declare it as a `file` requirement. When the user removes the plugin in the app (the red trash icon button, tooltip "Remove plugin…", on its
+sidebar item's header row), that whole folder `$XDG_CONFIG_HOME/sdeck-plus/plugins/<id>/` is deleted with the plugin, the
 token included; keep nothing there that must outlive the plugin, and say so in the README.
 
 Reference plugins (local Git projects only, no remote published; read them as examples):
@@ -438,7 +438,7 @@ absolute) or `$HOME/.local/share`. The folder name must equal the id. Then tell 
 
 **(c) Leave the project in place** and print the exact instructions for (a) or (b).
 
-Removing is the user's act too: the red trash icon button (tooltip "Remove plugin…") in the plugin's sidebar item asks first, then
+Removing is the user's act too: the red trash icon button (tooltip "Remove plugin…") on the plugin's sidebar header row asks first, then
 deletes every binding that uses the plugin (on every Stream Deck model), the plugin folder and its config
 folder. Never remove a plugin, its folder or its config folder on the user's behalf.
 

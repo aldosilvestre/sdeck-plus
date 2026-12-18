@@ -105,20 +105,34 @@ fn headers(widgets: &MonitorWidgets) -> Vec<String> {
         .collect()
 }
 
+/// The item (`catalog-section`) a header belongs to: the header's parent, or, for a plugin, the
+/// header row it shares with its Remove button.
+fn section_of(header: &Button) -> Option<GtkBox> {
+    let mut up = header.parent();
+    while let Some(widget) = up {
+        if widget.has_css_class("catalog-section") {
+            return widget.downcast::<GtkBox>().ok();
+        }
+        up = widget.parent();
+    }
+    None
+}
+
 /// The sidebar item (`catalog-section`) whose header shows `name`.
 fn item(widgets: &MonitorWidgets, name: &str) -> GtkBox {
     all::<Button>(widgets)
         .into_iter()
         .filter(|button| button.has_css_class("catalog-category"))
         .find(|header| name_label(header).is_some_and(|label| label.text() == name))
-        .and_then(|header| header.parent())
-        .and_downcast::<GtkBox>()
+        .and_then(|header| section_of(&header))
         .unwrap_or_else(|| panic!("no sidebar item {name}"))
 }
 
+/// The header toggle of `item`: its first `catalog-category` button.
 fn header(item: &GtkBox) -> Button {
-    item.first_child()
-        .and_downcast::<Button>()
+    within::<Button>(item)
+        .into_iter()
+        .find(|button| button.has_css_class("catalog-category"))
         .expect("the item's header")
 }
 
@@ -1706,8 +1720,7 @@ fn library_item(harness: &Harness, name: &str) -> GtkBox {
         .into_iter()
         .filter(|button| button.has_css_class("catalog-category"))
         .find(|header| name_label(header).is_some_and(|label| label.text() == name))
-        .and_then(|header| header.parent())
-        .and_downcast::<GtkBox>()
+        .and_then(|header| section_of(&header))
         .unwrap_or_else(|| panic!("no library item {name}"))
 }
 
@@ -1926,7 +1939,8 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
                 "{name}'s first body row"
             );
             if plugin {
-                // The switch and the Remove button (the start of the control row) show.
+                // The switch (the start of the control row) and the Remove button (on the header
+                // row) show.
                 let switch = plugin_switch(&item);
                 assert!(in_view(&window, &scroll, &switch), "{name}'s switch");
                 let remove = titled::<Button>(&item, "Remove plugin\u{2026}").expect("Remove");
@@ -2056,6 +2070,52 @@ fn collapsing_an_item_never_scrolls_the_library() {
             adjustment.upper() - adjustment.page_size() > 10.0,
             "the list still scrolls, so nothing clamped the value"
         );
+    });
+}
+
+/// odd/tasks/plugin-sidebar-style.md S9.4 (L20): while no session can remove plugins (no removal
+/// host) a plugin's header has no trash and no gap for one: icon, name, "Off", count, chevron.
+#[test]
+fn without_a_removal_host_a_plugin_header_has_no_trash_and_no_gap_for_one() {
+    run_gtk_test(|| {
+        catalog_fixture("plugin-header-no-host", |widgets, _layers, _requests| {
+            let root = PluginRoot::new("no-host");
+            widgets.binding_ui.plugins.load(root.0.clone());
+            wait_for_frame(&widgets.root);
+            for name in ["Demo", "Lights"] {
+                let item = item(widgets, name);
+                let header = header(&item);
+                assert_eq!(
+                    item.first_child().as_ref(),
+                    Some(header.upcast_ref()),
+                    "{name}"
+                );
+                let kinds: Vec<String> = {
+                    let mut kinds = Vec::new();
+                    let mut child = header.child().and_then(|line| line.first_child());
+                    while let Some(widget) = child {
+                        kinds.push(widget.type_().name().to_owned());
+                        child = widget.next_sibling();
+                    }
+                    kinds
+                };
+                assert_eq!(
+                    kinds,
+                    [
+                        "GtkDrawingArea",
+                        "GtkLabel",
+                        "GtkLabel",
+                        "GtkLabel",
+                        "GtkImage"
+                    ],
+                    "{name}: icon, name, Off, count, chevron"
+                );
+                assert!(
+                    titled::<Button>(&item, "Remove plugin\u{2026}").is_none(),
+                    "{name}: no Remove button"
+                );
+            }
+        })
     });
 }
 
