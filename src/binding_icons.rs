@@ -1,11 +1,13 @@
 //! One icon vocabulary for bindings, shared by the physical device images and
 //! the GTK window.
 //!
-//! Every glyph is a monochrome vector path on a 24-unit grid with a 2-unit
-//! round stroke, drawn with cairo. Drawing needs no icon theme, display or
-//! decoder, so the same picture reaches hardware JPEGs, headless tests and
-//! window widgets, and the caller chooses the ink (white on keys, the theme's
-//! foreground in the window).
+//! Every glyph is a monochrome vector path on a 24-unit grid with one round
+//! base stroke and one emphasis weight, centred on its ink box, drawn with
+//! cairo. Drawing needs no icon theme, display or decoder, so the same picture
+//! reaches hardware JPEGs, headless tests and window widgets, and the caller
+//! chooses the ink (white on keys, the theme's foreground in the window). On
+//! keys and touch sections the glyph sits in a chip tinted with its family's
+//! accent.
 
 use crate::button_text::{ButtonText, TextOrientation, VerticalAlignment};
 use crate::device_model::{DeviceModel, PLUS};
@@ -95,6 +97,8 @@ pub enum BindingIcon {
     More,
     /// Several actions and waits run in order from one key.
     Multi,
+    /// A plugin's action: a plug.
+    Plugin,
     /// A sound or file the binding names is gone: a red cross.
     MissingFile,
     /// Fallback for anything without a dedicated picture.
@@ -102,7 +106,7 @@ pub enum BindingIcon {
 }
 
 impl BindingIcon {
-    pub const ALL: [Self; 59] = [
+    pub const ALL: [Self; 60] = [
         Self::NoAction,
         Self::GoToPage,
         Self::NextPage,
@@ -160,6 +164,7 @@ impl BindingIcon {
         Self::MediaIdle,
         Self::More,
         Self::Multi,
+        Self::Plugin,
         Self::MissingFile,
         Self::Generic,
     ];
@@ -282,7 +287,7 @@ impl BindingIcon {
                     VolumeDirection::Down => Self::VolumeDown,
                 },
             },
-            FeatureAction::Plugin(_) => Self::More,
+            FeatureAction::Plugin(_) => Self::Plugin,
             FeatureAction::Multi { .. } => Self::Multi,
             FeatureAction::Timer { .. } => Self::Timer,
             FeatureAction::CancelTimer => Self::CancelTimer,
@@ -291,7 +296,8 @@ impl BindingIcon {
 
     /// The picture for one row of the editor's Action menu, in its order:
     /// Go to profile or page, Run command, Open application, Shortcut, Send
-    /// named event, More actions, Play sound, None.
+    /// named event, More actions, Play sound, None; a ninth row, added while
+    /// plugins are installed, is the plugin type.
     pub fn for_action_type(index: u32) -> Self {
         match index {
             0 => Self::GoToPage,
@@ -302,7 +308,7 @@ impl BindingIcon {
             5 => Self::More,
             6 => Self::PlaySound,
             7 => Self::NoAction,
-            8 => Self::More,
+            8 => Self::Plugin,
             _ => Self::Generic,
         }
     }
@@ -373,6 +379,7 @@ impl BindingIcon {
             Self::MediaIdle => "media-idle",
             Self::More => "more",
             Self::Multi => "multi",
+            Self::Plugin => "plugin",
             Self::MissingFile => "missing-file",
             Self::Generic => "generic",
         }
@@ -386,6 +393,11 @@ pub type Ink = (f64, f64, f64, f64);
 pub const SOFT_ALPHA: f64 = 0.35;
 /// Width of the crisp primary stroke on the 24-unit grid.
 const STROKE: f64 = 1.85;
+/// The one heavier stroke glyphs use for chevrons, bars, crosses and marks.
+const EMPHASIS: f64 = 2.5;
+/// The thinnest a stroke gets on screen, in device pixels: below 24 px
+/// (menus, badges) the grid weights grow so strokes stay this crisp.
+const MIN_STROKE_PX: f64 = 1.25;
 
 /// Families of binding icons; on hardware each family has its own accent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -444,6 +456,7 @@ impl BindingIcon {
             | Self::Tap
             | Self::Hold
             | Self::More
+            | Self::Plugin
             | Self::Generic => C::Navigation,
             Self::PlaySound
             | Self::PlayPause
@@ -501,7 +514,10 @@ impl BindingIcon {
 
 /// Draw `icon` centered on `center`, `size` pixels square, in `ink`, as a
 /// duotone: a soft fill ([`SOFT_ALPHA`] of the ink) under a crisp round
-/// stroke. `ink`'s own alpha fades the whole picture evenly.
+/// stroke. The glyph's ink box is centered on `center` (see
+/// [`glyph_shift`]), and its strokes are the grid's base weight and its one
+/// emphasis weight, at least [`MIN_STROKE_PX`] wide on screen. `ink`'s own
+/// alpha fades the whole picture evenly.
 ///
 /// # Errors
 /// Returns cairo drawing failures.
@@ -516,10 +532,15 @@ pub fn paint(
     // The group keeps overlapping layers from doubling a translucent ink.
     cairo.push_group();
     cairo.translate(center.0, center.1);
-    cairo.scale(size / 24.0, size / 24.0);
-    cairo.set_line_width(STROKE);
+    let unit = size / 24.0;
+    cairo.scale(unit, unit);
+    // Small pictures thicken both weights together, so strokes keep a pixel
+    // and a quarter of width and the emphasis stays heavier than the base.
+    cairo.set_line_width(STROKE * (MIN_STROKE_PX / (STROKE * unit)).max(1.0));
     cairo.set_line_cap(cairo::LineCap::Round);
     cairo.set_line_join(cairo::LineJoin::Round);
+    let (shift_x, shift_y) = glyph_shift(icon);
+    cairo.translate(shift_x, shift_y);
     cairo.new_path();
     let drawn = glyph(
         cairo,
@@ -537,6 +558,97 @@ pub fn paint(
     });
     cairo.restore()?;
     result
+}
+
+/// How far [`paint`] moves `icon` on the 24-unit grid so that the box around
+/// its visible ink (soft fill and strokes) is centered on the grid's origin,
+/// instead of the hand-drawn coordinates' origin. Callers that draw over a
+/// glyph by its grid coordinates (the muted overlays of live information) add
+/// this shift to them.
+pub fn glyph_shift(icon: BindingIcon) -> (f64, f64) {
+    static SHIFTS: std::sync::Mutex<std::collections::BTreeMap<BindingIcon, (f64, f64)>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    if let Some(shift) = SHIFTS
+        .lock()
+        .ok()
+        .and_then(|shifts| shifts.get(&icon).copied())
+    {
+        return shift;
+    }
+    let shift = measure_shift(icon);
+    if let Ok(mut shifts) = SHIFTS.lock() {
+        shifts.insert(icon, shift);
+    }
+    shift
+}
+
+/// Draw `icon` at eight pixels to the unit with its drawn coordinates, and
+/// answer the shift that centers its ink box, to a thirty-second of a unit.
+fn measure_shift(icon: BindingIcon) -> (f64, f64) {
+    const SCALE: f64 = 8.0;
+    const SIDE: i32 = 256;
+    let Ok(mut surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, SIDE, SIDE) else {
+        return (0.0, 0.0);
+    };
+    {
+        let Ok(cairo) = Context::new(&surface) else {
+            return (0.0, 0.0);
+        };
+        cairo.translate(f64::from(SIDE) / 2.0, f64::from(SIDE) / 2.0);
+        cairo.scale(SCALE, SCALE);
+        cairo.set_line_width(STROKE);
+        cairo.set_line_cap(cairo::LineCap::Round);
+        cairo.set_line_join(cairo::LineJoin::Round);
+        cairo.new_path();
+        if glyph(
+            &cairo,
+            icon,
+            Pen {
+                red: 1.0,
+                green: 1.0,
+                blue: 1.0,
+            },
+        )
+        .is_err()
+        {
+            return (0.0, 0.0);
+        }
+    }
+    let stride = usize::try_from(surface.stride()).unwrap_or_default();
+    let Ok(data) = surface.data() else {
+        return (0.0, 0.0);
+    };
+    let mut bounds: Option<(i32, i32, i32, i32)> = None;
+    for row in 0..SIDE {
+        for column in 0..SIDE {
+            let at = row as usize * stride + column as usize * 4;
+            let Some(pixel) = data.get(at..at + 4) else {
+                continue;
+            };
+            let alpha = u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]) >> 24;
+            // Fainter than a sixteenth is not ink.
+            if alpha >= 16 {
+                bounds = Some(match bounds {
+                    None => (column, row, column, row),
+                    Some((left, top, right, bottom)) => (
+                        left.min(column),
+                        top.min(row),
+                        right.max(column),
+                        bottom.max(row),
+                    ),
+                });
+            }
+        }
+    }
+    let Some((left, top, right, bottom)) = bounds else {
+        return (0.0, 0.0);
+    };
+    let middle = |first: i32, last: i32| {
+        let middle = (f64::from(first + last + 1) / 2.0 - f64::from(SIDE) / 2.0) / SCALE;
+        // Symmetric glyphs stay exactly where they are drawn.
+        -(middle * 32.0).round() / 32.0 + 0.0
+    };
+    (middle(left, right), middle(top, bottom))
 }
 
 /// Draw `icon` like [`paint`] over a soft dark drop shadow, so it reads over
@@ -826,6 +938,122 @@ pub fn paint_target_merged(
 const INK: Ink = (0.94, 0.95, 0.98, 1.0);
 const KEY: i32 = 120;
 
+/// A rounded square holding a glyph, in the coordinates of the picture it
+/// is drawn in: the 120 px key, or a touch section in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Chip {
+    x: f64,
+    y: f64,
+    size: f64,
+}
+
+impl Chip {
+    fn centre(self) -> (f64, f64) {
+        (self.x + self.size / 2.0, self.y + self.size / 2.0)
+    }
+
+    /// The size its glyph is drawn at.
+    fn glyph(self) -> f64 {
+        self.size * GLYPH_SHARE
+    }
+}
+
+/// The glyph's size as a share of its chip's side.
+const GLYPH_SHARE: f64 = 0.68;
+/// A chip's corner radius as a share of its side.
+const CHIP_RADIUS: f64 = 0.25;
+/// Opacity of the dark scrim under a chip's tint, so a glyph keeps its
+/// contrast over light artwork.
+const CHIP_SCRIM: f64 = 0.5;
+/// Opacity of the family accent over the scrim, at a chip's top and bottom.
+const CHIP_TINT: (f64, f64) = (0.28, 0.15);
+/// Opacity and width, in pixels of the 120 px key, of a chip's thin edge.
+const CHIP_EDGE: (f64, f64) = (0.6, 1.25);
+
+/// The 120 px key on an 8 px grid: margins and gaps are one step, and the
+/// chip is seven.
+const KEY_GRID: f64 = 8.0;
+const KEY_SIDE: f64 = 120.0;
+const KEY_CHIP: f64 = 7.0 * KEY_GRID;
+/// The chip in the upper part of the key, centred across it.
+const KEY_CHIP_UPPER: Chip = Chip {
+    x: (KEY_SIDE - KEY_CHIP) / 2.0,
+    y: KEY_GRID,
+    size: KEY_CHIP,
+};
+/// Its mirror in the lower part, for a key whose user text is on top.
+const KEY_CHIP_LOWER: Chip = Chip {
+    x: (KEY_SIDE - KEY_CHIP) / 2.0,
+    y: KEY_SIDE - KEY_GRID - KEY_CHIP,
+    size: KEY_CHIP,
+};
+/// Where the caption starts: one step under the upper chip. Two lines of
+/// 14 px text end about 14 px above the key's bottom edge.
+const KEY_CAPTION_TOP: f64 = KEY_GRID + KEY_CHIP + KEY_GRID;
+
+/// A touch section's chip side, and the smaller one beside a page indicator.
+const SECTION_CHIP: f64 = 60.0;
+const SECTION_CHIP_NARROW: f64 = 52.0;
+/// Space between a section's chip and its caption.
+const SECTION_GAP: f64 = 12.0;
+
+/// Draw `chip` for an icon of the family accent `accent`: a dark scrim so
+/// glyphs keep their contrast over light artwork, the accent as a soft tint
+/// (stronger at the top), and a thin accent edge, all inside the chip's box.
+fn draw_chip(cairo: &Context, chip: Chip, accent: Ink) -> Result<(), cairo::Error> {
+    let (edge_alpha, edge_width) = CHIP_EDGE;
+    let edge_width = edge_width * chip.size / KEY_CHIP;
+    let inset = edge_width / 2.0;
+    let side = chip.size - edge_width;
+    rounded(
+        cairo,
+        chip.x + inset,
+        chip.y + inset,
+        side,
+        side,
+        chip.size * CHIP_RADIUS - inset,
+    );
+    cairo.set_source_rgba(0.0, 0.0, 0.0, CHIP_SCRIM);
+    cairo.fill_preserve()?;
+    let tint = cairo::LinearGradient::new(0.0, chip.y, 0.0, chip.y + chip.size);
+    tint.add_color_stop_rgba(0.0, accent.0, accent.1, accent.2, CHIP_TINT.0);
+    tint.add_color_stop_rgba(1.0, accent.0, accent.1, accent.2, CHIP_TINT.1);
+    cairo.set_source(&tint)?;
+    cairo.fill_preserve()?;
+    cairo.set_source_rgba(accent.0, accent.1, accent.2, edge_alpha);
+    cairo.set_line_width(edge_width);
+    cairo.stroke()
+}
+
+/// Draw `icon` in `chip`: the chip in the icon's family accent, then the
+/// glyph centred in it over its soft shadow. A missing file is its own red
+/// badge, so its disc takes the chip's place instead.
+fn draw_chip_icon(cairo: &Context, icon: BindingIcon, chip: Chip) -> Result<(), cairo::Error> {
+    let accent = icon.accent();
+    if icon == BindingIcon::MissingFile {
+        return paint_outlined(cairo, icon, chip.centre(), chip.size, accent);
+    }
+    draw_chip(cairo, chip, accent)?;
+    paint_outlined(cairo, icon, chip.centre(), chip.glyph(), accent)
+}
+
+/// What a key shows without artwork or user text, in the 120 px key's
+/// coordinates: `icon` in `chip`, and `caption` (bold, 14 px, at most two
+/// lines) under the upper chip.
+fn draw_key_picture(
+    cairo: &Context,
+    icon: BindingIcon,
+    chip: Chip,
+    caption: Option<&str>,
+) -> Result<(), cairo::Error> {
+    draw_chip_icon(cairo, icon, chip)?;
+    if let Some(caption) = caption.filter(|caption| !caption.is_empty()) {
+        let layout = caption_layout(caption, 14.0, KEY - 8, 2);
+        draw_caption(cairo, &layout, (4.0, KEY_CAPTION_TOP))?;
+    }
+    Ok(())
+}
+
 /// Whether a key with this user text has a free band for its binding icon:
 /// no text, or horizontal text aligned to the top or bottom.
 pub fn key_has_room(text: Option<&ButtonText>) -> bool {
@@ -839,8 +1067,9 @@ pub fn key_has_room(text: Option<&ButtonText>) -> bool {
 }
 
 /// Compose the 120x120 image of a key that has no artwork of its own: the
-/// binding's icon over black, with `caption` below it, or with the user's
-/// button text exactly where it was placed.
+/// binding's icon in its chip over black, with `caption` below it, or with
+/// the user's button text exactly where it was placed (the chip above bottom
+/// text, below top text).
 ///
 /// Returns `None` when the user's text leaves no free band for the icon
 /// (vertically centered or vertical text); such keys keep today's picture.
@@ -892,14 +1121,15 @@ pub fn compose_key_image_over_for(
         return Ok(None);
     }
     let text = text.filter(|text| !text.text.is_empty());
-    // (icon center y, icon size, caption) for each free band.
-    let (center_y, size, caption) = match text {
-        None => (39.0, 50.0, Some(caption)),
+    // (chip, caption) for each free band: the chip above the user's bottom
+    // text, and below the user's top text.
+    let (chip, caption) = match text {
+        None => (KEY_CHIP_UPPER, Some(caption)),
         Some(text) if text.orientation == TextOrientation::Vertical => return Ok(None),
         Some(text) => match text.vertical_alignment {
             VerticalAlignment::Center => return Ok(None),
-            VerticalAlignment::Bottom => (39.0, 50.0, None),
-            VerticalAlignment::Top => (78.0, 42.0, None),
+            VerticalAlignment::Bottom => (KEY_CHIP_UPPER, None),
+            VerticalAlignment::Top => (KEY_CHIP_LOWER, None),
         },
     };
     let default = ButtonText::default();
@@ -911,12 +1141,7 @@ pub fn compose_key_image_over_for(
     {
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
         cairo.scale(scale, scale);
-        paint_outlined(&cairo, icon, (60.0, center_y), size, icon.accent())
-            .map_err(|error| error.to_string())?;
-        if let Some(caption) = caption.filter(|caption| !caption.is_empty()) {
-            let layout = caption_layout(caption, 14.0, KEY - 8, 2);
-            draw_caption(&cairo, &layout, (4.0, 72.0)).map_err(|error| error.to_string())?;
-        }
+        draw_key_picture(&cairo, icon, chip, caption).map_err(|error| error.to_string())?;
     }
     let data = surface.data().map_err(|error| error.to_string())?;
     let mut rgb = Vec::with_capacity((side * side * 3) as usize);
@@ -950,16 +1175,12 @@ fn compose_missing_key_image(
     {
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
         cairo.scale(scale, scale);
-        let ink = BindingIcon::MissingFile.accent();
+        let icon = BindingIcon::MissingFile;
         let result = match text {
-            Some(_) => paint(&cairo, BindingIcon::MissingFile, (60.0, 60.0), 104.0, ink),
-            None => paint_outlined(&cairo, BindingIcon::MissingFile, (60.0, 39.0), 50.0, ink),
+            Some(_) => paint(&cairo, icon, (60.0, 60.0), 104.0, icon.accent()),
+            None => draw_key_picture(&cairo, icon, KEY_CHIP_UPPER, Some(caption)),
         };
         result.map_err(|error| error.to_string())?;
-        if text.is_none() && !caption.is_empty() {
-            let layout = caption_layout(caption, 14.0, KEY - 8, 2);
-            draw_caption(&cairo, &layout, (4.0, 72.0)).map_err(|error| error.to_string())?;
-        }
     }
     let data = surface.data().map_err(|error| error.to_string())?;
     let mut rgb = Vec::with_capacity((side * side * 3) as usize);
@@ -983,9 +1204,10 @@ fn compose_missing_key_image(
 
 /// Compose a 200x100 touch-section foreground for a section without artwork:
 /// a translucent graphite tile with rounded corners (the strip background
-/// shows through it and around it), a large icon on the left and up to two
-/// caption lines beside it. It is drawn over the strip like section artwork.
-/// `previous`/`next` reserve the outer edge where a page indicator paints.
+/// shows through it and around it), the icon in its chip on the left and up
+/// to two caption lines beside it, centred on the chip. It is drawn over the
+/// strip like section artwork. `previous`/`next` reserve the outer edge where
+/// a page indicator paints.
 ///
 /// # Errors
 /// Returns cairo or allocation failures.
@@ -1007,7 +1229,8 @@ pub fn compose_zone_image(
 
 /// [`compose_zone_image`] for touch sections `span` of `model`: one section,
 /// or a merged section drawn once at the width of the sections it covers,
-/// its tile spanning them and its caption using the room beside the icon.
+/// its tile spanning them and its chip and caption centred as one group
+/// between the page indicators.
 ///
 /// # Errors
 /// Sections the model lacks, and cairo or allocation failures.
@@ -1042,18 +1265,46 @@ pub fn compose_span_image_for(
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
         draw_zone_tile(&cairo, ZONE_TILE_ALPHA, (zone_width, zone_height))
             .map_err(|error| error.to_string())?;
-        let size = if previous || next { 50.0 } else { 58.0 };
-        let center = (left + 10.0 + size / 2.0, f64::from(zone_height) / 2.0);
-        paint_outlined(&cairo, icon, center, size, icon.accent())
-            .map_err(|error| error.to_string())?;
-        if !caption.is_empty() {
-            let x = left + size + 22.0;
-            let width = zone_width - right - 8 - x as i32;
+        let size = if previous || next {
+            SECTION_CHIP_NARROW
+        } else {
+            SECTION_CHIP
+        };
+        let (first, last) = (left + 10.0, f64::from(zone_width - right) - 8.0);
+        let layout = (!caption.is_empty()).then(|| {
+            let width = (last - first - size - SECTION_GAP).floor() as i32;
             let layout = caption_layout(caption, 17.0, width, 2);
             layout.set_alignment(pango::Alignment::Left);
-            let (_, height) = layout.pixel_size();
-            let top = (f64::from(zone_height) - f64::from(height)) / 2.0;
-            draw_caption(&cairo, &layout, (x, top)).map_err(|error| error.to_string())?;
+            layout
+        });
+        let (text_width, text_height) =
+            layout.as_ref().map_or((0, 0), |layout| layout.pixel_size());
+        // A section's chip stays at its left, so the chips of neighbours
+        // line up; a merged section centres chip and caption as one group
+        // between its page indicators.
+        let x = if span.is_merged() {
+            let group = size
+                + if layout.is_some() {
+                    SECTION_GAP + f64::from(text_width)
+                } else {
+                    0.0
+                };
+            let (room_left, room_right) = (left + 8.0, f64::from(zone_width - right) - 8.0);
+            (room_left + (room_right - room_left - group) / 2.0).round()
+        } else {
+            first
+        };
+        let chip = Chip {
+            x,
+            y: ((f64::from(zone_height) - size) / 2.0).round(),
+            size,
+        };
+        draw_chip_icon(&cairo, icon, chip).map_err(|error| error.to_string())?;
+        if let Some(layout) = layout {
+            // The caption is vertically centred on the chip.
+            let top = (chip.centre().1 - f64::from(text_height) / 2.0).round();
+            draw_caption(&cairo, &layout, (x + size + SECTION_GAP, top))
+                .map_err(|error| error.to_string())?;
         }
     }
     let data = surface.data().map_err(|error| error.to_string())?;
@@ -1235,6 +1486,12 @@ fn circle(cairo: &Context, x: f64, y: f64, radius: f64) {
     cairo.arc(x, y, radius, 0.0, TAU);
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Every stroke width glyphs asked for, in grid units, for tests.
+    static STROKES: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The two layers of a duotone glyph in one ink: a soft fill and a crisp
 /// primary stroke or fill. Each call consumes the current path.
 #[derive(Clone, Copy)]
@@ -1251,14 +1508,17 @@ impl Pen {
 
     /// Stroke the path in the primary ink.
     fn line(self, cairo: &Context) -> Result<(), cairo::Error> {
+        #[cfg(test)]
+        STROKES.with(|widths| widths.borrow_mut().push(cairo.line_width()));
         self.primary(cairo);
         cairo.stroke()
     }
 
-    /// Stroke the path in the primary ink with a heavier `width`.
-    fn bold(self, cairo: &Context, width: f64) -> Result<(), cairo::Error> {
+    /// Stroke the path in the primary ink with the emphasis weight, as much
+    /// heavier than the base stroke as [`EMPHASIS`] is than [`STROKE`].
+    fn bold(self, cairo: &Context) -> Result<(), cairo::Error> {
         cairo.save()?;
-        cairo.set_line_width(width);
+        cairo.set_line_width(cairo.line_width() * EMPHASIS / STROKE);
         let result = self.line(cairo);
         cairo.restore()?;
         result
@@ -1388,7 +1648,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             pen.soft(cairo)?;
             polyline(cairo, &[(-5.5, -5.5), (5.5, 5.5)]);
             polyline(cairo, &[(5.5, -5.5), (-5.5, 5.5)]);
-            pen.bold(cairo, 2.6)
+            pen.bold(cairo)
         }
         BindingIcon::NoAction => {
             circle(cairo, 0.0, 0.0, 9.0);
@@ -1415,7 +1675,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
                 cairo,
                 &[(-2.5 * side, -6.0), (3.5 * side, 0.0), (-2.5 * side, 6.0)],
             );
-            pen.bold(cairo, 2.4)
+            pen.bold(cairo)
         }
         BindingIcon::Folder => folder(cairo, pen),
         BindingIcon::ParentFolder => {
@@ -1471,14 +1731,14 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             polyline(cairo, &[(9.2, 4.5), (9.2, -9.0)]);
             pen.line(cairo)?;
             polyline(cairo, &[(-3.3, -7.0), (9.2, -9.0)]);
-            pen.bold(cairo, 3.2)
+            pen.bold(cairo)
         }
         BindingIcon::PlayPause => {
             closed(cairo, &[(-10.5, -8.0), (-1.5, 0.0), (-10.5, 8.0)]);
             pen.duo(cairo)?;
             polyline(cairo, &[(4.0, -7.5), (4.0, 7.5)]);
             polyline(cairo, &[(9.5, -7.5), (9.5, 7.5)]);
-            pen.bold(cairo, 2.6)
+            pen.bold(cairo)
         }
         BindingIcon::Pause => {
             rounded(cairo, -8.0, -9.0, 5.5, 18.0, 2.0);
@@ -1501,7 +1761,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             );
             pen.duo(cairo)?;
             polyline(cairo, &[(8.5 * side, -8.0), (8.5 * side, 8.0)]);
-            pen.bold(cairo, 2.6)
+            pen.bold(cairo)
         }
         BindingIcon::VolumeUp => {
             speaker(cairo, pen)?;
@@ -1555,7 +1815,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             rounded(cairo, -6.5, -10.5, 13.0, 21.0, 6.5);
             pen.duo(cairo)?;
             polyline(cairo, &[(0.0, -6.5), (0.0, -3.0)]);
-            pen.bold(cairo, 2.4)
+            pen.bold(cairo)
         }
         BindingIcon::Text => {
             rounded(cairo, -10.5, -10.5, 21.0, 21.0, 5.0);
@@ -1566,7 +1826,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             );
             polyline(cairo, &[(0.0, -6.0), (0.0, 6.5)]);
             polyline(cairo, &[(-2.5, 6.5), (2.5, 6.5)]);
-            pen.bold(cairo, 2.2)
+            pen.bold(cairo)
         }
         BindingIcon::OpenFile => {
             closed(
@@ -1600,7 +1860,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             pen.duo(cairo)?;
             polyline(cairo, &[(-4.0, -4.0), (4.0, 4.0)]);
             polyline(cairo, &[(4.0, -4.0), (-4.0, 4.0)]);
-            pen.bold(cairo, 2.2)
+            pen.bold(cairo)
         }
         BindingIcon::Toggle => {
             rounded(cairo, -11.0, -6.5, 22.0, 13.0, 6.5);
@@ -1721,7 +1981,7 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
             circle(cairo, 0.0, 0.0, 9.5);
             pen.soft(cairo)?;
             cairo.arc(0.0, 0.0, 9.5, -PI / 2.0, PI);
-            pen.bold(cairo, 2.2)
+            pen.bold(cairo)
         }
         BindingIcon::Volume => {
             speaker(cairo, pen)?;
@@ -1774,14 +2034,11 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
         }
         BindingIcon::Snow => {
             raised_cloud(cairo, pen)?;
-            // Small six-pointed flakes.
+            // Flakes as solid dots: at the base stroke, spokes would blur.
             for (x, y) in [(-5.5, 8.0), (0.0, 10.5), (5.5, 8.0)] {
-                for angle in [0.0, PI / 3.0, 2.0 * PI / 3.0] {
-                    let (dx, dy) = (angle.cos() * 1.7, angle.sin() * 1.7);
-                    polyline(cairo, &[(x - dx, y - dy), (x + dx, y + dy)]);
-                }
+                circle(cairo, x, y, 1.5);
             }
-            pen.bold(cairo, 1.3)
+            pen.solid(cairo)
         }
         BindingIcon::Storm => {
             raised_cloud(cairo, pen)?;
@@ -1883,6 +2140,15 @@ fn glyph(cairo: &Context, icon: BindingIcon, pen: Pen) -> Result<(), cairo::Erro
                 circle(cairo, -7.5, y, 2.6);
             }
             pen.solid(cairo)
+        }
+        BindingIcon::Plugin => {
+            // A plug: two prongs, a rounded body and its cord.
+            rounded(cairo, -7.0, -5.0, 14.0, 10.0, 3.5);
+            pen.duo(cairo)?;
+            polyline(cairo, &[(-3.5, -10.5), (-3.5, -5.0)]);
+            polyline(cairo, &[(3.5, -10.5), (3.5, -5.0)]);
+            polyline(cairo, &[(0.0, 5.0), (0.0, 10.5)]);
+            pen.line(cairo)
         }
         BindingIcon::Generic => {
             // A four-pointed sparkle with curved sides.

@@ -310,10 +310,14 @@ fn keys_without_text_show_the_icon_above_its_caption() {
         .unwrap()
         .expect("an icon key");
     assert_eq!((image.width(), image.height()), (120, 120));
-    assert!(bright(&image, 14..64) > 80, "icon in the upper band");
-    assert!(bright(&image, 70..110) > 20, "caption in the lower band");
-    // Black around, like an empty key.
+    assert!(
+        bright(&image, 10..64) > 80,
+        "icon in its chip, up in the key"
+    );
+    assert!(bright(&image, 72..112) > 20, "caption in the lower band");
+    // Black around, like an empty key, with a margin under the caption.
     assert_eq!(bright(&image, 0..4), 0);
+    assert_eq!(bright(&image, 112..120), 0);
 }
 
 #[test]
@@ -394,8 +398,11 @@ fn touch_sections_lay_the_icon_beside_its_caption_on_a_strip_tile() {
             })
             .count()
     };
-    assert!(bright_in(6..78) > 250, "a large icon on the left");
-    assert!(bright_in(84..194) > 60, "the caption to its right");
+    assert!(
+        bright_in(10..72) > 250,
+        "a large icon in its chip on the left"
+    );
+    assert!(bright_in(82..194) > 60, "the caption to its right");
     // A translucent graphite tile, not transparent and not black, with
     // rounded transparent corners so the strip shows around it.
     let tile = pixel(80, 92);
@@ -851,9 +858,8 @@ fn icon_contact_sheet_when_explicitly_requested() {
             cairo.save().unwrap();
             cairo.rectangle(left, y, 120.0, 120.0);
             cairo.clip();
-            paint_outlined(&cairo, icon, (left + 60.0, y + 39.0), 50.0, icon.accent()).unwrap();
-            let layout = caption_layout(&caption, 14.0, KEY - 8, 2);
-            draw_caption(&cairo, &layout, (left + 4.0, y + 72.0)).unwrap();
+            cairo.translate(left, y);
+            draw_key_picture(&cairo, icon, KEY_CHIP_UPPER, Some(&caption)).unwrap();
             cairo.restore().unwrap();
         }
         let zone = compose_zone_image(icon, &caption, false, index % 3 == 0).unwrap();
@@ -1138,4 +1144,823 @@ fn microphone_actions_use_microphone_icons_and_outputs_keep_speakers() {
         assert!(BindingIcon::ALL.contains(&icon), "{icon:?} is in ALL");
         assert_eq!(icon.category(), BindingIcon::AudioInput.category());
     }
+}
+
+/// The box around the pixels of an image that match something.
+#[derive(Clone, Copy, Debug)]
+struct Found {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    count: usize,
+}
+
+impl Found {
+    fn width(&self) -> i32 {
+        self.right - self.left + 1
+    }
+
+    fn height(&self) -> i32 {
+        self.bottom - self.top + 1
+    }
+
+    /// The middle of the box, in pixel edges.
+    fn middle(&self) -> (f64, f64) {
+        (
+            f64::from(self.left + self.right + 1) / 2.0,
+            f64::from(self.top + self.bottom + 1) / 2.0,
+        )
+    }
+}
+
+fn rgba_at(image: &gtk::gdk_pixbuf::Pixbuf, x: i32, y: i32) -> [u8; 4] {
+    let bytes = image.read_pixel_bytes();
+    let channels = image.n_channels() as usize;
+    let at = y as usize * image.rowstride() as usize + x as usize * channels;
+    let alpha = if channels == 4 { bytes[at + 3] } else { 255 };
+    [bytes[at], bytes[at + 1], bytes[at + 2], alpha]
+}
+
+/// Where the pixels of `image` for which `matches` holds are.
+fn find(image: &gtk::gdk_pixbuf::Pixbuf, matches: impl Fn([u8; 4]) -> bool) -> Option<Found> {
+    let mut found: Option<Found> = None;
+    for y in 0..image.height() {
+        for x in 0..image.width() {
+            if matches(rgba_at(image, x, y)) {
+                found = Some(match found {
+                    None => Found {
+                        left: x,
+                        top: y,
+                        right: x,
+                        bottom: y,
+                        count: 1,
+                    },
+                    Some(found) => Found {
+                        left: found.left.min(x),
+                        top: found.top.min(y),
+                        right: found.right.max(x),
+                        bottom: found.bottom.max(y),
+                        count: found.count + 1,
+                    },
+                });
+            }
+        }
+    }
+    found
+}
+
+/// A pixel tinted with the red family accent (the chip of a record icon):
+/// neither black, nor the white of captions, nor the bluish graphite tile.
+fn red_tint([red, green, blue, alpha]: [u8; 4]) -> bool {
+    alpha > 0 && red > green.saturating_add(8) && red > blue.saturating_add(8)
+}
+
+/// Caption ink: near white and opaque.
+fn caption_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
+    alpha > 200 && red > 200 && green > 200 && blue > 200
+}
+
+/// A glyph's solid strokes in a family accent: fully opaque with some
+/// channel bright; the soft fill, the chip and its edge are neither.
+fn solid_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
+    alpha > 240 && red.max(green).max(blue) > 200
+}
+
+/// The chip of `image`: a filled, square tile tinted with the red accent
+/// whose rounded corners hold tint too, so a tinted glyph alone is no chip.
+fn chip_box(image: &gtk::gdk_pixbuf::Pixbuf) -> Found {
+    let chip = find(image, red_tint).expect("a chip tinted with the family accent");
+    assert!(
+        chip.width().abs_diff(chip.height()) <= 1,
+        "a square chip, not {}x{}",
+        chip.width(),
+        chip.height()
+    );
+    assert!(
+        chip.count as f64 > 0.7 * f64::from(chip.width() * chip.height()),
+        "a filled chip: {chip:?}"
+    );
+    for (x, y) in [
+        (chip.left + 5, chip.top + 5),
+        (chip.right - 5, chip.top + 5),
+        (chip.left + 5, chip.bottom - 5),
+        (chip.right - 5, chip.bottom - 5),
+    ] {
+        assert!(
+            red_tint(rgba_at(image, x, y)),
+            "the chip's corner ({x}, {y}) is tinted: {chip:?}"
+        );
+    }
+    chip
+}
+
+#[test]
+fn keys_put_the_icon_in_a_chip_tinted_with_the_family_accent() {
+    let image = compose_key_image(BindingIcon::Record, "Record", None)
+        .unwrap()
+        .expect("an icon key");
+    let chip = chip_box(&image);
+    assert!((52..=60).contains(&chip.width()), "chip {chip:?}");
+    assert!(
+        (chip.middle().0 - 60.0).abs() <= 1.0,
+        "centred on the key: {chip:?}"
+    );
+    assert!((6..=10).contains(&chip.top), "in the upper part: {chip:?}");
+    // The caption is white and the rest of the key stays black, so the chip
+    // is the only tinted thing and the caption sits under it.
+    let caption = find(&image, caption_ink).expect("a caption");
+    assert!(
+        caption.top >= chip.bottom + 6,
+        "the caption sits under the chip: {caption:?} vs {chip:?}"
+    );
+    // The family decides the tint: a page icon's chip is neutral, not red.
+    let neutral = compose_key_image(BindingIcon::NextPage, "Next page", None)
+        .unwrap()
+        .unwrap();
+    assert!(find(&neutral, red_tint).is_none());
+}
+
+#[test]
+fn sections_put_the_icon_in_a_chip_at_the_left_of_their_tile() {
+    let image = compose_zone_image(BindingIcon::Record, "Record", false, false).unwrap();
+    let chip = chip_box(&image);
+    assert!((52..=66).contains(&chip.width()), "chip {chip:?}");
+    assert!((8..=14).contains(&chip.left), "at the left: {chip:?}");
+    assert!(
+        (chip.middle().1 - 50.0).abs() <= 1.0,
+        "centred in the section: {chip:?}"
+    );
+    // The page indicators' room stays clear of the chip and the caption.
+    let previous = compose_zone_image(BindingIcon::Record, "Record", true, false).unwrap();
+    assert!(
+        find(&previous, red_tint).is_some_and(|tint| tint.left >= 30),
+        "the left indicator column stays clear"
+    );
+    let next = compose_zone_image(
+        BindingIcon::Record,
+        "Record me again and again",
+        false,
+        true,
+    )
+    .unwrap();
+    chip_box(&next);
+    assert!(
+        find(&next, red_tint).is_some_and(|tint| tint.right < 170),
+        "the right indicator column stays clear"
+    );
+    assert!(
+        find(&next, caption_ink).is_some_and(|caption| caption.right < 170),
+        "the caption stays out of the right indicator column"
+    );
+}
+
+#[test]
+fn a_two_line_key_caption_keeps_a_bottom_margin_of_eight_pixels() {
+    use crate::device_model::PLUS_XL;
+    for model in [&PLUS, &PLUS_XL] {
+        let side = model.key_px as i32;
+        let scale = f64::from(side) / 120.0;
+        let image = compose_key_image_for(
+            model,
+            BindingIcon::Command,
+            "Open /usr/bin/firefox with a long name",
+            None,
+        )
+        .unwrap()
+        .expect("an icon key");
+        let caption = find(&image, caption_ink).expect("a caption");
+        let margin = f64::from(side - 1 - caption.bottom);
+        assert!(
+            margin + 0.5 >= 8.0 * scale,
+            "{}: bottom margin {margin} px",
+            model.id
+        );
+        assert!(
+            f64::from(caption.height()) >= 22.0 * scale,
+            "{}: two lines of caption: {caption:?}",
+            model.id
+        );
+    }
+}
+
+#[test]
+fn user_text_on_top_puts_the_chip_in_the_lower_part_of_the_key() {
+    use crate::button_text::VerticalAlignment;
+    let text = |alignment| ButtonText {
+        text: "Hi".into(),
+        vertical_alignment: alignment,
+        ..ButtonText::default()
+    };
+    let top = compose_key_image(
+        BindingIcon::Record,
+        "Record",
+        Some(&text(VerticalAlignment::Top)),
+    )
+    .unwrap()
+    .expect("room under top text");
+    let chip = chip_box(&top);
+    assert!((chip.middle().0 - 60.0).abs() <= 1.0, "centred: {chip:?}");
+    assert!(chip.bottom <= 120 - 8, "8 px from the bottom: {chip:?}");
+    assert!(chip.top >= 50, "mirrors the upper chip: {chip:?}");
+    let bottom = compose_key_image(
+        BindingIcon::Record,
+        "Record",
+        Some(&text(VerticalAlignment::Bottom)),
+    )
+    .unwrap()
+    .expect("room above bottom text");
+    let chip = chip_box(&bottom);
+    assert!(
+        chip.top <= 10 && chip.bottom < 70,
+        "the upper chip: {chip:?}"
+    );
+}
+
+#[test]
+fn a_section_caption_is_centred_vertically_on_its_chip() {
+    for caption in ["Record", "OBS scene: Camera"] {
+        let image = compose_zone_image(BindingIcon::Record, caption, false, false).unwrap();
+        let chip = chip_box(&image);
+        let text = find(&image, caption_ink).expect("a caption");
+        assert!(
+            (chip.middle().1 - text.middle().1).abs() <= 3.0,
+            "{caption}: chip {chip:?}, caption {text:?}"
+        );
+    }
+}
+
+#[test]
+fn a_merged_section_centres_its_chip_and_caption_as_one_group() {
+    use crate::layers::SectionSpan;
+    let span = SectionSpan { first: 1, last: 2 };
+    for (previous, next, middle) in [(false, false, 200.0), (true, false, 215.0)] {
+        let image =
+            compose_span_image_for(&PLUS, span, BindingIcon::Record, "Record", previous, next)
+                .unwrap();
+        assert_eq!((image.width(), image.height()), (400, 100));
+        let chip = chip_box(&image);
+        let caption = find(&image, caption_ink).expect("a caption");
+        let group = f64::from(chip.left + caption.right + 1) / 2.0;
+        assert!(
+            (group - middle).abs() <= 3.0,
+            "chip {chip:?} and caption {caption:?} are centred on {middle}, not {group}"
+        );
+    }
+}
+
+fn decode_jpeg(jpeg: &[u8]) -> gtk::gdk_pixbuf::Pixbuf {
+    use gtk::gdk_pixbuf::prelude::PixbufLoaderExt;
+    let loader = gtk::gdk_pixbuf::PixbufLoader::new();
+    loader.write(jpeg).unwrap();
+    loader.close().unwrap();
+    loader.pixbuf().expect("a decoded picture")
+}
+
+#[test]
+fn the_device_image_carries_the_chip_the_preview_shows() {
+    use crate::local_artwork::ArtworkTarget;
+    let jpeg = crate::image_output::prepare_icon_jpeg_for(
+        &PLUS,
+        ArtworkTarget::Keypad(1),
+        BindingIcon::Record,
+        "Record",
+        None,
+        None,
+        (false, false),
+    )
+    .unwrap();
+    let device = decode_jpeg(&jpeg);
+    let preview = compose_key_image(BindingIcon::Record, "Record", None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (device.width(), device.height()),
+        (preview.width(), preview.height())
+    );
+    // The same pixels, apart from what JPEG compression changes.
+    let (device_bytes, preview_bytes) = (device.read_pixel_bytes(), preview.read_pixel_bytes());
+    let total: u64 = device_bytes
+        .iter()
+        .zip(preview_bytes.iter())
+        .map(|(a, b)| u64::from(a.abs_diff(*b)))
+        .sum();
+    let mean = total as f64 / device_bytes.len() as f64;
+    assert!(mean < 3.0, "the device draws the preview's key: {mean}");
+    // A touch section's picture on the device holds its chip too.
+    let jpeg = crate::image_output::prepare_icon_jpeg_for(
+        &PLUS,
+        ArtworkTarget::EncoderZone(2),
+        BindingIcon::Record,
+        "Record",
+        None,
+        None,
+        (false, false),
+    )
+    .unwrap();
+    let section = find(&decode_jpeg(&jpeg), red_tint).expect("a chip on the device");
+    assert!(section.count > 1500, "{section:?}");
+}
+
+fn glyph_box(icon: BindingIcon, size: f64) -> (f64, f64) {
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 64, 64).unwrap();
+    {
+        let context = cairo::Context::new(&surface).unwrap();
+        paint(&context, icon, (32.0, 32.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
+    }
+    let stride = surface.stride() as usize;
+    let data = surface.data().unwrap();
+    let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for y in 0..64 {
+        for x in 0..64 {
+            let at = y as usize * stride + x as usize * 4;
+            if u32::from_ne_bytes(data[at..at + 4].try_into().unwrap()) >> 24 >= 24 {
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x), bottom.max(y));
+            }
+        }
+    }
+    assert!(
+        left > 0 && top > 0 && right < 63 && bottom < 63,
+        "{} fits its canvas",
+        icon.id()
+    );
+    (
+        f64::from(left + right + 1) / 2.0 - 32.0,
+        f64::from(top + bottom + 1) / 2.0 - 32.0,
+    )
+}
+
+#[test]
+fn every_glyph_is_centred_on_its_ink_box() {
+    for icon in BindingIcon::ALL {
+        for size in [36.0, 39.0] {
+            let (x, y) = glyph_box(icon, size);
+            assert!(
+                x.abs() <= 1.0 && y.abs() <= 1.0,
+                "{} at {size} px is off centre by ({x}, {y})",
+                icon.id()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_glyph_sits_in_the_middle_of_the_chip() {
+    // Icons whose solid strokes make the outermost ink.
+    for icon in [
+        BindingIcon::Play,
+        BindingIcon::Record,
+        BindingIcon::Command,
+        BindingIcon::Folder,
+        BindingIcon::NextTrack,
+        BindingIcon::VolumeUp,
+    ] {
+        // A key's chip is centred at (60, 36), a section's at (40, 50).
+        for (image, centre) in [
+            (
+                compose_key_image(icon, "", None).unwrap().unwrap(),
+                (60.0, 36.0),
+            ),
+            (
+                compose_zone_image(icon, "", false, false).unwrap(),
+                (40.0, 50.0),
+            ),
+        ] {
+            let glyph = find(&image, solid_ink).expect("a glyph");
+            let (x, y) = glyph.middle();
+            assert!(
+                (x - centre.0).abs() <= 1.5 && (y - centre.1).abs() <= 1.5,
+                "{} is at ({x}, {y}), not {centre:?}",
+                icon.id()
+            );
+        }
+    }
+}
+
+fn stroke_widths(icon: BindingIcon, size: f64) -> Vec<f64> {
+    // Measuring where the glyph sits draws it once; keep that out of the count.
+    glyph_shift(icon);
+    STROKES.with(|widths| widths.borrow_mut().clear());
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 64, 64).unwrap();
+    let context = cairo::Context::new(&surface).unwrap();
+    paint(&context, icon, (32.0, 32.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
+    STROKES.with(|widths| widths.borrow().clone())
+}
+
+#[test]
+fn glyphs_use_one_base_stroke_and_one_emphasis_weight() {
+    const { assert!(EMPHASIS > STROKE) };
+    let thousandths = |width: f64| (width * 1000.0).round() as i64;
+    let mut seen = std::collections::BTreeSet::new();
+    for icon in BindingIcon::ALL {
+        for width in stroke_widths(icon, 48.0) {
+            assert!(
+                [STROKE, EMPHASIS]
+                    .into_iter()
+                    .any(|weight| thousandths(weight) == thousandths(width)),
+                "{} strokes {width} units wide",
+                icon.id()
+            );
+            seen.insert(thousandths(width));
+        }
+    }
+    assert_eq!(seen.len(), 2, "both weights are in use: {seen:?}");
+}
+
+#[test]
+fn small_glyphs_never_stroke_thinner_than_a_pixel_and_a_quarter() {
+    for size in [16.0, 12.0, 11.0] {
+        let unit = size / 24.0;
+        for icon in BindingIcon::ALL {
+            for width in stroke_widths(icon, size) {
+                assert!(
+                    width * unit >= 1.25 - 1e-6,
+                    "{} at {size} px strokes {} px",
+                    icon.id(),
+                    width * unit
+                );
+            }
+        }
+    }
+    // From 24 px up the grid weights apply unchanged.
+    for width in stroke_widths(BindingIcon::Command, 24.0) {
+        assert!((width - STROKE).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn plugin_bindings_get_a_plug_and_other_more_actions_keep_the_dots() {
+    let binding = feature(FeatureAction::Plugin(crate::plugins::PluginBinding::new(
+        "demo",
+        "toggle",
+        crate::plugins::Settings::new(),
+    )));
+    let icon = BindingIcon::for_action(&binding);
+    assert_eq!(icon, BindingIcon::Plugin);
+    assert_eq!(icon.id(), "plugin");
+    assert!(BindingIcon::ALL.contains(&icon));
+    assert!(icon.shown_on_controls());
+    // The "More actions" row of the Action menu keeps the dots.
+    assert_eq!(BindingIcon::for_action_type(5), BindingIcon::More);
+    assert_eq!(BindingIcon::More.id(), "more");
+    assert_eq!(BindingIcon::for_saved_action(&binding), icon);
+}
+
+/// Opt-in visual review of the pictures keys and touch sections really show:
+/// `STREAMDECK_BINDING_ICON_QA_DIR=<dir>` writes, for the Stream Deck + and
+/// the + XL on black, light artwork and vivid artwork,
+/// `keys-<model>-<backdrop>.png` (ten representative actions, bottom and top
+/// user text, the missing-file key, live information) and
+/// `sections-<model>-<backdrop>.png` (the same actions as 200x100 sections,
+/// page indicators, merged sections, live information, the missing-file
+/// section), plus `index.txt` with the order of the pictures. Unset, nothing
+/// is written.
+#[test]
+fn binding_icon_qa_pictures_when_explicitly_requested() {
+    use crate::button_text::VerticalAlignment;
+    use crate::device_model::PLUS_XL;
+    use crate::info::InfoSource;
+    use crate::layers::SectionSpan;
+    use crate::plugins::{PluginBinding, Settings};
+    use std::time::Duration;
+
+    let Some(dir) = std::env::var_os("STREAMDECK_BINDING_ICON_QA_DIR") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = std::env::temp_dir().join(format!("binding-icon-qa-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+
+    let actions: Vec<(&str, Action)> = vec![
+        (
+            "media-next",
+            desktop(DesktopAction::Media(MediaCommand::Next)),
+        ),
+        ("mute", desktop(DesktopAction::Media(MediaCommand::Mute))),
+        (
+            "obs-record",
+            feature(FeatureAction::Obs(ObsAction::ToggleRecording)),
+        ),
+        (
+            "obs-scene",
+            feature(FeatureAction::Obs(ObsAction::Scene("Camera".into()))),
+        ),
+        (
+            "website",
+            desktop(DesktopAction::Website {
+                url: "https://example.com/docs".into(),
+            }),
+        ),
+        ("command", Action::Command("make build".into())),
+        (
+            "application",
+            Action::Launch {
+                executable: PathBuf::from("/usr/bin/firefox"),
+                args: Vec::new(),
+            },
+        ),
+        ("timer", feature(FeatureAction::Timer { seconds: 300 })),
+        (
+            "plugin",
+            feature(FeatureAction::Plugin(PluginBinding::new(
+                "demo",
+                "toggle-light",
+                Settings::new(),
+            ))),
+        ),
+        ("go-to-page", Action::SwitchLayer("Studio".into())),
+    ];
+    type Stops = &'static [(f64, f64, f64)];
+    let backdrops: [(&str, Option<Stops>); 3] = [
+        ("black", None),
+        (
+            "light",
+            Some(&[(0.99, 0.93, 0.75), (0.80, 0.90, 0.98), (1.0, 1.0, 1.0)]),
+        ),
+        (
+            "vivid",
+            Some(&[(0.95, 0.55, 0.25), (0.80, 0.30, 0.55), (0.20, 0.65, 0.70)]),
+        ),
+    ];
+    let gradient = |width: i32, height: i32, stops: &[(f64, f64, f64)]| {
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).unwrap();
+        {
+            let cairo = cairo::Context::new(&surface).unwrap();
+            let fill = cairo::LinearGradient::new(0.0, 0.0, f64::from(width), f64::from(height));
+            for (index, (r, g, b)) in stops.iter().enumerate() {
+                let at = index as f64 / (stops.len() - 1) as f64;
+                fill.add_color_stop_rgb(at, *r, *g, *b);
+            }
+            cairo.set_source(&fill).unwrap();
+            cairo.paint().unwrap();
+        }
+        surface
+    };
+    let artwork = |name: String, width: i32, height: i32, stops: Option<&[(f64, f64, f64)]>| {
+        stops.map(|stops| {
+            let path = scratch.join(format!("{name}-{width}x{height}.png"));
+            surface_pixbuf(gradient(width, height, stops))
+                .savev(&path, "png", &[])
+                .unwrap();
+            path
+        })
+    };
+    // One picture of a sheet: what lies under it, then its layers.
+    struct Cell {
+        width: i32,
+        height: i32,
+        backdrop: Option<Vec<(f64, f64, f64)>>,
+        layers: Vec<Pixbuf>,
+    }
+    let write_sheet = |name: String, cells: &[Cell], columns_width: i32| {
+        const GAP: i32 = 10;
+        let (mut x, mut y, mut row) = (GAP, GAP, 0);
+        let mut places = Vec::new();
+        for cell in cells {
+            if x + cell.width + GAP > columns_width && x > GAP {
+                x = GAP;
+                y += row + GAP;
+                row = 0;
+            }
+            places.push((x, y));
+            x += cell.width + GAP;
+            row = row.max(cell.height);
+        }
+        let sheet =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, columns_width, y + row + GAP)
+                .unwrap();
+        {
+            let cairo = cairo::Context::new(&sheet).unwrap();
+            cairo.set_source_rgb(0.30, 0.32, 0.36);
+            cairo.paint().unwrap();
+            for (cell, (x, y)) in cells.iter().zip(places) {
+                let (x, y) = (f64::from(x), f64::from(y));
+                match &cell.backdrop {
+                    Some(stops) => {
+                        cairo
+                            .set_source_surface(gradient(cell.width, cell.height, stops), x, y)
+                            .unwrap();
+                    }
+                    None => cairo.set_source_rgb(0.0, 0.0, 0.0),
+                }
+                cairo.rectangle(x, y, f64::from(cell.width), f64::from(cell.height));
+                cairo.fill().unwrap();
+                for layer in &cell.layers {
+                    cairo
+                        .set_source_surface(pixbuf_surface(layer), x, y)
+                        .unwrap();
+                    cairo.paint().unwrap();
+                }
+            }
+        }
+        surface_pixbuf(sheet)
+            .savev(dir.join(name), "png", &[])
+            .unwrap();
+    };
+
+    let mut index = String::new();
+    for (model_name, model) in [("plus", &PLUS), ("plus-xl", &PLUS_XL)] {
+        let side = model.key_px as i32;
+        let last_zone = model.zone_numbers().last().unwrap();
+        for (backdrop_name, stops) in backdrops {
+            let key_art = artwork(format!("key-{backdrop_name}"), side, side, stops);
+            let key_art = key_art.as_deref();
+            let backdrop = stops.map(<[_]>::to_vec);
+            let mut cells = Vec::new();
+            let mut names = Vec::new();
+            let mut key = |name: String, image: Pixbuf| {
+                names.push(name);
+                cells.push(Cell {
+                    width: side,
+                    height: side,
+                    backdrop: backdrop.clone(),
+                    layers: vec![image],
+                });
+            };
+            for (name, action) in &actions {
+                let icon = BindingIcon::for_action(action);
+                let caption = crate::binding_editor::action_caption(action);
+                let image = compose_key_image_over_for(model, icon, &caption, None, key_art)
+                    .unwrap()
+                    .expect("an icon key");
+                key((*name).to_owned(), image);
+            }
+            for (name, alignment) in [
+                ("bottom-text", VerticalAlignment::Bottom),
+                ("top-text", VerticalAlignment::Top),
+            ] {
+                let text = ButtonText {
+                    text: "Play".into(),
+                    vertical_alignment: alignment,
+                    ..ButtonText::default()
+                };
+                let image = compose_key_image_over_for(
+                    model,
+                    BindingIcon::NextTrack,
+                    "Media Next",
+                    Some(&text),
+                    key_art,
+                )
+                .unwrap()
+                .expect("room beside the text");
+                key(name.to_owned(), image);
+            }
+            let image = compose_key_image_over_for(
+                model,
+                BindingIcon::MissingFile,
+                "Missing file",
+                None,
+                key_art,
+            )
+            .unwrap()
+            .expect("the missing-file key");
+            key("missing-file".into(), image);
+            for (name, value) in [
+                ("live-clock", InfoSource::Clock.placeholder()),
+                (
+                    "live-muted-volume",
+                    InfoSource::Volume.parse("Volume: 0.50 [MUTED]").unwrap(),
+                ),
+            ] {
+                let image = crate::info_render::compose_info_image_for(
+                    model,
+                    &value,
+                    key_art,
+                    Duration::ZERO,
+                )
+                .unwrap();
+                key(name.to_owned(), image);
+            }
+            write_sheet(
+                format!("keys-{model_name}-{backdrop_name}.png"),
+                &cells,
+                5 * (side + 10) + 10,
+            );
+            index.push_str(&format!(
+                "keys-{model_name}-{backdrop_name}.png (5 per row): {}\n",
+                names.join(", ")
+            ));
+
+            // Touch sections: 200x100 each, merged ones at their width.
+            let single_art = artwork(format!("zone-{backdrop_name}"), 200, 100, stops);
+            let single_art = single_art.as_deref();
+            let mut cells = Vec::new();
+            let mut names = Vec::new();
+            let mut section = |name: String, width: i32, layers: Vec<Pixbuf>| {
+                names.push(name);
+                cells.push(Cell {
+                    width,
+                    height: 100,
+                    backdrop: backdrop.clone(),
+                    layers,
+                });
+            };
+            let indicators = |zone: u8, edges: (bool, bool)| {
+                crate::image_output::compose_touchscreen_span_for(
+                    model,
+                    SectionSpan::single(zone),
+                    None,
+                    None,
+                    edges,
+                    Duration::ZERO,
+                )
+                .unwrap()
+            };
+            for (name, action) in &actions {
+                let icon = BindingIcon::for_action(action);
+                let caption = crate::binding_editor::action_caption(action);
+                let image = compose_span_image_for(
+                    model,
+                    SectionSpan::single(2),
+                    icon,
+                    &caption,
+                    false,
+                    false,
+                )
+                .unwrap();
+                section((*name).to_owned(), 200, vec![image]);
+            }
+            let page = |previous: bool, zone: u8, icon, caption: &str| {
+                let edges = (previous, !previous);
+                let image = compose_span_image_for(
+                    model,
+                    SectionSpan::single(zone),
+                    icon,
+                    caption,
+                    edges.0,
+                    edges.1,
+                )
+                .unwrap();
+                vec![image, indicators(zone, edges)]
+            };
+            section(
+                "indicator-left".into(),
+                200,
+                page(true, 1, BindingIcon::GoToPage, "Go to page: Studio"),
+            );
+            section(
+                "indicator-right".into(),
+                200,
+                page(false, last_zone, BindingIcon::Mute, "Media Mute Mute Mute"),
+            );
+            let merged = SectionSpan { first: 2, last: 3 };
+            for (name, icon, caption) in [
+                ("merged-timer", BindingIcon::Timer, "Timer 5 min"),
+                (
+                    "merged-long",
+                    BindingIcon::ObsScene,
+                    "OBS scene: Camera with a long name that needs two lines",
+                ),
+            ] {
+                let image =
+                    compose_span_image_for(model, merged, icon, caption, false, false).unwrap();
+                section(name.into(), 400, vec![image]);
+            }
+            for (name, value) in [
+                ("live-clock", InfoSource::Clock.placeholder()),
+                (
+                    "live-muted-volume",
+                    InfoSource::Volume.parse("Volume: 0.50 [MUTED]").unwrap(),
+                ),
+                (
+                    "live-volume",
+                    InfoSource::Volume.parse("Volume: 0.50").unwrap(),
+                ),
+            ] {
+                let image = crate::info_render::compose_span_image_for(
+                    model,
+                    SectionSpan::single(2),
+                    &value,
+                    single_art,
+                    (false, false),
+                    Duration::ZERO,
+                )
+                .unwrap();
+                section(name.to_owned(), 200, vec![image]);
+            }
+            let image = compose_span_image_for(
+                model,
+                SectionSpan::single(2),
+                BindingIcon::MissingFile,
+                "Missing file",
+                false,
+                false,
+            )
+            .unwrap();
+            section("missing-file".into(), 200, vec![image]);
+            write_sheet(
+                format!("sections-{model_name}-{backdrop_name}.png"),
+                &cells,
+                2 * 210 + 10,
+            );
+            index.push_str(&format!(
+                "sections-{model_name}-{backdrop_name}.png (two 200x100 per row, merged alone): {}\n",
+                names.join(", ")
+            ));
+        }
+    }
+    std::fs::write(dir.join("index.txt"), index).unwrap();
+    std::fs::remove_dir_all(&scratch).unwrap();
 }
