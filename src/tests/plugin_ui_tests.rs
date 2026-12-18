@@ -77,18 +77,154 @@ fn all<T: IsA<gtk::Widget>>(widgets: &MonitorWidgets) -> Vec<T> {
     found
 }
 
+/// The name label of a category or plugin header.
+fn name_label(header: &Button) -> Option<Label> {
+    let mut labels = Vec::<Label>::new();
+    descendants(header.upcast_ref(), &mut labels);
+    labels
+        .into_iter()
+        .find(|label| label.has_css_class("catalog-category-name"))
+}
+
+/// The names the category and plugin headers show, in order.
 fn headers(widgets: &MonitorWidgets) -> Vec<String> {
     let mut buttons = Vec::new();
     collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
     buttons
         .iter()
-        .filter_map(|button| button.tooltip_text())
-        .filter_map(|tip| {
-            tip.strip_prefix("Show or hide ")?
-                .strip_suffix(" actions")
-                .map(str::to_owned)
+        .filter(|button| button.has_css_class("catalog-category"))
+        .filter_map(name_label)
+        .map(|label| label.text().to_string())
+        .collect()
+}
+
+/// The sidebar item (`catalog-section`) whose header shows `name`.
+fn item(widgets: &MonitorWidgets, name: &str) -> GtkBox {
+    all::<Button>(widgets)
+        .into_iter()
+        .filter(|button| button.has_css_class("catalog-category"))
+        .find(|header| name_label(header).is_some_and(|label| label.text() == name))
+        .and_then(|header| header.parent())
+        .and_downcast::<GtkBox>()
+        .unwrap_or_else(|| panic!("no sidebar item {name}"))
+}
+
+fn header(item: &GtkBox) -> Button {
+    item.first_child()
+        .and_downcast::<Button>()
+        .expect("the item's header")
+}
+
+fn within<T: IsA<gtk::Widget>>(widget: &impl IsA<gtk::Widget>) -> Vec<T> {
+    let mut found = Vec::new();
+    descendants(widget.upcast_ref(), &mut found);
+    found
+}
+
+/// `T`s under `widget` in tree order, leaving out popovers and what they hold.
+fn outside_popovers<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
+    if widget.is::<gtk::Popover>() {
+        return;
+    }
+    if let Some(item) = widget.downcast_ref::<T>() {
+        found.push(item.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(next) = child {
+        outside_popovers(&next, found);
+        child = next.next_sibling();
+    }
+}
+
+/// The label texts an item shows in the library itself (not in its popovers).
+fn body_texts(item: &GtkBox) -> Vec<String> {
+    let mut labels = Vec::<Label>::new();
+    outside_popovers(item.upcast_ref(), &mut labels);
+    labels
+        .iter()
+        .filter(|label| label.is_visible())
+        .map(|label| label.text().to_string())
+        .collect()
+}
+
+/// The visible "Off" marks of a header.
+fn marks(header: &Button) -> Vec<String> {
+    within::<Label>(header)
+        .into_iter()
+        .filter(|label| label.has_css_class("plugin-off-mark") && label.is_visible())
+        .map(|label| label.text().to_string())
+        .collect()
+}
+
+/// The warning mark of a header: shown while a required command is missing.
+fn warning_mark(header: &Button) -> Option<gtk::Image> {
+    within::<gtk::Image>(header)
+        .into_iter()
+        .find(|image| image.has_css_class("plugin-warning-mark"))
+}
+
+fn plugin_switch(item: &GtkBox) -> gtk::Switch {
+    let found = within::<gtk::Switch>(item);
+    assert_eq!(found.len(), 1, "one switch per plugin item");
+    found[0].clone()
+}
+
+/// The text beside the switch: "On" or "Off".
+fn switch_state(item: &GtkBox) -> String {
+    within::<Label>(item)
+        .into_iter()
+        .find(|label| label.has_css_class("plugin-state"))
+        .expect("a state beside the switch")
+        .text()
+        .to_string()
+}
+
+/// The item's control whose tooltip starts with the line `title`.
+fn titled<T: IsA<gtk::Widget>>(item: &GtkBox, title: &str) -> Option<T> {
+    within::<T>(item).into_iter().find(|widget| {
+        widget
+            .tooltip_text()
+            .is_some_and(|tip| tip.lines().next() == Some(title))
+    })
+}
+
+fn details(item: &GtkBox) -> gtk::MenuButton {
+    titled::<gtk::MenuButton>(item, "Details").expect("a Details button")
+}
+
+/// Every label text of `menu`'s popover, in order.
+fn popover_texts(menu: &gtk::MenuButton) -> Vec<String> {
+    let popover = menu.popover().expect("a popover");
+    within::<Label>(&popover)
+        .iter()
+        .map(|label| label.text().to_string())
+        .collect()
+}
+
+/// The requirement rows of a Details popover: each row's label texts and its tooltip.
+fn requirement_rows(menu: &gtk::MenuButton) -> Vec<(Vec<String>, Option<String>)> {
+    let popover = menu.popover().expect("a popover");
+    within::<GtkBox>(&popover)
+        .into_iter()
+        .filter(|row| row.has_css_class("plugin-requirement"))
+        .map(|row| {
+            let texts = within::<Label>(&row)
+                .iter()
+                .map(|label| label.text().to_string())
+                .collect();
+            (texts, row.tooltip_text().map(|tip| tip.to_string()))
         })
         .collect()
+}
+
+/// The one line that stands for every skipped plugin folder.
+fn skipped_line(widgets: &MonitorWidgets) -> Option<gtk::MenuButton> {
+    let found: Vec<gtk::MenuButton> = all::<gtk::MenuButton>(widgets)
+        .into_iter()
+        .filter(|menu| menu.has_css_class("plugin-skipped"))
+        .collect();
+    assert!(found.len() <= 1, "at most one skipped-folders line");
+    found.into_iter().next()
 }
 
 fn texts(widgets: &MonitorWidgets) -> Vec<String> {
@@ -122,13 +258,12 @@ fn save_binding(widgets: &MonitorWidgets) {
         .emit_clicked();
 }
 
-fn enable(widgets: &MonitorWidgets, label: &str) {
-    all::<CheckButton>(widgets)
-        .into_iter()
-        .find(|check| check.label().as_deref() == Some(label))
-        .unwrap_or_else(|| panic!("no enable switch {label}"))
-        .set_active(true);
+/// Turns plugin `name` on with its item's switch, as a click does.
+fn enable(widgets: &MonitorWidgets, name: &str) {
+    plugin_switch(&item(widgets, name)).set_active(true);
 }
+
+const TRUST_NOTE: &str = "Only enable plugins you trust.";
 
 #[test]
 fn every_plugin_is_its_own_sidebar_item_with_status_and_visible_problems() {
@@ -142,22 +277,87 @@ fn every_plugin_is_its_own_sidebar_item_with_status_and_visible_problems() {
             hub.load(root.0.clone());
             assert_eq!(choices(), 9, "the plugin choice follows the first plugin");
             let titles = headers(widgets);
-            assert!(titles.contains(&"Demo (disabled)".to_owned()), "{titles:?}");
+            // The header reads like a category: the name alone, the state in its own mark.
+            assert!(titles.contains(&"Demo".to_owned()), "{titles:?}");
+            assert!(titles.contains(&"Lights".to_owned()), "{titles:?}");
             assert!(
-                titles.contains(&"Lights (disabled)".to_owned()),
+                !titles.iter().any(|name| name.contains("(disabled)")),
                 "{titles:?}"
             );
             assert!(!titles.iter().any(|name| name == "Plugins"), "{titles:?}");
+            for name in ["Demo", "Lights"] {
+                let item = item(widgets, name);
+                let header = header(&item);
+                assert!(header.has_css_class("plugin-off"), "{name} reads as off");
+                assert_eq!(marks(&header), ["Off"], "{name}");
+                assert!(warning_mark(&header).is_none(), "{name} needs nothing");
+                let title = name_label(&header).unwrap();
+                assert_eq!(title.ellipsize(), gtk::pango::EllipsizeMode::End);
+                assert_eq!(
+                    header.tooltip_text().as_deref(),
+                    Some(format!("{name}\nShow or hide its actions and bindings").as_str())
+                );
+                accessible_name::assert_label(&header, &format!("{name}, off"));
+                // While off, the body says so in one line; the full warning is in Details.
+                assert_eq!(switch_state(&item), "Off");
+                let shown = body_texts(&item);
+                assert_eq!(
+                    shown.iter().filter(|text| *text == TRUST_NOTE).count(),
+                    1,
+                    "{shown:?}"
+                );
+                assert!(
+                    !shown.iter().any(|t| t == sdeck_plus_untrusted()),
+                    "the long warning is a legend in the popover: {shown:?}"
+                );
+                let legends = popover_texts(&details(&item));
+                assert!(
+                    legends.iter().any(|t| t == sdeck_plus_untrusted()),
+                    "{legends:?}"
+                );
+            }
+            // Unreadable folders: one muted line, the reasons in its popover.
             let texts = texts(widgets);
             assert!(
-                texts.iter().any(|t| t == sdeck_plus_untrusted()),
-                "warning must be visible"
+                !texts
+                    .iter()
+                    .any(|t| t.starts_with("Plugin folder \"broken\"")),
+                "no alert per skipped folder: {texts:?}"
             );
-            let problem = texts
-                .iter()
-                .find(|t| t.contains("broken"))
-                .expect("malformed plugin reported");
-            assert!(problem.contains("skipped"), "{problem}");
+            let skipped = skipped_line(widgets).expect("a skipped-folders line");
+            let caption: Vec<String> = {
+                let mut labels = Vec::<Label>::new();
+                outside_popovers(skipped.upcast_ref(), &mut labels);
+                labels.iter().map(|l| l.text().to_string()).collect()
+            };
+            assert_eq!(caption, ["1 plugin folder skipped"]);
+            assert_eq!(
+                skipped.tooltip_text().as_deref(),
+                Some("Show why it was skipped")
+            );
+            let reasons = popover_texts(&skipped);
+            assert_eq!(reasons[0], "1 plugin folder skipped");
+            assert!(reasons.contains(&"broken".to_owned()), "{reasons:?}");
+            assert!(
+                reasons
+                    .iter()
+                    .any(|t| t.starts_with("Invalid plugin manifest: ")),
+                "{reasons:?}"
+            );
+            assert_eq!(
+                reasons.last().map(String::as_str),
+                Some(
+                    format!(
+                        "This folder is in {}. Fix its manifest, then press Update plugins.",
+                        root.0.display()
+                    )
+                    .as_str()
+                )
+            );
+            // The line follows the plugin items.
+            let region = skipped.parent().expect("the plugin region");
+            assert!(region.is_ancestor(&widgets.root));
+            assert_eq!(region.last_child().as_ref(), Some(skipped.upcast_ref()));
             // Disabled actions are listed but dimmed, and nothing has been enabled or run.
             assert!(!row(widgets, "Send message").is_sensitive());
             assert!(hub.plugins().iter().all(|(_, enabled)| !enabled));
@@ -353,9 +553,7 @@ fn the_plugin_heading_marks_where_plugins_begin_and_is_visible_without_plugins()
                     .any(|b| b.is_ancestor(&row) || b.parent().as_ref() == Some(&row)),
                 "no button in the heading row"
             );
-            let mut buttons = Vec::new();
-            collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-            // The heading's block and the first plugin item are siblings, the heading first.
+            // The heading's block comes first in the region, then the plugin items.
             let region = heading
                 .parent()
                 .and_then(|row| row.parent())
@@ -373,12 +571,7 @@ fn the_plugin_heading_marks_where_plugins_begin_and_is_visible_without_plugins()
                 }
                 panic!("not in the plugin region");
             };
-            let demo = buttons
-                .iter()
-                .find(|b| {
-                    b.tooltip_text().as_deref() == Some("Show or hide Demo (disabled) actions")
-                })
-                .expect("demo item");
+            let demo = header(&item(widgets, "Demo"));
             assert_eq!(position(heading.upcast_ref()), 0);
             assert!(position(demo.upcast_ref()) > 0, "plugin items follow it");
             let after = headers(widgets);
@@ -398,7 +591,17 @@ fn enabling_is_explicit_saved_and_never_runs_the_plugin() {
             let root = PluginRoot::new("enable");
             let hub = &widgets.binding_ui.plugins;
             hub.load(root.0.clone());
-            enable(widgets, "Enable Demo (v1.0.0)");
+            // The switch leads the item's body, named for assistive technology.
+            let demo = item(widgets, "Demo");
+            let toggle = plugin_switch(&demo);
+            assert!(!toggle.is_active());
+            accessible_name::assert_label(&toggle, "Enable Demo");
+            assert_eq!(
+                toggle.tooltip_text().as_deref(),
+                Some("Off: nothing of it runs. Click to turn it on.")
+            );
+            assert!(!root.0.join("plugins.json").exists(), "nothing enabled yet");
+            toggle.set_active(true);
             assert_eq!(hub.manifest("demo").map(|(_, enabled)| enabled), Some(true));
             assert_eq!(
                 hub.manifest("lights").map(|(_, enabled)| enabled),
@@ -411,15 +614,26 @@ fn enabling_is_explicit_saved_and_never_runs_the_plugin() {
             );
             assert!(headers(widgets).contains(&"Demo".to_owned()));
             assert!(row(widgets, "Send message").is_sensitive());
-            all::<CheckButton>(widgets)
-                .into_iter()
-                .find(|check| check.label().as_deref() == Some("Enable Demo (v1.0.0)"))
-                .unwrap()
-                .set_active(false);
+            // On: no Off mark, no trust note, "On" beside the switch.
+            let demo = item(widgets, "Demo");
+            assert!(marks(&header(&demo)).is_empty());
+            assert!(!header(&demo).has_css_class("plugin-off"));
+            accessible_name::assert_label(&header(&demo), "Demo");
+            assert_eq!(switch_state(&demo), "On");
+            assert!(!body_texts(&demo).iter().any(|text| text == TRUST_NOTE));
+            let toggle = plugin_switch(&demo);
+            assert!(toggle.is_active());
+            assert_eq!(
+                toggle.tooltip_text().as_deref(),
+                Some("On: its actions can run. Click to turn it off.")
+            );
+            toggle.set_active(false);
             assert_eq!(
                 hub.manifest("demo").map(|(_, enabled)| enabled),
                 Some(false)
             );
+            assert_eq!(marks(&header(&item(widgets, "Demo"))), ["Off"]);
+            assert!(!row(widgets, "Send message").is_sensitive());
             assert!(!root.ran());
         })
     });
@@ -442,12 +656,14 @@ fn an_invalid_enabled_state_is_reported_accessibly_and_blocks_enabling() {
                     .any(|label| label.text().contains("plugins.json")),
                 "state error must be an alert"
             );
-            enable(widgets, "Enable Demo (v1.0.0)");
+            enable(widgets, "Demo");
             assert!(widgets
                 .binding_ui
                 .status
                 .text()
                 .contains("invalid plugin state"));
+            // The refused switch shows the plugin off again.
+            assert!(!plugin_switch(&item(widgets, "Demo")).is_active());
             assert_eq!(
                 std::fs::read(root.0.join("plugins.json")).unwrap(),
                 b"{broken"
@@ -465,7 +681,7 @@ fn assigning_a_plugin_action_shows_a_generic_form_and_saving_never_runs_it() {
             let root = PluginRoot::new("assign");
             let ui = &widgets.binding_ui;
             ui.plugins.load(root.0.clone());
-            enable(widgets, "Enable Demo (v1.0.0)");
+            enable(widgets, "Demo");
             while requests.try_recv().is_ok() {}
             assert!(
                 catalog_drop(widgets, "Send message", 1),
@@ -516,8 +732,8 @@ fn actions_are_filtered_by_the_selected_control() {
             let root = PluginRoot::new("filter");
             let ui = &widgets.binding_ui;
             ui.plugins.load(root.0.clone());
-            enable(widgets, "Enable Demo (v1.0.0)");
-            enable(widgets, "Enable Lights (v1.0.0)");
+            enable(widgets, "Demo");
+            enable(widgets, "Lights");
             assert!(row(widgets, "Toggle lights").is_sensitive());
             ui.select_control(ControlKind::Encoder, Some(1), true)
                 .unwrap();
@@ -735,29 +951,46 @@ fn declare(root: &PluginRoot, requirements: &str) {
     std::fs::write(path, format!("{text},\"requirements\":{requirements}}}")).unwrap();
 }
 
-fn missing_alerts(widgets: &MonitorWidgets) -> Vec<String> {
-    all::<Label>(widgets)
-        .into_iter()
-        .filter(|label| label.accessible_role() == gtk::AccessibleRole::Alert)
-        .map(|label| label.text().to_string())
-        .filter(|text| text.starts_with("Missing: "))
-        .collect()
+/// The tooltip of Demo's header warning mark, if it has one.
+fn demo_warning(widgets: &MonitorWidgets) -> Option<String> {
+    warning_mark(&header(&item(widgets, "Demo")))
+        .map(|mark| mark.tooltip_text().unwrap_or_default().to_string())
 }
 
 #[test]
-fn a_plugin_without_requirements_shows_no_requires_block() {
+fn a_plugin_without_requirements_shows_no_requirements_and_no_warning() {
     run_gtk_test(|| {
         catalog_fixture("plugin-no-requires", |widgets, _layers, _requests| {
             let root = PluginRoot::new("no-requires");
             widgets.binding_ui.plugins.load(root.0.clone());
-            assert!(!texts(widgets).iter().any(|text| text == "Requires"));
-            assert!(missing_alerts(widgets).is_empty());
+            assert!(demo_warning(widgets).is_none());
+            let demo = item(widgets, "Demo");
+            let details = details(&demo);
+            assert!(!details.has_css_class("plugin-warning"));
+            accessible_name::assert_label(&details, "Details of Demo");
+            let legends = popover_texts(&details);
+            assert!(!legends.iter().any(|text| text == "Requirements"));
+            assert!(requirement_rows(&details).is_empty());
+            // Name, safety, version, id and folder.
+            assert_eq!(legends[0], "Demo");
+            for (key, value) in [
+                ("Version", "1.0.0".to_owned()),
+                ("ID", "demo".to_owned()),
+                ("Folder", root.0.join("demo").display().to_string()),
+            ] {
+                let at = legends
+                    .iter()
+                    .position(|text| text == key)
+                    .unwrap_or_else(|| panic!("{key} in {legends:?}"));
+                assert_eq!(legends[at + 1], value, "{key}");
+            }
+            assert!(legends.iter().any(|t| t == sdeck_plus_untrusted()));
         })
     });
 }
 
 #[test]
-fn the_requires_block_lists_requirements_and_flags_a_missing_required_command() {
+fn the_details_list_requirements_and_the_header_flags_a_missing_required_command() {
     run_gtk_test(|| {
         catalog_fixture("plugin-requires", |widgets, _layers, _requests| {
             let root = PluginRoot::new("requires");
@@ -771,55 +1004,116 @@ fn the_requires_block_lists_requirements_and_flags_a_missing_required_command() 
             );
             let hub = &widgets.binding_ui.plugins;
             hub.load(root.0.clone());
-            let shown = texts(widgets);
-            assert_eq!(shown.iter().filter(|t| *t == "Requires").count(), 1);
-            for expected in [
-                "command: sdeck-absent-tool >= 3.9",
-                "command: sdeck-absent-extra (optional)",
-                "command: sh",
-                "service: bluetooth",
-                "file: token (optional)",
-            ] {
-                assert!(shown.iter().any(|t| t == expected), "{expected}: {shown:?}");
-            }
-            let tip = all::<Label>(widgets)
-                .into_iter()
-                .find(|l| l.text() == "command: sdeck-absent-tool >= 3.9")
-                .unwrap();
-            assert_eq!(tip.tooltip_text().as_deref(), Some("Does the work"));
-            // Only the required, missing command is an alert; the optional one is plain text.
-            assert_eq!(missing_alerts(widgets), vec!["Missing: sdeck-absent-tool"]);
-            assert!(shown.iter().any(|t| t == "Not found: sdeck-absent-extra"));
+            // The header carries a warning mark whose tooltip names the missing command.
+            assert_eq!(
+                demo_warning(widgets).as_deref(),
+                Some("Missing command: sdeck-absent-tool >= 3.9. Open Details to see the requirements.")
+            );
+            let demo = item(widgets, "Demo");
+            accessible_name::assert_label(
+                &header(&demo),
+                "Demo, off, a required command is missing",
+            );
+            assert!(warning_mark(&header(&item(widgets, "Lights"))).is_none());
+            // The requirements are a legend of the Details popover, not of the library.
+            let shown = body_texts(&demo);
+            assert!(
+                !shown.iter().any(|text| text.contains("sdeck-absent")),
+                "{shown:?}"
+            );
+            let details = details(&demo);
+            assert!(details.has_css_class("plugin-warning"));
+            accessible_name::assert_label(
+                &details,
+                "Details of Demo, a required command is missing",
+            );
+            let legends = popover_texts(&details);
+            assert_eq!(legends.iter().filter(|t| *t == "Requirements").count(), 1);
+            let expected = |texts: &[&str], tip: Option<&str>| {
+                (
+                    texts
+                        .iter()
+                        .map(|text| (*text).to_owned())
+                        .collect::<Vec<_>>(),
+                    tip.map(str::to_owned),
+                )
+            };
+            assert_eq!(
+                requirement_rows(&details),
+                [
+                    expected(
+                        &[
+                            "sdeck-absent-tool >= 3.9",
+                            "Missing",
+                            "Command",
+                            "Not found on PATH. Install it, then press Update plugins."
+                        ],
+                        Some("Does the work")
+                    ),
+                    expected(
+                        &[
+                            "sdeck-absent-extra",
+                            "Optional, not found",
+                            "Command \u{b7} optional"
+                        ],
+                        None
+                    ),
+                    expected(&["sh", "Found", "Command"], None),
+                    expected(&["bluetooth", "Not checked", "Service"], None),
+                    expected(&["token", "Not checked", "File \u{b7} optional"], None),
+                ]
+            );
             // Missing requirements block neither enabling nor assigning.
-            enable(widgets, "Enable Demo (v1.0.0)");
+            enable(widgets, "Demo");
             assert!(hub
                 .plugins()
                 .iter()
                 .any(|(m, enabled)| m.id == "demo" && *enabled));
             assert!(row(widgets, "Send message").is_sensitive());
+            assert!(demo_warning(widgets).is_some(), "still flagged while on");
             assert!(!root.ran());
         })
     });
 }
 
 #[test]
-fn the_requires_block_is_rechecked_on_every_rescan_and_runs_nothing() {
+fn the_requirements_are_rechecked_on_every_rescan_and_run_nothing() {
     run_gtk_test(|| {
         catalog_fixture("plugin-requires-rescan", |widgets, _layers, _requests| {
             let root = PluginRoot::new("requires-rescan");
             declare(&root, r#"[{"kind":"command","name":"sdeck-absent-tool"}]"#);
             widgets.binding_ui.plugins.load(root.0.clone());
-            assert_eq!(missing_alerts(widgets), vec!["Missing: sdeck-absent-tool"]);
+            assert_eq!(
+                demo_warning(widgets).as_deref(),
+                Some("Missing command: sdeck-absent-tool. Open Details to see the requirements.")
+            );
             declare(&root, r#"[{"kind":"command","name":"sh"}]"#);
             update_plugins(widgets).emit_clicked();
-            assert!(missing_alerts(widgets).is_empty());
-            assert!(texts(widgets).iter().any(|t| t == "command: sh"));
-            declare(&root, r#"[{"kind":"command","name":"sdeck-absent-other"}]"#);
+            assert!(demo_warning(widgets).is_none());
+            let found = details(&item(widgets, "Demo"));
+            assert_eq!(
+                requirement_rows(&found),
+                [(
+                    vec!["sh".to_owned(), "Found".to_owned(), "Command".to_owned()],
+                    None
+                )]
+            );
+            declare(
+                &root,
+                r#"[{"kind":"command","name":"sdeck-absent-other"},{"kind":"command","name":"sdeck-absent-more"}]"#,
+            );
             update_plugins(widgets).emit_clicked();
-            assert_eq!(missing_alerts(widgets), vec!["Missing: sdeck-absent-other"]);
+            assert_eq!(
+                demo_warning(widgets).as_deref(),
+                Some("Missing commands: sdeck-absent-other, sdeck-absent-more. Open Details to see the requirements.")
+            );
             declare(&root, "[]");
             update_plugins(widgets).emit_clicked();
-            assert!(!texts(widgets).iter().any(|text| text == "Requires"));
+            assert!(demo_warning(widgets).is_none());
+            let emptied = details(&item(widgets, "Demo"));
+            assert!(!popover_texts(&emptied)
+                .iter()
+                .any(|text| text == "Requirements"));
             assert!(!root.ran());
         })
     });
@@ -844,21 +1138,14 @@ fn a_preset_applied_from_the_sidebar_creates_its_page_through_the_session() {
             std::fs::write(&path, manifest.to_string()).unwrap();
             let hub = &widgets.binding_ui.plugins;
             hub.load(root.0.clone());
-            enable(widgets, "Enable Demo (v1.0.0)");
+            enable(widgets, "Demo");
             let keys_before: Vec<String> = layers.borrow().layers().keys().cloned().collect();
             let base_before = layers.borrow().layers()["Base"].bindings.clone();
             while requests.try_recv().is_ok() {}
-            let apply = all::<Button>(widgets)
-                .into_iter()
-                .find(|button| {
-                    let mut labels = Vec::<Label>::new();
-                    descendants(button.upcast_ref(), &mut labels);
-                    labels
-                        .iter()
-                        .any(|label| label.text() == crate::plugin_ui::presets::APPLY)
-                })
+            let apply = titled::<Button>(&item(widgets, "Demo"), crate::plugin_ui::presets::APPLY)
                 .expect("Demo's item lists its preset with Apply");
             assert!(apply.is_sensitive());
+            accessible_name::assert_label(&apply, "Apply preset Desk");
 
             apply.emit_clicked();
             let dialog = hub
@@ -904,6 +1191,143 @@ fn a_preset_applied_from_the_sidebar_creates_its_page_through_the_session() {
                 .expect("the session saves the new page with its organization");
             assert!(saved.layers().contains_key(&page));
             assert_eq!(metadata.profile_for_key(&page), "Base");
+            assert!(!root.ran());
+        })
+    });
+}
+
+/// The kind of each part of an open plugin item's body, in order: the control row, a note, a
+/// group label, an action row or a binding row.
+fn body_parts(item: &GtkBox) -> Vec<String> {
+    let mut boxes = Vec::<gtk::Widget>::new();
+    outside_popovers(item.upcast_ref(), &mut boxes);
+    boxes
+        .iter()
+        .filter_map(|widget| {
+            let text = || {
+                widget
+                    .downcast_ref::<Label>()
+                    .map(|label| label.text().to_string())
+                    .unwrap_or_default()
+            };
+            if widget.has_css_class("plugin-controls") {
+                Some("controls".to_owned())
+            } else if widget.has_css_class("plugin-note") {
+                Some(format!("note {}", text()))
+            } else if widget.has_css_class("plugin-group") {
+                Some(format!("group {}", text()))
+            } else if widget.has_css_class("catalog-action") {
+                Some("action".to_owned())
+            } else if widget.has_css_class("plugin-preset") {
+                Some("binding".to_owned())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn has_drag_source(widget: &gtk::Widget) -> bool {
+    let controllers = widget.observe_controllers();
+    (0..controllers.n_items()).any(|index| {
+        controllers
+            .item(index)
+            .is_some_and(|controller| controller.is::<gtk::DragSource>())
+    })
+}
+
+#[test]
+fn an_open_plugin_item_shows_its_controls_then_actions_then_bindings() {
+    run_gtk_test(|| {
+        catalog_fixture("plugin-item-groups", |widgets, _layers, _requests| {
+            let root = PluginRoot::new("groups");
+            let path = root.0.join("demo/manifest.json");
+            let mut manifest: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            manifest["presets"] = serde_json::json!([{
+                "id": "desk", "name": "Desk", "description": "Two channels",
+                "keys": [{"key": 1, "action": "send", "settings": {"channel": "general"}}]
+            }]);
+            std::fs::write(&path, manifest.to_string()).unwrap();
+            let hub = &widgets.binding_ui.plugins;
+            hub.load(root.0.clone());
+            // Off: the control row, the trust note, then its actions; bindings only once on.
+            let demo = item(widgets, "Demo");
+            assert_eq!(
+                body_parts(&demo),
+                [
+                    "controls",
+                    "note Only enable plugins you trust.",
+                    "group Actions",
+                    "action"
+                ]
+            );
+            enable(widgets, "Demo");
+            let demo = item(widgets, "Demo");
+            assert_eq!(
+                body_parts(&demo),
+                [
+                    "controls",
+                    "group Actions",
+                    "action",
+                    "group Bindings",
+                    "binding"
+                ]
+            );
+            // The body is indented under the header.
+            let body = header(&demo)
+                .next_sibling()
+                .and_downcast::<gtk::Revealer>()
+                .and_then(|revealer| revealer.child())
+                .expect("the item's body");
+            assert!(body.has_css_class("plugin-body"));
+            // The control row: the switch, its state, then Details.
+            let controls = within::<GtkBox>(&demo)
+                .into_iter()
+                .find(|row| row.has_css_class("plugin-controls"))
+                .unwrap();
+            assert_eq!(
+                plugin_switch(&demo).parent().as_ref(),
+                Some(controls.upcast_ref())
+            );
+            assert!(details(&demo).is_ancestor(&controls));
+            // Actions keep their drag source; a binding row has none and an Apply button.
+            assert!(has_drag_source(row(widgets, "Send message").upcast_ref()));
+            let binding = within::<GtkBox>(&demo)
+                .into_iter()
+                .find(|row| row.has_css_class("plugin-preset"))
+                .unwrap();
+            let mut parts = Vec::<gtk::Widget>::new();
+            descendants(binding.upcast_ref(), &mut parts);
+            assert!(
+                !parts.iter().any(has_drag_source),
+                "bindings are not dragged"
+            );
+            let apply = titled::<Button>(&demo, crate::plugin_ui::presets::APPLY).unwrap();
+            assert!(apply.is_ancestor(&binding));
+            assert!(apply.label().is_none(), "an icon button");
+            assert_eq!(
+                apply.tooltip_text().as_deref(),
+                Some("Apply\u{2026}\nCreates new pages with these bindings. You confirm first.")
+            );
+            // The name opens its description in a popover.
+            let name = within::<gtk::MenuButton>(&binding)
+                .into_iter()
+                .next()
+                .expect("the binding's name opens a popover");
+            accessible_name::assert_label(&name, "Desk");
+            let legend = popover_texts(&name);
+            assert_eq!(legend[0], "Desk");
+            assert!(legend.contains(&"Two channels".to_owned()), "{legend:?}");
+            assert!(!body_texts(&demo).iter().any(|t| t == "Two channels"));
+            // Opening and closing the item is the header's job, as for a category.
+            let revealer = header(&demo)
+                .next_sibling()
+                .and_downcast::<gtk::Revealer>()
+                .unwrap();
+            let open = revealer.reveals_child();
+            header(&demo).emit_clicked();
+            assert_eq!(revealer.reveals_child(), !open);
             assert!(!root.ran());
         })
     });

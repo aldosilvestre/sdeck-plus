@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1120, initial-scale=1">
+<title>05 · Inspector with collapsible sections</title>
+<style>
+/* Tokens: src/ui.css (dark Studio cyan palette) and src/ui-light.css (light). Geometry copied from
+   the 1120x884 captures: header 55, profile bar 45, library 250, Inspector 298. */
+.win{--bg:#111419;--surface:#1c2027;--field:#15191f;--hover:#303943;--edge:#343b45;--edge60:rgba(52,59,69,.6);--edge80:rgba(52,59,69,.8);--control-edge:#76828f;--ink:#f1f4f7;--muted:#b0bac6;--faint:#858e98;--violet:#b6a1ef;--selection:#253c46;--cyan:#85dce8;--cyan-hover:#a3e8f0;--cyan-pressed:#61c2d2;--error:#fb778a;--success:#7de2b3;--warning:#f9cc7a;--ring:#85dce8;--ring-gap:#111419;--dot:rgba(241,244,247,.10);--pop-shadow:0 8px 24px rgba(17,20,25,.55);color-scheme:dark}
+.win[data-theme=light]{--bg:#f3f5f7;--surface:#ffffff;--field:#f7f8fa;--hover:#e6eaef;--edge:#d7dde4;--edge60:rgba(215,221,228,.6);--edge80:rgba(215,221,228,.8);--control-edge:#7a8491;--ink:#242c35;--muted:#536170;--faint:#6b7682;--violet:#6746bb;--selection:#d9edf0;--cyan:#0e7183;--cyan-hover:#0b6272;--cyan-pressed:#075467;--error:#b4223b;--success:#176d49;--warning:#815900;--dot:rgba(36,44,53,.10);--pop-shadow:0 8px 24px rgba(36,44,53,.18);color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:#111419;overflow:hidden;font-family:"Adwaita Sans",system-ui,"Cantarell","Noto Sans",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;margin:0}
+h1,h2,h3,p,ul,dl,dd{margin:0}
+ul{padding:0;list-style:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:16px;height:16px;flex:none;overflow:visible;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+svg.f{fill:currentColor;stroke:none}
+
+/* ---------- artboard state bar (not part of the design) ---------- */
+.states{height:40px;display:flex;align-items:center;gap:4px;padding:0 8px;background:#1c2027;border-bottom:1px solid #343b45;color:#f1f4f7;width:1120px}
+.states h1{font-size:12px;font-weight:700;color:#b0bac6;margin-right:6px;white-space:nowrap}
+.states button{height:26px;padding:0 7px;border-radius:6px;border:1px solid #76828f;background:#15191f;font-size:12px;cursor:pointer;white-space:nowrap}
+.states button:hover{background:#303943}
+.states button[aria-pressed=true]{background:#253c46;box-shadow:inset 0 0 0 1px #85dce8;font-weight:700}
+.states .theme{margin-left:auto}
+.states button:focus-visible{outline:2px solid #85dce8;outline-offset:-2px}
+
+/* ---------- window ---------- */
+.win{position:relative;width:1120px;height:884px;overflow:hidden;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.2}
+.win :focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 12px;border-radius:8px;background:var(--field);border:1px solid var(--control-edge);white-space:nowrap;cursor:pointer}
+.btn:hover{background:var(--hover)}
+.btn.flat{background:transparent;border-color:transparent}
+.btn.flat:hover{background:var(--hover)}
+.btn.icon{width:34px;padding:0}
+.btn:disabled{color:var(--muted);cursor:default}
+.btn.flat:disabled:hover{background:transparent}
+
+/* header */
+.hdr{height:55px;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--edge)}
+.hdr .app{width:26px;height:26px;flex:none}
+.hdr .title{font-size:16px;font-weight:700}
+.hdr .detail{flex:1;text-align:right;color:var(--muted);font-size:13px;margin-right:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* profile bar */
+.pbar{height:45px;display:flex;align-items:center;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--edge)}
+.rail-heading{font-size:11px;letter-spacing:1px;color:var(--faint)}
+.pbar .new{height:28px;padding:0 6px;margin:0 32px 0 15px}
+.ptab{display:flex;align-items:center;height:37px;padding:0 6px 0 8px;margin-right:13px;border-radius:8px;color:var(--muted)}
+.ptab .lbl{min-width:63px;margin-right:6px}
+.ptab.on{background:var(--selection);color:var(--cyan);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.ptab .ra{width:24px;height:24px;display:inline-grid;place-items:center;border-radius:6px;border:0;background:transparent;color:var(--ink);padding:0;margin-left:4px;cursor:pointer}
+.ptab .ra:hover{background:var(--hover)}
+.ptab .ra.del{color:var(--error)}
+.ptab .ra:disabled{color:var(--muted);opacity:.55;cursor:default}
+.pbar .sp{flex:1}
+.pbar .obs{height:34px;padding:0 8px;margin-right:13px}
+.badge{font-size:12px;font-weight:600;padding:3px 8px;border-radius:8px;color:var(--warning);background:color-mix(in srgb,var(--warning) 16%,transparent);border:1px solid color-mix(in srgb,var(--warning) 55%,transparent)}
+
+.body{display:flex;height:784px}
+
+/* ---------- Action library ---------- */
+.lib{width:250px;flex:none;display:flex;flex-direction:column;padding:14px 12px;background:var(--surface);border-right:1px solid var(--edge)}
+.toolbar{display:flex;align-items:center;gap:9px;min-height:44px;padding-bottom:8px;border-bottom:1px solid var(--edge80)}
+.toolbar h2,.insp h2{flex:1;font-size:15px;font-weight:700}
+.tabs{display:flex;margin-top:8px;height:32px}
+.tabs button{flex:1;border:1px solid var(--control-edge);background:transparent;color:var(--muted);padding:0 4px;cursor:pointer}
+.tabs button:first-child{border-radius:8px 0 0 8px;flex:1.12}
+.tabs button:last-child{border-radius:0 8px 8px 0}
+.tabs button+button{border-left-width:0}
+.tabs button[aria-selected=true]{background:var(--selection);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--cyan);border-color:var(--cyan)}
+.search{display:flex;align-items:center;gap:8px;height:34px;margin-top:10px;padding:0 10px 0 8px;border-radius:8px;background:var(--field);border:1px solid var(--control-edge);color:var(--muted)}
+.search input{all:unset;flex:1;min-width:0;font-size:14px;color:var(--ink)}
+.search input::placeholder{color:var(--muted)}
+.search:focus-within{box-shadow:inset 0 0 0 1px var(--cyan)}
+.list{flex:1;min-height:0;overflow-y:auto;margin:6px -10px 0 0;padding:1px 12px 0 2px;font-size:13px}
+.list::-webkit-scrollbar,.form::-webkit-scrollbar{width:4px}
+.list::-webkit-scrollbar-thumb,.form::-webkit-scrollbar-thumb{background:var(--control-edge);border-radius:2px}
+.list::-webkit-scrollbar-track,.form::-webkit-scrollbar-track{background:transparent}
+.sec{padding-bottom:6px;border-bottom:1px solid var(--edge60)}
+.sec+.sec{margin-top:6px}
+.sec.last{border-bottom:0}
+.cat,.cat-row{display:flex;align-items:center;width:100%;height:46px;border:1px solid transparent;border-radius:8px;background:transparent;text-align:left}
+.cat{gap:8px;padding:0 8px;cursor:pointer}
+.cat:hover,.cat-row:hover{background:var(--hover)}
+.cat .name,.cat-main .name{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat .ico,.cat-main .ico{color:var(--cyan)}
+.count{align-self:stretch;display:flex;align-items:center;justify-content:center;margin:6px 0;min-width:21px;padding:0 7px;border-radius:999px;background:var(--field);color:var(--muted);font-size:11px}
+.cat .chev{transition:none}
+.cat[aria-expanded=true] .chev,.cat-chev[aria-expanded=true] .chev{transform:rotate(90deg)}
+/* a plugin header: the same row, split into "show in Inspector" and the chevron */
+.cat-main{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:8px;padding:0 0 0 8px;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:8px 0 0 8px}
+.cat-chev{height:100%;width:32px;flex:none;display:grid;place-items:center;padding:0 7px 0 9px;border:0;background:transparent;cursor:pointer;border-radius:0 8px 8px 0}
+.cat-chev:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.cat-row.selected{background:var(--selection);box-shadow:inset 0 0 0 1px var(--cyan)}
+.cat-row.off .name{color:var(--muted)}
+.cat-row.off .ico{color:var(--muted)}
+.off-tag{font-size:12px;color:var(--muted);flex:none}
+.rows{display:flex;flex-direction:column;gap:2px;padding:2px 0;margin-top:2px}
+.act{display:flex;align-items:center;gap:10px;width:100%;height:38px;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;text-align:left;cursor:grab}
+.act:hover{background:var(--hover);border-color:var(--edge)}
+.act .lbl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act .grip{color:var(--muted);opacity:.45}
+.act:hover .grip{opacity:1}
+.act.dim{cursor:default;color:var(--muted)}
+.act.dim .ico{opacity:.45}
+.act.dim:hover{background:transparent;border-color:transparent}
+.act.dim .grip{opacity:.2}
+.tone-cyan{color:var(--cyan)}.tone-violet{color:var(--violet)}.tone-amber{color:var(--warning)}.tone-red{color:var(--error)}.tone-green{color:var(--success)}
+.plug-head{margin-top:6px;border-top:1px solid var(--edge);padding:6px 0 6px}
+.plug-head h3{font-size:11px;font-weight:700;color:var(--muted);padding:2px 8px 0}
+.skipped{display:block;width:100%;margin-top:6px;padding:0 8px;height:32px;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:13px;text-align:left;cursor:pointer}
+.skipped:hover{background:var(--hover);color:var(--ink)}
+.skipped.selected{background:var(--selection);color:var(--ink);box-shadow:inset 0 0 0 1px var(--cyan)}
+
+/* ---------- canvas ---------- */
+.canvas{flex:1;position:relative;min-width:0;background-color:var(--bg);background-image:radial-gradient(circle,var(--dot) .7px,transparent 1px);background-size:15px 15px}
+.chead{padding:16px 14px 0}
+.crow{display:flex;align-items:center;height:34px}
+.crow+.crow{margin-top:10px;height:32px}
+.crow .nav{gap:7px;display:flex;margin-right:12px}
+.ctitle{font-size:17px;font-weight:700;white-space:nowrap}
+.ctitle .dotsep{margin:0 8px}
+.crow .btn.flat{height:32px}
+.crow .cnt{margin-left:4px}
+.model-name{margin-left:auto;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:1.3px}
+/* hardware: own literals, identical in both themes (DESIGN.md "Color") */
+.chassis{position:absolute;left:9px;top:174px;width:553px;height:537px;border-radius:30px;background:linear-gradient(135deg,#41424a,#25272e);box-shadow:inset 0 1px rgba(255,255,255,.18),inset 0 -1px rgba(0,0,0,.45),0 5px 8px rgba(0,0,0,.3)}
+.brand{position:absolute;top:13px;left:0;right:0;text-align:center;color:#c5c7ce;font-size:14px;font-weight:700;letter-spacing:2px}
+.key{position:absolute;width:78px;height:78px;border-radius:8px;background:#08090b;box-shadow:inset 0 0 0 2px #515b65;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#f1f4f7;font-size:14px;text-align:center;overflow:hidden}
+.key.art{box-shadow:none}
+.key .cap{font-size:10px;font-weight:700;line-height:1.15;padding:0 4px}
+.key .big{font-size:22px;font-weight:700;line-height:1}
+.key .sub{font-size:10px;font-weight:600;color:#c2ccdc}
+.key.ring{box-shadow:0 0 0 2px var(--ring-gap),0 0 0 7px var(--ring)}
+.strip{position:absolute;left:35px;top:230px;width:486px;height:100px;background:#08090b;border-radius:2px}
+.strip .tcap{position:absolute;top:6px;left:0;right:0;text-align:center;color:#b4f1da;font-size:14px;font-weight:600}
+.strip .gest{position:absolute;top:5px;display:flex;align-items:center;gap:2px;height:18px;padding:0 4px;border-radius:8px;background:rgba(225,230,235,.14);color:#e1e6eb}
+.zone{position:absolute;top:32px;height:53px;display:flex;align-items:center;justify-content:center;gap:6px;color:#f1f4f7;font-size:9px;font-weight:700;line-height:1.15}
+.rail{position:absolute;left:35px;top:355px;width:486px;height:140px;border-radius:28px;background:linear-gradient(180deg,#22282e,#343c44);box-shadow:inset 0 1px 2px rgba(0,0,0,.35),inset 0 -1px rgba(255,255,255,.08)}
+.dial{position:absolute;top:43px;width:58px;height:58px;margin-left:-29px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#68737e,#343c44);box-shadow:inset 0 1px 1px rgba(255,255,255,.3),inset 0 -2px 2px rgba(0,0,0,.45),0 2px 3px rgba(0,0,0,.35);display:grid;place-items:center;color:#e1e6eb}
+.dcap{position:absolute;top:108px;width:140px;margin-left:-70px;text-align:center;color:#d5dce5;font-size:13px;font-weight:600}
+
+/* ---------- Inspector ---------- */
+.insp{width:298px;flex:none;display:flex;flex-direction:column;gap:12px;padding:14px 16px;background:var(--surface);border-left:1px solid var(--edge);min-height:0}
+.insp>h2{flex:none;min-height:34px;display:flex;align-items:center}
+.selblock{display:flex;align-items:center;gap:10px;padding:18px 0;border-top:1px solid var(--edge);border-bottom:1px solid var(--edge)}
+.selblock .bico{width:28px;height:28px;color:var(--cyan);flex:none}
+.selblock .tx{min-width:0;flex:1}
+.selblock h3{font-size:16px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selblock h3.two{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.selblock .sum{font-size:13px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.form{flex:1;min-height:0;overflow-y:auto;margin-right:-8px;padding-right:24px;display:flex;flex-direction:column;gap:10px}
+.fld{display:flex;flex-direction:column;gap:4px}
+.lab{font-size:14px}
+.helper{font-size:13px;color:var(--muted);line-height:1.3}
+.chk{display:flex;align-items:center;gap:6px;padding:4px;margin-left:-0px;cursor:pointer;font-size:14px;width:max-content}
+.box{width:16px;height:16px;border-radius:3px;border:1px solid var(--control-edge);background:var(--field);display:grid;place-items:center;color:var(--bg);flex:none}
+.box.on{background:var(--cyan);border-color:var(--cyan)}
+.dd,.entry{height:34px;display:flex;align-items:center;gap:8px;padding:0 12px 0 12px;border-radius:8px;border:1px solid var(--control-edge);background:var(--field);font-size:14px;width:100%;text-align:left}
+.dd .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ih{font-size:13px;font-weight:700;color:var(--ink)}
+.foot{display:flex;flex-direction:column;gap:8px}
+.foot button{height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--control-edge);background:var(--field);cursor:pointer;width:100%}
+.foot button:hover{background:var(--hover)}
+.foot .save{background:var(--cyan);color:var(--bg);border-color:transparent;font-weight:600}
+.foot .save:hover{background:var(--cyan-hover)}
+.foot .quiet-danger{background:transparent;border-color:transparent;color:var(--error);font-weight:600}
+.foot .quiet-danger:hover{background:color-mix(in srgb,var(--error) 10%,transparent)}
+/* plugin page */
+.pp{display:flex;flex-direction:column;gap:16px}
+.pp section{display:flex;flex-direction:column;gap:6px}
+.switch-row{display:flex;align-items:center;justify-content:space-between;min-height:34px}
+.switch{position:relative;width:44px;height:24px;flex:none;border-radius:999px;border:1px solid var(--control-edge);background:var(--field);padding:0;cursor:pointer}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted)}
+.switch[aria-checked=true]{background:var(--cyan);border-color:var(--violet)}
+.switch[aria-checked=true]::after{left:23px;background:var(--bg)}
+.win .switch:focus-visible{outline-offset:2px}
+.trust{margin-top:-10px}
+.link{border:0;background:none;padding:0;color:var(--cyan);text-decoration:underline;text-underline-offset:2px;cursor:pointer;font-size:13px}
+.boxlist{background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.boxlist li{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:8px;min-height:40px;padding:5px 5px 5px 12px}
+.boxlist li+li{border-top:1px solid var(--edge)}
+.boxlist .pn{font-size:14px;min-width:0;overflow-wrap:anywhere}
+.boxlist .why{grid-column:1/-1;font-size:13px;color:var(--muted);line-height:1.3;padding:0 0 3px}
+.boxlist li.na .pn{color:var(--muted)}
+.apply{height:30px;padding:0 10px;font-size:14px}
+.apply:disabled{background:var(--field);border-color:var(--edge)}
+.reqs{display:flex;flex-direction:column;gap:8px}
+.reqs li{display:grid;grid-template-columns:1fr auto;column-gap:8px;row-gap:1px}
+.reqs .rn{font-size:14px;min-width:0;overflow-wrap:anywhere}
+.reqs .rk{grid-column:1;font-size:13px;color:var(--muted)}
+.reqs .rs{grid-column:2;grid-row:1;display:inline-flex;align-items:center;gap:4px;font-size:13px;white-space:nowrap}
+.rs.ok{color:var(--success)}.rs.miss{color:var(--error);font-weight:600}.rs.nc{color:var(--muted)}
+.reqs .fix{grid-column:1/-1;font-size:13px;color:var(--muted);line-height:1.3;margin-top:3px}
+.about{display:grid;grid-template-columns:58px 1fr;gap:5px 8px;font-size:13px;line-height:1.3}
+.about dt{color:var(--muted)}
+.about dd{overflow-wrap:anywhere}
+/* collapsible sections: the library's category row, inside the Inspector */
+.xps{display:flex;flex-direction:column;border-top:1px solid var(--edge60)}
+.xp{border-bottom:1px solid var(--edge60);padding:3px 0}
+.xp-h{display:flex;align-items:center;gap:8px;width:calc(100% + 16px);height:40px;margin:0 -8px;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer}
+.xp-h:hover{background:var(--hover)}
+.xp-h .t{flex:1;font-size:13px;font-weight:700}
+.xp-h .count{margin:5px 0}
+.xp-h[aria-expanded=true] .chev{transform:rotate(90deg)}
+.miss-tag{font-size:12px;color:var(--error);font-weight:600}
+.xp-b{display:flex;flex-direction:column;gap:14px;padding:4px 0 10px}
+.xp-b section{gap:6px}
+.acts-sum{display:flex;flex-direction:column;gap:6px}
+.acts-sum li{display:flex;align-items:baseline;gap:8px}
+.acts-sum .an{flex:1;min-width:0;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts-sum .ac{font-size:13px;color:var(--muted);white-space:nowrap}
+.whytext{margin-top:6px}
+.pop.skip{width:300px}
+.pop .skip-name{font-weight:600;font-size:14px}
+.pop .skip-why{color:var(--muted)}
+.pop .skip-entry+.skip-entry{margin-top:6px}
+.skipped[aria-expanded=true]{background:var(--hover);color:var(--ink)}
+.skiplist li{display:block;padding:9px 12px}
+.skiplist .fn{font-weight:600;font-size:14px}
+.skiplist .fr{font-size:13px;color:var(--muted);line-height:1.3;margin-top:2px}
+
+/* ---------- overlays ---------- */
+.pop{position:absolute;z-index:20;width:290px;padding:6px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:12px;box-shadow:var(--pop-shadow)}
+.pop:focus{outline:none}
+.pop .pb{padding:12px;display:flex;flex-direction:column;gap:6px}
+.pop .pt{font-weight:700;font-size:14px}
+.pop p{font-size:13px;line-height:1.35}
+.dlg-wrap{position:absolute;inset:0;z-index:30;display:grid;place-items:center}
+.dlg{width:420px;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--edge);border-radius:12px;box-shadow:var(--pop-shadow)}
+.dlg h2{font-size:16px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.dlg p{font-size:13px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.kbd{font-family:monospace;font-size:11px;color:var(--muted);background:var(--field);border:1px solid var(--edge);border-radius:6px;padding:0 6px}
+.danger{color:var(--error);background:color-mix(in srgb,var(--error) 14%,transparent);border-color:color-mix(in srgb,var(--error) 50%,transparent);font-weight:600}
+.danger:hover{background:color-mix(in srgb,var(--error) 24%,transparent)}
+@media (prefers-reduced-motion:no-preference){
+  .btn,.cat,.cat-row,.act,.skipped,.foot button{transition:background-color 140ms ease-out,color 140ms ease-out}
+  .switch::after{transition:left 140ms ease-out}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-menu" viewBox="3 3 18 18"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-plus" viewBox="3 3 18 18"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-refresh" viewBox="3 3 18 18"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.6h-4.6"/></symbol>
+<symbol id="i-search" viewBox="3 3 18 18"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></symbol>
+<symbol id="i-chev-r" viewBox="3 3 18 18"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-chev-l" viewBox="3 3 18 18"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev-u" viewBox="3 3 18 18"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="i-chev-d" viewBox="3 3 18 18"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-grip" viewBox="3 3 18 18"><path d="M9 5.5h.01M15 5.5h.01M9 12h.01M15 12h.01M9 18.5h.01M15 18.5h.01" stroke-width="3"/></symbol>
+<symbol id="i-pencil" viewBox="3 3 18 18"><path d="M4 20l1.2-4.8L16 4.4a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.8 18.8z"/><path d="M14 6.5l3.5 3.5"/></symbol>
+<symbol id="i-trash" viewBox="3 3 18 18"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+<symbol id="i-folder" viewBox="3 3 18 18"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-newpage" viewBox="3 3 18 18"><path d="M13 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21H12"/><path d="M13 3l5 5v4M13 3v5h5M17 15v6M14 18h6"/></symbol>
+<symbol id="i-obs-cam" viewBox="3 3 18 18"><path d="M3 8.5l5 3.5-5 3.5z"/><rect x="10" y="7" width="11" height="10" rx="2"/></symbol>
+<symbol id="i-basic" viewBox="3 3 18 18"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" fill-opacity=".22"/><path d="M7 10l3 2.2L7 14.4M12.5 15h4"/></symbol>
+<symbol id="i-system" viewBox="3 3 18 18"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-media" viewBox="3 3 18 18"><path d="M4 6l7 6-7 6z"/><path d="M15 6v12M19 6v12"/></symbol>
+<symbol id="i-org" viewBox="3 3 18 18"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="currentColor" fill-opacity=".22"/><path d="M3 10h18"/></symbol>
+<symbol id="i-sun" viewBox="3 3 18 18"><circle cx="12" cy="12" r="3.5"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol>
+<symbol id="i-obs" viewBox="3 3 18 18"><rect x="3" y="5" width="18" height="14" rx="3" fill="currentColor" fill-opacity=".22"/><path d="M10 9.3l5 2.7-5 2.7z"/></symbol>
+<symbol id="i-goto" viewBox="3 3 18 18"><rect x="11" y="3" width="9" height="18" rx="2" fill="currentColor" fill-opacity=".22"/><path d="M3 12h10M10 9l3 3-3 3"/></symbol>
+<symbol id="i-term" viewBox="3 3 18 18"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="currentColor" fill-opacity=".22"/><path d="M7 10l3 2.2L7 14.4M12.5 15h4"/></symbol>
+<symbol id="i-apps" viewBox="3 3 18 18"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-kbd" viewBox="3 3 18 18"><rect x="3" y="6" width="18" height="12" rx="2.5" fill="currentColor" fill-opacity=".22"/><path d="M7 10h.01M10.3 10h.01M13.6 10h.01M17 10h.01M8 14h8"/></symbol>
+<symbol id="i-bolt" viewBox="3 3 18 18"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
+<symbol id="i-plugin" viewBox="0 0 16 16"><rect x="0" y="4" width="16" height="8" rx="4" fill="currentColor" fill-opacity=".38" stroke="none"/><path d="M3 7h2v2H3zM7 7h2v2H7zM11 7h2v2h-2z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-save" viewBox="3 3 18 18"><path fill-rule="evenodd" d="M5 3h11.5L21 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM7 5v4.5h8V5zM7.5 13v6h9v-6z"/></symbol>
+<symbol id="i-play" viewBox="3 3 18 18"><path d="M6.5 3.5L20 12 6.5 20.5z"/></symbol>
+<symbol id="i-xcircle" viewBox="3 3 18 18"><circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+<symbol id="i-check" viewBox="3 3 18 18"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+<symbol id="i-x" viewBox="3 3 18 18"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+<symbol id="i-dash" viewBox="3 3 18 18"><path d="M7 12h10"/></symbol>
+<symbol id="i-folder-x" viewBox="3 3 18 18"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="currentColor" fill-opacity=".22"/><path d="M10 11l4 4M14 11l-4 4"/></symbol>
+<symbol id="i-globe" viewBox="3 3 18 18"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></symbol>
+<symbol id="i-next" viewBox="3 3 18 18"><path d="M5 4l11 8-11 8z"/><path d="M19 4v16"/></symbol>
+<symbol id="i-volup" viewBox="3 3 18 18"><path d="M3 9.5h4l5-4v13l-5-4H3z"/><path d="M18 9v6M15 12h6"/></symbol>
+<symbol id="i-mute" viewBox="3 3 18 18"><path d="M3 9.5h4l5-4v13l-5-4H3z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></symbol>
+<symbol id="i-bulb" viewBox="3 3 18 18"><path d="M9 18h6M10 21h4M8.5 14.5A6 6 0 1 1 15.5 14.5c-.8.7-1.5 1.6-1.5 2.5h-4c0-.9-.7-1.8-1.5-2.5z"/></symbol>
+<symbol id="i-swipe" viewBox="3 3 18 18"><path d="M3 12h13M13 8l4 4-4 4"/><circle cx="5" cy="12" r="2"/></symbol>
+</svg>
+
+<nav class="states" aria-label="Artboard states">
+  <h1><span aria-hidden="true">05 · Sections</span><span class="vh">05 · Inspector with collapsible sections</span></h1>
+  <button type="button" data-state="collapsed">Collapsed</button>
+  <button type="button" data-state="expanded">Expanded</button>
+  <button type="button" data-state="aurora">Aurora selected</button>
+  <button type="button" data-state="presets">Presets open</button>
+  <button type="button" data-state="details">Details open</button>
+  <button type="button" data-state="beacon">Beacon off</button>
+  <button type="button" data-state="why">Why? open</button>
+  <button type="button" data-state="relay">Relay missing</button>
+  <button type="button" data-state="skipped">Skipped popover</button>
+  <button type="button" data-state="remove">Remove…</button>
+  <button type="button" class="theme" id="theme" aria-pressed="false">Light theme</button>
+</nav>
+
+<div class="win" id="win" data-theme="dark">
+  <header class="hdr">
+    <svg class="app" viewBox="0 0 256 256" aria-hidden="true"><defs><linearGradient id="ab-body" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#39445b"/><stop offset="1" stop-color="#111827"/></linearGradient><linearGradient id="ab-blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4fd1ff"/><stop offset="1" stop-color="#3867ff"/></linearGradient><linearGradient id="ab-pink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff83c5"/><stop offset="1" stop-color="#b43cff"/></linearGradient><linearGradient id="ab-green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#68f5b4"/><stop offset="1" stop-color="#0ea88c"/></linearGradient><linearGradient id="ab-orange" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffdc70"/><stop offset="1" stop-color="#ff7a38"/></linearGradient></defs><rect x="14" y="28" width="228" height="200" rx="34" fill="url(#ab-body)" stroke="#66738d" stroke-width="3"/><rect x="24" y="38" width="208" height="180" rx="26" fill="#0a1020"/><rect x="39" y="53" width="50" height="50" rx="11" fill="url(#ab-blue)"/><rect x="103" y="53" width="50" height="50" rx="11" fill="url(#ab-pink)"/><rect x="167" y="53" width="50" height="50" rx="11" fill="url(#ab-green)"/><rect x="39" y="117" width="50" height="50" rx="11" fill="url(#ab-orange)"/><rect x="103" y="117" width="50" height="50" rx="11" fill="url(#ab-green)"/><rect x="167" y="117" width="50" height="50" rx="11" fill="url(#ab-blue)"/><rect x="72" y="183" width="112" height="13" rx="6.5" fill="#28354f"/><rect x="76" y="186" width="65" height="7" rx="3.5" fill="#56d7ff"/><circle cx="166" cy="189.5" r="4" fill="#ff71bf"/></svg>
+    <span class="title">SDECK-PLUS</span>
+    <span class="detail">No Stream Deck connected — plug one in</span>
+    <button class="btn" type="button"><svg class="i"><use href="#i-menu"/></svg>Menu</button>
+  </header>
+
+  <nav class="pbar" aria-label="Profiles">
+    <span class="rail-heading">PROFILES</span>
+    <button class="btn flat new" type="button" aria-label="New profile" title="New profile"><svg class="i"><use href="#i-plus"/></svg></button>
+    <div class="ptab on"><span class="lbl">Base</span><button class="ra" type="button" aria-label="Edit Base"><svg class="i"><use href="#i-pencil"/></svg></button><button class="ra" type="button" aria-label="Delete Base" disabled><svg class="i"><use href="#i-trash"/></svg></button></div>
+    <div class="ptab"><span class="lbl">OBS</span><button class="ra" type="button" aria-label="Edit OBS"><svg class="i"><use href="#i-pencil"/></svg></button><button class="ra del" type="button" aria-label="Delete OBS"><svg class="i"><use href="#i-trash"/></svg></button></div>
+    <div class="ptab"><span class="lbl">Studio</span><button class="ra" type="button" aria-label="Edit Studio"><svg class="i"><use href="#i-pencil"/></svg></button><button class="ra del" type="button" aria-label="Delete Studio"><svg class="i"><use href="#i-trash"/></svg></button></div>
+    <span class="sp"></span>
+    <button class="btn flat obs" type="button"><svg class="i"><use href="#i-obs-cam"/></svg>OBS</button>
+    <span class="badge">Not connected</span>
+  </nav>
+
+  <main class="body">
+    <aside class="lib" aria-labelledby="lib-title">
+      <div class="toolbar">
+        <h2 id="lib-title">Action library</h2>
+        <button class="btn icon" type="button" aria-label="Add plugin" title="Add plugin…"><svg class="i"><use href="#i-plus"/></svg></button>
+        <button class="btn icon" type="button" aria-label="Update plugins" title="Update plugins"><svg class="i"><use href="#i-refresh"/></svg></button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Library">
+        <button type="button" role="tab" aria-selected="true">Actions</button>
+        <button type="button" role="tab" aria-selected="false">Dials</button>
+        <button type="button" role="tab" aria-selected="false">Binding</button>
+      </div>
+      <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="vh">Search actions</span><input type="search" placeholder="Search actions"></label>
+      <div class="list" id="list">
+        <div class="sec">
+          <button class="cat" type="button" aria-expanded="false" data-cat="basic" title="Show or hide Basic actions"><svg class="i ico"><use href="#i-basic"/></svg><span class="name">Basic</span><span class="count">5</span><svg class="i chev"><use href="#i-chev-r"/></svg></button>
+          <div class="rows" data-rows="basic" hidden>
+            <button class="act" type="button" draggable="true"><svg class="i ico tone-green"><use href="#i-goto"/></svg><span class="lbl">Go to profile or page</span><svg class="i grip"><use href="#i-grip"/></svg></button>
+            <button class="act" type="button" draggable="true"><svg class="i ico tone-amber"><use href="#i-term"/></svg><span class="lbl">Run command</span><svg class="i grip"><use href="#i-grip"/></svg></button>
+            <button class="act" type="button" draggable="true"><svg class="i ico tone-amber"><use href="#i-apps"/></svg><span class="lbl">Open application</span><svg class="i grip"><use href="#i-grip"/></svg></button>
+            <button class="act" type="button" draggable="true"><svg class="i ico tone-amber"><use href="#i-kbd"/></svg><span class="lbl">Shortcut</span><svg class="i grip"><use href="#i-grip"/></svg></button>
+            <button class="act" type="button" draggable="true"><svg class="i ico tone-amber"><use href="#i-bolt"/></svg><span class="lbl">Send named event</span><svg class="i grip"><use href="#i-grip"/></svg></button>
+          </div>
+        </div>
+        <div class="sec"><button class="cat" type="button" aria-expanded="false" title="Show or hide System actions"><svg class="i ico"><use href="#i-system"/></svg><span class="name">System</span><span class="count">7</span><svg class="i chev"><use href="#i-chev-r"/></svg></button></div>
+        <div class="sec"><button class="cat" type="button" aria-expanded="false" title="Show or hide Multimedia actions"><svg class="i ico"><use href="#i-media"/></svg><span class="name">Multimedia</span><span class="count">14</span><svg class="i chev"><use href="#i-chev-r"/></svg></button></div>
+        <div class="sec"><button class="cat" type="button" aria-expanded="false" title="Show or hide Organization actions"><svg class="i ico"><use href="#i-org"/></svg><span class="name">Organization</span><span class="count">5</span><svg class="i chev"><use href="#i-chev-r"/></svg></button></div>
+        <div class="sec"><button class="cat" type="button" aria-expanded="false" title="Show or hide Device actions"><svg class="i ico"><use href="#i-sun"/></svg><span class="name">Device</span><span class="count">6</span><svg class="i chev"><use href="#i-chev-r"/></svg></button></div>
+        <div class="sec last"><button class="cat" type="button" aria-expanded="false" title="Show or hide OBS actions"><svg class="i ico"><use href="#i-obs"/></svg><span class="name">OBS</span><span class="count">13</span><svg class="i chev"><use href="#i-chev-r"/></svg></button></div>
+        <div class="plug-head"><h3>Plugins</h3></div>
+        <div id="plugins"></div>
+        <button class="skipped" type="button" id="skipped" aria-haspopup="dialog" aria-expanded="false" title="Show why they were skipped">2 plugin folders skipped</button>
+      </div>
+    </aside>
+
+    <section class="canvas" aria-label="Stream Deck + preview">
+      <div class="chead">
+        <div class="crow">
+          <div class="nav">
+            <button class="btn flat icon" type="button" aria-label="Previous page"><svg class="i"><use href="#i-chev-l"/></svg></button>
+            <button class="btn flat icon" type="button" aria-label="Next page"><svg class="i"><use href="#i-chev-r"/></svg></button>
+            <button class="btn flat icon" type="button" aria-label="Parent folder"><svg class="i"><use href="#i-chev-u"/></svg></button>
+          </div>
+          <span class="ctitle">Base / Everyday<span class="dotsep">·</span>Page 1 of 2</span>
+        </div>
+        <div class="crow">
+          <button class="btn flat" type="button"><svg class="i"><use href="#i-folder"/></svg>Folders<span class="cnt">3</span></button>
+          <button class="btn flat" type="button" style="margin-left:10px"><svg class="i"><use href="#i-newpage"/></svg>New page</button>
+          <button class="btn flat icon" type="button" aria-label="Rename page" style="margin-left:14px"><svg class="i"><use href="#i-pencil"/></svg></button>
+          <button class="btn flat icon" type="button" aria-label="Delete page" disabled><svg class="i"><use href="#i-trash"/></svg></button>
+          <span class="model-name">STREAM DECK +</span>
+        </div>
+      </div>
+      <div class="chassis" aria-label="Stream Deck + with 8 keys, a touch strip and 4 dials" role="img">
+        <div class="brand">STREAM DECK +</div>
+        <div class="key" id="key1" style="left:63px;top:50px"><span class="big">On</span><span class="sub">Studio lights</span></div>
+        <div class="key art" style="left:181px;top:50px;background:#5c3566">Mute</div>
+        <div class="key art" style="left:299px;top:50px;background:#245c58">Scene</div>
+        <div class="key art" style="left:417px;top:50px;background:#66462c">Files</div>
+        <div class="key" style="left:63px;top:137px"><svg class="i" viewBox="3 3 18 18" style="width:30px;height:30px;color:#fb778a" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5" fill="currentColor"/></svg><span class="cap">OBS toggle recording</span></div>
+        <div class="key" style="left:181px;top:137px"><svg class="i" style="width:30px;height:30px;color:#7db3fa"><use href="#i-globe"/></svg><span class="cap">example.com</span></div>
+        <div class="key" style="left:299px;top:137px"><svg class="i" style="width:30px;height:30px;color:#b6a1ef"><use href="#i-next"/></svg><span class="cap">Media Next</span></div>
+        <div class="key art" style="left:417px;top:137px;background:#55447a">Studio</div>
+        <div class="strip">
+          <div class="tcap">Touch strip · waiting for input</div>
+          <span class="gest" style="left:363px"><svg class="i" style="width:14px;height:14px"><use href="#i-swipe"/></svg></span>
+          <span class="gest" style="left:412px"><svg class="i" style="width:14px;height:14px;transform:scaleX(-1)"><use href="#i-swipe"/></svg></span>
+          <div class="zone" style="left:30px;width:106px;background:#55447a"></div>
+          <div class="zone" style="left:138px;width:104px;background:#111318"><svg class="i" style="width:26px;height:26px;color:#fb778a"><use href="#i-obs"/></svg><span>OBS scene:<br>Camera</span></div>
+          <div class="zone" style="left:244px;width:104px;background:#111318"><svg class="i" style="width:26px;height:26px;color:#85dce8"><use href="#i-mute"/></svg><span>Media Mute</span></div>
+          <div class="zone" style="left:350px;width:106px;background:#55447a"></div>
+        </div>
+        <div class="rail">
+          <div class="dial" style="left:66px"><svg class="i" style="width:22px;height:22px;color:#85dce8"><use href="#i-volup"/></svg></div>
+          <div class="dcap" style="left:66px">Media VolumeUp</div>
+          <div class="dial" style="left:184px"><svg class="i" style="width:22px;height:22px"><use href="#i-sun"/></svg></div>
+          <div class="dcap" style="left:184px">Brightness</div>
+          <div class="dial" style="left:302px"></div>
+          <div class="dial" style="left:420px"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="insp" aria-labelledby="insp-title">
+      <h2 id="insp-title">Inspector</h2>
+      <div class="selblock" id="selblock"></div>
+
+      <!-- Key 1 editor: the current Plugin action form, unchanged -->
+      <div class="form" id="page-key">
+        <label class="chk"><span class="box" aria-hidden="true"></span>Hold 2 seconds</label>
+        <div class="fld"><span class="lab">Plugin</span><button class="dd" type="button" title="Aurora Studio Lights, Scenes and Streaming Desk Controller"><span class="v">Aurora Studio Lights, Scenes and Streaming Desk Controller</span><svg class="i"><use href="#i-chev-d"/></svg></button></div>
+        <div class="fld"><span class="lab">Plugin action</span><button class="dd" type="button"><span class="v">Toggle lights</span><svg class="i"><use href="#i-chev-d"/></svg></button></div>
+        <p class="helper">Turns every light of the group on or off.</p>
+        <div class="fld"><span class="lab">Light group</span><span class="entry">all</span></div>
+        <div class="fld"><span class="lab">Fade</span><span class="box on" style="margin:2px 0 0"><svg class="i" style="width:12px;height:12px;stroke-width:3"><use href="#i-check"/></svg></span></div>
+        <div class="fld"><span class="ih">Options</span><label class="chk"><span class="box"></span>Return to a page afterwards</label></div>
+      </div>
+      <!-- plugin page / skipped folders page (rendered) -->
+      <div class="form" id="page-plugin" hidden></div>
+
+      <div class="foot" id="foot-key">
+        <button class="save" type="button" title="Save binding&#10;Stores this action on the selected control. It never runs it."><svg class="i f"><use href="#i-save"/></svg>Save binding</button>
+        <button type="button" title="Test action&#10;Runs the action once now."><svg class="i f"><use href="#i-play"/></svg>Test action</button>
+        <button class="quiet-danger" type="button" title="Remove binding&#10;Clears the whole selected control."><svg class="i"><use href="#i-xcircle"/></svg>Remove binding</button>
+      </div>
+      <div class="foot" id="foot-plugin" hidden>
+        <button class="quiet-danger" type="button" id="remove-btn" title="Deletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."><svg class="i"><use href="#i-trash"/></svg>Remove plugin…</button>
+      </div>
+    </aside>
+  </main>
+
+  <div class="pop skip" id="pop-skip" role="dialog" tabindex="-1" aria-labelledby="pop-skip-t" hidden>
+    <div class="pb">
+      <p class="pt" id="pop-skip-t">2 plugin folders skipped</p>
+      <div class="skip-entry"><p class="skip-name">broken</p><p class="skip-why">Invalid plugin manifest: key must be a string at line 1 column 2.</p></div>
+      <div class="skip-entry"><p class="skip-name">legacy-tool</p><p class="skip-why">Invalid plugin manifest: unsupported protocol_version 2.</p></div>
+      <p class="skip-why" style="margin-top:4px">They are in ~/.local/share/sdeck-plus/plugins. Fix each manifest, then press Update plugins.</p>
+    </div>
+  </div>
+
+  <div class="dlg-wrap" id="dlg" hidden>
+    <div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b">
+      <h2 id="dlg-t"></h2>
+      <p id="dlg-b"></p>
+      <div class="acts">
+        <button class="btn" type="button" id="dlg-cancel">Cancel <span class="kbd">Esc</span></button>
+        <button class="btn danger" type="button" id="dlg-ok">Remove</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const CTRL = {key:"Key", touch:"Touch strip", dial_turn:"Dial turn", dial_press:"Dial press"};
+const PLUGINS = {
+  aurora:{id:"aurora-studio", name:"Aurora Studio Lights, Scenes and Streaming Desk Controller", version:"2.14.0-beta.12", on:true,
+    actions:[["Toggle lights",["key","touch"]],["Scene",["key","dial_press"]],["Brightness",["dial_turn","dial_press"]],["Colour temperature",["dial_turn"]],["Touch strip meter",["touch"]]],
+    presets:[{name:"Streaming", desc:"Scene keys on the first row, brightness and colour temperature on the dials, lights on the touch strip."},
+             {name:"Desk", desc:"Two light keys."},
+             {name:"Big wall", desc:"Uses the last key of a 32-key Stream Deck XL.", lacks:"key 32"}],
+    reqs:[{kind:"command", name:"sh", status:"found", tip:"Runs the helper scripts"},
+          {kind:"service", name:"bluetooth", optional:true, status:"unchecked", tip:"Pairs wireless lights"}],
+    bindings:"Deletes 1 binding on 1 page."},
+  beacon:{id:"beacon", name:"Beacon Notifications", version:"1.0.0", on:false,
+    actions:[["Send notification",["key"]],["Clear notifications",["key","dial_press"]]], presets:[], reqs:[],
+    bindings:"No binding uses it."},
+  relay:{id:"relay-bridge", name:"Relay Bridge", version:"0.9.1", on:true,
+    actions:[["Forward event",["key","touch"]]], presets:[],
+    reqs:[{kind:"command", name:"relayd", version:">= 2.1", status:"missing"},
+          {kind:"command", name:"sh", status:"found"},
+          {kind:"service", name:"pipewire", status:"unchecked"}],
+    bindings:"No binding uses it."}
+};
+const STATES = {
+  collapsed:{expanded:[], sel:"key"},
+  expanded:{expanded:["aurora"], sel:"key"},
+  aurora:{expanded:["aurora"], sel:"aurora"},
+  presets:{expanded:["aurora"], sel:"aurora", presets:true},
+  details:{expanded:["aurora"], sel:"aurora", details:true},
+  beacon:{expanded:["beacon"], sel:"beacon"},
+  why:{expanded:["beacon"], sel:"beacon", why:true},
+  relay:{expanded:["relay"], sel:"relay"},
+  skipped:{expanded:[], sel:"key", pop:"skip"},
+  remove:{expanded:["aurora"], sel:"aurora", confirm:true}
+};
+/* presets/details: null = default (Presets closed; Details open by itself while a required command is missing) */
+const S = {state:"collapsed", expanded:new Set(), sel:"key", pop:null, confirm:false, basic:false, why:false, presets:null, details:null};
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const ico = (id, cls = "") => `<svg class="i ${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+
+function libraryHtml() {
+  return Object.entries(PLUGINS).map(([k, p], n, all) => {
+    const open = S.expanded.has(k), sel = S.sel === k;
+    const rows = p.actions.map(([label, ctrls]) => {
+      let dim = "", tip = `Drag ${label} onto a key or dial, or click to assign it to the selected control.`;
+      if (!p.on) { dim = " dim"; tip = `Turn ${p.name} on in the Inspector to use this action.`; }
+      else if (S.sel === "key" && !ctrls.includes("key")) { dim = " dim"; tip = "This action does not support the selected control."; }
+      return `<button class="act${dim}" type="button" ${dim ? 'aria-disabled="true"' : 'draggable="true"'} title="${esc(tip)}">${ico("i-plugin", "ico tone-green")}<span class="lbl">${esc(label)}</span>${ico("i-grip", "grip")}</button>`;
+    }).join("");
+    return `<div class="sec${n === all.length - 1 ? " last" : ""}" data-p="${k}">
+      <div class="cat-row${sel ? " selected" : ""}${p.on ? "" : " off"}">
+        <button class="cat-main" type="button" data-select="${k}" aria-pressed="${sel}" title="${esc(p.name)}&#10;Show it in the Inspector">${ico("i-plugin", "ico")}<span class="name">${esc(p.name)}</span>${p.on ? "" : '<span class="off-tag">Off</span>'}<span class="count">${p.actions.length}</span></button>
+        <button class="cat-chev" type="button" data-toggle="${k}" aria-expanded="${open}" aria-label="Show or hide ${esc(p.name)} actions" title="Show or hide its actions">${ico("i-chev-r", "chev")}</button>
+      </div>
+      <div class="rows"${open ? "" : " hidden"}>${rows}</div>
+    </div>`;
+  }).join("");
+}
+
+function reqHtml(r) {
+  const label = {command:"Command", service:"Service", file:"File"}[r.kind];
+  let st;
+  if (r.status === "found") st = `<span class="rs ok">${ico("i-check")}Found</span>`;
+  else if (r.status === "missing") st = `<span class="rs miss">${ico("i-x")}Missing</span>`;
+  else st = `<span class="rs nc" title="sdeck-plus does not check services.">Not checked</span>`;
+  const fix = r.status === "missing" ? `<span class="fix">Not found on PATH. Install it, then press Update plugins.</span>` : "";
+  return `<li${r.tip ? ` title="${esc(r.tip)}"` : ""}><span class="rn">${esc(r.name)}${r.version ? " " + esc(r.version) : ""}</span>${st}<span class="rk">${label}${r.optional ? " · optional" : ""}</span>${fix}</li>`;
+}
+
+const WARNING = "Plugins are separate programs that run with your user's privileges: no administrator (root) rights are requested or given, but a plugin can do what you can do. Process separation is not sandboxing, so enable only plugins you trust.";
+
+function expander(id, title, open, tail, body) {
+  return `<div class="xp"><button class="xp-h" type="button" data-xp="${id}" aria-expanded="${open}" aria-controls="xp-${id}"><span class="t">${title}</span>${tail}${ico("i-chev-r", "chev")}</button><div class="xp-b" id="xp-${id}"${open ? "" : " hidden"}>${body}</div></div>`;
+}
+
+function pluginPage(k) {
+  const p = PLUGINS[k];
+  const sw = `<div class="switch-row"><span class="lab" id="en-l">Enabled</span><button class="switch" type="button" role="switch" id="enable" aria-checked="${p.on}" aria-label="Enable ${esc(p.name)}"></button></div>`;
+  const trust = p.on ? "" : `<p class="helper trust">Only enable plugins you trust. <button class="link" type="button" id="why" aria-expanded="${S.why}" aria-controls="whytext">${S.why ? "Hide" : "Why?"}</button></p><p class="helper whytext" id="whytext"${S.why ? "" : " hidden"}>${WARNING}</p>`;
+  const acts = `<section aria-labelledby="h-act"><h3 class="ih" id="h-act">Actions</h3><ul class="acts-sum">${p.actions.map(([n, c]) => `<li><span class="an">${esc(n)}</span><span class="ac">${c.map((x) => CTRL[x]).join(" · ")}</span></li>`).join("")}</ul></section>`;
+  const missing = p.reqs.filter((r) => r.status === "missing").length;
+  const presetsOpen = S.presets === true;
+  const detailsOpen = S.details === null ? missing > 0 : S.details;
+  const presetList = `<ul class="boxlist">${p.presets.map((x) => x.lacks
+      ? `<li class="na" title="${esc(x.desc)}"><span class="pn">${esc(x.name)}</span><button class="btn apply" type="button" disabled aria-label="Apply preset ${esc(x.name)}">Apply…</button><span class="why">Needs controls the Stream Deck + lacks: ${esc(x.lacks)}.</span></li>`
+      : `<li title="${esc(x.desc)}"><span class="pn">${esc(x.name)}</span><button class="btn apply" type="button" aria-label="Apply preset ${esc(x.name)}" title="Create new pages with this preset. You confirm first.">Apply…</button></li>`).join("")}</ul>`;
+  const reqs = p.reqs.length ? `<section aria-labelledby="h-req"><h3 class="ih" id="h-req">Requirements</h3><ul class="reqs">${p.reqs.map(reqHtml).join("")}</ul></section>` : "";
+  const about = `<section aria-labelledby="h-ab"><h3 class="ih" id="h-ab">About</h3><dl class="about"><dt>Name</dt><dd>${esc(p.name)}</dd><dt>Version</dt><dd>${esc(p.version)}</dd><dt>ID</dt><dd>${esc(p.id)}</dd><dt>Folder</dt><dd>~/.local/share/sdeck-plus/plugins/${esc(p.id)}</dd></dl></section>`;
+  const presetsXp = p.presets.length && p.on ? expander("presets", "Presets", presetsOpen, `<span class="count">${p.presets.length}</span>`, presetList) : "";
+  const detailsXp = expander("details", "Details", detailsOpen, missing ? `<span class="miss-tag">${missing} missing</span>` : "", reqs + about);
+  return `<div class="pp"><div>${sw}${trust}</div>${acts}<div class="xps">${presetsXp}${detailsXp}</div></div>`;
+}
+
+function selBlock() {
+  if (S.sel === "key") return `<svg class="bico" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-plugin"/></svg><div class="tx"><h3 title="Configuring: Key 1">Configuring: Key 1</h3><p class="sum">Press · Plugin action</p></div>`;
+  const p = PLUGINS[S.sel];
+  return `<svg class="bico" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-plugin"/></svg><div class="tx"><h3 class="two" title="${esc(p.name)}">${esc(p.name)}</h3><p class="sum">Plugin · v${esc(p.version)}${p.on ? "" : " · Off"}</p></div>`;
+}
+
+function render() {
+  document.querySelectorAll(".states [data-state]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.state === S.state)));
+  $("#plugins").innerHTML = libraryHtml();
+  const basicBtn = $('[data-cat="basic"]');
+  basicBtn.setAttribute("aria-expanded", String(S.basic));
+  $('[data-rows="basic"]').hidden = !S.basic;
+  const sk = $("#skipped");
+  sk.setAttribute("aria-expanded", String(S.pop === "skip"));
+  $("#key1").classList.toggle("ring", S.sel === "key");
+  $("#selblock").innerHTML = selBlock();
+  const isKey = S.sel === "key", isPlugin = !!PLUGINS[S.sel];
+  $("#page-key").hidden = !isKey;
+  $("#foot-key").hidden = !isKey;
+  $("#foot-plugin").hidden = !isPlugin;
+  const pp = $("#page-plugin");
+  pp.hidden = isKey;
+  pp.innerHTML = isPlugin ? pluginPage(S.sel) : "";
+  if (isPlugin) $("#remove-btn").setAttribute("aria-label", `Remove plugin ${PLUGINS[S.sel].name}`);
+  // keep the plugins in view
+  const list = $("#list");
+  list.scrollTop = (S.expanded.size || PLUGINS[S.sel]) ? list.scrollHeight : 0;
+  // skipped-folders popover, to the right of its line
+  const pop = $("#pop-skip");
+  pop.hidden = S.pop !== "skip";
+  if (!pop.hidden) {
+    const w = $("#win").getBoundingClientRect(), r = sk.getBoundingClientRect();
+    pop.style.left = (r.right - w.left + 8) + "px";
+    pop.style.top = Math.max(8, r.bottom - w.top - pop.offsetHeight) + "px";
+  }
+  // remove confirmation
+  const dlg = $("#dlg");
+  dlg.hidden = !(S.confirm && isPlugin);
+  if (!dlg.hidden) {
+    const p = PLUGINS[S.sel];
+    $("#dlg-t").textContent = `Remove “${p.name}”?`;
+    $("#dlg-b").textContent = `Deletes its folder ~/.local/share/sdeck-plus/plugins/${p.id} and its config folder ~/.config/sdeck-plus/plugins/${p.id}. ${p.bindings} This cannot be undone.`;
+  }
+}
+
+function setState(name) {
+  const st = STATES[name];
+  S.state = name; S.expanded = new Set(st.expanded); S.sel = st.sel; S.pop = st.pop || null; S.confirm = !!st.confirm;
+  S.why = !!st.why; S.presets = st.presets ? true : null; S.details = st.details ? true : null;
+  PLUGINS.aurora.on = true; PLUGINS.beacon.on = false; PLUGINS.relay.on = true;
+  render();
+  if (S.confirm) $("#dlg-cancel").focus();
+}
+
+document.querySelector(".states").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-state]");
+  if (b) setState(b.dataset.state);
+});
+$("#theme").addEventListener("click", (e) => {
+  const light = $("#win").dataset.theme !== "light";
+  $("#win").dataset.theme = light ? "light" : "dark";
+  e.currentTarget.setAttribute("aria-pressed", String(light));
+  render();
+});
+$("#win").addEventListener("click", (e) => {
+  const t = e.target;
+  const sel = t.closest("[data-select]"), tog = t.closest("[data-toggle]");
+  const xp = t.closest("[data-xp]");
+  if (sel) { const k = sel.dataset.select; if (S.sel !== k) { S.presets = null; S.details = null; S.why = false; } S.sel = k; S.expanded.add(k); S.pop = null; S.state = ""; render(); $(`[data-select="${k}"]`).focus(); return; }
+  if (xp) { const id = xp.dataset.xp; S[id] = xp.getAttribute("aria-expanded") !== "true"; S.state = ""; render(); $(`[data-xp="${id}"]`).focus(); return; }
+  if (tog) { const k = tog.dataset.toggle; S.expanded.has(k) ? S.expanded.delete(k) : S.expanded.add(k); S.state = ""; render(); $(`[data-toggle="${k}"]`).focus(); return; }
+  if (t.closest('[data-cat="basic"]')) { S.basic = !S.basic; render(); return; }
+  if (t.closest("#skipped")) { S.pop = S.pop === "skip" ? null : "skip"; S.state = ""; render(); if (S.pop) $("#pop-skip").focus(); return; }
+  if (t.closest("#why")) { S.why = !S.why; S.state = ""; render(); $("#why").focus(); return; }
+  if (t.closest("#enable")) { const p = PLUGINS[S.sel]; p.on = !p.on; S.pop = null; render(); $("#enable").focus(); return; }
+  if (t.closest("#remove-btn")) { S.confirm = true; render(); $("#dlg-cancel").focus(); return; }
+  if (t.closest("#dlg-cancel") || t.closest("#dlg-ok")) { S.confirm = false; render(); $("#remove-btn") && $("#remove-btn").focus(); return; }
+  if (t.closest("#key1")) { S.sel = "key"; render(); return; }
+  if (S.pop && !t.closest("#pop-skip")) { S.pop = null; render(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (S.confirm) { S.confirm = false; render(); $("#remove-btn") && $("#remove-btn").focus(); }
+  else if (S.pop) { S.pop = null; render(); $("#skipped").focus(); }
+});
+const initial = new URLSearchParams(location.search);
+if (initial.get("theme") === "light") { $("#win").dataset.theme = "light"; $("#theme").setAttribute("aria-pressed", "true"); }
+setState(STATES[initial.get("state")] ? initial.get("state") : "collapsed");
+</script>
+</body>
+</html>

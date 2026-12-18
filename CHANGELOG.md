@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Remove a plugin from the app:** every plugin's item in the Actions sidebar, enabled or not,
-  ends with **Remove…**. It asks first, naming the plugin's folder, its config folder
+  has a red trash button (**Remove plugin…**) in its control row. It asks first, naming the plugin's folder, its config folder
   (`~/.config/sdeck-plus/plugins/<id>/`, where plugins keep settings and tokens) when there is one,
   and how many bindings will be deleted on how many pages; Cancel is the default and changes
   nothing. Remove then deletes, in this order, every binding that uses the plugin on every
@@ -19,6 +19,25 @@ All notable changes to this project are documented here. The format follows
   be saved, nothing is removed and the message names the model; a failure after that says exactly
   what was already removed. While a plugin is being added or removed, another removal or install
   is refused and says so. There is no undo; installing the plugin again starts it disabled.
+
+### Changed
+
+- **Plugin items in the Action library:** each plugin's item is laid out like the built-in
+  categories and is less crowded. Its header shows the name with a muted **Off** while the plugin
+  is disabled and a warning mark while a command it requires is missing (the tooltip names it),
+  instead of "(disabled)" after a cut-off name. Inside, one row holds the **On/Off** switch that
+  replaces the "Enable <plugin> (v…)" check box, a **Details** (ⓘ) button and the trash button
+  that removes the plugin; while it is off, a single line reads "Only enable plugins you trust.".
+  The long legends moved into popovers beside the library: **Details** shows the safety warning,
+  the full name, version, ID, folder and each requirement as Found, Missing, Optional, not found
+  or Not checked (the inline **Requires** list and its "Missing:" lines are gone), a preset's name
+  shows its description, what Apply would create or why it cannot be applied, and malformed
+  plugin folders are one "2 plugin folders skipped" line after the items whose popover gives each
+  reason. The plugin's actions follow under an **Actions** label, one line each, and its presets
+  under a **Bindings** label, with a keypad-page icon and an **Apply** icon button instead of the
+  captioned **Apply…**; they cannot be dragged. Enabling, Apply and Remove ask and behave as
+  before, actions are still dragged or clicked onto a control and dimmed when they do not fit
+  it, and no file changes.
 
 ## [1.3.0] - 2026-12-16
 

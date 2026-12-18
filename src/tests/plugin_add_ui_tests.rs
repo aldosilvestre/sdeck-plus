@@ -564,11 +564,18 @@ fn a_folder_is_checked_previewed_and_installed_disabled() {
                 );
                 assert!(!widgets.toast.tone.has_css_class("feedback-error"));
                 assert!(widgets.binding_ui.status.parent().is_none());
+                // Its own sidebar item, titled with its name and marked Off.
+                let titles: Vec<Label> = labels_in(widgets.root.upcast_ref())
+                    .into_iter()
+                    .filter(|l| l.has_css_class("catalog-category-name") && l.text() == "Fixture")
+                    .collect();
+                assert_eq!(titles.len(), 1, "its own sidebar item");
+                let line = titles[0].parent().expect("the header line");
                 assert!(
-                    labels_in(widgets.root.upcast_ref())
+                    labels_in(&line)
                         .iter()
-                        .any(|l| l.text() == "Fixture (disabled)"),
-                    "its own sidebar item"
+                        .any(|l| l.has_css_class("plugin-off-mark") && l.text() == "Off"),
+                    "installed off"
                 );
                 scratch.nothing_staged();
             },

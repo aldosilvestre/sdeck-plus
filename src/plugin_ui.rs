@@ -1,7 +1,7 @@
 //! Native GTK pieces for external plugins: the shared registry view, the generic settings form
 //! and the per-plugin sidebar controls. Browsing and saving only read manifests and the
 //! enabled state; a plugin runs solely through the plugin worker (`plugin_runtime`).
-use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Label, Orientation};
+use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Image, Label, Orientation};
 use sdeck_plus::binding_editor::{ControlKind, EventKind};
 use sdeck_plus::plugins::{missing_commands, Requirement, StageOptions};
 use sdeck_plus::plugins::{
@@ -30,6 +30,18 @@ pub(crate) const UNTRUSTED_WARNING: &str =
     "Plugins are separate programs that run with your user's privileges: no administrator \
 (root) rights are requested or given, but a plugin can do what you can do. Process \
 separation is not sandboxing, so enable only plugins you trust.";
+
+/// The one-line legend of a disabled plugin's item; the whole warning is in its Details.
+const TRUST_NOTE: &str = "Only enable plugins you trust.";
+
+/// The first tooltip line of a plugin item's Details button.
+const DETAILS: &str = "Details";
+
+/// The second tooltip line of a plugin item's header.
+const HEADER_HINT: &str = "Show or hide its actions and bindings";
+
+/// How wide the content of a plugin legend popover is (the popover adds its padding).
+const LEGEND_WIDTH: i32 = 264;
 
 /// The plugin control an event of `kind` on `control` maps to.
 pub(crate) fn plugin_control(control: ControlKind, event: EventKind) -> PluginControl {
@@ -320,16 +332,11 @@ impl PluginHub {
             .find(|(manifest, _)| manifest.id == id)
     }
 
-    /// Malformed plugins and an unusable enabled-state file, as readable messages.
+    /// An unusable plugin folder or enabled-state file, as readable messages. Skipped plugin
+    /// folders are [`Self::skipped`].
     pub(crate) fn problems(&self) -> Vec<String> {
         let mut problems: Vec<String> = self.0.root_error.borrow().iter().cloned().collect();
         if let Some(registry) = self.0.registry.borrow().as_ref() {
-            problems.extend(registry.problems().iter().map(|problem| {
-                format!(
-                    "Plugin folder \"{}\" was skipped: {}",
-                    problem.directory, problem.error
-                )
-            }));
             if let Some(error) = registry.state_error() {
                 problems.push(format!(
                     "{error}. Nothing is enabled and plugins cannot be enabled or disabled until plugins.json is repaired."
@@ -337,6 +344,26 @@ impl PluginHub {
             }
         }
         problems
+    }
+
+    /// The plugin folders that were skipped: each folder's name and why, as a sentence.
+    pub(crate) fn skipped(&self) -> Vec<(String, String)> {
+        self.0
+            .registry
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |registry| {
+                registry
+                    .problems()
+                    .iter()
+                    .map(|problem| {
+                        (
+                            problem.directory.clone(),
+                            sentence(&problem.error.to_string()),
+                        )
+                    })
+                    .collect()
+            })
     }
 
     /// Explicitly enables or disables a plugin and saves the choice.
@@ -482,9 +509,10 @@ pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notif
     add
 }
 
-/// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then
-/// plugin problems or the empty-state hint. Always shown, so the way to add a plugin (the
-/// toolbar's Add plugin button) is explained before any plugin exists.
+/// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then an
+/// unusable plugin folder or enabled-state file, or the empty-state hint. Always shown, so the
+/// way to add a plugin (the toolbar's Add plugin button) is explained before any plugin exists.
+/// Skipped plugin folders are one line after the items ([`skipped_line`]).
 pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
     let problems = hub.problems();
     let root = hub.root();
@@ -526,101 +554,402 @@ pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
     bar
 }
 
-/// The warning and the explicit enable switch at the top of one plugin's sidebar item, and its
-/// Remove… button at the end.
-pub(crate) fn preface(
+/// "Invalid plugin manifest: …" from "invalid plugin manifest: …".
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// A wrapping legend line of a plugin popover.
+fn legend_text(text: &str) -> Label {
+    let label = Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    label.set_max_width_chars(36);
+    label.add_css_class("plugin-legend");
+    label
+}
+
+/// [`legend_text`] in the muted tone.
+fn muted_legend(text: &str) -> Label {
+    let label = legend_text(text);
+    label.add_css_class("plugin-legend-muted");
+    label
+}
+
+/// A legend line led by an icon (a warning or the safety shield).
+fn legend_lead(icon: &str, text: &str) -> GtkBox {
+    let lead = GtkBox::new(Orientation::Horizontal, 8);
+    lead.add_css_class("plugin-legend-lead");
+    let image = Image::from_icon_name(icon);
+    image.set_valign(gtk::Align::Start);
+    image.add_css_class("plugin-legend-icon");
+    lead.append(&image);
+    let label = legend_text(text);
+    label.set_hexpand(true);
+    lead.append(&label);
+    lead
+}
+
+/// The popover of a plugin legend (details, a binding's description, the skipped folders):
+/// beside the Action library, without an arrow, a bold `title` and then `parts`, 12px inside
+/// the popover's own padding. Escape or a click outside closes it.
+fn legend_popover(title: &str, parts: &[gtk::Widget]) -> gtk::Popover {
+    let popover = gtk::Popover::new();
+    popover.set_position(gtk::PositionType::Right);
+    popover.set_has_arrow(false);
+    popover.add_css_class("plugin-popover");
+    popover.update_property(&[gtk::accessible::Property::Label(title)]);
+    crate::ui::track_motion(&popover);
+    let content = GtkBox::new(Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content.set_size_request(LEGEND_WIDTH, -1);
+    let heading = legend_text(title);
+    heading.add_css_class("plugin-popover-title");
+    content.append(&heading);
+    for part in parts {
+        content.append(part);
+    }
+    popover.set_child(Some(&content));
+    popover
+}
+
+/// A quiet icon button of a plugin item (Details, Remove, Apply): muted until hovered,
+/// `tooltip` as its tooltip and `name` as its accessible name.
+fn tool_button(icon: &str, tooltip: &str, name: &str) -> Button {
+    let button = Button::from_icon_name(icon);
+    button.add_css_class("flat");
+    button.add_css_class("plugin-tool");
+    button.set_valign(gtk::Align::Center);
+    button.set_tooltip_text(Some(tooltip));
+    button.update_property(&[gtk::accessible::Property::Label(name)]);
+    button
+}
+
+/// The small muted label of a group inside a plugin item ("Actions", "Bindings").
+fn group_label(text: &str) -> Label {
+    let label = Label::new(Some(text));
+    label.set_xalign(0.0);
+    label.add_css_class("plugin-group");
+    label
+}
+
+/// A requirement's name with its version, as in "relayd >= 2.1".
+fn requirement_name(requirement: &Requirement) -> String {
+    match &requirement.version {
+        Some(version) => format!("{} {version}", requirement.name),
+        None => requirement.name.clone(),
+    }
+}
+
+/// What a plugin item shows besides its action rows, built from one `PATH` lookup each time
+/// the sidebar is rebuilt (every rescan or change): nothing here blocks enabling or assigning,
+/// and nothing runs.
+pub(crate) struct ItemParts {
+    /// Whether the plugin is disabled: its header reads muted.
+    pub(crate) off: bool,
+    /// Between the header's name and its count: "Off" while disabled, and a warning mark
+    /// while a required command is missing.
+    pub(crate) marks: Vec<gtk::Widget>,
+    /// The header's accessible name: the plugin's name, then its state.
+    pub(crate) name: String,
+    /// The header's tooltip: the whole name, then what the header does.
+    pub(crate) tooltip: String,
+    /// Before the action rows: the control row, the trust note while off, "Actions".
+    pub(crate) preface: GtkBox,
+    /// After the action rows: the "Bindings" group of an enabled plugin with presets.
+    pub(crate) bindings: Option<GtkBox>,
+}
+
+/// The parts of plugin `manifest`'s sidebar item; `fail` shows a refused enable change.
+pub(crate) fn item_parts(
     hub: &PluginHub,
     manifest: &PluginManifest,
     enabled: bool,
     fail: Rc<dyn Fn(&str)>,
-) -> GtkBox {
-    let preface = GtkBox::new(Orientation::Vertical, 6);
-    preface.add_css_class("plugin-preface");
-    let presets = presets::section(hub, manifest, enabled);
-    let removal = remove::button(hub, manifest);
-    let warning = Label::new(Some(UNTRUSTED_WARNING));
-    warning.set_wrap(true);
-    warning.set_xalign(0.0);
-    warning.set_max_width_chars(38);
-    warning.add_css_class("feedback-warning");
-    preface.append(&warning);
-    let toggle =
-        CheckButton::with_label(&format!("Enable {} (v{})", manifest.name, manifest.version));
-    // A long plugin name wraps instead of widening the Action library (L-inspector-width).
-    if let Some(label) = crate::descendant_label(toggle.upcast_ref()) {
-        label.set_wrap(true);
-        label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        label.set_xalign(0.0);
+) -> ItemParts {
+    let absent = missing_commands(&manifest.requirements);
+    let required: Vec<&Requirement> = absent
+        .iter()
+        .copied()
+        .filter(|requirement| !requirement.optional)
+        .collect();
+    let mut marks: Vec<gtk::Widget> = Vec::new();
+    let mut name = manifest.name.clone();
+    if !enabled {
+        let off = Label::new(Some("Off"));
+        off.add_css_class("plugin-off-mark");
+        marks.push(off.upcast());
+        name.push_str(", off");
     }
+    if !required.is_empty() {
+        let names: Vec<String> = required.iter().map(|r| requirement_name(r)).collect();
+        let noun = if names.len() == 1 {
+            "command"
+        } else {
+            "commands"
+        };
+        let mark = Image::from_icon_name("dialog-warning-symbolic");
+        mark.add_css_class("plugin-warning-mark");
+        mark.set_tooltip_text(Some(&format!(
+            "Missing {noun}: {}. Open Details to see the requirements.",
+            names.join(", ")
+        )));
+        marks.push(mark.upcast());
+        name.push_str(", a required command is missing");
+    }
+    ItemParts {
+        off: !enabled,
+        marks,
+        name,
+        tooltip: format!("{}\n{HEADER_HINT}", manifest.name),
+        preface: preface(hub, manifest, enabled, &absent, fail),
+        bindings: presets::section(hub, manifest, enabled),
+    }
+}
+
+/// The top of one plugin's item body: a control row (the explicit enable switch with its state,
+/// the Details button and, when this session can remove plugins, the Remove button), the
+/// one-line trust note while the plugin is off, then the "Actions" group label. `absent` are the
+/// plugin's commands that no `PATH` directory provides.
+fn preface(
+    hub: &PluginHub,
+    manifest: &PluginManifest,
+    enabled: bool,
+    absent: &[&Requirement],
+    fail: Rc<dyn Fn(&str)>,
+) -> GtkBox {
+    let preface = GtkBox::new(Orientation::Vertical, 0);
+    preface.add_css_class("plugin-preface");
+    let controls = GtkBox::new(Orientation::Horizontal, 4);
+    controls.add_css_class("plugin-controls");
+    let toggle = gtk::Switch::new();
     toggle.set_active(enabled);
-    let (hub, id) = (hub.clone(), manifest.id.clone());
-    toggle.connect_toggled(move |toggle| {
-        if let Err(error) = hub.set_enabled(&id, toggle.is_active()) {
+    toggle.set_valign(gtk::Align::Center);
+    toggle.set_tooltip_text(Some(if enabled {
+        "On: its actions can run. Click to turn it off."
+    } else {
+        "Off: nothing of it runs. Click to turn it on."
+    }));
+    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
+        "Enable {}",
+        manifest.name
+    ))]);
+    let (switched, id) = (hub.clone(), manifest.id.clone());
+    toggle.connect_active_notify(move |toggle| {
+        if let Err(error) = switched.set_enabled(&id, toggle.is_active()) {
             fail(&error);
         }
     });
-    preface.append(&toggle);
-    if let Some(block) = requirements_block(manifest) {
-        preface.append(&block);
-    }
-    if let Some(block) = presets {
-        preface.append(&block);
-    }
+    controls.append(&toggle);
+    // The switch already tells assistive technology its state.
+    let state = Label::builder()
+        .label(if enabled { "On" } else { "Off" })
+        .xalign(0.0)
+        .hexpand(true)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build();
+    state.add_css_class("plugin-state");
     if !enabled {
-        preface.append(&crate::ui::helper(
-            "Disabled: its actions are listed but cannot be assigned or run.",
-        ));
+        state.add_css_class("off");
     }
-    if let Some(button) = removal {
-        preface.append(&button);
+    controls.append(&state);
+    controls.append(&details_button(hub, manifest, absent));
+    if let Some(button) = remove::button(hub, manifest) {
+        controls.append(&button);
     }
+    preface.append(&controls);
+    if !enabled {
+        let note = Label::new(Some(TRUST_NOTE));
+        note.set_xalign(0.0);
+        note.set_wrap(true);
+        note.add_css_class("plugin-note");
+        preface.append(&note);
+    }
+    preface.append(&group_label("Actions"));
     preface
 }
 
-/// The compact "Requires" list of one plugin: each declared requirement with its kind, name,
-/// version and an "(optional)" marker (description as tooltip), plus an alert for every required
-/// command that no `PATH` directory provides. Built from a fresh lookup each time the sidebar is
-/// rebuilt (every rescan or refresh); it only looks at files and never blocks enabling or
-/// assigning. `None` when the plugin declares nothing.
-pub(crate) fn requirements_block(manifest: &PluginManifest) -> Option<GtkBox> {
+/// The ⓘ button of a plugin item: its popover holds the untrusted-code warning, the version,
+/// ID and folder, and every declared requirement with whether it was found. Amber while a
+/// required command is missing.
+fn details_button(
+    hub: &PluginHub,
+    manifest: &PluginManifest,
+    absent: &[&Requirement],
+) -> gtk::MenuButton {
+    let mut parts: Vec<gtk::Widget> =
+        vec![legend_lead("security-high-symbolic", UNTRUSTED_WARNING).upcast()];
+    let about = gtk::Grid::new();
+    about.set_column_spacing(8);
+    about.set_row_spacing(6);
+    about.add_css_class("plugin-about");
+    let folder = hub
+        .root()
+        .map(|root| root.join(&manifest.id).display().to_string());
+    let facts = [
+        ("Version", Some(manifest.version.clone())),
+        ("ID", Some(manifest.id.clone())),
+        ("Folder", folder),
+    ];
+    for (row, (key, value)) in facts.into_iter().enumerate() {
+        let Some(value) = value else { continue };
+        let row = row as i32;
+        let key = Label::new(Some(key));
+        key.set_xalign(0.0);
+        key.set_valign(gtk::Align::Start);
+        key.set_width_chars(8);
+        key.add_css_class("plugin-about-key");
+        about.attach(&key, 0, row, 1, 1);
+        let value = legend_text(&value);
+        value.set_hexpand(true);
+        about.attach(&value, 1, row, 1, 1);
+    }
+    parts.push(about.upcast());
+    if let Some(list) = requirement_list(manifest, absent) {
+        parts.push(gtk::Separator::new(Orientation::Horizontal).upcast());
+        let heading = Label::new(Some("Requirements"));
+        heading.set_xalign(0.0);
+        heading.add_css_class("plugin-popover-heading");
+        parts.push(heading.upcast());
+        parts.push(list.upcast());
+    }
+    let popover = legend_popover(&manifest.name, &parts);
+    let button = gtk::MenuButton::builder()
+        .icon_name("help-about-symbolic")
+        .popover(&popover)
+        .valign(gtk::Align::Center)
+        .build();
+    button.add_css_class("plugin-tool");
+    button.set_tooltip_text(Some(&format!(
+        "{DETAILS}\nSafety, version, folder and requirements."
+    )));
+    let mut name = format!("Details of {}", manifest.name);
+    if absent.iter().any(|requirement| !requirement.optional) {
+        button.add_css_class("plugin-warning");
+        name.push_str(", a required command is missing");
+    }
+    button.update_property(&[gtk::accessible::Property::Label(&name)]);
+    button
+}
+
+/// One row per declared requirement: its name and version, Found / Missing / Optional, not
+/// found / Not checked (only commands are looked up on `PATH`), its kind, how to fix a missing
+/// required command, and its description as the row's tooltip. `None` when none is declared.
+fn requirement_list(manifest: &PluginManifest, absent: &[&Requirement]) -> Option<GtkBox> {
     if manifest.requirements.is_empty() {
         return None;
     }
-    let missing: Vec<&Requirement> = missing_commands(&manifest.requirements);
-    let block = GtkBox::new(Orientation::Vertical, 2);
-    block.add_css_class("plugin-requirements");
-    block.append(&crate::ui::helper("Requires"));
+    let list = GtkBox::new(Orientation::Vertical, 8);
+    list.add_css_class("plugin-requirements");
     for requirement in &manifest.requirements {
-        let mut text = format!("{}: {}", requirement.kind.as_str(), requirement.name);
-        if let Some(version) = &requirement.version {
-            text.push_str(&format!(" {version}"));
-        }
-        if requirement.optional {
-            text.push_str(" (optional)");
-        }
-        let row = crate::ui::helper(&text);
+        let row = GtkBox::new(Orientation::Vertical, 1);
+        row.add_css_class("plugin-requirement");
         row.set_tooltip_text(requirement.description.as_deref());
-        block.append(&row);
-        if missing.contains(&requirement) {
-            if requirement.optional {
-                block.append(&crate::ui::helper(&format!(
-                    "Not found: {}",
-                    requirement.name
-                )));
-            } else {
-                let alert = Label::builder()
-                    .label(format!("Missing: {}", requirement.name))
-                    .wrap(true)
-                    .xalign(0.0)
-                    .max_width_chars(38)
-                    .accessible_role(gtk::AccessibleRole::Alert)
-                    .build();
-                alert.add_css_class("feedback-error");
-                block.append(&alert);
-            }
+        let line = GtkBox::new(Orientation::Horizontal, 8);
+        let name = legend_text(&requirement_name(requirement));
+        name.set_hexpand(true);
+        name.add_css_class("plugin-requirement-name");
+        line.append(&name);
+        let missing = absent.contains(&requirement);
+        let (icon, text, tone) = if requirement.kind.as_str() != "command" {
+            (None, "Not checked", "unchecked")
+        } else if !missing {
+            (Some("object-select-symbolic"), "Found", "found")
+        } else if requirement.optional {
+            (None, "Optional, not found", "unchecked")
+        } else {
+            (Some("window-close-symbolic"), "Missing", "missing")
+        };
+        let status = GtkBox::new(Orientation::Horizontal, 4);
+        status.add_css_class("plugin-requirement-status");
+        status.add_css_class(tone);
+        status.set_valign(gtk::Align::Start);
+        if let Some(icon) = icon {
+            status.append(&Image::from_icon_name(icon));
         }
+        status.append(&Label::new(Some(text)));
+        if requirement.kind.as_str() != "command" {
+            status.set_tooltip_text(Some("Only commands are looked up on PATH."));
+        }
+        line.append(&status);
+        row.append(&line);
+        let mut kind = sentence(requirement.kind.as_str());
+        if requirement.optional {
+            kind.push_str(" \u{b7} optional");
+        }
+        let kind = Label::new(Some(&kind));
+        kind.set_xalign(0.0);
+        kind.add_css_class("plugin-requirement-kind");
+        row.append(&kind);
+        if missing && !requirement.optional {
+            let fix = muted_legend("Not found on PATH. Install it, then press Update plugins.");
+            fix.set_margin_top(3);
+            row.append(&fix);
+        }
+        list.append(&row);
     }
-    Some(block)
+    Some(list)
+}
+
+/// One muted line after the plugin items standing for every skipped plugin folder; its popover
+/// lists each folder with why it was skipped. `None` when nothing was skipped.
+pub(crate) fn skipped_line(hub: &PluginHub) -> Option<gtk::MenuButton> {
+    let skipped = hub.skipped();
+    if skipped.is_empty() {
+        return None;
+    }
+    let one = skipped.len() == 1;
+    let title = if one {
+        "1 plugin folder skipped".to_owned()
+    } else {
+        format!("{} plugin folders skipped", skipped.len())
+    };
+    let list = GtkBox::new(Orientation::Vertical, 8);
+    list.add_css_class("plugin-skipped-list");
+    for (folder, reason) in &skipped {
+        let entry = GtkBox::new(Orientation::Vertical, 2);
+        let name = legend_text(folder);
+        name.add_css_class("plugin-skipped-folder");
+        entry.append(&name);
+        entry.append(&muted_legend(reason));
+        list.append(&entry);
+    }
+    let fix = if one {
+        "Fix its manifest, then press Update plugins."
+    } else {
+        "Fix each manifest, then press Update plugins."
+    };
+    let note = match (hub.root(), one) {
+        (Some(root), true) => format!("This folder is in {}. {fix}", root.display()),
+        (Some(root), false) => format!("These folders are in {}. {fix}", root.display()),
+        (None, _) => fix.to_owned(),
+    };
+    let popover = legend_popover(&title, &[list.upcast(), muted_legend(&note).upcast()]);
+    let caption = GtkBox::new(Orientation::Horizontal, 8);
+    let label = Label::new(Some(&title));
+    label.set_xalign(0.0);
+    label.set_hexpand(true);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    caption.append(&label);
+    caption.append(&Image::from_icon_name("help-about-symbolic"));
+    let line = gtk::MenuButton::new();
+    line.set_child(Some(&caption));
+    line.set_popover(Some(&popover));
+    line.add_css_class("plugin-skipped");
+    line.set_tooltip_text(Some(if one {
+        "Show why it was skipped"
+    } else {
+        "Show why they were skipped"
+    }));
+    line.update_property(&[gtk::accessible::Property::Label(&title)]);
+    Some(line)
 }
 
 enum Input {

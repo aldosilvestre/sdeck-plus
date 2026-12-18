@@ -451,11 +451,12 @@ struct Wiring<'a> {
     assign: &'a Assign,
 }
 
-/// What only some sections have: a remembered-state key and the widgets heading a plugin.
+/// What only some sections have: a remembered-state key and a plugin's own parts.
 #[derive(Default)]
 struct Extras<'a> {
     expanded: bool,
-    preface: Option<&'a GtkBox>,
+    /// A plugin item's marks, names and the widgets around its action rows.
+    plugin: Option<&'a plugin_ui::ItemParts>,
     key: Option<String>,
     /// Sub-headings of long categories: the row index each one precedes, and its text.
     groups: Vec<(usize, &'static str)>,
@@ -499,7 +500,7 @@ impl Section {
         let Wiring { memory, ui, assign } = wiring;
         let Extras {
             expanded,
-            preface,
+            plugin,
             key,
             groups,
         } = extras;
@@ -512,7 +513,17 @@ impl Section {
         let header = Button::new();
         header.add_css_class("flat");
         header.add_css_class("catalog-category");
-        header.set_tooltip_text(Some(&format!("Show or hide {title} actions")));
+        match plugin {
+            // A plugin's header reads like a category's: its name, then its state marks.
+            Some(parts) => {
+                header.set_tooltip_text(Some(&parts.tooltip));
+                header.update_property(&[gtk::accessible::Property::Label(&parts.name)]);
+                if parts.off {
+                    header.add_css_class("plugin-off");
+                }
+            }
+            None => header.set_tooltip_text(Some(&format!("Show or hide {title} actions"))),
+        }
         let line = GtkBox::new(Orientation::Horizontal, 8);
         line.append(&binding_icon::binding_icon(icon));
         let name = Label::new(Some(&title));
@@ -523,6 +534,9 @@ impl Section {
         name.set_ellipsize(gtk::pango::EllipsizeMode::End);
         name.add_css_class("catalog-category-name");
         line.append(&name);
+        for mark in plugin.iter().flat_map(|parts| &parts.marks) {
+            line.append(mark);
+        }
         let count = Label::new(Some(&entries.len().to_string()));
         count.add_css_class("catalog-count");
         line.append(&count);
@@ -532,8 +546,10 @@ impl Section {
         container.append(&header);
         let body = GtkBox::new(Orientation::Vertical, 2);
         body.add_css_class("catalog-rows");
-        if let Some(preface) = preface {
-            body.append(preface);
+        if let Some(parts) = plugin {
+            // Indented under the header: the controls, then the Actions and Bindings groups.
+            body.add_css_class("plugin-body");
+            body.append(&parts.preface);
         }
         let mut headings = Vec::new();
         let mut rows = Vec::new();
@@ -556,6 +572,9 @@ impl Section {
                 ui,
                 (*assign).clone(),
             ));
+        }
+        if let Some(bindings) = plugin.and_then(|parts| parts.bindings.as_ref()) {
+            body.append(bindings);
         }
         let revealer = gtk::Revealer::builder()
             .transition_type(gtk::RevealerTransitionType::SlideDown)
@@ -580,21 +599,19 @@ impl Section {
         let chevron = section.chevron.downgrade();
         let state = section.expanded.clone();
         let remembered = memory.open.clone();
-        section.header.connect_clicked(move |_| {
+        section.header.connect_clicked(move |header| {
             let open = !state.get();
             state.set(open);
             remembered.borrow_mut().insert(key.clone(), open);
             if let (Some(revealer), Some(chevron)) = (revealer.upgrade(), chevron.upgrade()) {
-                revealer.set_reveal_child(open);
-                chevron.set_icon_name(Some(chevron_name(open)));
+                show_open(header, &revealer, &chevron, open);
             }
         });
         section
     }
 
     fn apply(&self, open: bool) {
-        self.revealer.set_reveal_child(open);
-        self.chevron.set_icon_name(Some(chevron_name(open)));
+        show_open(&self.header, &self.revealer, &self.chevron, open);
     }
 
     /// Dim rows that are disabled or do not fit the control being edited: plugin actions
@@ -638,7 +655,8 @@ impl Section {
     }
 }
 
-/// Rebuilds the plugin sidebar items: a "Plugins" heading, then one collapsible item per plugin.
+/// Rebuilds the plugin sidebar items: a "Plugins" heading, one collapsible item per plugin, then
+/// one line for the plugin folders that were skipped.
 fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wiring) {
     while let Some(child) = region.first_child() {
         region.remove(&child);
@@ -646,24 +664,24 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
     built.borrow_mut().clear();
     let hub = &wiring.ui.plugins;
     region.append(&plugin_ui::heading(hub));
+    // The items have a box of their own, so the last one ends without a divider.
+    let items = GtkBox::new(Orientation::Vertical, 6);
+    region.append(&items);
     let fail: Rc<dyn Fn(&str)> = {
         let ui = wiring.ui.clone();
         Rc::new(move |message| ui.error(message))
     };
     for (manifest, enabled) in hub.plugins() {
-        let preface = plugin_ui::preface(hub, &manifest, enabled, fail.clone());
+        let parts = plugin_ui::item_parts(hub, &manifest, enabled, fail.clone());
+        // One line per action, as in the categories: the dimming and the tooltip say which
+        // controls it does not fit.
         let entries = manifest
             .actions
             .iter()
             .map(|action| {
-                let controls: Vec<_> = action
-                    .controls
-                    .iter()
-                    .map(|control| plugin_ui::control_name(*control))
-                    .collect();
                 (
                     action.name.clone(),
-                    Some(controls.join(" · ")),
+                    None,
                     BindingIcon::More,
                     CatalogAction {
                         picker: plugin_ui::PLUGIN_PICKER,
@@ -673,19 +691,14 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
                 )
             })
             .collect();
-        let title = if enabled {
-            manifest.name.clone()
-        } else {
-            format!("{} (disabled)", manifest.name)
-        };
         let mut section = Section::new(
-            region,
-            &title,
+            &items,
+            &manifest.name,
             BindingIcon::More,
             entries,
             Extras {
                 expanded: false,
-                preface: Some(&preface),
+                plugin: Some(&parts),
                 key: Some(format!("plugin:{}", manifest.id)),
                 groups: Vec::new(),
             },
@@ -699,6 +712,16 @@ fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wir
         section.dim_unfit(hub.control());
         built.borrow_mut().push(section);
     }
+    if let Some(line) = plugin_ui::skipped_line(hub) {
+        region.append(&line);
+    }
+}
+
+/// Opens or closes a category: its rows, its chevron and its expanded state.
+fn show_open(header: &Button, revealer: &gtk::Revealer, chevron: &gtk::Image, open: bool) {
+    revealer.set_reveal_child(open);
+    chevron.set_icon_name(Some(chevron_name(open)));
+    header.update_state(&[gtk::accessible::State::Expanded(Some(open))]);
 }
 
 fn chevron_name(open: bool) -> &'static str {

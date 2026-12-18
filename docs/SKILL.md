@@ -21,7 +21,7 @@ other Stream Deck software. This file is self-contained; the longer references a
 ## Hard rules
 
 1. Never read or print secrets or credential files (token files, key files, other tools' configuration). Ask the user to create token files themselves.
-2. NEVER enable a plugin on the user's behalf. Enable is the user's explicit act in the app (a check box in the plugin's sidebar item).
+2. NEVER enable a plugin on the user's behalf. Enable is the user's explicit act in the app (the switch in the plugin's sidebar item).
 3. Never run an installed plugin, and never use `--invoke`, against anything real (a service, a device, the user's session) without the user's say-so. Prefer fakes in tests.
 4. Never contact the network, push, publish or create a remote repository without explicit permission.
 5. Never write outside the plugin project, except the one install step the user authorised (Step 8b).
@@ -164,7 +164,7 @@ A preset is a ready-made layout of the plugin's OWN actions. The template's `gre
 | `touch.merge` | spans `[first, last]`, 1 <= first < last <= 6, no overlap; the span becomes one wider section with one tap, one press and one picture; bind it through its first section (another section of the span is rejected); dials under it keep their own bindings |
 
 Anything else rejects the whole manifest. The app never applies a preset by itself: the user picks it
-in the enabled plugin's sidebar item and must confirm; it then creates a new keypad page named after
+under **Bindings** in the enabled plugin's sidebar item, presses its Apply icon and must confirm; it then creates a new keypad page named after
 the preset (numbered, as in "Streaming 2", when that name is taken) and, when the preset has dials or
 touch content, a new touch page, and changes no existing page. A preset that uses a key, dial or
 section the user's model lacks cannot be applied on that model, so keep presets small and say in the
@@ -362,7 +362,7 @@ $EDITOR ~/.config/sdeck-plus/plugins/<id>/token   # paste the token only
 In the plugin: path `$XDG_CONFIG_HOME/sdeck-plus/plugins/<id>/token` (fallback `$HOME/.config/...`), read at
 run time; require a regular file, not a symlink, owned by the user, mode 0600 (no group or other bits), and
 a small size bound. On failure name the path and the rule, never the contents. Document it in the README
-and declare it as a `file` requirement. When the user removes the plugin in the app (**Remove…** in its
+and declare it as a `file` requirement. When the user removes the plugin in the app (the trash button, **Remove plugin…**, in its
 sidebar item), that whole folder `$XDG_CONFIG_HOME/sdeck-plus/plugins/<id>/` is deleted with the plugin, the
 token included; keep nothing there that must outlive the plugin, and say so in the README.
 
@@ -422,7 +422,7 @@ absolute folder path (or `~/...`; a relative path is refused) or an `https://` r
 then **Check plugin**. The app copies or
 downloads it into a private temporary folder, validates it with the validator's code and shows a preview;
 it runs nothing. **Install** places it in the plugins folder DISABLED. If the id is already installed the
-button reads **Replace**, which swaps the files and disables the plugin until the user presses Enable
+button reads **Replace**, which swaps the files and disables the plugin until the user turns its switch on
 again. Problems are listed (the dialog shows the first 8 problems).
 
 Repository rules: HTTPS only, public, no credentials, at most 512 characters, no query or fragment. The
@@ -434,16 +434,16 @@ download (`.git` counts). Keep the default branch always passing the validator.
 **(b) Manual copy, only if the user asked you to install it.** Copy `manifest.json`, `run` (keep mode 0755)
 and any helper files to `<data dir>/sdeck-plus/plugins/<id>/`, where the data dir is `$XDG_DATA_HOME` (if
 absolute) or `$HOME/.local/share`. The folder name must equal the id. Then tell the user to press the
-**Update plugins** icon (right end of the Action library's title row) and tick **Enable** themselves.
+**Update plugins** icon (right end of the Action library's title row) and turn on the plugin's switch themselves.
 
 **(c) Leave the project in place** and print the exact instructions for (a) or (b).
 
-Removing is the user's act too: **Remove…** at the end of the plugin's sidebar item asks first, then
+Removing is the user's act too: the trash button (**Remove plugin…**) in the plugin's sidebar item asks first, then
 deletes every binding that uses the plugin (on every Stream Deck model), the plugin folder and its config
 folder. Never remove a plugin, its folder or its config folder on the user's behalf.
 
 You must NEVER enable the plugin. Finish by stating what the user must do next: Add plugin (or Update
-plugins), read `run`, tick Enable, assign the action to a control, press **Test action**.
+plugins), read `run`, turn on its switch, assign the action to a control, press **Test action**.
 
 ## Common mistakes
 
