@@ -1,5 +1,8 @@
 //! Draws a live information value (icon, bar and text) as a 120x120 key image,
 //! a touch strip section, or an information window (the Stream Deck Neo's).
+//! On keys and touch sections the icon sits in the same accent chip, on the
+//! same grid, as a binding's icon (`binding_icons`), with the reading where a
+//! binding's caption is.
 
 use crate::{
     binding_icons::{self, BindingIcon},
@@ -14,6 +17,9 @@ use gtk::{
     pango::{self, prelude::FontMapExt},
 };
 use std::{f64::consts::PI, path::Path, time::Duration};
+
+#[cfg(test)]
+pub(crate) mod fixtures;
 
 type Color = (f64, f64, f64);
 
@@ -32,6 +38,8 @@ const MEDIA: Color = (0.73, 0.64, 0.96);
 
 /// Compose one physical key image: the live picture drawn directly over the
 /// key's own artwork (transparent without one), with no background of its own.
+/// A reading with a glyph puts it in the chip an action key has, with the
+/// value, bar and detail under it where an action's caption starts.
 ///
 /// # Errors
 /// Returns background decoding, cairo or surface allocation failures.
@@ -109,9 +117,10 @@ fn key_size(model: &DeviceModel) -> i32 {
 
 /// Compose one 200x100 touch-strip section of the Stream Deck +: the
 /// section's own artwork (or transparency, so the strip shows) under the
-/// translucent section tile that binding icons use, with the icon on the left
-/// and the value, bar and detail beside it. `previous`/`next` keep the outer
-/// edge free for the page indicator that paints over the section afterwards.
+/// translucent section tile that binding icons use, with the icon in the chip
+/// an action has there and the value, bar and detail in the column of an
+/// action's caption. `previous`/`next` keep the outer edge free for the page
+/// indicator that paints over the section afterwards.
 ///
 /// # Errors
 /// Returns background decoding, cairo or surface allocation failures.
@@ -147,7 +156,8 @@ pub fn compose_zone_image_at(
 
 /// [`compose_zone_image_at`] for touch sections `span` of `model`: one
 /// section, or a merged section drawn once at the width of the sections it
-/// covers, its tile spanning them and its parts laid out across it.
+/// covers, its tile spanning them and its chip and reading centered across it
+/// as one group.
 ///
 /// # Errors
 /// Sections the model lacks, and background decoding, cairo or surface
@@ -166,7 +176,11 @@ pub fn compose_span_image_for(
         width,
         height,
         background,
-        Shape::Zone(previous, next),
+        Shape::Zone {
+            previous,
+            next,
+            merged: span.is_merged(),
+        },
         elapsed,
     )
 }
@@ -237,7 +251,8 @@ pub fn marquee_extent_span_for(
     span: SectionSpan,
     (previous, next): (bool, bool),
 ) -> Option<(f64, f64)> {
-    let headline = section_plan(value, previous, next, span_size(model, span)?).headline?;
+    let area = span_size(model, span)?;
+    let headline = section_plan(value, previous, next, span.is_merged(), area).headline?;
     Some((headline.scroll?, headline.rect.width))
 }
 
@@ -283,8 +298,13 @@ fn backdrop(width: i32, height: i32, source: Option<&Path>) -> Result<Vec<u8>, S
 enum Shape {
     /// A square key.
     Key,
-    /// A touch section, with page indicators at its `(previous, next)` edges.
-    Zone(bool, bool),
+    /// A touch section, with page indicators at its `(previous, next)`
+    /// edges, and whether it is a merged section.
+    Zone {
+        previous: bool,
+        next: bool,
+        merged: bool,
+    },
     /// An information window: short and wide, with no section tile.
     Window,
 }
@@ -309,7 +329,11 @@ fn compose(
     {
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
         match shape {
-            Shape::Zone(previous, next) => {
+            Shape::Zone {
+                previous,
+                next,
+                merged,
+            } => {
                 // Over artwork the tile is lighter so the artwork stays visible.
                 let alpha = if background.is_some() {
                     crate::binding_icons::ZONE_TILE_ARTWORK_ALPHA
@@ -318,7 +342,7 @@ fn compose(
                 };
                 crate::binding_icons::draw_zone_tile(&cairo, alpha, (width, height)).and_then(
                     |()| {
-                        let plan = section_plan(value, previous, next, (width, height));
+                        let plan = section_plan(value, previous, next, merged, (width, height));
                         draw_parts(&cairo, value, &plan, elapsed)
                     },
                 )
@@ -427,22 +451,44 @@ fn make_layout(
 
 /// The reading's icon from the binding icon vocabulary, as a duotone in its
 /// accent color over the vocabulary's soft shadow so it reads over any
-/// artwork. A muted speaker keeps a grey speaker with a red cross, a muted
-/// microphone a grey microphone with a red slash.
+/// artwork. In a `chip` (`rect` is the chip's box) it sits in the same accent
+/// chip an action's icon does, at the size and place an action's glyph has;
+/// bare it fills `rect`. A muted speaker keeps a grey speaker with a red
+/// cross, a muted microphone a grey microphone with a red slash, both inside
+/// the chip.
 fn draw_icon(
     cairo: &Context,
     value: &InfoValue,
     rect: Rect,
     color: Color,
+    chip: bool,
 ) -> Result<(), cairo::Error> {
     if let (Some(app), Glyph::Play | Glyph::Pause) = (&value.app_icon, value.glyph) {
+        // The application's own picture takes the chip's place.
         return draw_app_icon(cairo, app, value, rect, color);
     }
     let Some(icon) = BindingIcon::for_glyph(value.glyph) else {
         return Ok(());
     };
-    let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     let ink = |color: Color| (color.0, color.1, color.2, 1.0);
+    let rect = if chip {
+        let chip = binding_icons::Chip {
+            x: rect.x,
+            y: rect.y,
+            size: rect.width,
+        };
+        binding_icons::draw_chip(cairo, chip, ink(color))?;
+        let (centre, side) = (chip.centre(), chip.glyph());
+        Rect {
+            x: centre.0 - side / 2.0,
+            y: centre.1 - side / 2.0,
+            width: side,
+            height: side,
+        }
+    } else {
+        rect
+    };
+    let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     binding_icons::paint_outlined(cairo, icon, center, rect.width, ink(color))?;
     // The overlays are placed by the glyph's drawn coordinates, which the
     // picture moves by this much to center the glyph's ink.
@@ -606,27 +652,76 @@ struct Text {
     scroll: Option<f64>,
 }
 
+/// The text parts of a reading, stacked: its value, its bar and its detail
+/// lines.
+type Stack = (Option<Text>, Option<Rect>, Vec<Text>);
+
 /// Where every part of a live information picture goes.
 struct Plan {
+    /// The icon's slot: its chip when `chip`, else the bare glyph's box.
     icon: Option<Rect>,
+    /// Whether the icon sits in an accent chip, like a binding's icon on a key
+    /// or touch section.
+    chip: bool,
+    /// How many pixels a unit of the plan is: keys are planned on the 120 px
+    /// key's grid and drawn at the model's key size.
+    scale: f64,
     headline: Option<Text>,
     bar: Option<Rect>,
     details: Vec<Text>,
 }
 
 impl Plan {
+    /// A plan on a pixel grid whose icon, if it has one, is bare.
+    fn plain(icon: Option<Rect>, (headline, bar, details): Stack) -> Self {
+        Self {
+            icon,
+            chip: false,
+            scale: 1.0,
+            headline,
+            bar,
+            details,
+        }
+    }
+
+    /// A plan whose icon sits in `chip`, as large as `scale` pixels a unit.
+    fn chipped(chip: binding_icons::Chip, stack: Stack, scale: f64) -> Self {
+        Self {
+            chip: true,
+            scale,
+            ..Self::plain(
+                Some(Rect {
+                    x: chip.x,
+                    y: chip.y,
+                    width: chip.size,
+                    height: chip.size,
+                }),
+                stack,
+            )
+        }
+    }
+
     fn texts(&self) -> impl Iterator<Item = &Text> {
         self.headline.iter().chain(&self.details)
     }
 
-    /// Move the text and bar down by `dy`.
-    fn shift(&mut self, dy: f64) {
+    /// Move everything right by `dx`.
+    fn shift_right(&mut self, dx: f64) {
         for text in self.headline.iter_mut().chain(&mut self.details) {
-            text.rect.y += dy;
+            text.rect.x += dx;
         }
-        if let Some(bar) = &mut self.bar {
-            bar.y += dy;
+        for rect in self.icon.iter_mut().chain(&mut self.bar) {
+            rect.x += dx;
         }
+    }
+
+    /// How far the reading reaches right of `from`, `None` without any.
+    fn reach(&self, from: f64) -> Option<f64> {
+        let texts = self
+            .texts()
+            .map(|text| f64::from(text.layout.pixel_size().0).min(text.rect.width));
+        let bar = self.bar.map(|bar| bar.right() - from);
+        texts.chain(bar).reduce(f64::max)
     }
 
     #[cfg(test)]
@@ -641,37 +736,48 @@ impl Plan {
 }
 
 /// A one-line layout no wider than `width`: a long headline first shrinks
-/// (down to 60%), then ellipsizes; it never wraps mid-word.
+/// (down to 60%), then ellipsizes; it never wraps mid-word. With `snug`, text
+/// that a whole pixel size leaves a hair too wide shrinks one pixel more
+/// while it can, instead of ending in an ellipsis.
 fn fitted_layout(
     text: &str,
     size: f64,
     bold: bool,
-    width: f64,
+    (width, snug): (f64, bool),
     alignment: pango::Alignment,
 ) -> pango::Layout {
     let natural = make_layout(text, size, bold, -1, alignment);
     let natural_width = f64::from(natural.pixel_size().0);
-    let size = if natural_width > width {
+    let least = (size * 0.6).floor();
+    let mut fitted = if natural_width > width {
         (size * width / natural_width).max(size * 0.6).floor()
     } else {
         size
     };
-    make_layout(text, size, bold, width.floor() as i32, alignment)
+    let mut layout = make_layout(text, fitted, bold, width.floor() as i32, alignment);
+    while snug && layout.is_ellipsized() && fitted > least {
+        fitted -= 1.0;
+        layout = make_layout(text, fitted, bold, width.floor() as i32, alignment);
+    }
+    layout
 }
 
 /// The headline layout and, when it scrolls, its full width. A Now playing
-/// title shrinks no lower than [`TITLE_FLOOR`]; past that a playing title
-/// scrolls at the floor size and a paused one ellipsizes. Other readings
-/// follow [`fitted_layout`].
+/// title shrinks no lower than `floor` ([`Sizes::floor`]); past that a
+/// playing title scrolls at the floor size and a paused one ellipsizes.
+/// Other readings follow [`fitted_layout`].
 fn headline_layout(
     value: &InfoValue,
-    size: f64,
-    width: f64,
+    (size, floor): (f64, f64),
+    (width, snug): (f64, bool),
     alignment: pango::Alignment,
 ) -> (pango::Layout, Option<f64>) {
     let text = &value.headline;
     if !matches!(value.glyph, Glyph::Play | Glyph::Pause) {
-        return (fitted_layout(text, size, true, width, alignment), None);
+        return (
+            fitted_layout(text, size, true, (width, snug), alignment),
+            None,
+        );
     }
     let natural = f64::from(make_layout(text, size, true, -1, alignment).pixel_size().0);
     let fitted = if natural > width {
@@ -679,7 +785,6 @@ fn headline_layout(
     } else {
         size
     };
-    let floor = (size * TITLE_FLOOR).floor();
     if fitted >= floor {
         return (
             make_layout(text, fitted, true, width.floor() as i32, alignment),
@@ -697,27 +802,106 @@ fn headline_layout(
     )
 }
 
-/// Stack the value, bar and detail lines in one column, vertically centered
-/// in `top..bottom`; detail lines that do not fit are left out.
+/// The sizes of a reading's parts.
+#[derive(Clone, Copy)]
+struct Sizes {
+    /// The value's, which shrinks to fit its column.
+    headline: f64,
+    /// A detail line's.
+    detail: f64,
+    /// The bar's height.
+    bar: f64,
+    /// The smallest a Now playing title shrinks to before it scrolls.
+    floor: f64,
+}
+
+impl Sizes {
+    /// Sizes whose title floor is [`TITLE_FLOOR`] of the headline's.
+    fn new(headline: f64, detail: f64, bar: f64) -> Self {
+        Self {
+            headline,
+            detail,
+            bar,
+            floor: (headline * TITLE_FLOOR).floor(),
+        }
+    }
+}
+
+/// The column a reading is stacked in.
+#[derive(Clone, Copy)]
+struct Column {
+    x: f64,
+    width: f64,
+    top: f64,
+    bottom: f64,
+    alignment: pango::Alignment,
+    /// Start at `top`, where a caption starts, instead of centering the stack
+    /// between `top` and `bottom`.
+    from_top: bool,
+    /// Whether a detail line that is too wide first shrinks, as far as 60%,
+    /// instead of ending in an ellipsis at its size.
+    shrink_details: bool,
+    /// Whether text shrinks that one pixel more when a whole pixel size leaves
+    /// it a hair too wide (see [`fitted_layout`]).
+    snug: bool,
+}
+
+/// [`stack`] in `(x, width)` between `(top, bottom)`, centered vertically,
+/// with the sizes `(headline, detail, bar)`.
 fn text_column(
     value: &InfoValue,
     (x, width): (f64, f64),
     (top, bottom): (f64, f64),
-    (headline_size, detail_size, bar_height): (f64, f64, f64),
+    (headline, detail, bar): (f64, f64, f64),
     alignment: pango::Alignment,
-) -> (Option<Text>, Option<Rect>, Vec<Text>) {
+) -> Stack {
+    let column = Column {
+        x,
+        width,
+        top,
+        bottom,
+        alignment,
+        from_top: false,
+        shrink_details: true,
+        snug: false,
+    };
+    stack(value, column, Sizes::new(headline, detail, bar))
+}
+
+/// Stack the value, bar and detail lines in one column, vertically centered
+/// in its `top..bottom` (or starting at `top`); detail lines that do not fit
+/// are left out.
+fn stack(value: &InfoValue, column: Column, sizes: Sizes) -> Stack {
+    let Column {
+        x,
+        width,
+        top,
+        bottom,
+        alignment,
+        ..
+    } = column;
     let height_of = |layout: &pango::Layout| f64::from(layout.pixel_size().1);
-    let headline = (!value.headline.is_empty())
-        .then(|| headline_layout(value, headline_size, width, alignment));
+    let headline = (!value.headline.is_empty()).then(|| {
+        headline_layout(
+            value,
+            (sizes.headline, sizes.floor),
+            (width, column.snug),
+            alignment,
+        )
+    });
     let mut used = headline
         .as_ref()
         .map_or(0.0, |(layout, _)| height_of(layout));
     if value.level.is_some() {
-        used += if headline.is_some() { GAP } else { 0.0 } + bar_height;
+        used += if headline.is_some() { GAP } else { 0.0 } + sizes.bar;
     }
     let mut details = Vec::new();
     for line in value.detail.lines().filter(|line| !line.is_empty()) {
-        let layout = fitted_layout(line, detail_size, false, width, alignment);
+        let layout = if column.shrink_details {
+            fitted_layout(line, sizes.detail, false, (width, column.snug), alignment)
+        } else {
+            make_layout(line, sizes.detail, false, width.floor() as i32, alignment)
+        };
         let extra = height_of(&layout) + if used > 0.0 { GAP } else { 0.0 };
         if used + extra > bottom - top {
             break;
@@ -725,7 +909,11 @@ fn text_column(
         used += extra;
         details.push(layout);
     }
-    let mut y = top + ((bottom - top - used) / 2.0).max(0.0);
+    let mut y = if column.from_top {
+        top
+    } else {
+        top + ((bottom - top - used) / 2.0).max(0.0)
+    };
     let mut place = |height: f64| {
         let rect = Rect {
             x,
@@ -742,7 +930,7 @@ fn text_column(
         scroll,
     });
     let bar = value.level.map(|_| {
-        let rect = place(bar_height);
+        let rect = place(sizes.bar);
         let inset = if alignment == pango::Alignment::Center {
             // A centered bar keeps a margin on both sides.
             8.0
@@ -769,53 +957,54 @@ fn text_column(
 /// [`section_plan`] on one 200x100 section.
 #[cfg(test)]
 fn zone_plan(value: &InfoValue, previous: bool, next: bool) -> Plan {
-    section_plan(value, previous, next, (200, 100))
+    section_plan(value, previous, next, false, (200, 100))
 }
 
-/// Wide layout on the tile of a section (or merged section) `size` pixels
-/// wide and high: icon on the left; value, bar and detail stacked beside it.
-/// Without an icon the text is centered on the tile.
-fn section_plan(value: &InfoValue, previous: bool, next: bool, area: (i32, i32)) -> Plan {
+/// Wide layout on the tile of a section (or `merged` section) `area` pixels
+/// wide and high: the icon in the chip an action has there, on the same
+/// grid, and the value, bar and detail stacked in the column of an action's
+/// caption, centered on the chip. A merged section centers chip and reading
+/// as one group, as actions do. Without an icon the text is centered on the
+/// tile.
+fn section_plan(
+    value: &InfoValue,
+    previous: bool,
+    next: bool,
+    merged: bool,
+    area: (i32, i32),
+) -> Plan {
     let tile = section_tile(area);
     let left = tile.x + if previous { CHEVRON_ROOM } else { 0.0 } + 6.0;
     let right = tile.right() - if next { CHEVRON_ROOM } else { 0.0 } - 6.0;
     let vertical = (tile.y + 5.0, tile.bottom() - 5.0);
     if value.glyph == Glyph::None {
-        let (headline, bar, details) = text_column(
+        let stack = text_column(
             value,
             (left, right - left),
             vertical,
             (40.0, 16.0, 10.0),
             pango::Alignment::Center,
         );
-        return Plan {
-            icon: None,
-            headline,
-            bar,
-            details,
-        };
+        return Plan::plain(None, stack);
     }
-    let size = if previous || next { 44.0 } else { 52.0 };
-    let icon = Rect {
-        x: left + 2.0,
-        y: f64::from(area.1) / 2.0 - size / 2.0,
-        width: size,
-        height: size,
+    let grid = binding_icons::SectionGrid::new(area, previous, next);
+    let column = Column {
+        x: grid.caption_x(grid.first),
+        width: grid.column,
+        top: vertical.0,
+        bottom: vertical.1,
+        alignment: pango::Alignment::Left,
+        from_top: false,
+        shrink_details: true,
+        snug: true,
     };
-    let x = icon.right() + 10.0;
-    let (headline, bar, details) = text_column(
-        value,
-        (x, right - x),
-        vertical,
-        (26.0, 13.0, 8.0),
-        pango::Alignment::Left,
-    );
-    Plan {
-        icon: Some(icon),
-        headline,
-        bar,
-        details,
+    let stack = stack(value, column, Sizes::new(26.0, 13.0, 8.0));
+    let mut plan = Plan::chipped(grid.chip(grid.first), stack, 1.0);
+    if merged {
+        let reach = plan.reach(column.x);
+        plan.shift_right(grid.merged_x(reach) - grid.first);
     }
+    plan
 }
 
 /// Space kept between an information window's edges and its reading.
@@ -830,19 +1019,14 @@ fn window_plan(value: &InfoValue, width: i32, height: i32) -> Plan {
     let (left, right) = (WINDOW_MARGIN, width - WINDOW_MARGIN);
     let vertical = (3.0, height - 3.0);
     if value.glyph == Glyph::None {
-        let (headline, bar, details) = text_column(
+        let stack = text_column(
             value,
             (left, right - left),
             vertical,
             (26.0, 12.0, 6.0),
             pango::Alignment::Center,
         );
-        return Plan {
-            icon: None,
-            headline,
-            bar,
-            details,
-        };
+        return Plan::plain(None, stack);
     }
     let size = (height - 16.0).clamp(16.0, 42.0);
     let icon = Rect {
@@ -852,102 +1036,129 @@ fn window_plan(value: &InfoValue, width: i32, height: i32) -> Plan {
         height: size,
     };
     let x = icon.right() + 10.0;
-    let (headline, bar, details) = text_column(
+    let stack = text_column(
         value,
         (x, right - x),
         vertical,
         (22.0, 12.0, 6.0),
         pango::Alignment::Left,
     );
-    Plan {
-        icon: Some(icon),
-        headline,
-        bar,
-        details,
+    Plan::plain(Some(icon), stack)
+}
+
+/// Square key layout: a reading with a glyph puts it in the chip an action's
+/// icon has on a key, with the value, bar and detail starting where an
+/// action's caption starts (see [`chip_key_plan`]); one without (the clock,
+/// a countdown) stacks its text centered in the key.
+fn key_plan(value: &InfoValue, side: i32) -> Plan {
+    if matches!(value.glyph, Glyph::None | Glyph::Timer) {
+        return plain_key_plan(value, side);
+    }
+    chip_key_plan(value, side)
+}
+
+/// The sizes a key's reading tries, largest first: the value and its bar, or
+/// a title with a line of detail, fit the band under the chip.
+const KEY_SIZES: [(f64, f64); 2] = [(24.0, 14.0), (20.0, 13.0)];
+/// The smallest a Now playing title shrinks to on a key before it scrolls.
+const KEY_TITLE_FLOOR: f64 = 18.0;
+/// Room kept under a key's reading.
+const KEY_BOTTOM_MARGIN: f64 = 4.0;
+
+/// `value` with its detail held to `lines` lines: the lines past them are
+/// folded into the last one, which then ends in an ellipsis instead of the
+/// rest being lost silently.
+fn folded(value: &InfoValue, lines: usize) -> InfoValue {
+    let all: Vec<&str> = value
+        .detail
+        .lines()
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines == 0 || all.len() <= lines {
+        return value.clone();
+    }
+    let mut kept: Vec<String> = all[..lines - 1]
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect();
+    kept.push(all[lines - 1..].join(" "));
+    InfoValue {
+        detail: kept.join("\n"),
+        ..value.clone()
     }
 }
 
-/// Square key layout: icon, value, bar and detail stacked and centered, all
-/// inside the key. The icon gives up size first; detail lines that still do
-/// not fit are left out, so nothing is cut at the bottom edge.
-fn key_plan(value: &InfoValue, side: i32) -> Plan {
-    const TOP: f64 = 4.0;
-    let bottom = f64::from(side) - 4.0;
-    const MIN_ICON: f64 = 32.0;
-    const MAX_ICON: f64 = 44.0;
-    let column = (4.0, f64::from(side) - 8.0);
-    if matches!(value.glyph, Glyph::None | Glyph::Timer) {
-        let caption_size = if value.glyph == Glyph::Timer {
-            let (digits, _) = headline_layout(value, 36.0, column.1, pango::Alignment::Center);
-            let fitted_size = digits.font_description().map_or(36.0, |font| {
-                f64::from(font.size()) / f64::from(pango::SCALE)
-            });
-            fitted_size * 0.6
-        } else {
-            16.0
+/// The key layout of a reading with a glyph, on the 120 px key's grid (drawn
+/// at the model's key size): the glyph in the upper chip every action key
+/// has, and the value, bar and detail centered across the key under it,
+/// starting where an action's caption starts. The band holds the value and a
+/// bar, or a title and a line or two of detail: a title and its detail try
+/// the smaller sizes, and detail lines that still do not fit are folded into
+/// the last one that does, ending in an ellipsis.
+fn chip_key_plan(value: &InfoValue, side: i32) -> Plan {
+    let (x, width) = binding_icons::KEY_CAPTION_COLUMN;
+    let column = Column {
+        x,
+        width,
+        top: binding_icons::KEY_CAPTION_TOP,
+        bottom: binding_icons::KEY_SIDE - KEY_BOTTOM_MARGIN,
+        alignment: pango::Alignment::Center,
+        from_top: true,
+        shrink_details: false,
+        snug: true,
+    };
+    let lines = value.detail.lines().filter(|line| !line.is_empty()).count();
+    let mut reading = (None, None, Vec::new());
+    'fit: for (headline, detail) in KEY_SIZES {
+        let sizes = Sizes {
+            floor: KEY_TITLE_FLOOR,
+            ..Sizes::new(headline, detail, 8.0)
         };
-        let (mut headline, bar, mut details) = text_column(
-            value,
-            column,
-            (TOP, bottom),
-            (36.0, caption_size, 10.0),
-            pango::Alignment::Center,
-        );
-        if value.glyph == Glyph::Timer {
-            if let (Some(headline), Some(caption)) = (headline.as_mut(), details.first_mut()) {
-                // Keep the centered stack, with the small units caption above
-                // the large digits instead of the normal reading's detail below.
-                let top = headline.rect.y;
-                headline.rect.y = top + caption.rect.height + GAP;
-                caption.rect.y = top;
+        for kept in (1..=lines.max(1)).rev() {
+            reading = stack(&folded(value, kept), column, sizes);
+            if reading.2.len() == lines.min(kept) {
+                break 'fit;
             }
         }
-        return Plan {
-            icon: None,
-            headline,
-            bar,
-            details,
-        };
     }
-    let (headline, bar, details) = text_column(
+    let scale = f64::from(side) / binding_icons::KEY_SIDE;
+    Plan::chipped(binding_icons::KEY_CHIP_UPPER, reading, scale)
+}
+
+/// Square key layout of a reading without a glyph: its text stacked and
+/// centered, all inside the key.
+fn plain_key_plan(value: &InfoValue, side: i32) -> Plan {
+    const TOP: f64 = 4.0;
+    let bottom = f64::from(side) - 4.0;
+    let column = (4.0, f64::from(side) - 8.0);
+    let caption_size = if value.glyph == Glyph::Timer {
+        let floor = (36.0 * TITLE_FLOOR).floor();
+        let fit = (column.1, false);
+        let (digits, _) = headline_layout(value, (36.0, floor), fit, pango::Alignment::Center);
+        let fitted_size = digits.font_description().map_or(36.0, |font| {
+            f64::from(font.size()) / f64::from(pango::SCALE)
+        });
+        fitted_size * 0.6
+    } else {
+        16.0
+    };
+    let (mut headline, bar, mut details) = text_column(
         value,
         column,
-        (TOP + MIN_ICON + GAP, bottom),
-        (24.0, 14.0, 8.0),
+        (TOP, bottom),
+        (36.0, caption_size, 10.0),
         pango::Alignment::Center,
     );
-    let mut plan = Plan {
-        icon: None,
-        headline,
-        bar,
-        details,
-    };
-    let first = plan
-        .texts()
-        .map(|text| text.rect.y)
-        .chain(plan.bar.map(|bar| bar.y));
-    let last = plan
-        .texts()
-        .map(|text| text.rect.bottom())
-        .chain(plan.bar.map(|bar| bar.bottom()));
-    let (first, last) = (first.fold(f64::MAX, f64::min), last.fold(0.0, f64::max));
-    let used = if last > first {
-        last - first + GAP
-    } else {
-        0.0
-    };
-    let size = (bottom - TOP - used).clamp(MIN_ICON, MAX_ICON);
-    let top = TOP + (bottom - TOP - size - used) / 2.0;
-    plan.icon = Some(Rect {
-        x: f64::from(side) / 2.0 - size / 2.0,
-        y: top,
-        width: size,
-        height: size,
-    });
-    if used > 0.0 {
-        plan.shift(top + size + GAP - first);
+    if value.glyph == Glyph::Timer {
+        if let (Some(headline), Some(caption)) = (headline.as_mut(), details.first_mut()) {
+            // Keep the centered stack, with the small units caption above
+            // the large digits instead of the normal reading's detail below.
+            let top = headline.rect.y;
+            headline.rect.y = top + caption.rect.height + GAP;
+            caption.rect.y = top;
+        }
     }
-    plan
+    Plan::plain(None, (headline, bar, details))
 }
 
 fn draw_parts(
@@ -957,8 +1168,11 @@ fn draw_parts(
     elapsed: Duration,
 ) -> Result<(), cairo::Error> {
     let color = accent(value);
+    if (plan.scale - 1.0).abs() > f64::EPSILON {
+        cairo.scale(plan.scale, plan.scale);
+    }
     if let Some(icon) = plan.icon {
-        draw_icon(cairo, value, icon, color)?;
+        draw_icon(cairo, value, icon, color, plan.chip)?;
     }
     let fill = if value.inactive { GREY } else { WHITE };
     if let Some(bar) = plan.bar {
@@ -1096,6 +1310,23 @@ mod tests {
         parse_volume(text).unwrap()
     }
 
+    /// The box a reading's glyph is drawn in inside its chip: the share of the
+    /// chip an action's glyph has.
+    fn glyph_in(chip: Rect) -> Rect {
+        let chip = binding_icons::Chip {
+            x: chip.x,
+            y: chip.y,
+            size: chip.width,
+        };
+        let (centre, side) = (chip.centre(), chip.glyph());
+        Rect {
+            x: centre.0 - side / 2.0,
+            y: centre.1 - side / 2.0,
+            width: side,
+            height: side,
+        }
+    }
+
     /// A point a quarter and three quarters along the key's bar.
     fn bar_points(value: &InfoValue) -> ((usize, usize), (usize, usize)) {
         let bar = key_plan(value, SIZE).bar.unwrap();
@@ -1121,7 +1352,7 @@ mod tests {
     fn muted_speaker_gets_a_red_cross_and_a_grey_bar() {
         let value = volume("Volume: 0.50 [MUTED]");
         let muted = compose_info_image(&value, None).unwrap();
-        let icon = key_plan(&value, SIZE).icon.unwrap();
+        let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
         // A point of the glyph by its drawn coordinates on the 24-unit grid,
         // which the picture moves to center the glyph's ink.
         let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::Mute);
@@ -1165,7 +1396,7 @@ mod tests {
             .parse("Volume: 0.50 [MUTED]")
             .unwrap();
         let muted = compose_info_image(&value, None).unwrap();
-        let icon = key_plan(&value, SIZE).icon.unwrap();
+        let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
         let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::MicrophoneMute);
         let at = |x: f64, y: f64| {
             pixel(
@@ -1601,8 +1832,10 @@ mod tests {
             assert_eq!(plan.headline.is_some(), !value.headline.is_empty());
             assert_eq!(plan.bar.is_some(), value.level.is_some());
             assert_eq!(plan.icon.is_some(), value.glyph != Glyph::None);
-            if value.detail.lines().count() == 1 {
-                // "CPU", "Memory", "Temperature": the caption is never cut off.
+            if value.detail.lines().count() == 1 && value.level.is_none() {
+                // "Clear", "Main scene": the caption is never cut off. (A
+                // gauge draws a value and a bar; no source gives it a caption
+                // too, as there is no room for three under the chip.)
                 assert_eq!(plan.details.len(), 1, "{value:?} keeps its caption");
             }
             for rect in plan.rects() {
@@ -1673,6 +1906,189 @@ mod tests {
                 empty.read_pixel_bytes(),
                 "{glyph:?} draws something"
             );
+        }
+    }
+
+    fn fnv(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// The pictures that draw no glyph, and the Neo's window, keep every
+    /// pixel they had before live information got chips (FNV-1a of the
+    /// straight RGBA bytes, taken from the code before the chips).
+    #[test]
+    fn readings_without_a_glyph_and_the_neo_window_keep_their_pixels() {
+        use crate::device_model::{NEO, PLUS_XL};
+        let clock = InfoValue {
+            detail: "Fri 16 Oct".into(),
+            ..InfoValue::text(Glyph::None, "10:24")
+        };
+        let countdown = InfoValue {
+            detail: "hh:mm".into(),
+            ..InfoValue::text(Glyph::Timer, "02:00")
+        };
+        let merged = SectionSpan { first: 1, last: 2 };
+        let none = Duration::ZERO;
+        let pictures = [
+            ("key clock", compose_info_image(&clock, None)),
+            (
+                "xl key clock",
+                compose_info_image_for(&PLUS_XL, &clock, None, none),
+            ),
+            ("key countdown", compose_info_image(&countdown, None)),
+            ("zone clock", compose_zone_image(&clock, None, false, false)),
+            (
+                "zone clock, indicators",
+                compose_zone_image(&clock, None, true, true),
+            ),
+            (
+                "merged clock",
+                compose_span_image_for(&PLUS, merged, &clock, None, (false, false), none),
+            ),
+            (
+                "neo window clock",
+                compose_window_image_for(&NEO, &clock, None, none),
+            ),
+            (
+                "neo window volume",
+                compose_window_image_for(&NEO, &volume("Volume: 0.50"), None, none),
+            ),
+        ];
+        let actual: Vec<_> = pictures
+            .into_iter()
+            .map(|(name, picture)| {
+                let picture = picture.unwrap();
+                (
+                    name,
+                    format!(
+                        "{}x{} {:016x}",
+                        picture.width(),
+                        picture.height(),
+                        fnv(&picture.read_pixel_bytes())
+                    ),
+                )
+            })
+            .collect();
+        let expected = [
+            ("key clock", "120x120 1ec6ef103b54c543"),
+            ("xl key clock", "112x112 fe2ac1d12fa9ea43"),
+            ("key countdown", "120x120 0a3b9fd2dd07bff1"),
+            ("zone clock", "200x100 7aa668dac069098e"),
+            ("zone clock, indicators", "200x100 7aa668dac069098e"),
+            ("merged clock", "400x100 63c02c3262219f6e"),
+            ("neo window clock", "248x58 6e4b9337cb0b1413"),
+            ("neo window volume", "248x58 0e4904bcb9e61e39"),
+        ];
+        assert_eq!(actual, expected.map(|(name, hash)| (name, hash.to_owned())));
+    }
+
+    #[test]
+    fn a_key_reading_puts_its_glyph_in_the_chip_of_an_action_key() {
+        let chip = Rect {
+            x: 32.0,
+            y: 8.0,
+            width: 56.0,
+            height: 56.0,
+        };
+        for (name, value) in fixtures::live_states() {
+            let plan = key_plan(&value, SIZE);
+            assert_eq!(plan.icon, Some(chip), "{name}: the chip of an action key");
+            // The reading starts where an action's caption starts, one step
+            // under the chip, and keeps clear of the key's bottom edge.
+            let top = plan
+                .texts()
+                .map(|text| text.rect.y)
+                .chain(plan.bar.map(|bar| bar.y))
+                .fold(f64::MAX, f64::min);
+            assert_eq!(top, 72.0, "{name}: starts at the caption's top");
+            for rect in plan.rects().into_iter().skip(1) {
+                assert!(rect.bottom() <= 116.0, "{name}: {rect:?} is too low");
+                assert!(rect.x >= 4.0 && rect.right() <= 116.0, "{name}: {rect:?}");
+            }
+            // Centred across the key like the caption.
+            for text in plan.texts() {
+                let middle = text.rect.x + text.rect.width / 2.0;
+                assert!((middle - 60.0).abs() < 0.5, "{name}: {:?}", text.rect);
+            }
+            assert_eq!(
+                plan.details.is_empty(),
+                value.detail.is_empty(),
+                "{name}: the detail is never dropped, only folded"
+            );
+        }
+    }
+
+    #[test]
+    fn a_section_reading_follows_the_grid_of_an_action_caption() {
+        for (name, value) in fixtures::live_states() {
+            for (previous, next) in [(false, false), (true, false), (false, true), (true, true)] {
+                let plan = zone_plan(&value, previous, next);
+                let size = if previous || next { 52.0 } else { 60.0 };
+                let x = 10.0 + if previous { 30.0 } else { 0.0 };
+                let chip = Rect {
+                    x,
+                    y: ((100.0 - size) / 2.0f64).round(),
+                    width: size,
+                    height: size,
+                };
+                let case = format!("{name} ({previous}, {next})");
+                assert_eq!(plan.icon, Some(chip), "{case}: the chip of an action");
+                // The caption's column: 12 px beside the chip, up to 8 px
+                // from the edge (or the indicator's 30 px).
+                let column = (192.0 - if next { 30.0 } else { 0.0 } - x - size - 12.0).floor();
+                for text in plan.texts() {
+                    assert_eq!(text.rect.x, chip.right() + 12.0, "{case}");
+                    assert_eq!(text.rect.width, column, "{case}");
+                }
+                if let Some(bar) = plan.bar {
+                    assert_eq!(bar.x, chip.right() + 13.0, "{case}");
+                    assert!(bar.right() <= chip.right() + 12.0 + column, "{case}");
+                }
+                // The block is centred on the chip, like an action's caption.
+                let parts: Vec<_> = plan.rects().into_iter().skip(1).collect();
+                let first = parts.iter().map(|rect| rect.y).fold(f64::MAX, f64::min);
+                let last = parts.iter().map(Rect::bottom).fold(0.0, f64::max);
+                assert!(
+                    ((first + last) / 2.0 - 50.0).abs() <= 1.0,
+                    "{case}: {first}..{last} is not centred on the chip"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_scrolling_title_runs_in_the_column_of_an_action_caption() {
+        let (_, title) = &fixtures::live_states()[6];
+        let column = |edges| marquee_extent(title, Some(edges)).unwrap().1;
+        assert_eq!(column((false, false)), 110.0);
+        assert_eq!(column((true, false)), 88.0, "after the left indicator");
+        assert_eq!(column((false, true)), 88.0, "before the right indicator");
+        assert_eq!(column((true, true)), 58.0);
+        assert_eq!(
+            marquee_extent(title, None).unwrap().1,
+            112.0,
+            "a key's caption"
+        );
+    }
+
+    #[test]
+    fn a_value_shrinks_to_its_column_instead_of_ending_in_an_ellipsis() {
+        // At 26 px "REC LIVE" is 119 px wide: a whole pixel size less than
+        // proportional leaves it a hair over the 110 px column.
+        let value = InfoValue {
+            detail: "Main scene".into(),
+            ..InfoValue::text(Glyph::Record, "REC LIVE")
+        };
+        for plan in [
+            zone_plan(&value, false, false),
+            zone_plan(&value, true, false),
+            key_plan(&value, SIZE),
+        ] {
+            let headline = plan.headline.unwrap();
+            assert!(!headline.layout.is_ellipsized(), "{:?}", headline.rect);
+            assert!(f64::from(headline.layout.pixel_size().0) <= headline.rect.width);
         }
     }
 }

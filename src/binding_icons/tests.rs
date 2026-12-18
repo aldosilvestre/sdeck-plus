@@ -2,9 +2,11 @@ use super::*;
 use crate::desktop_actions::{DesktopAction, MediaCommand, ScrollDirection};
 use crate::device_control::DeviceAction;
 use crate::features::{FeatureAction, TouchscreenAction};
+use crate::layers::SectionSpan;
 use crate::obs::ObsAction;
 use crate::organization::NavigationAction;
 use std::path::PathBuf;
+use std::time::Duration;
 
 fn feature(action: FeatureAction) -> Action {
     Action::Feature(action)
@@ -507,7 +509,6 @@ fn target_markers_draw_the_shape_of_the_xl_model() {
 
 #[test]
 fn target_markers_draw_a_merged_section_as_one_cell() {
-    use crate::layers::SectionSpan;
     use crate::local_artwork::ArtworkTarget;
     let merged = [SectionSpan { first: 2, last: 3 }];
     let filled = |spans: &[SectionSpan], target: ArtworkTarget, x: i32, y: i32| {
@@ -1184,10 +1185,18 @@ fn rgba_at(image: &gtk::gdk_pixbuf::Pixbuf, x: i32, y: i32) -> [u8; 4] {
 
 /// Where the pixels of `image` for which `matches` holds are.
 fn find(image: &gtk::gdk_pixbuf::Pixbuf, matches: impl Fn([u8; 4]) -> bool) -> Option<Found> {
+    find_where(image, |_, _, pixel| matches(pixel))
+}
+
+/// [`find`] for a test that also looks at where the pixel is.
+fn find_where(
+    image: &gtk::gdk_pixbuf::Pixbuf,
+    matches: impl Fn(i32, i32, [u8; 4]) -> bool,
+) -> Option<Found> {
     let mut found: Option<Found> = None;
     for y in 0..image.height() {
         for x in 0..image.width() {
-            if matches(rgba_at(image, x, y)) {
+            if matches(x, y, rgba_at(image, x, y)) {
                 found = Some(match found {
                     None => Found {
                         left: x,
@@ -1392,7 +1401,6 @@ fn a_section_caption_is_centred_vertically_on_its_chip() {
 
 #[test]
 fn a_merged_section_centres_its_chip_and_caption_as_one_group() {
-    use crate::layers::SectionSpan;
     let span = SectionSpan { first: 1, last: 2 };
     for (previous, next, middle) in [(false, false, 200.0), (true, false, 215.0)] {
         let image =
@@ -1607,6 +1615,328 @@ fn plugin_bindings_get_a_plug_and_other_more_actions_keep_the_dots() {
     assert_eq!(BindingIcon::for_saved_action(&binding), icon);
 }
 
+// --- live information: the same chip as actions ---------------------------------
+
+/// A chip's box: left, top and side, in pixels of its picture.
+type ChipBox = (i32, i32, i32);
+
+/// The chips of an action key, and of an action section without and with a
+/// page indicator beside it.
+const KEY_CHIP: ChipBox = (32, 8, 56);
+const SECTION_CHIP: ChipBox = (10, 20, 60);
+const INDICATED_CHIP: ChipBox = (40, 24, 52);
+
+fn live_key(value: &crate::info::InfoValue) -> gtk::gdk_pixbuf::Pixbuf {
+    crate::info_render::compose_info_image(value, None).unwrap()
+}
+
+fn live_section(
+    value: &crate::info::InfoValue,
+    (previous, next): (bool, bool),
+) -> gtk::gdk_pixbuf::Pixbuf {
+    crate::info_render::compose_zone_image(value, None, previous, next).unwrap()
+}
+
+/// The visible reading: bright, mostly opaque text and bar pixels (shadows
+/// are black), at or beyond `from` on the axis the reading follows the chip.
+fn reading_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
+    alpha > 128 && (u32::from(red) + u32::from(green) + u32::from(blue)) / 3 > 100
+}
+
+/// The chip's four inner corners, which no glyph reaches, are the tinted
+/// scrim, and nothing but the tile is outside its left edge.
+fn assert_chip_behind(
+    image: &gtk::gdk_pixbuf::Pixbuf,
+    (left, top, side): ChipBox,
+    case: &str,
+) -> Vec<[u8; 4]> {
+    let corners: Vec<_> = [
+        (left + 6, top + 6),
+        (left + side - 7, top + 6),
+        (left + 6, top + side - 7),
+        (left + side - 7, top + side - 7),
+    ]
+    .into_iter()
+    .map(|(x, y)| (x, y, rgba_at(image, x, y)))
+    .collect();
+    for (x, y, pixel) in &corners {
+        assert!(pixel[3] >= 100, "{case}: no chip at ({x}, {y}): {pixel:?}");
+    }
+    let outside = rgba_at(image, left - 4, top + side / 2);
+    assert!(
+        outside[3] < 60,
+        "{case}: something left of the chip: {outside:?}"
+    );
+    corners.into_iter().map(|(_, _, pixel)| pixel).collect()
+}
+
+#[test]
+fn live_information_draws_its_glyph_in_the_chip_of_an_action() {
+    use crate::info_render::fixtures::live_states;
+    // Volume, microphone volume and both devices are cyan: the chip is too.
+    let cyan = [0, 2, 4, 5];
+    for (index, (name, value)) in live_states().into_iter().enumerate() {
+        let mut shown = vec![
+            ("key", assert_chip_behind(&live_key(&value), KEY_CHIP, name)),
+            (
+                "section",
+                assert_chip_behind(&live_section(&value, (false, false)), SECTION_CHIP, name),
+            ),
+            (
+                "indicated section",
+                assert_chip_behind(&live_section(&value, (true, false)), INDICATED_CHIP, name),
+            ),
+        ];
+        shown.push((
+            "indicated on the right",
+            assert_chip_behind(&live_section(&value, (false, true)), (10, 24, 52), name),
+        ));
+        if cyan.contains(&index) {
+            for (what, corners) in shown {
+                for [red, green, ..] in corners {
+                    assert!(
+                        green > red.saturating_add(20),
+                        "{name}: the {what}'s chip is cyan, not {red},{green}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_live_chip_is_exactly_the_chip_of_an_action_on_that_control() {
+    use crate::device_model::PLUS_XL;
+    use crate::info::{Glyph, InfoValue};
+    // Recording is red in both vocabularies, so the same tint finds both.
+    let recording = InfoValue::text(Glyph::Record, "REC");
+    let boxed = |found: Found| (found.left, found.top, found.right, found.bottom);
+    for model in [&PLUS, &PLUS_XL] {
+        let action = compose_key_image_for(model, BindingIcon::Record, "Record", None)
+            .unwrap()
+            .unwrap();
+        let live =
+            crate::info_render::compose_info_image_for(model, &recording, None, Duration::ZERO)
+                .unwrap();
+        assert_eq!(
+            boxed(chip_box(&live)),
+            boxed(chip_box(&action)),
+            "{}'s key",
+            model.id
+        );
+    }
+    for edges in [(false, false), (true, false), (false, true)] {
+        let action = compose_zone_image(BindingIcon::Record, "Record", edges.0, edges.1).unwrap();
+        let live = live_section(&recording, edges);
+        assert_eq!(
+            boxed(chip_box(&live)),
+            boxed(chip_box(&action)),
+            "section {edges:?}"
+        );
+    }
+}
+
+/// The glyph's solid strokes inside a chip.
+fn glyph_in(image: &gtk::gdk_pixbuf::Pixbuf, (left, top, side): ChipBox) -> Found {
+    find_where(image, |x, y, pixel| {
+        (left..left + side).contains(&x) && (top..top + side).contains(&y) && solid_ink(pixel)
+    })
+    .expect("a glyph in the chip")
+}
+
+#[test]
+fn a_live_glyph_is_centred_in_its_chip_within_a_pixel() {
+    use crate::info_render::fixtures::live_states;
+    // Idle Now playing is grey and has no solid strokes; the rest are bright.
+    for (name, value) in live_states()
+        .into_iter()
+        .filter(|(name, _)| !name.contains("muted") && !name.contains("idle"))
+    {
+        for (what, image, (left, top, side)) in [
+            ("key", live_key(&value), KEY_CHIP),
+            (
+                "section",
+                live_section(&value, (false, false)),
+                SECTION_CHIP,
+            ),
+        ] {
+            let (x, y) = glyph_in(&image, (left, top, side)).middle();
+            let centre = (
+                f64::from(left) + f64::from(side) / 2.0,
+                f64::from(top) + f64::from(side) / 2.0,
+            );
+            assert!(
+                (x - centre.0).abs() <= 1.0 && (y - centre.1).abs() <= 1.0,
+                "{name}'s {what} glyph is at ({x}, {y}), not {centre:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_muted_live_glyph_keeps_its_red_overlay_inside_the_chip() {
+    use crate::info_render::fixtures::live_states;
+    let red = |[red, green, _, alpha]: [u8; 4]| alpha > 200 && red > 200 && green < 150;
+    for (name, value) in live_states()
+        .into_iter()
+        .filter(|(name, _)| name.contains("muted"))
+    {
+        for (what, image, (left, top, side)) in [
+            ("key", live_key(&value), KEY_CHIP),
+            (
+                "section",
+                live_section(&value, (false, false)),
+                SECTION_CHIP,
+            ),
+        ] {
+            let overlay = find(&image, red).expect("a red overlay");
+            assert!(overlay.count > 30, "{name}'s {what}: {overlay:?}");
+            assert!(
+                overlay.left >= left
+                    && overlay.top >= top
+                    && overlay.right < left + side
+                    && overlay.bottom < top + side,
+                "{name}'s {what}: the overlay {overlay:?} leaves the chip"
+            );
+            // The tinted chip is under it.
+            assert_chip_behind(&image, (left, top, side), name);
+        }
+    }
+}
+
+#[test]
+fn a_section_reading_starts_where_an_action_caption_starts_and_centres_on_the_chip() {
+    use crate::info_render::fixtures::live_states;
+    for (edges, chip) in [
+        ((false, false), SECTION_CHIP),
+        ((true, false), INDICATED_CHIP),
+        ((false, true), (10, 24, 52)),
+    ] {
+        let action = compose_zone_image(BindingIcon::Record, "Record", edges.0, edges.1).unwrap();
+        let caption = find(&action, caption_ink).expect("a caption");
+        let after_chip = chip.0 + chip.2 + 4;
+        for (name, value) in live_states() {
+            let image = live_section(&value, edges);
+            let reading = find_where(&image, |x, _, pixel| x >= after_chip && reading_ink(pixel))
+                .expect("a reading");
+            assert!(
+                (reading.left - caption.left).abs() <= 2,
+                "{name} {edges:?}: the reading starts at x={}, the caption at {}",
+                reading.left,
+                caption.left
+            );
+            let centre = f64::from(chip.1) + f64::from(chip.2) / 2.0;
+            assert!(
+                (reading.middle().1 - centre).abs() <= 3.0,
+                "{name} {edges:?}: the reading {reading:?} is not centred on the chip at {centre}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_key_reading_starts_under_the_chip_where_an_action_caption_starts() {
+    use crate::info_render::fixtures::live_states;
+    let action = compose_key_image(BindingIcon::Record, "Record", None)
+        .unwrap()
+        .unwrap();
+    let caption = find(&action, caption_ink).expect("a caption");
+    for (name, value) in live_states() {
+        let image = live_key(&value);
+        let reading =
+            find_where(&image, |_, y, pixel| y >= 68 && reading_ink(pixel)).expect("a reading");
+        assert!(
+            (reading.top - caption.top).abs() <= 6,
+            "{name}: the reading starts at y={}, the caption at {}",
+            reading.top,
+            caption.top
+        );
+        assert!(
+            reading.bottom <= 116,
+            "{name}: {reading:?} reaches the edge"
+        );
+        // Text and the bar's track (translucent black) are centred across it.
+        let block =
+            find_where(&image, |_, y, pixel| y >= 68 && pixel[3] >= 100).expect("a reading block");
+        assert!(
+            (block.middle().0 - 60.0).abs() <= 3.0,
+            "{name}: the reading {block:?} is centred across the key"
+        );
+    }
+}
+
+#[test]
+fn a_merged_live_section_centres_its_chip_and_reading_as_one_group() {
+    use crate::info_render::fixtures::live_states;
+    let span = SectionSpan { first: 1, last: 2 };
+    for (previous, next, middle) in [(false, false, 200.0), (true, false, 215.0)] {
+        for (name, value) in live_states() {
+            let image = crate::info_render::compose_span_image_for(
+                &PLUS,
+                span,
+                &value,
+                None,
+                (previous, next),
+                Duration::ZERO,
+            )
+            .unwrap();
+            assert_eq!((image.width(), image.height()), (400, 100));
+            // The chip and the reading are the only things as opaque as 100.
+            let group = find_where(&image, |_, _, pixel| pixel[3] >= 100).expect("a group");
+            let centre = f64::from(group.left + group.right + 1) / 2.0;
+            assert!(
+                (centre - middle).abs() <= 4.0,
+                "{name} ({previous}, {next}): {group:?} is centred on {centre}, not {middle}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_live_reading_keeps_the_page_indicator_room_clear() {
+    use crate::info_render::fixtures::live_states;
+    for (name, value) in live_states() {
+        let both = live_section(&value, (true, true));
+        let group = find_where(&both, |_, _, pixel| pixel[3] >= 100).expect("a group");
+        assert!(
+            group.left >= 30 && group.right < 170,
+            "{name}: {group:?} reaches an indicator's 30 px"
+        );
+    }
+}
+
+#[test]
+fn the_device_image_of_a_reading_carries_the_chip_the_preview_shows() {
+    use crate::info_render::fixtures::live_states;
+    use crate::local_artwork::ArtworkTarget;
+    let (_, volume) = &live_states()[0];
+    for (target, chip) in [
+        (ArtworkTarget::Keypad(1), KEY_CHIP),
+        (ArtworkTarget::EncoderZone(2), SECTION_CHIP),
+    ] {
+        let jpeg = crate::image_output::prepare_info_jpeg_for(
+            &PLUS,
+            target,
+            volume,
+            (None, None),
+            Duration::ZERO,
+        )
+        .unwrap();
+        let device = decode_jpeg(&jpeg);
+        // Over black the chip is a dark cyan, never the black of no chip.
+        for (x, y) in [
+            (chip.0 + 6, chip.1 + 6),
+            (chip.0 + chip.2 - 7, chip.1 + chip.2 - 7),
+        ] {
+            let [red, green, blue, _] = rgba_at(&device, x, y);
+            assert!(
+                green >= 25 && green > red.saturating_add(10),
+                "{target:?}: no chip at ({x}, {y}): {red},{green},{blue}"
+            );
+        }
+    }
+}
+
 /// Opt-in visual review of the pictures keys and touch sections really show:
 /// `STREAMDECK_BINDING_ICON_QA_DIR=<dir>` writes, for the Stream Deck + and
 /// the + XL on black, light artwork and vivid artwork,
@@ -1620,10 +1950,8 @@ fn plugin_bindings_get_a_plug_and_other_more_actions_keep_the_dots() {
 fn binding_icon_qa_pictures_when_explicitly_requested() {
     use crate::button_text::VerticalAlignment;
     use crate::device_model::PLUS_XL;
-    use crate::info::InfoSource;
-    use crate::layers::SectionSpan;
+    use crate::info::{InfoSource, InfoValue};
     use crate::plugins::{PluginBinding, Settings};
-    use std::time::Duration;
 
     let Some(dir) = std::env::var_os("STREAMDECK_BINDING_ICON_QA_DIR") else {
         return;
@@ -1960,6 +2288,188 @@ fn binding_icon_qa_pictures_when_explicitly_requested() {
                 names.join(", ")
             ));
         }
+    }
+
+    // Live information: the five sources in their states, as keys, as 200x100
+    // sections (page indicators painted over two of them) and as merged
+    // 400x100 sections, on black and over artwork.
+    let states = crate::info_render::fixtures::live_states();
+    for (model_name, model) in [("plus", &PLUS), ("plus-xl", &PLUS_XL)] {
+        let side = model.key_px as i32;
+        for (backdrop_name, stops) in backdrops {
+            let backdrop = stops.map(<[_]>::to_vec);
+            let key_art = artwork(format!("live-key-{backdrop_name}"), side, side, stops);
+            let cells: Vec<Cell> = states
+                .iter()
+                .map(|(_, value)| Cell {
+                    width: side,
+                    height: side,
+                    backdrop: backdrop.clone(),
+                    layers: vec![crate::info_render::compose_info_image_for(
+                        model,
+                        value,
+                        key_art.as_deref(),
+                        Duration::ZERO,
+                    )
+                    .unwrap()],
+                })
+                .collect();
+            write_sheet(
+                format!("live-info-keys-{model_name}-{backdrop_name}.png"),
+                &cells,
+                4 * (side + 10) + 10,
+            );
+            index.push_str(&format!(
+                "live-info-keys-{model_name}-{backdrop_name}.png (4 per row): {}\n",
+                states
+                    .iter()
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    for (backdrop_name, stops) in backdrops {
+        let backdrop = stops.map(<[_]>::to_vec);
+        let single_art = artwork(format!("live-zone-{backdrop_name}"), 200, 100, stops);
+        let merged_art = artwork(format!("live-merged-{backdrop_name}"), 400, 100, stops);
+        let cell = |width: i32, layers: Vec<Pixbuf>| Cell {
+            width,
+            height: 100,
+            backdrop: backdrop.clone(),
+            layers,
+        };
+        let section = |span: SectionSpan,
+                       value: &InfoValue,
+                       art: Option<&std::path::Path>,
+                       edges: (bool, bool)| {
+            crate::info_render::compose_span_image_for(
+                &PLUS,
+                span,
+                value,
+                art,
+                edges,
+                Duration::ZERO,
+            )
+            .unwrap()
+        };
+        let mut cells = Vec::new();
+        let mut names = Vec::new();
+        for (name, value) in &states {
+            names.push((*name).to_owned());
+            cells.push(cell(
+                200,
+                vec![section(
+                    SectionSpan::single(2),
+                    value,
+                    single_art.as_deref(),
+                    (false, false),
+                )],
+            ));
+        }
+        for (name, value, edges) in [
+            ("volume-50", &states[0].1, (true, false)),
+            ("now-playing-long", &states[6].1, (false, true)),
+        ] {
+            let zone = if edges.0 { 1 } else { 4 };
+            names.push(format!("{name} with an indicator"));
+            cells.push(cell(
+                200,
+                vec![
+                    section(
+                        SectionSpan::single(zone),
+                        value,
+                        single_art.as_deref(),
+                        edges,
+                    ),
+                    crate::image_output::compose_touchscreen_span_for(
+                        &PLUS,
+                        SectionSpan::single(zone),
+                        None,
+                        None,
+                        edges,
+                        Duration::ZERO,
+                    )
+                    .unwrap(),
+                ],
+            ));
+        }
+        for (name, value) in &states {
+            names.push(format!("{name} merged"));
+            cells.push(cell(
+                400,
+                vec![section(
+                    SectionSpan { first: 2, last: 3 },
+                    value,
+                    merged_art.as_deref(),
+                    (false, false),
+                )],
+            ));
+        }
+        write_sheet(
+            format!("live-info-sections-plus-{backdrop_name}.png"),
+            &cells,
+            2 * 210 + 10,
+        );
+        index.push_str(&format!(
+            "live-info-sections-plus-{backdrop_name}.png (two 200x100 per row, merged alone): {}\n",
+            names.join(", ")
+        ));
+    }
+
+    // The other readings with a glyph, as keys and sections, on black and
+    // over vivid artwork.
+    let others = crate::info_render::fixtures::other_states();
+    for (backdrop_name, stops) in [backdrops[0], backdrops[2]] {
+        let backdrop = stops.map(<[_]>::to_vec);
+        let key_art = artwork(format!("other-key-{backdrop_name}"), 120, 120, stops);
+        let zone_art = artwork(format!("other-zone-{backdrop_name}"), 200, 100, stops);
+        let mut cells = Vec::new();
+        for (_, value) in &others {
+            let image = crate::info_render::compose_info_image_for(
+                &PLUS,
+                value,
+                key_art.as_deref(),
+                Duration::ZERO,
+            )
+            .unwrap();
+            cells.push(Cell {
+                width: 120,
+                height: 120,
+                backdrop: backdrop.clone(),
+                layers: vec![image],
+            });
+        }
+        for (_, value) in &others {
+            let image = crate::info_render::compose_span_image_for(
+                &PLUS,
+                SectionSpan::single(2),
+                value,
+                zone_art.as_deref(),
+                (false, false),
+                Duration::ZERO,
+            )
+            .unwrap();
+            cells.push(Cell {
+                width: 200,
+                height: 100,
+                backdrop: backdrop.clone(),
+                layers: vec![image],
+            });
+        }
+        write_sheet(
+            format!("live-info-other-plus-{backdrop_name}.png"),
+            &cells,
+            3 * 130 + 10,
+        );
+        index.push_str(&format!(
+            "live-info-other-plus-{backdrop_name}.png (keys, then sections): {}\n",
+            others
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     std::fs::write(dir.join("index.txt"), index).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();

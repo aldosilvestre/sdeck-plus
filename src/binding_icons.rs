@@ -7,7 +7,8 @@
 //! reaches hardware JPEGs, headless tests and window widgets, and the caller
 //! chooses the ink (white on keys, the theme's foreground in the window). On
 //! keys and touch sections the glyph sits in a chip tinted with its family's
-//! accent.
+//! accent; live information (`info_render`) draws its glyph in the same chip,
+//! on the same grid.
 
 use crate::button_text::{ButtonText, TextOrientation, VerticalAlignment};
 use crate::device_model::{DeviceModel, PLUS};
@@ -941,19 +942,19 @@ const KEY: i32 = 120;
 /// A rounded square holding a glyph, in the coordinates of the picture it
 /// is drawn in: the 120 px key, or a touch section in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Chip {
-    x: f64,
-    y: f64,
-    size: f64,
+pub(crate) struct Chip {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) size: f64,
 }
 
 impl Chip {
-    fn centre(self) -> (f64, f64) {
+    pub(crate) fn centre(self) -> (f64, f64) {
         (self.x + self.size / 2.0, self.y + self.size / 2.0)
     }
 
     /// The size its glyph is drawn at.
-    fn glyph(self) -> f64 {
+    pub(crate) fn glyph(self) -> f64 {
         self.size * GLYPH_SHARE
     }
 }
@@ -973,10 +974,10 @@ const CHIP_EDGE: (f64, f64) = (0.6, 1.25);
 /// The 120 px key on an 8 px grid: margins and gaps are one step, and the
 /// chip is seven.
 const KEY_GRID: f64 = 8.0;
-const KEY_SIDE: f64 = 120.0;
+pub(crate) const KEY_SIDE: f64 = 120.0;
 const KEY_CHIP: f64 = 7.0 * KEY_GRID;
 /// The chip in the upper part of the key, centred across it.
-const KEY_CHIP_UPPER: Chip = Chip {
+pub(crate) const KEY_CHIP_UPPER: Chip = Chip {
     x: (KEY_SIDE - KEY_CHIP) / 2.0,
     y: KEY_GRID,
     size: KEY_CHIP,
@@ -989,18 +990,82 @@ const KEY_CHIP_LOWER: Chip = Chip {
 };
 /// Where the caption starts: one step under the upper chip. Two lines of
 /// 14 px text end about 14 px above the key's bottom edge.
-const KEY_CAPTION_TOP: f64 = KEY_GRID + KEY_CHIP + KEY_GRID;
+pub(crate) const KEY_CAPTION_TOP: f64 = KEY_GRID + KEY_CHIP + KEY_GRID;
+/// The caption's column on a key: where it starts and how wide it is.
+pub(crate) const KEY_CAPTION_COLUMN: (f64, f64) = (4.0, KEY_SIDE - 8.0);
 
 /// A touch section's chip side, and the smaller one beside a page indicator.
 const SECTION_CHIP: f64 = 60.0;
 const SECTION_CHIP_NARROW: f64 = 52.0;
 /// Space between a section's chip and its caption.
 const SECTION_GAP: f64 = 12.0;
+/// Room a page indicator takes at a section's outer edge.
+const INDICATOR_ROOM: f64 = 30.0;
+
+/// Where a touch section puts its chip and the caption beside it, for the
+/// binding icons and the live information drawn on the section: one grid, so
+/// both read as one family.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SectionGrid {
+    /// The chip's side: smaller beside a page indicator.
+    pub(crate) size: f64,
+    /// Where the chip of a single section starts.
+    pub(crate) first: f64,
+    /// The width of the caption column beside the chip.
+    pub(crate) column: f64,
+    height: f64,
+    /// A merged section centres its group between these.
+    room: (f64, f64),
+}
+
+impl SectionGrid {
+    /// The grid of a section, or merged section, `width`x`height` pixels,
+    /// with a page indicator at its `previous`/`next` edge.
+    pub(crate) fn new((width, height): (i32, i32), previous: bool, next: bool) -> Self {
+        // Page indicators occupy about 32px at the section's outer edge.
+        let left = if previous { INDICATOR_ROOM } else { 0.0 };
+        let right = if next { INDICATOR_ROOM } else { 0.0 };
+        let size = if previous || next {
+            SECTION_CHIP_NARROW
+        } else {
+            SECTION_CHIP
+        };
+        let (first, last) = (left + 10.0, f64::from(width) - right - 8.0);
+        Self {
+            size,
+            first,
+            column: (last - first - size - SECTION_GAP).floor(),
+            height: f64::from(height),
+            room: (left + 8.0, f64::from(width) - right - 8.0),
+        }
+    }
+
+    /// The chip starting at `x`, centred between the section's top and bottom.
+    pub(crate) fn chip(&self, x: f64) -> Chip {
+        Chip {
+            x,
+            y: ((self.height - self.size) / 2.0).round(),
+            size: self.size,
+        }
+    }
+
+    /// Where the caption column starts beside a chip starting at `x`.
+    pub(crate) fn caption_x(&self, chip_x: f64) -> f64 {
+        chip_x + self.size + SECTION_GAP
+    }
+
+    /// Where the chip of a merged section starts when it and its caption
+    /// (`text` pixels wide, if it has one) are centred as one group.
+    pub(crate) fn merged_x(&self, text: Option<f64>) -> f64 {
+        let group = self.size + text.map_or(0.0, |text| SECTION_GAP + text);
+        (self.room.0 + (self.room.1 - self.room.0 - group) / 2.0).round()
+    }
+}
 
 /// Draw `chip` for an icon of the family accent `accent`: a dark scrim so
 /// glyphs keep their contrast over light artwork, the accent as a soft tint
 /// (stronger at the top), and a thin accent edge, all inside the chip's box.
-fn draw_chip(cairo: &Context, chip: Chip, accent: Ink) -> Result<(), cairo::Error> {
+pub(crate) fn draw_chip(cairo: &Context, chip: Chip, accent: Ink) -> Result<(), cairo::Error> {
     let (edge_alpha, edge_width) = CHIP_EDGE;
     let edge_width = edge_width * chip.size / KEY_CHIP;
     let inset = edge_width / 2.0;
@@ -1048,8 +1113,9 @@ fn draw_key_picture(
 ) -> Result<(), cairo::Error> {
     draw_chip_icon(cairo, icon, chip)?;
     if let Some(caption) = caption.filter(|caption| !caption.is_empty()) {
-        let layout = caption_layout(caption, 14.0, KEY - 8, 2);
-        draw_caption(cairo, &layout, (4.0, KEY_CAPTION_TOP))?;
+        let (x, width) = KEY_CAPTION_COLUMN;
+        let layout = caption_layout(caption, 14.0, width as i32, 2);
+        draw_caption(cairo, &layout, (x, KEY_CAPTION_TOP))?;
     }
     Ok(())
 }
@@ -1249,9 +1315,7 @@ pub fn compose_span_image_for(
             i32::try_from(height).map_err(|error| error.to_string())?,
         ),
     };
-    // Page indicators occupy about 32px at the section's outer edge.
-    let left = if previous { 30.0 } else { 0.0 };
-    let right = if next { 30 } else { 0 };
+    let grid = SectionGrid::new((zone_width, zone_height), previous, next);
     let canvas = vec![0; (zone_width * zone_height * 4) as usize];
     let mut surface = cairo::ImageSurface::create_for_data(
         canvas,
@@ -1265,15 +1329,8 @@ pub fn compose_span_image_for(
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
         draw_zone_tile(&cairo, ZONE_TILE_ALPHA, (zone_width, zone_height))
             .map_err(|error| error.to_string())?;
-        let size = if previous || next {
-            SECTION_CHIP_NARROW
-        } else {
-            SECTION_CHIP
-        };
-        let (first, last) = (left + 10.0, f64::from(zone_width - right) - 8.0);
         let layout = (!caption.is_empty()).then(|| {
-            let width = (last - first - size - SECTION_GAP).floor() as i32;
-            let layout = caption_layout(caption, 17.0, width, 2);
+            let layout = caption_layout(caption, 17.0, grid.column as i32, 2);
             layout.set_alignment(pango::Alignment::Left);
             layout
         });
@@ -1283,27 +1340,16 @@ pub fn compose_span_image_for(
         // line up; a merged section centres chip and caption as one group
         // between its page indicators.
         let x = if span.is_merged() {
-            let group = size
-                + if layout.is_some() {
-                    SECTION_GAP + f64::from(text_width)
-                } else {
-                    0.0
-                };
-            let (room_left, room_right) = (left + 8.0, f64::from(zone_width - right) - 8.0);
-            (room_left + (room_right - room_left - group) / 2.0).round()
+            grid.merged_x(layout.as_ref().map(|_| f64::from(text_width)))
         } else {
-            first
+            grid.first
         };
-        let chip = Chip {
-            x,
-            y: ((f64::from(zone_height) - size) / 2.0).round(),
-            size,
-        };
+        let chip = grid.chip(x);
         draw_chip_icon(&cairo, icon, chip).map_err(|error| error.to_string())?;
         if let Some(layout) = layout {
             // The caption is vertically centred on the chip.
             let top = (chip.centre().1 - f64::from(text_height) / 2.0).round();
-            draw_caption(&cairo, &layout, (x + size + SECTION_GAP, top))
+            draw_caption(&cairo, &layout, (grid.caption_x(x), top))
                 .map_err(|error| error.to_string())?;
         }
     }
