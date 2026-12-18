@@ -122,9 +122,12 @@ page." or "No binding uses it."; bindings and pages are summed over every model)
 **Cancel** with its `Esc` hint (the default) and a red **Remove**. Cancel, Escape or closing the
 window change nothing. When a model's configuration cannot be read the button opens no question
 and the toast says "Could not remove “Demo”: the Stream Deck Classic configuration cannot be
-changed: <reason>. Nothing was removed."; the same check runs again on Remove. While an install
-or another removal runs, Remove says "Could not remove “Demo”: another plugin is being added or
-removed. Wait for it to finish. Nothing was removed.". A removal that finishes says "Removed
+changed: <reason>. Nothing was removed."; the same check runs again on Remove. Installs,
+replaces and removals share one slot across every model's session: while an install, a replace
+or another removal runs (from any model's window page), Remove says "Could not remove “Demo”:
+another plugin is being added or removed. Wait for it to finish. Nothing was removed.", and
+while a removal runs the Add plugin dialog's Install or Replace says "A plugin is being removed.
+Wait for it to finish.". A removal that finishes says "Removed
 “Demo”: its folder, its config folder, 2 bindings and its steps in 1 multi action." and the
 sidebar no longer lists the plugin; a failure after the bindings went says what was already
 removed ("… Already removed: 2 bindings (Stream Deck +). Its folder and config folder were
@@ -193,7 +196,9 @@ system git (hardened by the library; a missing git is explained and a folder sug
 checking and installing run on a worker thread, never the GTK thread; a candidate is validated
 with the registry rules before anything is installed; installed plugins are never enabled;
 Replace is used only after an explicit press on a valid preview and disables the plugin;
-installs are serialised through one hub-wide slot (a second request is refused); closing the
+installs, replaces and removals are serialised through one slot shared by every model's
+session (a second request is refused: "Another plugin install is already running. Wait for it to
+finish.", or "A plugin is being removed. Wait for it to finish."); closing the
 dialog never blocks: it cancels a running check and returns, and the main-loop poll joins the
 finished worker later (a cancelled check leaves no staging directory; an install already
 started completes, then the Action library is rescanned and the toast reports it). Errors are sentences, never debug output.

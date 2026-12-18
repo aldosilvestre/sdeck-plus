@@ -908,3 +908,41 @@ fn a_preset_applied_from_the_sidebar_creates_its_page_through_the_session() {
         })
     });
 }
+
+/// odd/tasks/plugin-remove.md S7: hubs given the app's slot (one per model's session) take one
+/// add/remove slot, and a refused request learns what holds it. No display is needed.
+#[test]
+fn hubs_given_the_apps_slot_install_replace_and_remove_one_at_a_time() {
+    use crate::plugin_ui::{PluginHub, PluginSlot, SlotWork};
+    let (plus, classic, alone) = (
+        PluginHub::default(),
+        PluginHub::default(),
+        PluginHub::default(),
+    );
+    let slot = PluginSlot::default();
+    plus.share_slot(&slot);
+    classic.share_slot(&slot);
+
+    let removal = plus.try_begin(SlotWork::Removal).expect("free");
+    assert_eq!(
+        classic.try_begin(SlotWork::Install).err(),
+        Some(SlotWork::Removal)
+    );
+    assert_eq!(
+        plus.try_begin(SlotWork::Removal).err(),
+        Some(SlotWork::Removal)
+    );
+    assert!(
+        alone.try_begin_install().is_some(),
+        "a hub without the app's slot keeps its own"
+    );
+    drop(removal);
+
+    let install = classic.try_begin(SlotWork::Install).expect("free");
+    assert_eq!(
+        plus.try_begin(SlotWork::Removal).err(),
+        Some(SlotWork::Install)
+    );
+    drop(install);
+    assert!(plus.try_begin_install().is_some(), "free again");
+}

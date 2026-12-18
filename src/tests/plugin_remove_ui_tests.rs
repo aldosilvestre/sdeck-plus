@@ -1,14 +1,16 @@
-//! Removing a plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8) in the real
-//! window over scratch roots: the shown Stream Deck + session is live, the Stream Deck Classic
-//! root exists only on disk. The plugin folder lives in the scratch data dir and the config
-//! folders in the scratch config dir, so nothing of the user's is read or written. The plugins'
-//! executables would leave a marker if anything ran them.
+//! Removing a plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S4, S7, S8) in the
+//! real window over scratch roots: the shown Stream Deck + session is live, the Stream Deck
+//! Classic root exists only on disk (until a test connects one). The plugin folder lives in the
+//! scratch data dir and the config folders in the scratch config dir, so nothing of the user's is
+//! read or written. The plugins' executables would leave a marker if anything ran them.
 use super::model_session_tests::{start, stored_binding, tree, wait_until, Harness};
 use super::*;
+use crate::plugin_add_ui::{self, Phase};
 use sdeck_plus::{
-    device_model::{DeviceModel, CLASSIC, PLUS},
+    device_model::{DeviceModel, CLASSIC, MINI, PLUS, PLUS_XL, XL},
     features::{FeatureAction, MultiStep},
-    plugins::{PluginBinding, PluginRegistry, Settings},
+    layers::PluginBindingCounts,
+    plugins::{PluginBinding, PluginRegistry, Settings, StageOptions},
 };
 use std::{
     collections::BTreeMap,
@@ -82,6 +84,14 @@ fn seed(roots: &feature_runtime::SessionRoots, model: &'static DeviceModel) {
 /// The window over a scratch root with Demo (enabled) and Lights (disabled) installed, each
 /// with a config folder, and both models' stores seeded; `None` without a display.
 fn fixture(tag: &str) -> Option<Harness> {
+    fixture_with(tag, |_| {})
+}
+
+/// [`fixture`], running `prepare` on the roots after they are seeded.
+fn fixture_with(
+    tag: &str,
+    prepare: impl FnOnce(&feature_runtime::SessionRoots),
+) -> Option<Harness> {
     let harness = start(tag, |roots| {
         let plugins = plugins_root(roots);
         write_plugin(&plugins, DEMO, "Demo", "send");
@@ -96,6 +106,7 @@ fn fixture(tag: &str) -> Option<Harness> {
         }
         seed(roots, &PLUS);
         seed(roots, &CLASSIC);
+        prepare(roots);
     })?;
     hub(&harness).load(plugins_root(&harness.roots));
     Some(harness)
@@ -118,8 +129,13 @@ fn descendants<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
 
 /// The sidebar item body ("plugin-preface") of the plugin called `name`.
 fn preface(harness: &Harness, name: &str) -> Option<GtkBox> {
+    preface_in(harness.window.upcast_ref(), name)
+}
+
+/// [`preface`], looked for under `within` only.
+fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
     let mut boxes: Vec<GtkBox> = Vec::new();
-    descendants(harness.window.upcast_ref(), &mut boxes);
+    descendants(within, &mut boxes);
     let enable = format!("Enable {name} (");
     boxes
         .into_iter()
@@ -136,7 +152,11 @@ fn preface(harness: &Harness, name: &str) -> Option<GtkBox> {
 }
 
 fn remove_button(harness: &Harness, name: &str) -> Option<Button> {
-    let preface = preface(harness, name)?;
+    remove_button_in(harness.window.upcast_ref(), name)
+}
+
+fn remove_button_in(within: &gtk::Widget, name: &str) -> Option<Button> {
+    let preface = preface_in(within, name)?;
     let mut buttons: Vec<Button> = Vec::new();
     descendants(preface.upcast_ref(), &mut buttons);
     buttons
@@ -558,5 +578,326 @@ fn removal_waits_for_the_install_slot() {
         assert_nothing_removed(&harness);
         drop(busy);
         assert!(hub(&harness).try_begin_install().is_some());
+    });
+}
+
+/// The stack page of `model`'s session: everything its editor shows, sidebar included.
+fn session_page(harness: &Harness, model: &'static DeviceModel) -> gtk::Widget {
+    let mut stacks: Vec<gtk::Stack> = Vec::new();
+    descendants(harness.window.upcast_ref(), &mut stacks);
+    let pages: Vec<gtk::Widget> = stacks
+        .iter()
+        .filter_map(|stack| stack.child_by_name(model.id))
+        .collect();
+    assert_eq!(pages.len(), 1, "{}'s session has one page", model.name);
+    pages[0].clone()
+}
+
+/// Clicks Remove… of `name` in `model`'s session and returns the one confirmation it opened.
+fn open_in(harness: &Harness, model: &'static DeviceModel, name: &str) -> gtk::MessageDialog {
+    remove_button_in(&session_page(harness, model), name)
+        .unwrap_or_else(|| panic!("{name}'s item in the {} session has a button", model.name))
+        .emit_clicked();
+    let found = confirmations(harness);
+    assert_eq!(found.len(), 1, "exactly one confirmation is open");
+    found[0].clone()
+}
+
+/// A second session: a Classic connects and is shown, the + session stays. Returns the + and the
+/// Classic sessions' plugin hubs, both over the scratch plugins folder.
+fn two_sessions(harness: &Harness) -> (plugin_ui::PluginHub, plugin_ui::PluginHub) {
+    harness.show_model(&CLASSIC);
+    assert_eq!(harness.session.session_count(), 2);
+    let hub_of = |model: &DeviceModel| {
+        harness
+            .session
+            .runtime_of(model)
+            .expect("a session")
+            .binding_ui()
+            .plugins
+            .clone()
+    };
+    let (plus, classic) = (hub_of(&PLUS), hub_of(&CLASSIC));
+    classic.load(plugins_root(&harness.roots));
+    (plus, classic)
+}
+
+const BUSY: &str = "Could not remove \u{201c}Demo\u{201d}: another plugin is being added or removed. Wait for it to finish. Nothing was removed.";
+
+#[test]
+fn a_removal_waits_for_an_install_or_replace_started_from_another_models_session() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-shared-install") else {
+            return;
+        };
+        let (plus, classic) = two_sessions(&harness);
+        let before = files(&harness);
+
+        // An install or a replace in the Classic session's Add plugin dialog holds the slot.
+        let installing = classic.try_begin_install().expect("the slot is free");
+        open_in(&harness, &PLUS, "Demo").response(gtk::ResponseType::Accept);
+        assert_eq!(status(&harness), BUSY);
+        assert_eq!(files(&harness), before);
+        assert_nothing_removed(&harness);
+        drop(installing);
+
+        // And the other way round.
+        let installing = plus.try_begin_install().expect("the slot is free again");
+        harness.session.runtime().binding_ui().status.set_text("");
+        open_in(&harness, &CLASSIC, "Demo").response(gtk::ResponseType::Accept);
+        assert_eq!(status(&harness), BUSY);
+        assert_eq!(files(&harness), before);
+        assert_nothing_removed(&harness);
+        drop(installing);
+        assert!(classic.try_begin_install().is_some(), "the slot is free");
+        assert!(!ran(&harness));
+    });
+}
+
+#[test]
+fn an_install_or_replace_waits_for_a_removal_started_from_another_models_session() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-shared-removal") else {
+            return;
+        };
+        let (plus, classic) = two_sessions(&harness);
+        // The Classic session's Add plugin dialog, with a checked plugin ready to install.
+        let scratch = harness.roots.data_dir.parent().unwrap().to_owned();
+        let (projects, staging) = (scratch.join("projects"), scratch.join("staging"));
+        std::fs::create_dir_all(&staging).unwrap();
+        write_plugin(&projects, "fresh", "Fresh", "go");
+        classic.use_stage_options(StageOptions::new().temp_dir(staging));
+        let dialog = plugin_add_ui::open(
+            Some(harness.window.upcast_ref()),
+            &classic,
+            Rc::new(|_: &str, _: bool| {}),
+        );
+        dialog
+            .entry()
+            .set_text(&projects.join("fresh").to_string_lossy());
+        dialog.check_button().emit_clicked();
+        let checking = dialog.clone();
+        wait_until("the check", move || {
+            checking.state_phase() != Phase::Checking
+        });
+        assert_eq!(dialog.state_phase(), Phase::Preview);
+
+        // A removal from the + session runs; it is held before it deletes the plugin's files.
+        let release = plus.hold_next_removal();
+        open_in(&harness, &PLUS, "Demo").response(gtk::ResponseType::Accept);
+        let plugins = plugins_root(&harness.roots);
+        assert!(plugins.join(DEMO).is_dir(), "the removal is still running");
+        dialog.install_button().emit_clicked();
+        assert_eq!(dialog.state_phase(), Phase::Preview, "refused");
+        let errors: Vec<String> = dialog
+            .error_labels()
+            .iter()
+            .map(|label| label.text().to_string())
+            .collect();
+        assert_eq!(
+            errors,
+            ["A plugin is being removed. Wait for it to finish."]
+        );
+        assert!(!plugins.join("fresh").exists());
+
+        // Once the removal is done, the same Install works.
+        drop(release);
+        let watched = harness.session.clone();
+        wait_until("the removal to finish", move || {
+            watched
+                .runtime()
+                .binding_ui()
+                .status
+                .text()
+                .starts_with("Removed")
+        });
+        assert!(!plugins.join(DEMO).exists());
+        dialog.install_button().emit_clicked();
+        let installing = dialog.clone();
+        wait_until("the install", move || !installing.window().is_visible());
+        assert!(plugins.join("fresh").join("manifest.json").is_file());
+        assert!(!plugins.join("fresh").join("ran.marker").exists());
+        assert!(!ran(&harness));
+    });
+}
+
+/// `model`'s root saved as its own session would save it (`open_session`: organization, artwork
+/// and touch pages included), with Lights on key 2 and, when `demo`, Demo on key 1 and on touch
+/// section 1 of a model with a touch strip; a second keypad page "Second" is selected.
+fn seed_like_a_session(
+    roots: &feature_runtime::SessionRoots,
+    model: &'static DeviceModel,
+    demo: bool,
+) {
+    let mut layers = feature_runtime::open_session(model, roots).unwrap().layers;
+    layers
+        .bind("Base", Trigger::KeyPress(2), plugin(LIGHTS, "toggle"))
+        .unwrap();
+    if demo {
+        layers
+            .bind("Base", Trigger::KeyPress(1), plugin(DEMO, "send"))
+            .unwrap();
+        if model.has_strip() {
+            layers
+                .bind("Base", Trigger::ZoneTap(1), plugin(DEMO, "send"))
+                .unwrap();
+        }
+    }
+    layers.create("Second").unwrap();
+    assert!(layers.select("Second"));
+    layers.persist().unwrap();
+}
+
+/// How many lines of `name` only `before` has, and how many only `after` has.
+fn line_changes(
+    before: &BTreeMap<PathBuf, Vec<u8>>,
+    after: &BTreeMap<PathBuf, Vec<u8>>,
+    name: &str,
+) -> (usize, usize) {
+    let lines = |files: &BTreeMap<PathBuf, Vec<u8>>| -> Vec<String> {
+        String::from_utf8(files[Path::new(name)].clone())
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let (before, after) = (lines(before), lines(after));
+    (
+        before.iter().filter(|line| !after.contains(line)).count(),
+        after.iter().filter(|line| !before.contains(line)).count(),
+    )
+}
+
+/// touchscreen.json without its bindings, and every page's bindings.
+fn touch_bindings(
+    files: &BTreeMap<PathBuf, Vec<u8>>,
+) -> (serde_json::Value, Vec<serde_json::Value>) {
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&files[Path::new("touchscreen.json")]).unwrap();
+    let mut bindings = Vec::new();
+    for profile in document["profiles"].as_array_mut().unwrap() {
+        for page in profile["pages"].as_array_mut().unwrap() {
+            bindings.append(page["bindings"].as_array_mut().unwrap());
+        }
+    }
+    (document, bindings)
+}
+
+fn counts(root: &Path, model: &'static DeviceModel, id: &str) -> PluginBindingCounts {
+    LayerStore::open_at_model(root, model)
+        .unwrap()
+        .count_plugin_bindings(id)
+}
+
+#[test]
+fn a_model_without_a_session_is_saved_from_its_own_files() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture_with("plugin-remove-disk-roots", |roots| {
+            // The Classic: layers.conf only, with page "Second" selected.
+            let mut classic =
+                LayerStore::open_at_model(roots.root_for(&CLASSIC), &CLASSIC).unwrap();
+            classic.create("Second").unwrap();
+            assert!(classic.select("Second"));
+            classic.persist().unwrap();
+            seed_like_a_session(roots, &PLUS_XL, true);
+            seed_like_a_session(roots, &MINI, true);
+            seed_like_a_session(roots, &XL, false);
+        }) else {
+            return;
+        };
+        let roots = harness.roots.clone();
+        let models = [&CLASSIC, &PLUS_XL, &MINI, &XL];
+        let before: Vec<_> = models
+            .iter()
+            .map(|model| tree(&roots.root_for(model)))
+            .collect();
+        let names =
+            |files: &BTreeMap<PathBuf, Vec<u8>>| files.keys().cloned().collect::<Vec<PathBuf>>();
+        assert_eq!(names(&before[0]), [PathBuf::from("layers.conf")]);
+        for (model, files) in models.iter().zip(&before).skip(1) {
+            assert!(
+                files.contains_key(Path::new("touchscreen.json")),
+                "{} has touch pages",
+                model.name
+            );
+        }
+        let lights: Vec<_> = models
+            .iter()
+            .map(|model| counts(&roots.root_for(model), model, LIGHTS))
+            .collect();
+        assert!(!counts(&roots.root_for(&PLUS_XL), &PLUS_XL, DEMO).is_empty());
+
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+        let watched = harness.session.clone();
+        wait_until("the removal to finish", move || {
+            watched
+                .runtime()
+                .binding_ui()
+                .status
+                .text()
+                .starts_with("Removed")
+        });
+
+        let after: Vec<_> = models
+            .iter()
+            .map(|model| tree(&roots.root_for(model)))
+            .collect();
+        for (index, model) in models.iter().enumerate() {
+            let (before, after) = (&before[index], &after[index]);
+            let root = roots.root_for(model);
+            assert_eq!(
+                names(after),
+                names(before),
+                "{}: no file is created or deleted",
+                model.name
+            );
+            let store = LayerStore::open_at_model(&root, model).unwrap();
+            assert_eq!(store.active(), "Second", "{}: the saved page", model.name);
+            assert!(
+                store.count_plugin_bindings(DEMO).is_empty(),
+                "{}",
+                model.name
+            );
+            assert_eq!(
+                store.count_plugin_bindings(LIGHTS),
+                lights[index],
+                "{}",
+                model.name
+            );
+            // Only the stores that held Demo's bindings were written.
+            for (name, bytes) in after {
+                let rewritten = (name == Path::new("layers.conf") && **model != XL)
+                    || (name == Path::new("touchscreen.json") && **model == PLUS_XL);
+                if !rewritten {
+                    assert_eq!(
+                        bytes,
+                        &before[name],
+                        "{}: {} is unchanged",
+                        model.name,
+                        name.display()
+                    );
+                }
+            }
+        }
+        // layers.conf lost Demo's rows and nothing else, its selected page line included: the
+        // Classic's key 1 and key 4 (rewritten without Demo's step), key 1 elsewhere.
+        assert_eq!(line_changes(&before[0], &after[0], "layers.conf"), (2, 1));
+        assert_eq!(line_changes(&before[1], &after[1], "layers.conf"), (1, 0));
+        assert_eq!(line_changes(&before[2], &after[2], "layers.conf"), (1, 0));
+        assert_eq!(stored(&harness, &CLASSIC, 4), Some(multi(false)));
+        assert_eq!(
+            stored(&harness, &CLASSIC, 3),
+            Some(Action::Emit("kept".into()))
+        );
+        // The + XL's touch page lost Demo's binding and nothing else.
+        let (rest_before, bindings_before) = touch_bindings(&before[1]);
+        let (rest_after, bindings_after) = touch_bindings(&after[1]);
+        assert_eq!(rest_after, rest_before);
+        assert_eq!(bindings_after.len() + 1, bindings_before.len());
+        assert!(bindings_after
+            .iter()
+            .all(|binding| bindings_before.contains(binding)));
+        assert_eq!(harness.session.session_count(), 1, "no session was opened");
+        assert!(!ran(&harness));
     });
 }

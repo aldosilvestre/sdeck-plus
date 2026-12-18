@@ -6,10 +6,15 @@
 //! a session is checked and changed in memory through its runtime, like any bulk edit
 //! (`FeatureRuntime::change_organization`), and saved by its own layer worker after any save
 //! queued before, so no later save brings the bindings back. A model without a session is read
-//! from disk; when it has bindings of the plugin it is opened as its session would open it and
-//! saved with the journaled `LayerStore::persist`. A root without stores is skipped and nothing
-//! is created there. Every model is checked before any binding changes: one whose stores cannot
-//! be read or saved refuses the whole removal.
+//! from its stored files only; when it has bindings of the plugin it is saved from them with the
+//! journaled `LayerStore::persist`: `layers.conf`, and `touchscreen.json` only where it already
+//! is (its content changes only when a touch page lost a binding). Its saved page stays
+//! selected and no other store is opened, so nothing is created there. A root without stores is
+//! skipped. Every model is checked before any binding changes: one whose stores cannot be read
+//! or saved refuses the whole removal.
+//!
+//! Every session's plugin sidebar takes the registry's one add/remove slot, so an install,
+//! replace or removal started from one model's session refuses another from any session.
 
 use super::*;
 use crate::plugin_ui::remove::{BindingsError, BindingsRemoved, Host, ModelBindings, Remover};
@@ -87,13 +92,12 @@ impl FeatureRuntime {
 }
 
 impl ModelSession {
-    /// Lets `session`'s plugin sidebar remove plugins from every model.
+    /// Lets `session`'s plugin sidebar remove plugins from every model, and makes its installs,
+    /// replaces and removals take the one slot every session shares.
     pub(super) fn attach_plugin_removal(&self, session: &Session) {
-        session
-            .runtime
-            .ui
-            .plugins
-            .set_removal_host(Host::new(Rc::new(Sessions(self.me.clone()))));
+        let plugins = &session.runtime.ui.plugins;
+        plugins.share_slot(&self.plugin_slot);
+        plugins.set_removal_host(Host::new(Rc::new(Sessions(self.me.clone()))));
     }
 
     fn count_plugin_bindings(&self, id: &str) -> Result<PluginBindingCounts, BindingsError> {
@@ -127,17 +131,12 @@ impl ModelSession {
                 continue;
             }
             let root = self.roots.root_for(model);
-            if !has_stores(&root)
-                || read_stored(model, &root)?
-                    .count_plugin_bindings(id)
-                    .is_empty()
-            {
+            if !has_stores(&root) {
                 continue;
             }
-            // Opened as its session would open it, so what is saved is what the app would show.
-            let mut layers = open_session(model, &self.roots)
-                .map_err(|error| refused(model, error))?
-                .layers;
+            // Its stored files only: no session start (which selects Base and creates the
+            // stores it lacks), so its saved page and every other file stay as they are.
+            let mut layers = read_stored(model, &root)?;
             let counts = layers
                 .remove_plugin_bindings(id)
                 .map_err(|error| refused(model, error))?;

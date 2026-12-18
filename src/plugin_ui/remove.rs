@@ -1,13 +1,14 @@
 //! Removing an installed plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8).
 //! Every plugin item, enabled or not, ends with a "Remove…" button. It asks first, naming the
 //! plugin folder, the config folder when there is one and the bindings that go with it on every
-//! model; only the confirmation removes anything. Then, holding the install slot (no install,
-//! replace or second removal meanwhile), every model's stores are checked before anything
-//! changes, the bindings are removed and saved, and only after every save succeeded are the
-//! plugin folder and its config folder deleted, on a worker thread. Afterwards every session
-//! rescans its plugins. The sessions' side is a [`Remover`] (`feature_runtime`).
+//! model; only the confirmation removes anything. Then, holding the add/remove slot that every
+//! model's session shares (no install, replace or second removal meanwhile, from any session),
+//! every model's stores are checked before anything changes, the bindings are removed and
+//! saved, and only after every save succeeded are the plugin folder and its config folder
+//! deleted, on a worker thread. Afterwards every session rescans its plugins. The sessions'
+//! side is a [`Remover`] (`feature_runtime`).
 
-use super::{HubState, PluginHub};
+use super::{HubState, PluginHub, SlotWork};
 use gtk::{glib, prelude::*, Button, ResponseType};
 use sdeck_plus::layers::PluginBindingCounts;
 use sdeck_plus::plugins::{plugin_config_folder, PluginManifest, RemoveError, Removed};
@@ -92,6 +93,15 @@ impl PluginHub {
 
     fn removal_host(&self) -> Option<Host> {
         self.0.removal_host.borrow().clone()
+    }
+
+    /// Test hook: the next removal's worker holds the slot, before it waits for the saves, until
+    /// the returned sender sends or is dropped.
+    #[cfg(test)]
+    pub(crate) fn hold_next_removal(&self) -> mpsc::Sender<()> {
+        let (release, gate) = mpsc::channel();
+        *self.0.removal_gate.borrow_mut() = Some(gate);
+        release
     }
 }
 
@@ -309,8 +319,8 @@ enum Outcome {
     Files(Result<Removed, RemoveError>),
 }
 
-/// The user confirmed: takes the install slot, removes the bindings everywhere (every model is
-/// checked first), then deletes the plugin's files on a worker once every save succeeded.
+/// The user confirmed: takes the add/remove slot, removes the bindings everywhere (every model
+/// is checked first), then deletes the plugin's files on a worker once every save succeeded.
 fn remove(hub: &PluginHub, id: &str) {
     let Some(host) = hub.removal_host() else {
         return;
@@ -329,7 +339,7 @@ fn remove(hub: &PluginHub, id: &str) {
             true,
         );
     };
-    let Some(guard) = hub.try_begin_install() else {
+    let Ok(guard) = hub.try_begin(SlotWork::Removal) else {
         refuse("another plugin is being added or removed. Wait for it to finish.");
         return;
     };
@@ -356,9 +366,15 @@ fn remove(hub: &PluginHub, id: &str) {
     };
     let (sender, receiver) = mpsc::channel();
     let worker_id = id.to_owned();
+    #[cfg(test)]
+    let gate = hub.0.removal_gate.borrow_mut().take();
     let worker = std::thread::Builder::new()
         .name("plugin-remove".into())
         .spawn(move || {
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv();
+            }
             let outcome = delete_after_saves(&worker_id, &root, &config_dir, saving);
             // Released before the report goes out, so the next request is not refused.
             drop(guard);

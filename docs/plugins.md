@@ -324,14 +324,19 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
   many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
   summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and
-  closing change nothing. Remove takes the install slot (while an install, a replace or another
-  removal holds it, Remove is refused and says so, and the other way round), then checks every
+  closing change nothing. Remove takes the plugin add/remove slot, one for every model's session
+  (while an install, a replace or another removal started from any session holds it, Remove is
+  refused and says so, and the other way round: Install or Replace then says "A plugin is being
+  removed. Wait for it to finish."), then checks every
   model root before anything changes: the Stream Deck + root and every `devices/<model>/` root
   of a known model, whether its session is open or not (a root without `layers.conf` or `touchscreen.json` is skipped and nothing is
   created there). A store that cannot be read or saved (an unreadable layer configuration, an
   invalid `touchscreen.json`, an import or key swap in progress) refuses the whole removal with a
   message naming the model, and nothing is deleted. Then, in order: models without a session are
-  opened as their session would open them and saved with the journaled `LayerStore::persist`;
+  read from their stored files and saved from them with the journaled `LayerStore::persist`
+  (`layers.conf`, and `touchscreen.json` only where it already exists; the saved page stays
+  selected, no other store is opened and no file is created; a model without bindings of the
+  plugin is not written at all);
   live sessions are changed in memory (editor, preview and device are refreshed) and saved by
   their own layer worker after anything queued before, so no later save brings the bindings back;
   only when every save succeeded does a worker thread call `plugins::remove` (plugin folder, then
@@ -500,7 +505,8 @@ The binding toolbar (the Action library's title row, at the top of the left pane
 client of the library above: it checks the entry with `parse_source_in` and `stage` on a worker
 thread, shows the `PluginPreview`, and calls `install` only for a preview of exactly the text in
 the entry; Replace is offered only after `AlreadyInstalled` and needs its own press. It never
-enables or runs a plugin, installs are serialised across the app, and closing the dialog cancels
+enables or runs a plugin, installs, replaces and removals are serialised across the app (one slot
+for every model's session), and closing the dialog cancels
 the check and deletes the staged copy. Every `SourceError`, `StageError` and `InstallError` is
 shown as a readable sentence. The author-facing description, with the dialog's messages and the
 repository rules, is in [the SDK guide](plugin-sdk.html#installing). Not supported yet: SSH or

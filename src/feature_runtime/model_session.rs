@@ -257,6 +257,8 @@ pub(crate) struct SharedHeader {
 pub(crate) struct ModelSession {
     /// The registry itself, for what its sessions hold of it (plugin removal).
     me: std::rc::Weak<ModelSession>,
+    /// The one plugin add/remove slot every session's plugin sidebar takes.
+    plugin_slot: crate::plugin_ui::PluginSlot,
     roots: SessionRoots,
     header: SharedHeader,
     stack: gtk::Stack,
@@ -302,6 +304,7 @@ impl ModelSession {
         header.help.follow(shown);
         let registry = Rc::new_cyclic(|me| Self {
             me: me.clone(),
+            plugin_slot: crate::plugin_ui::PluginSlot::default(),
             roots,
             header,
             stack,
