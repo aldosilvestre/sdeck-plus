@@ -26,7 +26,7 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 
 - T1 [S1-S7] implement artboard 06 in GTK with tests, captures and docs — gentle-ai-worker — commit: d256c78 (mockups 70a70a2)
 - T2 [S3 S8] fix what the real-plugin captures show: findability of the Plugins section and of the enable/remove controls, labels and icons that need a caption, spacing; tests, captures, docs — gentle-ai-worker — commit: 61aceb9 (captures db76d49)
-- T3 [S9.1 S9.2] restore the list order and the title-row buttons (L15), keeping S9.3-S9.6; tests, captures, docs — worker — commit: pending
+- T3 [S9.1 S9.2] restore the list order and the title-row buttons (L15), keeping S9.3-S9.6; tests, captures, docs — gentle-ai-worker — commit: 0147b64
 
 ## Log
 
@@ -45,3 +45,5 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - L13 (user, verbatim): "cuando termines apaga el pc" / "antes de apagar el pc, debes verificar que todo funcione." Delivery without the user: this fix -> PR and merge once the full suites are green; binding icons -> PR left open.
 - L14 (evidence): full checks at 61aceb9: fmt, clippy clean; headless 1718 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 589 passed, 0 failed, 2 ignored (the two_device test passed).
 - L15 (user, verbatim, after PR #43): "esta mal, dije que el orden tenia que mantenerse, no te dije que muevas los plugins arriba." Moving the Plugins group first (and the buttons into its heading row) was the parent's own decision, not a request: it is undone. Kept from PR #43: opening an item scrolls it into view (S9.3), the "Remove…" text button (S9.4), dimmed bindings for a disabled plugin (S9.5), the name-width test (S9.6). Branch fix/plugin-order-restore from main 7211687.
+- L16 (evidence, worker mxt2qx8m-1-z9f5): order and title-row buttons restored; src/plugin_ui.rs and src/main.rs byte-identical to 61aceb9^; src/action_catalog.rs differs from it only by the scroll-into-view code (S9.3), src/ui.css only by the S9.4/S9.5 rules. RED: 8 tests failed on the plugins-first code; GREEN after. Removed test: as_the_window_opens_the_plugins_heading_its_tools_and_every_plugin_are_visible (reversed requirement). GTK filters 165 passed; plugin_sdk/plugin_remove_tests/plugin_preset_apply 54 passed; fmt, clippy clean. Real-plugin captures target/plugin-section/real-restored/ checked by the parent: the list starts with Basic, + and refresh icons in the title row, "Plugins" follows OBS, opening Discord from the unscrolled list shows switch, ⓘ and "Remove…". 17 of 18 regenerated doc screenshots are byte-identical to before PR #43.
+- L17 (evidence): full checks at 0147b64: fmt, clippy clean; headless 1720 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 591 passed, 0 failed, 2 ignored. Not pushed; publishing waits for the user.
