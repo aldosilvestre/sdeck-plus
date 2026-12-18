@@ -28,7 +28,9 @@ dial, or clicking it with a dial selected, binds every event it lists in one
 validated, atomic save without executing anything and without touching the
 dial's other events, and refuses while edits are unsaved. Binding holds the
 live-information option for the selected control and explains when it is not
-available. The Actions tab groups actions into collapsible categories (Basic open by default,
+available. The Actions tab lists the **Plugins** group first, right under the search field
+(see below), then the built-in actions under a small muted "Built-in" heading (the same style as
+the "Plugins" heading, a hairline above it), grouped into collapsible categories (Basic open by default,
 then System, Multimedia, Organization, Device and OBS), each header showing an
 icon, its name and an action count. Rows are frameless 30px targets (13px text, 6px radius)
 with the action icon, without a tile, inked by family (cyan by default, violet media, amber
@@ -45,8 +47,16 @@ Turn clockwise, Turn counterclockwise and Press; only the chosen event is
 assigned, with the same save-or-draft rule as keys, and clicking an action with a
 dial selected uses the event chosen in the inspector. The touch strip retains
 its existing action selector. **Plugins** (see `docs/plugins.md`) add one collapsible
-item per installed plugin below the built-in categories, never a shared "Plugins"
+item per installed plugin to the Plugins group, the first group of the list, above the built-in
+categories and visible as the window opens (the four plugins of a real library show under the
+heading with the window's default height), never a shared "Plugins"
 category (`design/plugin-section/06-sidebar-groups.html`, `src/plugin_ui.rs` `item_parts`).
+**Opening any item** of the list (a plugin or a built-in category: one shared piece of code,
+`Section` in `src/action_catalog.rs`) scrolls the library so its header and the start of its
+body show: once the item is laid out (on the frame clock, never after a delay) the header goes to
+the top of the viewport when the whole item does not fit, otherwise the list moves just enough to
+show all of it, and not at all when it already shows. **Closing** an item never scrolls; opening
+another item while one is still settling supersedes it.
 Its header is a category row: the plugin icon, the name (a long name ellipsizes, with the full
 name on the first line of its tooltip "<name>\nShow or hide its actions and bindings", so it
 never widens the library), a muted 13px "Off" while the plugin is disabled (name and icon turn
@@ -57,13 +67,14 @@ is "<name>", plus ", off" and ", a required command is missing", and every categ
 reports its expanded state. The body is indented 12px under the header. First one control row
 (`plugin-controls`, 34px): the explicit enable `GtkSwitch` (accessible name "Enable <name>",
 tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it runs. Click to
-turn it on."), "On" or a muted "Off" beside it, then two quiet 28px icon buttons: **Details**
+turn it on."), "On" or a muted "Off" beside it, then the quiet 28px icon button **Details**
 (`help-about-symbolic`, amber while a required command is missing; accessible name "Details of
-<name>", plus ", a required command is missing") and the red trash (see **Remove plugin**
-below). While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+<name>", plus ", a required command is missing") and a quiet flat text button **Remove…**
+(error colour, no fill, no icon; see **Remove plugin** below). The whole row, "Remove…" without
+an ellipsis included, fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
-"Bindings" group (see **Plugin presets**). Legends live in popovers beside the library (to its
+"Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
 right, no arrow, 300px, a bold title over 13px lines; Escape or a click outside closes them):
 Details holds the untrusted-code warning (process separation is not sandboxing) beside a shield,
 the full name as title, Version, ID and Folder, and, when the manifest declares `requirements`,
@@ -71,14 +82,19 @@ a "Requirements" list: name and version, the status (green "Found", red "Missing
 found on PATH. Install it, then press Update plugins.", muted "Optional, not found", or muted
 "Not checked" for services and files, which are not looked up), the kind ("Command · optional")
 and the description as the row's tooltip. The lookup is redone on every rescan, never blocks
-enabling or assigning, and runs nothing. A thin divider and a small muted
-**Plugins** heading row (heading role label, not clickable) mark where the plugin entries
-begin. The row is always shown, so adding a plugin is discoverable before any plugin
-exists, and shows only the label: the add button lives in the Action library's title row (see below).
+enabling or assigning, and runs nothing. A small muted
+**Plugins** heading row (heading role label, not clickable) opens the group, right under the
+search field. The row is always shown, so adding a plugin is discoverable before any plugin
+exists, and it carries the plugin tools after the label: a small captioned button **Add plugin…**
+(tooltip "Add plugin…", accessible name "Add plugin"; it opens the Add plugin dialog below) and the
+**Update plugins** icon button (`view-refresh-symbolic`, tooltip and accessible name "Update
+plugins"; it rereads the plugin folder and never runs a plugin), refresh right-most, both 26px
+high. They are built once, so a rescan keeps keyboard focus on them, and they stay in the row
+while the search filters the list. They are not in the library's title row any more: an
+unlabelled "+" beside "Action library" read as "add an action".
 Under the row come an unusable plugin folder or invalid enabled-state message (labels with the
-alert role, error colour) or the empty-state hint ("No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin
-folder into <folder> and use Update plugins."; "No plugins yet. Use the Add plugin button in the toolbar to add one." when no folder is known). Adding and rescanning are not in this list: they
-are the buttons of the library's title row (see "Artwork disclosure" below). Plugin folders
+alert role, error colour) or the empty-state hint ("No plugins yet. Choose Add plugin… above, or copy a plugin
+folder into <folder> and use Update plugins."; "No plugins yet. Choose Add plugin… above to add one." when no folder is known). Plugin folders
 whose manifest is malformed are one muted line after the plugin items, "1 plugin folder
 skipped" / "2 plugin folders skipped" with an ⓘ (tooltip "Show why it was skipped"), whose
 popover lists each folder (bold) with the reason and ends "These folders are in <folder>. Fix
@@ -108,7 +124,7 @@ Classic key's share of the page background; button text and a plugin value are d
 over artwork, and the `more` icon is not. PNG and JPEG pictures are cropped and scaled like
 artwork; an SVG is rasterised at the control's size. Nothing is copied into the artwork store,
 and a disabled or missing plugin shows none (the control's usual icon).
-**Plugin presets** (`src/plugin_ui/presets.rs`). The item of an installed, *enabled* plugin
+**Plugin presets** (`src/plugin_ui/presets.rs`). The item of an installed plugin, enabled or not,
 whose manifest declares `presets` ends with a muted "Bindings" group label and one 38px row
 per preset. A row is never dragged (a preset is applied, not dropped): a `view-grid-symbolic`
 keypad-page icon (cyan) and the name (ellipsized), which open a popover (tooltip "What it
@@ -116,7 +132,9 @@ binds") with the description and "Apply creates a new keypad page “Streaming�
 page in profile “Base”. No existing page is changed.", worked out each time it opens without
 changing anything; then a quiet cyan **Apply** icon button (`document-new-symbolic`, accessible
 name "Apply preset <name>", tooltip "Apply…\nCreates new pages with these bindings. You
-confirm first."). A disabled plugin lists no presets. A preset that uses a key, dial or touch
+confirm first."). A disabled plugin still lists its presets, dimmed (muted names and icons): every
+Apply is insensitive with the tooltip "Enable the plugin to apply." (the name's popover says it
+too), and nothing is applied while it is off, which Apply checks again on confirming. A preset that uses a key, dial or touch
 section the session's model lacks keeps its row dimmed with Apply disabled; the reason is the
 button's tooltip and, beside a warning icon, the popover's last line: "Needs controls the
 Stream Deck Classic lacks: dial 1 and a touch strip." (ranges as in "keys 16-36"; the name's
@@ -136,9 +154,10 @@ stores, saves them together (the paired layers save, then the organization) and 
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
 **Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends its
-control row with a quiet red trash icon button (`user-trash-symbolic`, `destructive-action`
-`flat`, accessible name "Remove plugin <name>", tooltip "Remove plugin…\nDeletes this plugin,
-its config folder and every binding that uses it, on every Stream Deck. You confirm first."). It
+control row with a quiet text button **Remove…** (`destructive-action` `flat`: error-coloured
+caption, no fill, no icon, tinted only on hover; accessible name "Remove plugin <name>", tooltip
+"Remove plugin…\nDeletes this plugin, its config folder and every binding that uses it, on every
+Stream Deck. You confirm first."). It
 opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
 from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a
@@ -430,9 +449,9 @@ prototype listed under References). Top to bottom:
 - **Three panels** side by side with no gap (`.configuration-grid`):
   - **Action library** (left, `.action-catalog`): exactly 250px (`LIBRARY_WIDTH`), 14px 12px
     padding, a 1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline
-    under it) holds the "Action library" heading and the Add plugin… and Update plugins buttons;
-    then come the Actions | Dials | Binding switcher and the visible tab, which scrolls
-    vertically only.
+    under it) holds the "Action library" heading alone; the Add plugin… and Update plugins
+    buttons are in the Plugins heading row of the Actions list (see "Artwork disclosure"). Then
+    come the Actions | Dials | Binding switcher and the visible tab, which scrolls vertically only.
   - **Canvas** (centre, `.studio-canvas`): the remaining width, `desk_bg` with a faint dotted
     grid (10% ink dots every 15px). Its header has two rows: the previous, next and parent
     arrows before the page title (`.canvas-title`, for example "Base / Everyday · Page 1 of 2"),
@@ -1082,13 +1101,14 @@ contain secondary content. No field ever scrolls a panel sideways.
   shows in the panels: results and errors go to the toast at the top center of the window. The
   floppy and circled X are bundled symbolic icons (`sdeck-save-symbolic`,
   `sdeck-remove-symbolic`) so they do not depend on the desktop theme.
-  The Action library's title row ends with **Add plugin…** and **Update plugins**, two icon-only
-  34px buttons after the "Action library" heading, add (`list-add-symbolic`) immediately before
-  refresh so refresh stays right-most. Add plugin's
+  The **Plugins** heading row of the Action library's Actions list ends with **Add plugin…** and
+  **Update plugins**: a small captioned button and an icon-only one (26px high), add immediately
+  before refresh so refresh stays right-most; the library's title row keeps the "Action
+  library" heading alone. Add plugin's
   tooltip is "Add plugin…" (accessible name "Add plugin"); it opens the add dialog below.
   Update plugins' tooltip is exactly "Update plugins" (also its accessible name); it rereads
-  the plugin folder and never runs a plugin. The title row is always visible, whatever tab is
-  shown and whatever control is selected, so both controls are always reachable.
+  the plugin folder and never runs a plugin. The row is the first thing of the Actions list, so
+  both controls are visible whenever that tab is shown, whatever control is selected.
   Test action remains neutral and explicitly
   labeled, with guidance that testing executes and saving only persists.
 - **Button text and image:** right-clicking a key selects it and opens a small
