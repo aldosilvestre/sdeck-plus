@@ -449,13 +449,14 @@ fn make_layout(
     layout
 }
 
-/// The reading's icon from the binding icon vocabulary, as a duotone in its
-/// accent color over the vocabulary's soft shadow so it reads over any
-/// artwork. In a `chip` (`rect` is the chip's box) it sits in the same accent
-/// chip an action's icon does, at the size and place an action's glyph has;
-/// bare it fills `rect`. A muted speaker keeps a grey speaker with a red
-/// cross, a muted microphone a grey microphone with a red slash, both inside
-/// the chip.
+/// The reading's icon from the binding icon vocabulary, in its accent color:
+/// a realistic object from 24 px up, a duotone over the vocabulary's soft
+/// shadow below, so it reads over any artwork. In a `chip` (`rect` is the
+/// chip's box) it sits in the same accent chip an action's icon does, at the
+/// size and place an action's glyph has; bare it fills `rect`. A muted
+/// speaker keeps a grey speaker with a red cross, a muted microphone a grey
+/// microphone with a red slash, both inside the chip (the realistic picture
+/// has the mark drawn in; the line glyph is marked over here).
 fn draw_icon(
     cairo: &Context,
     value: &InfoValue,
@@ -490,6 +491,11 @@ fn draw_icon(
     };
     let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     binding_icons::paint_outlined(cairo, icon, center, rect.width, ink(color))?;
+    // A realistic object has its red cross or slash drawn in (a grey object,
+    // a glossy red mark); only the line glyphs of small sizes are marked over.
+    if binding_icons::paints_realistic(cairo, rect.width) {
+        return Ok(());
+    }
     // The overlays are placed by the glyph's drawn coordinates, which the
     // picture moves by this much to center the glyph's ink.
     let (shift_x, shift_y) = binding_icons::glyph_shift(icon);
@@ -1354,8 +1360,8 @@ mod tests {
         let muted = compose_info_image(&value, None).unwrap();
         let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
         // A point of the glyph by its drawn coordinates on the 24-unit grid,
-        // which the picture moves to center the glyph's ink.
-        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::Mute);
+        // which the picture moves to center the object's ink.
+        let (shift_x, shift_y) = binding_icons::realistic_glyph_shift(BindingIcon::Mute);
         let at = |x: f64, y: f64| {
             pixel(
                 &muted,
@@ -1363,25 +1369,27 @@ mod tests {
                 (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
             )
         };
-        // The whole cross is red, its centre and both strokes near their ends.
+        // The whole cross is red (glossy, so lighter and darker reds), its
+        // centre and both strokes near their ends: it is centred at
+        // (7.6, 0) with arms 3.6 units either way.
         for (x, y) in [
-            (7.5, 0.0),
-            (5.0, -2.5),
-            (10.0, 2.5),
-            (5.0, 2.5),
-            (10.0, -2.5),
+            (7.6, 0.0),
+            (5.2, -2.4),
+            (10.0, 2.4),
+            (5.2, 2.4),
+            (10.0, -2.4),
         ] {
             let [red, green, _] = at(x, y);
             assert!(
-                red > 200 && green < 150,
+                red > 130 && red > green + 70,
                 "cross at ({x}, {y}) is red: {red},{green}"
             );
         }
-        // The speaker keeps its grey.
-        let [red, green, _] = at(-10.5, 0.0);
+        // The speaker keeps its grey: its cabinet is neither red nor cyan.
+        let [red, green, blue] = at(-8.0, 0.0);
         assert!(
-            red < 200 && green > 100,
-            "speaker stays grey: {red},{green}"
+            green > 100 && red.abs_diff(green) < 40 && green.abs_diff(blue) < 40,
+            "speaker stays grey: {red},{green},{blue}"
         );
         let ((low, y), _) = bar_points(&value);
         assert!(near(pixel(&muted, low, y), GREY));
@@ -1397,7 +1405,7 @@ mod tests {
             .unwrap();
         let muted = compose_info_image(&value, None).unwrap();
         let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
-        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::MicrophoneMute);
+        let (shift_x, shift_y) = binding_icons::realistic_glyph_shift(BindingIcon::MicrophoneMute);
         let at = |x: f64, y: f64| {
             pixel(
                 &muted,
@@ -1405,17 +1413,19 @@ mod tests {
                 (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
             )
         };
-        for (x, y) in [(7.0, 7.0), (-7.0, -7.0), (0.0, 0.0)] {
+        // The slash runs from (-8.2, -9.2) to (8.2, 9.4).
+        for (x, y) in [(6.0, 6.0), (-6.0, -6.0), (0.0, 0.1)] {
             let [red, green, _] = at(x, y);
             assert!(
-                red > 200 && green < 150,
+                red > 100 && red > green + 70,
                 "slash at ({x}, {y}) is red: {red},{green}"
             );
         }
-        let [red, green, _] = at(3.75, -6.0);
+        // The capsule beside the slash stays grey, not red or cyan.
+        let [red, green, blue] = at(3.0, -6.0);
         assert!(
-            red < 200 && green > 100,
-            "microphone stays grey: {red},{green}"
+            green > 40 && red.abs_diff(green) < 45 && green.abs_diff(blue) < 45,
+            "microphone stays grey: {red},{green},{blue}"
         );
         let ((low, y), _) = bar_points(&value);
         assert!(near(pixel(&muted, low, y), GREY));
@@ -1506,14 +1516,29 @@ mod tests {
         ]
     }
 
-    /// Pixels close to an ink, ignoring the shadow and antialiasing.
-    fn inked(image: &Pixbuf, color: Color) -> usize {
-        let bytes = image.read_pixel_bytes();
-        let channels = image.n_channels() as usize;
-        bytes
-            .chunks(channels)
-            .filter(|p| (channels < 4 || p[3] > 200) && near([p[0], p[1], p[2]], color))
-            .count()
+    /// How many opaque pixels of `image` inside `slot` are the lavender of
+    /// the media family (blue over red over green, however lit or shaded) and
+    /// how many are grey (bright enough not to be the dark chip plate, with
+    /// no hue); text and the rest of the picture are left out.
+    fn media_and_grey(image: &Pixbuf, slot: Rect) -> (usize, usize) {
+        let (mut media, mut grey) = (0, 0);
+        for y in slot.y as usize..slot.bottom() as usize {
+            for x in slot.x as usize..slot.right() as usize {
+                let [red, green, blue, alpha] = rgba(image, x, y);
+                if alpha < 200 {
+                    continue;
+                }
+                let (red, green, blue) = (i32::from(red), i32::from(green), i32::from(blue));
+                if blue > green + 25 && red > green + 8 && blue > red {
+                    media += 1;
+                } else if red.max(green).max(blue) > 90
+                    && red.max(green).max(blue) - red.min(green).min(blue) < 40
+                {
+                    grey += 1;
+                }
+            }
+        }
+        (media, grey)
     }
 
     #[test]
@@ -1525,11 +1550,17 @@ mod tests {
         for value in [playing, paused, idle] {
             let key = compose_info_image(value, None).unwrap();
             let section = compose_zone_image(value, None, false, false).unwrap();
-            // Playing ink is the media violet; paused and idle icons are grey.
-            let violet = inked(&key, MEDIA) + inked(&section, MEDIA);
-            let grey = inked(&key, GREY) + inked(&section, GREY);
+            // Playing is the media violet (a lit, shaded object, with only
+            // its highlights near white); paused and idle icons are grey.
+            let (key_media, key_grey) = media_and_grey(&key, key_plan(value, SIZE).icon.unwrap());
+            let (zone_media, zone_grey) =
+                media_and_grey(&section, zone_plan(value, false, false).icon.unwrap());
+            let (violet, grey) = (key_media + zone_media, key_grey + zone_grey);
             if value.glyph == Glyph::Play {
-                assert!(violet > 100 && grey == 0, "{value:?}: {violet} {grey}");
+                assert!(
+                    violet > 300 && violet > 4 * grey,
+                    "{value:?}: {violet} {grey}"
+                );
             } else {
                 assert!(violet == 0 && grey > 100, "{value:?}: {violet} {grey}");
             }
@@ -1697,8 +1728,8 @@ mod tests {
             assert!(corner(&playing, MEDIA) > 10, "play badge");
             assert_eq!(corner(&paused, MEDIA), 0);
             assert!(corner(&paused, GREY) > 10, "pause badge");
-            // Without an icon, the glyph is drawn as before.
-            assert!(inked(&image, MEDIA) > 100);
+            // Without an icon, the glyph is drawn as before: a lavender object.
+            assert!(media_and_grey(&image, slot).0 > 100);
             assert!(!red(rgba(
                 &image,
                 (slot.x + 6.0) as usize,
@@ -1971,6 +2002,9 @@ mod tests {
                 )
             })
             .collect();
+        // Everything here is glyphless and unchanged, except the Neo window's
+        // volume: its bare glyph is the realistic speaker (re-baselined when the
+        // realistic icons replaced the line glyph at this size).
         let expected = [
             ("key clock", "120x120 1ec6ef103b54c543"),
             ("xl key clock", "112x112 fe2ac1d12fa9ea43"),
@@ -1979,7 +2013,7 @@ mod tests {
             ("zone clock, indicators", "200x100 7aa668dac069098e"),
             ("merged clock", "400x100 63c02c3262219f6e"),
             ("neo window clock", "248x58 6e4b9337cb0b1413"),
-            ("neo window volume", "248x58 0e4904bcb9e61e39"),
+            ("neo window volume", "248x58 39ecc6ced9c96650"),
         ];
         assert_eq!(actual, expected.map(|(name, hash)| (name, hash.to_owned())));
     }

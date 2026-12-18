@@ -1518,7 +1518,7 @@ mod tests {
             .flat_map(|y| (0..120).map(move |x| (x, y)))
             .filter(|&(x, y)| {
                 let [red, green, blue] = pixel(&image, x, y);
-                red > 200 && green > 150 && blue < 170
+                red > 140 && green > 95 && red > blue.saturating_add(50)
             })
             .count();
         assert!(amber > 100, "the icon is drawn over it: {amber}");

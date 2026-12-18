@@ -272,6 +272,26 @@ fn icon_ids_are_unique_and_every_icon_draws_visible_ink() {
             .filter(|pixel| u32::from_ne_bytes(**pixel) >> 24 > 0x80)
             .count();
         assert!(inked > 20, "{} draws almost nothing ({inked})", icon.id());
+        // The line glyph it falls back to below 24 px draws too.
+        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 48, 48).unwrap();
+        {
+            let context = cairo::Context::new(&surface).unwrap();
+            paint(&context, icon, (24.0, 24.0), 16.0, (1.0, 1.0, 1.0, 1.0)).unwrap();
+        }
+        let mut surface = surface;
+        let line = surface
+            .data()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| u32::from_ne_bytes(**pixel) >> 24 > 0x80)
+            .count();
+        assert!(
+            line > 8,
+            "{} line glyph draws almost nothing ({line})",
+            icon.id()
+        );
     }
 }
 
@@ -342,7 +362,9 @@ fn a_key_icon_over_artwork_keeps_the_artwork_around_the_icon() {
     let stride = image.rowstride() as usize;
     let amber = (14..64)
         .flat_map(|y| (0..120).map(move |x| y * stride + x * 3))
-        .filter(|at| bytes[*at] > 200 && bytes[at + 1] > 150 && bytes[at + 2] < 170)
+        .filter(|at| {
+            bytes[*at] > 140 && bytes[at + 1] > 95 && bytes[*at] > bytes[at + 2].saturating_add(50)
+        })
         .count();
     assert!(amber > 100, "the timer icon is drawn over it: {amber}");
 }
@@ -401,8 +423,9 @@ fn touch_sections_lay_the_icon_beside_its_caption_on_a_strip_tile() {
             .count()
     };
     assert!(
-        bright_in(10..72) > 250,
-        "a large icon in its chip on the left"
+        bright_in(10..72) > 150,
+        "a large icon in its chip on the left: {}",
+        bright_in(10..72)
     );
     assert!(bright_in(82..194) > 60, "the caption to its right");
     // A translucent graphite tile, not transparent and not black, with
@@ -684,7 +707,7 @@ fn alphas(icon: BindingIcon) -> Vec<u8> {
     let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 48, 48).unwrap();
     {
         let context = cairo::Context::new(&surface).unwrap();
-        paint(&context, icon, (24.0, 24.0), 48.0, (1.0, 1.0, 1.0, 1.0)).unwrap();
+        paint_line(&context, icon, (24.0, 24.0), 48.0, (1.0, 1.0, 1.0, 1.0)).unwrap();
     }
     let data = surface.data().unwrap();
     data.as_chunks::<4>()
@@ -695,7 +718,7 @@ fn alphas(icon: BindingIcon) -> Vec<u8> {
 }
 
 #[test]
-fn every_icon_is_a_duotone_of_a_soft_fill_under_a_crisp_stroke() {
+fn every_line_glyph_is_a_duotone_of_a_soft_fill_under_a_crisp_stroke() {
     // The soft layer is SOFT_ALPHA of the ink (89/255 for a white ink).
     let soft = (SOFT_ALPHA * 255.0).round() as u8;
     for icon in BindingIcon::ALL {
@@ -708,7 +731,8 @@ fn every_icon_is_a_duotone_of_a_soft_fill_under_a_crisp_stroke() {
 }
 
 #[test]
-fn hardware_icons_sit_on_a_soft_drop_shadow_not_a_hard_outline() {
+fn line_glyphs_sit_on_a_soft_drop_shadow_not_a_hard_outline() {
+    // (From 24 px up a picture is a realistic object with its own shadow.)
     let draw = |shadowed: bool| {
         let mut surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 64, 64).unwrap();
         {
@@ -717,9 +741,9 @@ fn hardware_icons_sit_on_a_soft_drop_shadow_not_a_hard_outline() {
             context.paint().unwrap();
             let white = (1.0, 1.0, 1.0, 1.0);
             if shadowed {
-                paint_outlined(&context, BindingIcon::Record, (32.0, 32.0), 40.0, white)
+                paint_outlined(&context, BindingIcon::Record, (32.0, 32.0), 23.0, white)
             } else {
-                paint(&context, BindingIcon::Record, (32.0, 32.0), 40.0, white)
+                paint(&context, BindingIcon::Record, (32.0, 32.0), 23.0, white)
             }
             .unwrap();
         }
@@ -866,21 +890,25 @@ fn icon_contact_sheet_when_explicitly_requested() {
         let zone = compose_zone_image(icon, &caption, false, index % 3 == 0).unwrap();
         backdrop(x + 372.0, y + 10.0, 200.0, 100.0, &strip);
         place(&zone, x + 372.0, y + 10.0, 1.0);
-        place(&key, x + 580.0, y + 30.0, 0.5);
-        cairo.rectangle(x + 646.0, y + 35.0, 100.0, 50.0);
+        // A native 72 px key of the smaller models, then the section at half size.
+        let small = compose_key_image_for(&crate::device_model::CLASSIC, icon, &caption, None)
+            .unwrap()
+            .unwrap();
+        place(&small, x + 576.0, y + 24.0, 1.0);
+        cairo.rectangle(x + 652.0, y + 35.0, 100.0, 50.0);
         cairo.set_source_rgb(0.0, 0.0, 0.0);
         cairo.fill().unwrap();
-        place(&zone, x + 646.0, y + 35.0, 0.5);
+        place(&zone, x + 652.0, y + 35.0, 0.5);
         for (row, background, ink) in [
             (0.0, (0.13, 0.15, 0.18), (0.95, 0.96, 0.97, 1.0)),
             (1.0, (0.96, 0.97, 0.98), (0.13, 0.15, 0.18, 1.0)),
         ] {
             let top = y + 22.0 + row * 40.0;
-            cairo.rectangle(x + 754.0, top, 88.0, 36.0);
+            cairo.rectangle(x + 760.0, top, 88.0, 36.0);
             cairo.set_source_rgb(background.0, background.1, background.2);
             cairo.fill().unwrap();
-            paint(&cairo, icon, (x + 772.0, top + 18.0), 16.0, ink).unwrap();
-            paint(&cairo, icon, (x + 812.0, top + 18.0), 24.0, ink).unwrap();
+            paint(&cairo, icon, (x + 778.0, top + 18.0), 16.0, ink).unwrap();
+            paint(&cairo, icon, (x + 818.0, top + 18.0), 20.0, ink).unwrap();
         }
     }
     drop(cairo);
@@ -895,6 +923,34 @@ fn icon_contact_sheet_when_explicitly_requested() {
         let name = format!("{}-part{}.png", path.with_extension("").display(), part + 1);
         crop.savev(name, "png", &[]).unwrap();
     }
+    // The chips at twice their size, redrawn as vectors, ten to a row.
+    const CELL: f64 = 124.0;
+    let zoom_rows = BindingIcon::ALL.len().div_ceil(10);
+    let zoom = cairo::ImageSurface::create(
+        cairo::Format::ARgb32,
+        (CELL * 10.0) as i32,
+        (CELL * zoom_rows as f64) as i32,
+    )
+    .unwrap();
+    {
+        let cairo = cairo::Context::new(&zoom).unwrap();
+        cairo.set_source_rgb(0.0, 0.0, 0.0);
+        cairo.paint().unwrap();
+        for (index, icon) in BindingIcon::ALL.into_iter().enumerate() {
+            let (column, row) = ((index % 10) as f64, (index / 10) as f64);
+            cairo.save().unwrap();
+            cairo.rectangle(column * CELL, row * CELL, CELL, CELL);
+            cairo.clip();
+            cairo.translate(column * CELL + CELL / 2.0, row * CELL + CELL / 2.0);
+            cairo.scale(2.0, 2.0);
+            let chip = KEY_CHIP_UPPER;
+            cairo.translate(-chip.centre().0, -chip.centre().1);
+            draw_key_picture(&cairo, icon, chip, None).unwrap();
+            cairo.restore().unwrap();
+        }
+    }
+    let name = format!("{}-zoom.png", path.with_extension("").display());
+    surface_pixbuf(zoom).savev(name, "png", &[]).unwrap();
 }
 
 fn pixbuf_surface(image: &gtk::gdk_pixbuf::Pixbuf) -> cairo::ImageSurface {
@@ -1219,10 +1275,11 @@ fn find_where(
     found
 }
 
-/// A pixel tinted with the red family accent (the chip of a record icon):
-/// neither black, nor the white of captions, nor the bluish graphite tile.
+/// A pixel tinted with the red family accent (the quiet plate of a record
+/// icon, faint at its bottom): neither black, nor the white of captions, nor
+/// the bluish graphite tile.
 fn red_tint([red, green, blue, alpha]: [u8; 4]) -> bool {
-    alpha > 0 && red > green.saturating_add(8) && red > blue.saturating_add(8)
+    alpha > 0 && red > green.saturating_add(4) && red > blue.saturating_add(4)
 }
 
 /// Caption ink: near white and opaque.
@@ -1230,10 +1287,10 @@ fn caption_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
     alpha > 200 && red > 200 && green > 200 && blue > 200
 }
 
-/// A glyph's solid strokes in a family accent: fully opaque with some
-/// channel bright; the soft fill, the chip and its edge are neither.
-fn solid_ink([red, green, blue, alpha]: [u8; 4]) -> bool {
-    alpha > 240 && red.max(green).max(blue) > 200
+/// A part of a realistic object over its plate: the plate is translucent
+/// (its alpha stays under 170), the object, even its faintest ripple, is not.
+fn object_ink([_, _, _, alpha]: [u8; 4]) -> bool {
+    alpha >= 185
 }
 
 /// The chip of `image`: a filled, square tile tinted with the red accent
@@ -1278,7 +1335,9 @@ fn keys_put_the_icon_in_a_chip_tinted_with_the_family_accent() {
     assert!((6..=10).contains(&chip.top), "in the upper part: {chip:?}");
     // The caption is white and the rest of the key stays black, so the chip
     // is the only tinted thing and the caption sits under it.
-    let caption = find(&image, caption_ink).expect("a caption");
+    // (The objects in the chip have white highlights too: look under it.)
+    let caption =
+        find_where(&image, |_, y, pixel| y >= 66 && caption_ink(pixel)).expect("a caption");
     assert!(
         caption.top >= chip.bottom + 6,
         "the caption sits under the chip: {caption:?} vs {chip:?}"
@@ -1319,7 +1378,8 @@ fn sections_put_the_icon_in_a_chip_at_the_left_of_their_tile() {
         "the right indicator column stays clear"
     );
     assert!(
-        find(&next, caption_ink).is_some_and(|caption| caption.right < 170),
+        find_where(&next, |x, _, pixel| x >= 72 && caption_ink(pixel))
+            .is_some_and(|caption| caption.right < 170),
         "the caption stays out of the right indicator column"
     );
 }
@@ -1338,7 +1398,10 @@ fn a_two_line_key_caption_keeps_a_bottom_margin_of_eight_pixels() {
         )
         .unwrap()
         .expect("an icon key");
-        let caption = find(&image, caption_ink).expect("a caption");
+        let caption = find_where(&image, |_, y, pixel| {
+            f64::from(y) >= 66.0 * scale && caption_ink(pixel)
+        })
+        .expect("a caption");
         let margin = f64::from(side - 1 - caption.bottom);
         assert!(
             margin + 0.5 >= 8.0 * scale,
@@ -1391,7 +1454,8 @@ fn a_section_caption_is_centred_vertically_on_its_chip() {
     for caption in ["Record", "OBS scene: Camera"] {
         let image = compose_zone_image(BindingIcon::Record, caption, false, false).unwrap();
         let chip = chip_box(&image);
-        let text = find(&image, caption_ink).expect("a caption");
+        let text =
+            find_where(&image, |x, _, pixel| x >= 72 && caption_ink(pixel)).expect("a caption");
         assert!(
             (chip.middle().1 - text.middle().1).abs() <= 3.0,
             "{caption}: chip {chip:?}, caption {text:?}"
@@ -1408,7 +1472,8 @@ fn a_merged_section_centres_its_chip_and_caption_as_one_group() {
                 .unwrap();
         assert_eq!((image.width(), image.height()), (400, 100));
         let chip = chip_box(&image);
-        let caption = find(&image, caption_ink).expect("a caption");
+        let caption = find_where(&image, |x, _, pixel| x > chip.right && caption_ink(pixel))
+            .expect("a caption");
         let group = f64::from(chip.left + caption.right + 1) / 2.0;
         assert!(
             (group - middle).abs() <= 3.0,
@@ -1470,17 +1535,22 @@ fn the_device_image_carries_the_chip_the_preview_shows() {
     assert!(section.count > 1500, "{section:?}");
 }
 
+/// The middle of the ink of `icon` painted `size` px square in white at the
+/// middle of a 96 px canvas, relative to that middle; a realistic picture is
+/// measured without its contact shadow, which is not part of the object.
 fn glyph_box(icon: BindingIcon, size: f64) -> (f64, f64) {
-    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 64, 64).unwrap();
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 96, 96).unwrap();
     {
         let context = cairo::Context::new(&surface).unwrap();
-        paint(&context, icon, (32.0, 32.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
+        realistic::without_shadows(|| {
+            paint(&context, icon, (48.0, 48.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
+        });
     }
     let stride = surface.stride() as usize;
     let data = surface.data().unwrap();
     let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-    for y in 0..64 {
-        for x in 0..64 {
+    for y in 0..96 {
+        for x in 0..96 {
             let at = y as usize * stride + x as usize * 4;
             if u32::from_ne_bytes(data[at..at + 4].try_into().unwrap()) >> 24 >= 24 {
                 (left, top) = (left.min(x), top.min(y));
@@ -1489,20 +1559,22 @@ fn glyph_box(icon: BindingIcon, size: f64) -> (f64, f64) {
         }
     }
     assert!(
-        left > 0 && top > 0 && right < 63 && bottom < 63,
+        left > 0 && top > 0 && right < 95 && bottom < 95,
         "{} fits its canvas",
         icon.id()
     );
     (
-        f64::from(left + right + 1) / 2.0 - 32.0,
-        f64::from(top + bottom + 1) / 2.0 - 32.0,
+        f64::from(left + right + 1) / 2.0 - 48.0,
+        f64::from(top + bottom + 1) / 2.0 - 48.0,
     )
 }
 
 #[test]
 fn every_glyph_is_centred_on_its_ink_box() {
+    // The line glyphs of menus and dial knobs, and the realistic objects of
+    // keys and sections.
     for icon in BindingIcon::ALL {
-        for size in [36.0, 39.0] {
+        for size in [16.0, 20.0, 36.0, 39.0, 47.0] {
             let (x, y) = glyph_box(icon, size);
             assert!(
                 x.abs() <= 1.0 && y.abs() <= 1.0,
@@ -1514,50 +1586,363 @@ fn every_glyph_is_centred_on_its_ink_box() {
 }
 
 #[test]
-fn the_glyph_sits_in_the_middle_of_the_chip() {
-    // Icons whose solid strokes make the outermost ink.
-    for icon in [
-        BindingIcon::Play,
-        BindingIcon::Record,
-        BindingIcon::Command,
-        BindingIcon::Folder,
-        BindingIcon::NextTrack,
-        BindingIcon::VolumeUp,
-    ] {
-        // A key's chip is centred at (60, 36), a section's at (40, 50).
-        for (image, centre) in [
-            (
-                compose_key_image(icon, "", None).unwrap().unwrap(),
-                (60.0, 36.0),
-            ),
-            (
-                compose_zone_image(icon, "", false, false).unwrap(),
-                (40.0, 50.0),
-            ),
+fn every_icon_sits_in_the_middle_of_its_chip_within_a_pixel() {
+    // The object as the chip draws it (without the contact shadow, which is
+    // not part of it), on a transparent canvas the size of its picture.
+    let grid = SectionGrid::new((200, 100), false, false);
+    for icon in BindingIcon::ALL {
+        for (chip, (width, height)) in [
+            (KEY_CHIP_UPPER, (120, 120)),
+            (grid.chip(grid.first), (200, 100)),
         ] {
-            let glyph = find(&image, solid_ink).expect("a glyph");
-            let (x, y) = glyph.middle();
+            let mut surface =
+                cairo::ImageSurface::create(cairo::Format::ARgb32, width, height).unwrap();
+            {
+                let cairo = cairo::Context::new(&surface).unwrap();
+                realistic::without_shadows(|| {
+                    // A missing file's disc takes the chip's place and size.
+                    let size = if icon == BindingIcon::MissingFile {
+                        chip.size
+                    } else {
+                        chip.glyph()
+                    };
+                    paint_outlined(&cairo, icon, chip.centre(), size, icon.accent()).unwrap();
+                });
+            }
+            let stride = surface.stride() as usize;
+            let data = surface.data().unwrap();
+            let (mut left, mut top, mut right, mut bottom) =
+                (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+            for y in 0..height {
+                for x in 0..width {
+                    let at = y as usize * stride + x as usize * 4;
+                    if u32::from_ne_bytes(data[at..at + 4].try_into().unwrap()) >> 24 >= 24 {
+                        (left, top) = (left.min(x), top.min(y));
+                        (right, bottom) = (right.max(x), bottom.max(y));
+                    }
+                }
+            }
+            let (x, y) = (
+                f64::from(left + right + 1) / 2.0,
+                f64::from(top + bottom + 1) / 2.0,
+            );
+            let (centre_x, centre_y) = chip.centre();
             assert!(
-                (x - centre.0).abs() <= 1.5 && (y - centre.1).abs() <= 1.5,
-                "{} is at ({x}, {y}), not {centre:?}",
+                (x - centre_x).abs() <= 1.0 && (y - centre_y).abs() <= 1.0,
+                "{} is at ({x}, {y}) in a chip centred at ({centre_x}, {centre_y})",
+                icon.id()
+            );
+            // And it stays inside its chip, clear of the rounded corners.
+            let margin = if icon == BindingIcon::MissingFile {
+                0.0
+            } else {
+                3.0
+            };
+            assert!(
+                f64::from(left) >= chip.x + margin
+                    && f64::from(right + 1) <= chip.x + chip.size - margin,
+                "{} fits the chip's width: {left}..{right}",
+                icon.id()
+            );
+            assert!(
+                f64::from(top) >= chip.y + margin
+                    && f64::from(bottom + 1) <= chip.y + chip.size - margin,
+                "{} fits the chip's height: {top}..{bottom}",
                 icon.id()
             );
         }
     }
 }
 
+/// How a picture painted `size` px square in its family accent is shaded,
+/// over the opaque pixels (alpha above 230) of the box around its ink.
+struct Shading {
+    /// Standard deviation of their luminance.
+    spread: f64,
+    /// How many of 32 luminance steps they use.
+    levels: usize,
+    /// Share of the box that is solid with solid pixels all around it (two
+    /// pixels each way), so strokes thinner than five pixels do not count.
+    interior: f64,
+    /// Share of them clearly lighter than the family colour: highlights.
+    lit: f64,
+    /// Share of them clearly darker than the family colour: shade and rim.
+    shaded: f64,
+    /// The family colour's luminance.
+    base: f64,
+    /// Mean luminance of the upper third minus that of the lower third.
+    top_minus_bottom: f64,
+}
+
+fn shading(icon: BindingIcon, size: f64) -> Shading {
+    const SIDE: i32 = 80;
+    let ink = icon.accent();
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, SIDE, SIDE).unwrap();
+    {
+        let context = cairo::Context::new(&surface).unwrap();
+        paint(&context, icon, (40.0, 40.0), size, ink).unwrap();
+    }
+    let stride = surface.stride() as usize;
+    let data = surface.data().unwrap();
+    let pixel = |x: i32, y: i32| {
+        u32::from_ne_bytes(
+            data[y as usize * stride + x as usize * 4..][..4]
+                .try_into()
+                .unwrap(),
+        )
+    };
+    let solid = |x: i32, y: i32| {
+        (0..SIDE).contains(&x) && (0..SIDE).contains(&y) && pixel(x, y) >> 24 > 230
+    };
+    let luma = |pixel: u32| {
+        let channel = |shift: u32| f64::from((pixel >> shift) & 255) / 255.0;
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    };
+    let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if pixel(x, y) >> 24 >= 16 {
+                (left, top) = (left.min(x), top.min(y));
+                (right, bottom) = (right.max(x), bottom.max(y));
+            }
+        }
+    }
+    let area = f64::from((right - left + 1) * (bottom - top + 1));
+    let third = (bottom - top) / 3;
+    let (mut lumas, mut interior, mut upper, mut lower) = (Vec::new(), 0, Vec::new(), Vec::new());
+    for y in top..=bottom {
+        for x in left..=right {
+            if solid(x, y) {
+                let value = luma(pixel(x, y));
+                lumas.push(value);
+                if y < top + third {
+                    upper.push(value);
+                } else if y > bottom - third {
+                    lower.push(value);
+                }
+                if (-2..=2).all(|dy| (-2..=2).all(|dx| solid(x + dx, y + dy))) {
+                    interior += 1;
+                }
+            }
+        }
+    }
+    let count = lumas.len().max(1) as f64;
+    let mean = |values: &[f64]| values.iter().sum::<f64>() / values.len().max(1) as f64;
+    let average = mean(&lumas);
+    let base = 0.2126 * ink.0 + 0.7152 * ink.1 + 0.0722 * ink.2;
+    Shading {
+        spread: (lumas.iter().map(|v| (v - average).powi(2)).sum::<f64>() / count).sqrt(),
+        levels: lumas
+            .iter()
+            .map(|value| (value * 32.0) as i32)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        interior: f64::from(interior) / area,
+        lit: lumas.iter().filter(|value| **value > base + 0.10).count() as f64 / count,
+        shaded: lumas.iter().filter(|value| **value < base - 0.15).count() as f64 / count,
+        base,
+        top_minus_bottom: mean(&upper) - mean(&lower),
+    }
+}
+
+#[test]
+fn large_pictures_are_shaded_objects_not_line_art() {
+    // The two-tone line glyphs fail every one of these: one flat ink (a
+    // spread under 0.02 and at most four luminance steps), strokes under
+    // five pixels wide (an interior under 4%) and no highlight or shade.
+    let mut lighter_on_top = 0.0;
+    for icon in BindingIcon::ALL {
+        let shading = shading(icon, 56.0);
+        let id = icon.id();
+        assert!(
+            shading.spread >= 0.12,
+            "{id}: luminance spread {}",
+            shading.spread
+        );
+        assert!(
+            shading.levels >= 16,
+            "{id}: {} luminance steps",
+            shading.levels
+        );
+        assert!(
+            shading.interior >= 0.05,
+            "{id}: interior {}",
+            shading.interior
+        );
+        assert!(
+            shading.shaded >= 0.15,
+            "{id}: shaded share {}",
+            shading.shaded
+        );
+        // A specular highlight, where the family colour leaves room above it
+        // (the neutral family is already near white).
+        if shading.base < 0.85 {
+            assert!(
+                shading.lit >= 0.005,
+                "{id}: highlight share {}",
+                shading.lit
+            );
+        }
+        lighter_on_top += shading.top_minus_bottom;
+    }
+    // The light comes from above: across the vocabulary the upper third of
+    // an object is clearly lighter than its lower third.
+    let mean = lighter_on_top / BindingIcon::ALL.len() as f64;
+    assert!(mean > 0.15, "light from above: upper minus lower {mean}");
+}
+
+#[test]
+fn the_size_switch_follows_device_pixels_and_every_model_draws_realistic_icons() {
+    // Menus, dial knobs and badges keep the line glyphs; keys and sections
+    // of every model, even the 72 px key's glyph, are above the switch.
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 8, 8).unwrap();
+    let cairo = cairo::Context::new(&surface).unwrap();
+    for (size, realistic) in [
+        (11.0, false),
+        (16.0, false),
+        (20.0, false),
+        (23.9, false),
+        (24.0, true),
+        (56.0, true),
+    ] {
+        assert_eq!(paints_realistic(&cairo, size), realistic, "{size} px");
+    }
+    // The same size on a context scaled down to the device's pixels.
+    cairo.scale(0.6, 0.6);
+    assert!(paints_realistic(&cairo, 40.0), "24 device px");
+    assert!(!paints_realistic(&cairo, 39.0), "23.4 device px");
+    for model in crate::device_model::DeviceModel::supported().filter(|model| model.key_px > 0) {
+        let scale = f64::from(model.key_px) / f64::from(KEY);
+        assert!(
+            KEY_CHIP_UPPER.glyph() * scale >= REALISTIC_MIN_PX,
+            "{}: the glyph on its keys is {} px",
+            model.id,
+            KEY_CHIP_UPPER.glyph() * scale
+        );
+        // The picture on its key really is shaded: its chip holds many
+        // luminance steps, which a flat line glyph in a plate does not.
+        let image = compose_key_image_for(model, BindingIcon::Record, "", None)
+            .unwrap()
+            .unwrap();
+        let chip = |value: f64| (value * scale) as i32;
+        let steps: std::collections::BTreeSet<u8> = (chip(32.0) + 4..chip(88.0) - 4)
+            .flat_map(|x| (chip(8.0) + 4..chip(64.0) - 4).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                (rgba_at(&image, x, y)
+                    .iter()
+                    .take(3)
+                    .map(|c| u32::from(*c))
+                    .sum::<u32>()
+                    / 24) as u8
+            })
+            .collect();
+        assert!(
+            steps.len() >= 12,
+            "{}: {} luminance steps in the chip",
+            model.id,
+            steps.len()
+        );
+    }
+}
+
+#[test]
+fn muted_pictures_are_grey_objects_with_a_red_cross() {
+    for icon in [
+        BindingIcon::Mute,
+        BindingIcon::InputMute,
+        BindingIcon::MicrophoneMute,
+    ] {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 72, 72).unwrap();
+        {
+            let context = cairo::Context::new(&surface).unwrap();
+            // Whatever colour the family gives it (here cyan, which red
+            // crosses and greys cannot be mistaken for), the object is grey.
+            paint(&context, icon, (36.0, 36.0), 56.0, (0.52, 0.87, 0.92, 1.0)).unwrap();
+        }
+        let data = surface.data().unwrap();
+        let (mut red, mut tinted, mut opaque) = (0, 0, 0);
+        for pixel in data.as_chunks::<4>().0 {
+            let value = u32::from_ne_bytes(*pixel);
+            if value >> 24 < 250 {
+                continue;
+            }
+            let channel = |shift: u32| i32::from(((value >> shift) & 255) as u8);
+            let (r, g, b) = (channel(16), channel(8), channel(0));
+            opaque += 1;
+            if r > 130 && r > g + 70 && r > b + 60 {
+                red += 1;
+            } else if (g - r).max(b - r) > 30 {
+                tinted += 1;
+            }
+        }
+        assert!(red > 120, "{}: a clear red cross ({red} px)", icon.id());
+        assert!(
+            f64::from(tinted) < 0.02 * f64::from(opaque),
+            "{}: the object itself is desaturated ({tinted} of {opaque} px tinted)",
+            icon.id()
+        );
+    }
+}
+
+#[test]
+fn a_realistic_picture_brings_its_own_shadow_not_the_soft_halo() {
+    let draw = |outlined: bool| {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 72, 72).unwrap();
+        {
+            let context = cairo::Context::new(&surface).unwrap();
+            let ink = BindingIcon::Record.accent();
+            if outlined {
+                paint_outlined(&context, BindingIcon::Record, (36.0, 36.0), 56.0, ink)
+            } else {
+                paint(&context, BindingIcon::Record, (36.0, 36.0), 56.0, ink)
+            }
+            .unwrap();
+        }
+        let bytes = surface.data().unwrap().to_vec();
+        bytes
+    };
+    assert_eq!(draw(true), draw(false));
+    // The contact shadow is on its canvas: dark pixels under the object.
+    let shadowed = draw(false);
+    let under = |row: usize| -> u32 {
+        (0..72)
+            .map(|x| {
+                u32::from_ne_bytes(shadowed[row * 72 * 4 + x * 4..][..4].try_into().unwrap()) >> 24
+            })
+            .sum()
+    };
+    assert!(under(62) > 0, "a contact shadow under the lens");
+}
+
+#[test]
+fn the_chip_is_a_quiet_dark_plate() {
+    // The object carries the colour: the plate's own tint is faint.
+    let image = compose_key_image(BindingIcon::Record, "", None)
+        .unwrap()
+        .unwrap();
+    let [red, green, blue, _] = rgba_at(&image, 36, 36);
+    assert!(
+        red.max(green).max(blue) <= 44 && red > green && red > blue,
+        "a dark plate with a faint red tint: {red},{green},{blue}"
+    );
+    let plate = chip_box(&image);
+    assert!(
+        (52..=60).contains(&plate.width()),
+        "the chip keeps its size: {plate:?}"
+    );
+}
 fn stroke_widths(icon: BindingIcon, size: f64) -> Vec<f64> {
     // Measuring where the glyph sits draws it once; keep that out of the count.
     glyph_shift(icon);
     STROKES.with(|widths| widths.borrow_mut().clear());
     let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 64, 64).unwrap();
     let context = cairo::Context::new(&surface).unwrap();
-    paint(&context, icon, (32.0, 32.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
+    paint_line(&context, icon, (32.0, 32.0), size, (1.0, 1.0, 1.0, 1.0)).unwrap();
     STROKES.with(|widths| widths.borrow().clone())
 }
 
 #[test]
-fn glyphs_use_one_base_stroke_and_one_emphasis_weight() {
+fn line_glyphs_use_one_base_stroke_and_one_emphasis_weight() {
     const { assert!(EMPHASIS > STROKE) };
     let thousandths = |width: f64| (width * 1000.0).round() as i64;
     let mut seen = std::collections::BTreeSet::new();
@@ -1695,7 +2080,7 @@ fn live_information_draws_its_glyph_in_the_chip_of_an_action() {
             for (what, corners) in shown {
                 for [red, green, ..] in corners {
                     assert!(
-                        green > red.saturating_add(20),
+                        green > red.saturating_add(3),
                         "{name}: the {what}'s chip is cyan, not {red},{green}"
                     );
                 }
@@ -1736,10 +2121,13 @@ fn a_live_chip_is_exactly_the_chip_of_an_action_on_that_control() {
     }
 }
 
-/// The glyph's solid strokes inside a chip.
+/// The object inside a chip, away from the chip's own edge. Contact
+/// shadows are left out of the picture it is measured in.
 fn glyph_in(image: &gtk::gdk_pixbuf::Pixbuf, (left, top, side): ChipBox) -> Found {
     find_where(image, |x, y, pixel| {
-        (left..left + side).contains(&x) && (top..top + side).contains(&y) && solid_ink(pixel)
+        (left + 3..left + side - 3).contains(&x)
+            && (top + 3..top + side - 3).contains(&y)
+            && object_ink(pixel)
     })
     .expect("a glyph in the chip")
 }
@@ -1747,19 +2135,18 @@ fn glyph_in(image: &gtk::gdk_pixbuf::Pixbuf, (left, top, side): ChipBox) -> Foun
 #[test]
 fn a_live_glyph_is_centred_in_its_chip_within_a_pixel() {
     use crate::info_render::fixtures::live_states;
-    // Idle Now playing is grey and has no solid strokes; the rest are bright.
     for (name, value) in live_states()
         .into_iter()
-        .filter(|(name, _)| !name.contains("muted") && !name.contains("idle"))
+        .filter(|(name, _)| !name.contains("muted"))
     {
-        for (what, image, (left, top, side)) in [
-            ("key", live_key(&value), KEY_CHIP),
-            (
-                "section",
-                live_section(&value, (false, false)),
-                SECTION_CHIP,
-            ),
-        ] {
+        for (what, (left, top, side)) in [("key", KEY_CHIP), ("section", SECTION_CHIP)] {
+            let image = realistic::without_shadows(|| {
+                if what == "key" {
+                    live_key(&value)
+                } else {
+                    live_section(&value, (false, false))
+                }
+            });
             let (x, y) = glyph_in(&image, (left, top, side)).middle();
             let centre = (
                 f64::from(left) + f64::from(side) / 2.0,
@@ -1813,8 +2200,9 @@ fn a_section_reading_starts_where_an_action_caption_starts_and_centres_on_the_ch
         ((false, true), (10, 24, 52)),
     ] {
         let action = compose_zone_image(BindingIcon::Record, "Record", edges.0, edges.1).unwrap();
-        let caption = find(&action, caption_ink).expect("a caption");
         let after_chip = chip.0 + chip.2 + 4;
+        let caption = find_where(&action, |x, _, pixel| x >= after_chip && caption_ink(pixel))
+            .expect("a caption");
         for (name, value) in live_states() {
             let image = live_section(&value, edges);
             let reading = find_where(&image, |x, _, pixel| x >= after_chip && reading_ink(pixel))
@@ -1840,7 +2228,8 @@ fn a_key_reading_starts_under_the_chip_where_an_action_caption_starts() {
     let action = compose_key_image(BindingIcon::Record, "Record", None)
         .unwrap()
         .unwrap();
-    let caption = find(&action, caption_ink).expect("a caption");
+    let caption =
+        find_where(&action, |_, y, pixel| y >= 68 && caption_ink(pixel)).expect("a caption");
     for (name, value) in live_states() {
         let image = live_key(&value);
         let reading =
@@ -1923,14 +2312,14 @@ fn the_device_image_of_a_reading_carries_the_chip_the_preview_shows() {
         )
         .unwrap();
         let device = decode_jpeg(&jpeg);
-        // Over black the chip is a dark cyan, never the black of no chip.
+        // Over black the chip is a faint dark cyan, never the black of no chip.
         for (x, y) in [
             (chip.0 + 6, chip.1 + 6),
             (chip.0 + chip.2 - 7, chip.1 + chip.2 - 7),
         ] {
             let [red, green, blue, _] = rgba_at(&device, x, y);
             assert!(
-                green >= 25 && green > red.saturating_add(10),
+                green >= 8 && green > red.saturating_add(2),
                 "{target:?}: no chip at ({x}, {y}): {red},{green},{blue}"
             );
         }
@@ -2473,4 +2862,587 @@ fn binding_icon_qa_pictures_when_explicitly_requested() {
     }
     std::fs::write(dir.join("index.txt"), index).unwrap();
     std::fs::remove_dir_all(&scratch).unwrap();
+}
+
+/// A fingerprint of a picture painted on a transparent 32 px canvas: every
+/// byte of its premultiplied pixels.
+fn small_render_hash(icon: BindingIcon, size: f64, outlined: bool) -> u64 {
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 32, 32).unwrap();
+    {
+        let context = cairo::Context::new(&surface).unwrap();
+        let ink = (0.52, 0.87, 0.92, 1.0);
+        if outlined {
+            paint_outlined(&context, icon, (16.0, 16.0), size, ink).unwrap();
+        } else {
+            paint(&context, icon, (16.0, 16.0), size, ink).unwrap();
+        }
+    }
+    let data = surface.data().unwrap();
+    data.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// What every icon painted below 24 px looked like before the realistic
+/// pictures came: its fingerprints at 16 px, 11 px, 20 px and, over its soft
+/// shadow, 16 px again, taken from the line glyphs at that commit.
+const LINE_ART_HASHES: [(&str, [u64; 4]); 60] = [
+    (
+        "none",
+        [
+            0x5353d94dec89afe9,
+            0xe97406fb81410215,
+            0xb88d0c2d21e461d8,
+            0x862778c22b27dd91,
+        ],
+    ),
+    (
+        "go-to-page",
+        [
+            0xb37a34a071f9e175,
+            0x026b1a09453e2310,
+            0x33231c4a3737ea19,
+            0x3f9b82b11efbc1cc,
+        ],
+    ),
+    (
+        "next-page",
+        [
+            0x01e483f67c5604fc,
+            0x9e6e51f9a73b754f,
+            0x750095972e52d5fd,
+            0x30f0d43689008aad,
+        ],
+    ),
+    (
+        "previous-page",
+        [
+            0x1ea797a4523c7c3c,
+            0x50c5fc2523a14916,
+            0x6b605ae3a21c0d99,
+            0xb3cf8e32385e147b,
+        ],
+    ),
+    (
+        "folder",
+        [
+            0x259a80ff9caab427,
+            0x248e9053de253cbe,
+            0xd654df774566c5cb,
+            0x8d1f2be244733163,
+        ],
+    ),
+    (
+        "parent-folder",
+        [
+            0xe389006749f59d8d,
+            0xe246d2282b574ab3,
+            0x64c3d133f337ab67,
+            0xfbb9ea3c1789c268,
+        ],
+    ),
+    (
+        "command",
+        [
+            0x651393aae3836f67,
+            0xf6f1dac6687fdff0,
+            0x6b8d21f0fcab07eb,
+            0x2519f7e0c1fe3947,
+        ],
+    ),
+    (
+        "application",
+        [
+            0x84557aa1de387f53,
+            0x3654843d6f49692e,
+            0x75c0fec83bf66aad,
+            0xc8a985175ffdce83,
+        ],
+    ),
+    (
+        "shortcut",
+        [
+            0xedb4afedde9ab39b,
+            0x5ae9ff8302e98247,
+            0x3ee4583b6cd926ae,
+            0xfdac2d19b409f8a0,
+        ],
+    ),
+    (
+        "named-event",
+        [
+            0x351429fb42f5a1a4,
+            0x6ee6b780dee6d80e,
+            0xc8827e1cec186a41,
+            0x428a86548db42a7f,
+        ],
+    ),
+    (
+        "play-sound",
+        [
+            0x7c80c19a411468f7,
+            0xca1f37a651a75fc9,
+            0x4549f0228140b59b,
+            0xd59f1f5de219ab4c,
+        ],
+    ),
+    (
+        "play-pause",
+        [
+            0x2bfc982a2d1e2c3c,
+            0x20cd152e1cb3c10c,
+            0x054cb67d12ac6435,
+            0x8903201697668485,
+        ],
+    ),
+    (
+        "pause",
+        [
+            0x992231c38fadcd95,
+            0x363090cebbdad173,
+            0xf451e531281abbdb,
+            0x19f5770b5401ccb4,
+        ],
+    ),
+    (
+        "stop",
+        [
+            0x3c9a54210853ae54,
+            0x7681f6493149539d,
+            0x7b49dbb61d78d7e7,
+            0xd32ef5b2936e6d60,
+        ],
+    ),
+    (
+        "next-track",
+        [
+            0x53fa744b3ce9596d,
+            0x5b7f6fcb5867ec0d,
+            0x6172015a05b66cd5,
+            0xf0ad4b4aec7b8463,
+        ],
+    ),
+    (
+        "previous-track",
+        [
+            0x9bcc6b8a692fd169,
+            0xaa7d9bd157330931,
+            0xd652e9364913ded9,
+            0x3789c082400b99d1,
+        ],
+    ),
+    (
+        "volume-up",
+        [
+            0xebd4420174c65e79,
+            0xc8ffde6c38b99f35,
+            0xd97df03a697d56c8,
+            0x66e3182b5d7f89ed,
+        ],
+    ),
+    (
+        "volume-down",
+        [
+            0x7c31f3526667234d,
+            0xf3f9a15669d8f5a1,
+            0x691e08ef91c4aff8,
+            0x751be77843f83f3d,
+        ],
+    ),
+    (
+        "mute",
+        [
+            0x85abb21d5cd74125,
+            0x69a27cbe34cbfb51,
+            0x6a62d0d27499eaea,
+            0xae0f94ee72709a71,
+        ],
+    ),
+    (
+        "audio-output",
+        [
+            0xf45d9b2f07bbd23d,
+            0xc82a30c7927872d9,
+            0x5c9994e9df79fb69,
+            0xd5ee1e07e4596435,
+        ],
+    ),
+    (
+        "audio-input",
+        [
+            0x63c34917ceae5015,
+            0xe65a7848c5d2ce0f,
+            0x50ff0375dc902771,
+            0x432147647afd8a92,
+        ],
+    ),
+    (
+        "input-volume-up",
+        [
+            0x6ee0a2a5c44ee877,
+            0xca792eaaa9026c3a,
+            0x0dd4cf56f1f4a265,
+            0xc7f4f2fce94db5d2,
+        ],
+    ),
+    (
+        "input-volume-down",
+        [
+            0x4751af2ba38050e7,
+            0x53a4e6384c861bd7,
+            0xf73e107dcdcbda35,
+            0x024a12363c6ec645,
+        ],
+    ),
+    (
+        "input-mute",
+        [
+            0xc9271910019df084,
+            0x7dff72987f7272d3,
+            0x2acd97a67517a947,
+            0x61d4ca8a41110787,
+        ],
+    ),
+    (
+        "scroll",
+        [
+            0xe4110842564622b2,
+            0x37caffd2f49ec742,
+            0x58714787351007e4,
+            0x17dcb56bc8aa4526,
+        ],
+    ),
+    (
+        "text",
+        [
+            0x149628f79e9ae460,
+            0x28c96ca820a1bb4d,
+            0x163a99c1372ae4d9,
+            0x46c720481a13d903,
+        ],
+    ),
+    (
+        "open-file",
+        [
+            0xc82bb8b03dc4832b,
+            0x2c4607a815d8f120,
+            0x6ef6c5b685e273d0,
+            0x638f115e9850acab,
+        ],
+    ),
+    (
+        "website",
+        [
+            0x1dc63c3daefbf3b4,
+            0xc8ba3eea60b38245,
+            0x3f783650d96cc553,
+            0xf76478cf5f72bceb,
+        ],
+    ),
+    (
+        "close-application",
+        [
+            0xf46f6ee81cd0cdfd,
+            0x48e10873529298cd,
+            0x046c4b97d774bd37,
+            0x163c5dfcec8650cd,
+        ],
+    ),
+    (
+        "toggle",
+        [
+            0x0b9424aba36efab6,
+            0x777a3a3c48658198,
+            0x8cdd4497e970ec44,
+            0x25e9f0dfa14ab489,
+        ],
+    ),
+    (
+        "timer",
+        [
+            0xb661a66ace02a0e1,
+            0xe210eca324b1ef19,
+            0xb8c709d0bc6fd0ee,
+            0xb9c097f4ef5c723e,
+        ],
+    ),
+    (
+        "cancel-timer",
+        [
+            0xc127d454d7ea4731,
+            0xfc8d6d99211e0584,
+            0x6055a793765b2158,
+            0xe85efc70153c05d5,
+        ],
+    ),
+    (
+        "brightness",
+        [
+            0xed095a5da2140205,
+            0x61c2d4d8dbb0eaf9,
+            0xdf6c869f65db532e,
+            0x409c20dddb7c8f10,
+        ],
+    ),
+    (
+        "sleep",
+        [
+            0x58a7cf64c3851e1d,
+            0xba82fa836acc3811,
+            0x70a5a566a2cd588d,
+            0x832f583351794018,
+        ],
+    ),
+    (
+        "obs-scene",
+        [
+            0x6cf4936b8b0596cb,
+            0xf87d806d4267d991,
+            0x39e9e2ee3bf75070,
+            0x4d89841e51c02a14,
+        ],
+    ),
+    (
+        "record",
+        [
+            0x7348ad157c8baa2a,
+            0x177d9f06f4fc3b6a,
+            0x3223ed9bc48aead4,
+            0xf31751e571a9ef22,
+        ],
+    ),
+    (
+        "stream",
+        [
+            0xd4494ce9c6dab4d1,
+            0x14dc16d36dbffd23,
+            0xfa37f83db9fb12ac,
+            0x5f5fd4dbf9713800,
+        ],
+    ),
+    (
+        "microphone-mute",
+        [
+            0xadda23c619550eb7,
+            0xdf538996849943bf,
+            0x17392dcf6c9951b7,
+            0x70fd4504fdafe6a9,
+        ],
+    ),
+    (
+        "visibility",
+        [
+            0x7e69b46155747b5b,
+            0x7e0231e0eb9b3363,
+            0x840bf7c7fbac882f,
+            0x6e2debfd7fad72d4,
+        ],
+    ),
+    (
+        "swipe-left",
+        [
+            0x91d82a3024c35b3d,
+            0x6c97dce207338fc7,
+            0x31c30c3e39f39d44,
+            0xa777606b17303d38,
+        ],
+    ),
+    (
+        "swipe-right",
+        [
+            0xa28d7e5cbd9cec07,
+            0x720cfebd4a08e015,
+            0xb73034facb1178f2,
+            0x4e77667f5da37dfb,
+        ],
+    ),
+    (
+        "tap",
+        [
+            0xa89ac06b502f69a2,
+            0xa65fc7c281450869,
+            0x4cedd5a269a19246,
+            0x6833a13659026998,
+        ],
+    ),
+    (
+        "hold",
+        [
+            0x64f7ed5ab2e63fde,
+            0xe36032a8881f5a2e,
+            0xb8a49080068c50ff,
+            0xee65e6baab0df090,
+        ],
+    ),
+    (
+        "volume",
+        [
+            0x20f942a5711f5675,
+            0x31ba93ff25d4043c,
+            0x03dfa51db41ae42f,
+            0x068cc88b87f9ed25,
+        ],
+    ),
+    (
+        "cloud",
+        [
+            0x9d0cb2185b32fb2f,
+            0xbc74cfba18a818d1,
+            0xc4d35b88af330e45,
+            0x88284c24309fa5a0,
+        ],
+    ),
+    (
+        "partly-cloudy",
+        [
+            0x805eae5fc15be879,
+            0x969c1e8fc6b76365,
+            0x5c7bba89268b159a,
+            0xc33c0163232b118d,
+        ],
+    ),
+    (
+        "rain",
+        [
+            0xd91d5ca49a5fd40d,
+            0x8080399bfa3fe1d6,
+            0x2994ceb8d8b2f006,
+            0x1bfe723101d47b2f,
+        ],
+    ),
+    (
+        "snow",
+        [
+            0x50e95241eda1e1b1,
+            0x19c736cbf65808dc,
+            0xefb4d196f8d5d307,
+            0xd9d56084e8e403b1,
+        ],
+    ),
+    (
+        "storm",
+        [
+            0xb58bebcb8b3fea82,
+            0x8a215ad7cd71060f,
+            0x09a2574798163abb,
+            0x57859f501ca5d269,
+        ],
+    ),
+    (
+        "fog",
+        [
+            0x36e910c5a394f6ed,
+            0xf9302be4d2b455fe,
+            0xb9f207f496372ebb,
+            0x5b5749bbef291fb2,
+        ],
+    ),
+    (
+        "cpu",
+        [
+            0xf2b9fae1a47ee2dc,
+            0x96c3aa7bd85a16e0,
+            0xe16b32bb378bfa91,
+            0x45a3da47fbd4fa86,
+        ],
+    ),
+    (
+        "memory",
+        [
+            0xcabf4a9adb715b34,
+            0xc4d8bb2d565b596b,
+            0x59a6298039a732a4,
+            0x1f4669b80459a606,
+        ],
+    ),
+    (
+        "temperature",
+        [
+            0x13074890dda5343a,
+            0xef7c19be5a41cd74,
+            0xe00e8bafb199102c,
+            0x4629382b3d35cb09,
+        ],
+    ),
+    (
+        "play",
+        [
+            0xe9f79a51443b4914,
+            0xfb555d82af745aff,
+            0xbec8996057a0a852,
+            0x48b3ac9468d487c3,
+        ],
+    ),
+    (
+        "media-idle",
+        [
+            0xaf5e729f55439062,
+            0xc672e72aef21a1b6,
+            0x2cf1bf4beeba835c,
+            0xaa580947d42596f4,
+        ],
+    ),
+    (
+        "more",
+        [
+            0xc83f072619cd4dd2,
+            0x0bf7226ba77858ee,
+            0xb19ef0490fc7e084,
+            0xef7fb9dbc0006266,
+        ],
+    ),
+    (
+        "multi",
+        [
+            0x4e732b9045c06384,
+            0xe3543a3169a50ca2,
+            0x8ba509fd21036054,
+            0xb54d39571fe94246,
+        ],
+    ),
+    (
+        "plugin",
+        [
+            0x92e78b407f290edc,
+            0x70fb12d79e5223c5,
+            0x1e356da1590b895e,
+            0xd08cde564d26de80,
+        ],
+    ),
+    (
+        "missing-file",
+        [
+            0x6ac1d9a2344094fe,
+            0x95ba69f0b06a0af6,
+            0x12ecde05d851da6d,
+            0x2753773e0758b065,
+        ],
+    ),
+    (
+        "generic",
+        [
+            0xa5ab4d0f73ccd689,
+            0xdf95cbbf9c1cfec7,
+            0x39b63bebc4fc96a8,
+            0xee9400c731432312,
+        ],
+    ),
+];
+
+#[test]
+fn small_pictures_stay_the_two_tone_line_glyphs_byte_for_byte() {
+    assert_eq!(LINE_ART_HASHES.len(), BindingIcon::ALL.len());
+    for (icon, (id, expected)) in BindingIcon::ALL.into_iter().zip(LINE_ART_HASHES) {
+        assert_eq!(icon.id(), id);
+        let actual = [
+            small_render_hash(icon, 16.0, false),
+            small_render_hash(icon, 11.0, false),
+            small_render_hash(icon, 20.0, false),
+            small_render_hash(icon, 16.0, true),
+        ];
+        assert_eq!(
+            actual, expected,
+            "{id}: menus (16 px), badges (11 px) and dials (20 px) keep their line glyphs"
+        );
+    }
 }

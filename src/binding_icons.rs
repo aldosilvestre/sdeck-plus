@@ -1,13 +1,19 @@
 //! One icon vocabulary for bindings, shared by the physical device images and
 //! the GTK window.
 //!
-//! Every glyph is a monochrome vector path on a 24-unit grid with one round
-//! base stroke and one emphasis weight, centred on its ink box, drawn with
-//! cairo. Drawing needs no icon theme, display or decoder, so the same picture
-//! reaches hardware JPEGs, headless tests and window widgets, and the caller
-//! chooses the ink (white on keys, the theme's foreground in the window). On
-//! keys and touch sections the glyph sits in a chip tinted with its family's
-//! accent; live information (`info_render`) draws its glyph in the same chip,
+//! Every icon has two drawings on a 24-unit grid, centred on their ink box,
+//! drawn with cairo, and [`paint`] picks one by the size it paints at in device
+//! pixels. From [`REALISTIC_MIN_PX`] up (keys and touch sections) it is a
+//! realistic, dimensional object built from the materials of `material`
+//! (`realistic` holds the 60 pictures): gradients in the family colour, a rim,
+//! a bevel, a highlight and a contact shadow. Below it (menus, dial knobs,
+//! gesture badges), where detail would collapse, it is the monochrome two-tone
+//! line glyph with one round base stroke and one emphasis weight. Drawing needs
+//! no icon theme, display or decoder, so the same picture reaches hardware
+//! JPEGs, headless tests and window widgets, and the caller chooses the colour
+//! (the family's accent on keys, the theme's foreground in the window). On keys
+//! and touch sections the object sits on a quiet chip tinted with its family's
+//! accent; live information (`info_render`) draws its picture on the same chip,
 //! on the same grid.
 
 use crate::button_text::{ButtonText, TextOrientation, VerticalAlignment};
@@ -28,6 +34,8 @@ use gtk::{
 };
 use std::f64::consts::{PI, TAU};
 
+mod material;
+mod realistic;
 #[cfg(test)]
 mod tests;
 
@@ -513,16 +521,47 @@ impl BindingIcon {
     }
 }
 
-/// Draw `icon` centered on `center`, `size` pixels square, in `ink`, as a
-/// duotone: a soft fill ([`SOFT_ALPHA`] of the ink) under a crisp round
-/// stroke. The glyph's ink box is centered on `center` (see
-/// [`glyph_shift`]), and its strokes are the grid's base weight and its one
-/// emphasis weight, at least [`MIN_STROKE_PX`] wide on screen. `ink`'s own
-/// alpha fades the whole picture evenly.
+/// Draw `icon` centered on `center`, `size` pixels square (in the context's
+/// units), in `ink`. From [`REALISTIC_MIN_PX`] device pixels up it is a
+/// realistic object in `ink` as its family colour, with a soft contact shadow
+/// (see [`realistic_glyph_shift`]); below, a duotone: a soft fill
+/// ([`SOFT_ALPHA`] of the ink) under a crisp round stroke, centered by
+/// [`glyph_shift`], with the grid's base weight and its one emphasis weight, at
+/// least [`MIN_STROKE_PX`] wide on screen. `ink`'s own alpha fades the whole
+/// picture evenly.
 ///
 /// # Errors
 /// Returns cairo drawing failures.
 pub fn paint(
+    cairo: &Context,
+    icon: BindingIcon,
+    center: (f64, f64),
+    size: f64,
+    ink: Ink,
+) -> Result<(), cairo::Error> {
+    if paints_realistic(cairo, size) {
+        return realistic::paint(cairo, icon, center, size, ink);
+    }
+    paint_line(cairo, icon, center, size, ink)
+}
+
+/// The size, in device pixels, from which pictures are realistic objects:
+/// keys and touch sections of every model draw their icons from this size up,
+/// while menus (16 px), dial knobs (20 px), gesture badges (11 px) and
+/// mini-maps, where detail would collapse, keep the line glyphs.
+pub const REALISTIC_MIN_PX: f64 = 24.0;
+
+/// Whether a picture `size` units square in `cairo`'s current coordinates is
+/// big enough on the device to be drawn as a realistic object.
+pub(crate) fn paints_realistic(cairo: &Context, size: f64) -> bool {
+    let (across, down) = cairo
+        .user_to_device_distance(size, 0.0)
+        .unwrap_or((size, 0.0));
+    across.hypot(down) >= REALISTIC_MIN_PX
+}
+
+/// The two-tone line glyph of [`paint`], at any size.
+fn paint_line(
     cairo: &Context,
     icon: BindingIcon,
     center: (f64, f64),
@@ -586,6 +625,27 @@ pub fn glyph_shift(icon: BindingIcon) -> (f64, f64) {
 /// Draw `icon` at eight pixels to the unit with its drawn coordinates, and
 /// answer the shift that centers its ink box, to a thirty-second of a unit.
 fn measure_shift(icon: BindingIcon) -> (f64, f64) {
+    ink_box_shift(|cairo| {
+        cairo.set_line_width(STROKE);
+        cairo.set_line_cap(cairo::LineCap::Round);
+        cairo.set_line_join(cairo::LineJoin::Round);
+        cairo.new_path();
+        glyph(
+            cairo,
+            icon,
+            Pen {
+                red: 1.0,
+                green: 1.0,
+                blue: 1.0,
+            },
+        )
+    })
+}
+
+/// Run `draw` at eight pixels to the unit around the middle of a canvas, and
+/// answer the shift that centers the box around the ink it left, to a
+/// thirty-second of a unit.
+fn ink_box_shift(draw: impl FnOnce(&Context) -> Result<(), cairo::Error>) -> (f64, f64) {
     const SCALE: f64 = 8.0;
     const SIDE: i32 = 256;
     let Ok(mut surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, SIDE, SIDE) else {
@@ -597,21 +657,7 @@ fn measure_shift(icon: BindingIcon) -> (f64, f64) {
         };
         cairo.translate(f64::from(SIDE) / 2.0, f64::from(SIDE) / 2.0);
         cairo.scale(SCALE, SCALE);
-        cairo.set_line_width(STROKE);
-        cairo.set_line_cap(cairo::LineCap::Round);
-        cairo.set_line_join(cairo::LineJoin::Round);
-        cairo.new_path();
-        if glyph(
-            &cairo,
-            icon,
-            Pen {
-                red: 1.0,
-                green: 1.0,
-                blue: 1.0,
-            },
-        )
-        .is_err()
-        {
+        if draw(&cairo).is_err() {
             return (0.0, 0.0);
         }
     }
@@ -652,8 +698,17 @@ fn measure_shift(icon: BindingIcon) -> (f64, f64) {
     (middle(left, right), middle(top, bottom))
 }
 
+/// The shift [`paint`] applies to `icon` when it draws the realistic object
+/// (from [`REALISTIC_MIN_PX`] up), on the 24-unit grid; the line glyph's is
+/// [`glyph_shift`].
+pub fn realistic_glyph_shift(icon: BindingIcon) -> (f64, f64) {
+    realistic::shift(icon)
+}
+
 /// Draw `icon` like [`paint`] over a soft dark drop shadow, so it reads over
-/// any key color or artwork on the device without a hard outline.
+/// any key color or artwork on the device without a hard outline. A realistic
+/// object (from [`REALISTIC_MIN_PX`] up) brings its own rim and contact shadow
+/// and gets no halo.
 ///
 /// # Errors
 /// Returns cairo drawing failures.
@@ -664,8 +719,12 @@ pub fn paint_outlined(
     size: f64,
     ink: Ink,
 ) -> Result<(), cairo::Error> {
+    if paints_realistic(cairo, size) {
+        // A realistic object carries its own contact shadow and rim.
+        return realistic::paint(cairo, icon, center, size, ink);
+    }
     with_soft_shadow(cairo, size / 24.0, |cairo| {
-        paint(cairo, icon, center, size, ink)
+        paint_line(cairo, icon, center, size, ink)
     })
 }
 
@@ -960,16 +1019,16 @@ impl Chip {
 }
 
 /// The glyph's size as a share of its chip's side.
-const GLYPH_SHARE: f64 = 0.68;
+const GLYPH_SHARE: f64 = 0.84;
 /// A chip's corner radius as a share of its side.
 const CHIP_RADIUS: f64 = 0.25;
 /// Opacity of the dark scrim under a chip's tint, so a glyph keeps its
 /// contrast over light artwork.
-const CHIP_SCRIM: f64 = 0.5;
+const CHIP_SCRIM: f64 = 0.55;
 /// Opacity of the family accent over the scrim, at a chip's top and bottom.
-const CHIP_TINT: (f64, f64) = (0.28, 0.15);
+const CHIP_TINT: (f64, f64) = (0.16, 0.07);
 /// Opacity and width, in pixels of the 120 px key, of a chip's thin edge.
-const CHIP_EDGE: (f64, f64) = (0.6, 1.25);
+const CHIP_EDGE: (f64, f64) = (0.3, 1.0);
 
 /// The 120 px key on an 8 px grid: margins and gaps are one step, and the
 /// chip is seven.

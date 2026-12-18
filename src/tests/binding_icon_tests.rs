@@ -346,7 +346,7 @@ fn pixbuf_rgb(image: &gtk::gdk_pixbuf::Pixbuf) -> Vec<[u8; 3]> {
 fn timer_and_artwork_pixels(pixels: &[[u8; 3]]) -> (usize, usize) {
     let amber = pixels
         .iter()
-        .filter(|[red, green, blue]| *red > 200 && *green > 150 && *blue < 170)
+        .filter(|[red, green, blue]| *red > 140 && *green > 95 && *red > blue.saturating_add(50))
         .count();
     let artwork = pixels
         .iter()
