@@ -189,16 +189,6 @@ pub(crate) fn connect(
             apply(action, target)
         })
     };
-    // The Plugins group is first, right under the search field; the built-in categories follow
-    // under their own small heading (odd/tasks/plugin-sidebar-style.md S9.1).
-    let plugin_region = GtkBox::new(Orientation::Vertical, 6);
-    list.append(&plugin_region);
-    let built_in = GtkBox::new(Orientation::Vertical, 6);
-    let built_in_rule = gtk::Separator::new(Orientation::Horizontal);
-    let built_in_heading = list_heading("Built-in");
-    built_in.append(&built_in_rule);
-    built_in.append(&built_in_heading);
-    list.append(&built_in);
     let mut sections = Vec::new();
     let wiring = Wiring {
         memory,
@@ -227,7 +217,7 @@ pub(crate) fn connect(
     })
     .collect();
     sections.push(Section::new(
-        &built_in,
+        &list,
         "Basic",
         BindingIcon::for_action_type(1),
         basic,
@@ -272,7 +262,7 @@ pub(crate) fn connect(
             Vec::new()
         };
         sections.push(Section::new(
-            &built_in,
+            &list,
             label,
             Choice::category_icon(category as u32),
             entries,
@@ -283,7 +273,11 @@ pub(crate) fn connect(
             &wiring,
         ));
     }
-    // Every plugin is its own sidebar item in the Plugins group.
+    // The order of the list stays as it always was (odd/tasks/plugin-sidebar-style.md S9.1): the
+    // built-in categories first, then the Plugins heading and every plugin as its own sidebar
+    // item below the last category.
+    let plugin_region = GtkBox::new(Orientation::Vertical, 6);
+    list.append(&plugin_region);
     let plugin_sections: Rc<RefCell<Vec<Section>>> = Rc::default();
     // Reapplies the search; filled in once the section list is complete.
     let refresh_view: RefreshHook = Rc::default();
@@ -343,14 +337,10 @@ pub(crate) fn connect(
         Rc::new(move || {
             let query = query.borrow().to_lowercase();
             // Every section must be updated, so this cannot short-circuit.
-            let mut found_built_in = false;
+            let mut found = false;
             for section in sections.iter() {
-                found_built_in |= section.filter(&query);
+                found |= section.filter(&query);
             }
-            // The Built-in heading goes with its categories.
-            built_in_rule.set_visible(found_built_in);
-            built_in_heading.set_visible(found_built_in);
-            let mut found = found_built_in;
             for section in plugins.borrow().iter() {
                 found |= section.filter(&query);
             }
@@ -675,46 +665,15 @@ impl Section {
     }
 }
 
-/// The small muted heading of a group of the Actions list ("Plugins", "Built-in").
-pub(crate) fn list_heading(text: &str) -> Label {
-    let heading = Label::builder()
-        .label(text)
-        .xalign(0.0)
-        .valign(gtk::Align::Center)
-        .accessible_role(gtk::AccessibleRole::Heading)
-        .build();
-    heading.add_css_class("catalog-heading");
-    heading
-}
-
-/// Rebuilds the plugin sidebar items: the "Plugins" heading block (built once, its notes redone),
-/// one collapsible item per plugin, then one line for the plugin folders that were skipped.
+/// Rebuilds the plugin sidebar items: a "Plugins" heading, one collapsible item per plugin, then
+/// one line for the plugin folders that were skipped.
 fn populate_plugins(region: &GtkBox, built: &RefCell<Vec<Section>>, wiring: &Wiring) {
+    while let Some(child) = region.first_child() {
+        region.remove(&child);
+    }
     built.borrow_mut().clear();
     let hub = &wiring.ui.plugins;
-    // The heading row and its buttons stay across rebuilds (focus is kept on a rescan); what
-    // follows them is rebuilt.
-    let kept = region
-        .first_child()
-        .and_downcast::<GtkBox>()
-        .filter(|bar| bar.has_css_class("plugin-toolbar"));
-    match kept {
-        Some(bar) => {
-            plugin_ui::refresh_heading(&bar, hub);
-            while let Some(child) = bar.next_sibling() {
-                region.remove(&child);
-            }
-        }
-        None => {
-            while let Some(child) = region.first_child() {
-                region.remove(&child);
-            }
-            let ui = wiring.ui.clone();
-            let installed: crate::plugin_add_ui::Notify =
-                Rc::new(move |message, failed| ui.report(message, failed));
-            region.append(&plugin_ui::heading(hub, installed));
-        }
-    }
+    region.append(&plugin_ui::heading(hub));
     // The items have a box of their own, so the last one ends without a divider.
     let items = GtkBox::new(Orientation::Vertical, 6);
     region.append(&items);

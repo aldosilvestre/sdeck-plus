@@ -5,9 +5,9 @@
 //! the default 1120x884 with: a disabled plugin, an enabled plugin with several actions (key,
 //! dial and touch controls), settings, descriptions, presets with descriptions (one the + cannot
 //! take), default images, requirements that are found and a long name and version, an enabled
-//! plugin whose required commands are missing, and two malformed plugin folders. The Plugins
-//! group is the first of the Actions list, its heading row holds the captioned "Add plugin…"
-//! button and the Update plugins icon, and the built-in categories follow under "Built-in".
+//! plugin whose required commands are missing, and two malformed plugin folders. The list keeps
+//! its order (the built-in categories, then the "Plugins" heading and the plugin items), and the
+//! "Action library" title row holds the Add plugin… and Update plugins icon buttons.
 //! Every item is captured collapsed and each one expanded (the library scrolls itself to the item
 //! that was just opened, so each capture waits for that), dark and light: the library panel
 //! (scrolled to the plugin section and, for the long item, page by page), the whole window, tall
@@ -27,8 +27,8 @@
 //! visibility, the Details and a binding popover of each plugin, one plugin's Remove
 //! confirmation, cancelled, and a disabled plugin with presets enabled in the scratch copy (a
 //! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
-//! heading, its tools and every item sit before any scrolling and where each control of an
-//! expanded item lands against the library's viewport.
+//! heading, the title row's buttons and every item sit before any scrolling and where each
+//! control of an expanded item lands against the library's viewport.
 use super::model_session_tests::{start, Harness};
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
@@ -1243,8 +1243,7 @@ fn capture_real(directory: &Path, source: &Path) {
         if dark {
             notes.add("-- not scrolled, items as the window opens --");
             report_position(&harness, &ids, &mut notes);
-            // The plugin tools (Add plugin…, Update plugins) in the Plugins heading row, and any
-            // button left above the scroller (the title row has none).
+            // The icon buttons above the scroller, in the title row (Add plugin…, Update plugins).
             let window: &gtk::Widget = harness.window.upcast_ref();
             let viewport = scroller(&harness).0.compute_bounds(window);
             for button in descendants_of::<Button>(library.upcast_ref()) {
@@ -1253,18 +1252,21 @@ fn capture_real(directory: &Path, source: &Path) {
                     .as_ref()
                     .zip(viewport.as_ref())
                     .is_some_and(|(button, viewport)| button.y() < viewport.y());
-                let tool = button
-                    .tooltip_text()
-                    .is_some_and(|tip| tip == "Add plugin…" || tip == "Update plugins");
-                if above || tool {
+                if let (true, Some(icon)) = (above, button.icon_name()) {
                     notes.add(format!(
-                        "{} button {:?} caption {:?} icon {:?} window {} = {} the library viewport, mapped={} tooltip={:?}",
-                        if above { "title-row" } else { "Plugins heading row" },
-                        button.css_classes(),
-                        button.label().map(|text| text.to_string()),
-                        button.icon_name().map(|name| name.to_string()),
+                        "title-row button icon={icon} window {} = {} the {}x{} window, mapped={} tooltip={:?}",
                         rect_text(bounds.as_ref()),
-                        placement(bounds.as_ref(), viewport.as_ref()),
+                        placement(
+                            bounds.as_ref(),
+                            Some(&gtk::graphene::Rect::new(
+                                0.0,
+                                0.0,
+                                window.width() as f32,
+                                window.height() as f32
+                            ))
+                        ),
+                        window.width(),
+                        window.height(),
                         button.is_mapped(),
                         button.tooltip_text().map(|tip| tip.to_string()),
                     ));

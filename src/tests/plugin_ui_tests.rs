@@ -442,24 +442,10 @@ fn title_row(widgets: &MonitorWidgets) -> GtkBox {
 }
 
 #[test]
-fn the_plugin_tools_are_in_the_plugins_heading_row_and_the_title_row_keeps_only_its_title() {
+fn the_add_and_rescan_controls_are_icons_at_the_right_end_of_the_binding_toolbar() {
     run_gtk_test(|| {
-        catalog_fixture("plugin-heading-tools", |widgets, _layers, _requests| {
-            // No plugin is installed: the tools are there all the same.
-            let heading = &plugin_headings(widgets)[0];
-            let row = heading.parent().expect("the Plugins heading row");
-            let add = add_plugin(widgets);
+        catalog_fixture("plugin-rescan-toolbar", |widgets, _layers, _requests| {
             let rescan = update_plugins(widgets);
-            // A captioned small button, with the accessible name and tooltip it always had.
-            assert_eq!(add.label().as_deref(), Some("Add plugin\u{2026}"));
-            assert!(
-                add.child().is_some_and(|child| child.is::<Label>()),
-                "a caption, no icon"
-            );
-            assert_eq!(add.tooltip_text().as_deref(), Some("Add plugin…"));
-            accessible_name::assert_label(&add, "Add plugin");
-            assert!(add.is_focusable() && add.is_sensitive());
-            // The refresh stays an icon button named "Update plugins".
             assert!(rescan.label().is_none(), "icon only");
             let image = rescan.child().and_downcast::<gtk::Image>().expect("icon");
             assert_eq!(image.icon_name().as_deref(), Some("view-refresh-symbolic"));
@@ -472,79 +458,78 @@ fn the_plugin_tools_are_in_the_plugins_heading_row_and_the_title_row_keeps_only_
                     .all(|b| button_caption(b).as_deref() != Some("Rescan plugins")),
                 "the old text button is gone"
             );
-            // The heading, the caption button, then the refresh icon at the right end.
-            assert_eq!(add.parent().as_ref(), Some(&row));
-            assert_eq!(rescan.parent().as_ref(), Some(&row));
-            assert_eq!(row.first_child().as_ref(), Some(heading.upcast_ref()));
-            assert_eq!(heading.next_sibling().as_ref(), Some(add.upcast_ref()));
-            assert_eq!(add.next_sibling().as_ref(), Some(rescan.upcast_ref()));
-            assert_eq!(row.last_child().as_ref(), Some(rescan.upcast_ref()));
-            assert_eq!(rescan.halign(), gtk::Align::End);
-            let bounds = |b: &Button| b.compute_bounds(&widgets.root).unwrap();
-            let gap = bounds(&rescan).x() - (bounds(&add).x() + bounds(&add).width());
-            assert!(
-                (0.0..=8.5).contains(&gap),
-                "spacing between the tools: {gap}"
-            );
-            let (row_box, rescan_box) =
-                (row.compute_bounds(&widgets.root).unwrap(), bounds(&rescan));
-            assert!(
-                (row_box.x() + row_box.width() - (rescan_box.x() + rescan_box.width())).abs() < 6.0,
-                "the refresh icon ends the row"
-            );
-            assert!(
-                add.height() <= 30 && rescan.height() <= 30,
-                "small buttons: {} and {}",
-                add.height(),
-                rescan.height()
-            );
-            // They left the title row, which keeps only "Action library".
+            let row = rescan.parent().expect("toolbar row");
+            // odd/tasks/plugin-sidebar-style.md S9.2: the tools sit in the "Action library" title
+            // row, which holds the title and the two icons and nothing else.
             let title = title_row(widgets);
-            for tool in [&add, &rescan] {
-                assert!(
-                    !tool.is_ancestor(&title),
-                    "{:?} is not in the title row",
-                    tool.tooltip_text()
-                );
-            }
-            assert!(
-                within::<Button>(&title).is_empty(),
-                "no button in the title row"
+            assert_eq!(
+                Some(&row),
+                Some(title.upcast_ref::<gtk::Widget>()),
+                "the Update plugins icon is in the title row"
             );
             let title_texts: Vec<String> = within::<Label>(&title)
                 .iter()
                 .map(|label| label.text().to_string())
                 .collect();
             assert_eq!(title_texts, ["Action library"]);
-            // Save, Test and Remove keep the inspector action group.
+            // Save, Test and Remove now share the inspector action group; the plugin controls stay
+            // in the side panel toolbar.
             let save = tool(widgets, "Save binding");
             let actions = save.parent().expect("inspector action group");
             assert!(actions.has_css_class("inspector-actions"));
-            assert_ne!(actions, row);
+            assert_ne!(actions, row, "the plugin controls are not in that row");
             assert_eq!(
                 tool(widgets, "Test action").parent().as_ref(),
                 Some(&actions)
             );
+            let remove = tool(widgets, "Remove binding");
+            assert_eq!(remove.parent().as_ref(), Some(&actions));
+            assert_eq!(row.last_child().as_ref(), Some(rescan.upcast_ref()));
+            assert_eq!(rescan.halign(), gtk::Align::End);
+            let add = add_plugin(widgets);
+            assert!(add.label().is_none(), "icon only");
+            let image = add.child().and_downcast::<gtk::Image>().expect("icon");
+            assert_eq!(image.icon_name().as_deref(), Some("list-add-symbolic"));
+            assert_eq!(add.tooltip_text().as_deref(), Some("Add plugin…"));
+            accessible_name::assert_label(&add, "Add plugin");
+            assert!(add.is_focusable() && add.is_sensitive());
+            assert_eq!(add.parent().as_ref(), Some(&row), "same toolbar row");
             assert_eq!(
-                tool(widgets, "Remove binding").parent().as_ref(),
-                Some(&actions)
+                add.next_sibling().as_ref(),
+                Some(rescan.upcast_ref()),
+                "add sits immediately before reload"
             );
+            assert_eq!(
+                within::<Button>(&title),
+                [add.clone(), rescan.clone()],
+                "the title row holds exactly the two icons"
+            );
+            let bounds = |b: &Button| b.compute_bounds(&widgets.root);
+            let (add_box, rescan_box_now) = (bounds(&add).unwrap(), bounds(&rescan).unwrap());
+            let gap = rescan_box_now.x() - (add_box.x() + add_box.width());
+            assert!(
+                (0.0..=8.5).contains(&gap),
+                "the normal toolbar spacing between add and reload: {gap}"
+            );
+            assert_eq!(add.height(), rescan.height(), "add height");
+            let rescan_box = bounds(&rescan).unwrap();
             for name in ["Save binding", "Test action", "Remove binding"] {
-                assert!(
-                    tool(widgets, name)
-                        .compute_bounds(&widgets.root)
-                        .unwrap()
-                        .height()
-                        >= 34.0,
-                    "{name} hit area"
-                );
+                let other = tool(widgets, name);
+                assert!(bounds(&other).unwrap().height() >= 34.0, "{name} hit area");
+                assert!(rescan.height() > 0);
             }
+            let rescan_box_end = rescan_box.x() + rescan_box.width();
+            let row_box = row.compute_bounds(&widgets.root).unwrap();
+            assert!(
+                (row_box.x() + row_box.width() - rescan_box_end).abs() < 1.5,
+                "flush with the right end"
+            );
         })
     });
 }
 
 #[test]
-fn the_heading_row_add_button_opens_one_dialog_and_the_hint_points_at_it() {
+fn the_toolbar_add_button_opens_one_dialog_and_the_hint_points_at_it() {
     run_gtk_test(|| {
         catalog_fixture("plugin-add-toolbar", |widgets, _layers, _requests| {
             let hub = &widgets.binding_ui.plugins;
@@ -556,7 +541,7 @@ fn the_heading_row_add_button_opens_one_dialog_and_the_hint_points_at_it() {
             };
             assert_eq!(
                 hint(),
-                "No plugins yet. Choose Add\u{a0}plugin\u{2026} above to add one."
+                "No plugins yet. Use the Add plugin button in the toolbar to add one."
             );
             let add = add_plugin(widgets);
             assert!(plugin_add_ui::current(hub).is_none());
@@ -597,9 +582,18 @@ fn the_plugin_heading_marks_where_plugins_begin_and_is_visible_without_plugins()
             assert_eq!(heading.accessible_role(), gtk::AccessibleRole::Heading);
             let row = heading.parent().expect("heading row");
             assert_eq!(row.first_child().as_ref(), Some(heading.upcast_ref()));
-            // The row carries the plugin tools beside the label (see the tools' own test).
-            let buttons: Vec<Button> = within::<Button>(&row);
-            assert_eq!(buttons.len(), 2, "Add plugin and Update plugins");
+            // A plain heading again (S9.2): the row shows only the label, no tool.
+            assert_eq!(
+                row.last_child().as_ref(),
+                Some(heading.upcast_ref()),
+                "the heading row shows only the label"
+            );
+            assert!(
+                !all::<Button>(widgets)
+                    .iter()
+                    .any(|b| b.is_ancestor(&row) || b.parent().as_ref() == Some(&row)),
+                "no button in the heading row"
+            );
             // The heading's block comes first in the region, then the plugin items.
             let region = heading
                 .parent()
@@ -622,10 +616,7 @@ fn the_plugin_heading_marks_where_plugins_begin_and_is_visible_without_plugins()
             assert_eq!(position(heading.upcast_ref()), 0);
             assert!(position(demo.upcast_ref()) > 0, "plugin items follow it");
             let after = headers(widgets);
-            assert!(
-                after.ends_with(&built_in),
-                "built-in order unchanged, after the plugins: {after:?}"
-            );
+            assert!(after.starts_with(&built_in), "built-in order unchanged");
         })
     });
 }
@@ -638,14 +629,6 @@ fn tree_position(widgets: &MonitorWidgets, widget: &impl IsA<gtk::Widget>) -> us
         .expect("the widget is in the window")
 }
 
-/// The heading label `text` of the Actions list (the "Plugins" and "Built-in" headings).
-fn list_heading(widgets: &MonitorWidgets, text: &str) -> Label {
-    all::<Label>(widgets)
-        .into_iter()
-        .find(|label| label.has_css_class("catalog-heading") && label.text() == text)
-        .unwrap_or_else(|| panic!("no {text} heading"))
-}
-
 fn catalog_search(widgets: &MonitorWidgets) -> gtk::SearchEntry {
     all::<gtk::SearchEntry>(widgets)
         .into_iter()
@@ -653,19 +636,27 @@ fn catalog_search(widgets: &MonitorWidgets) -> gtk::SearchEntry {
         .expect("the catalog search")
 }
 
+/// The Actions list: the box that holds the categories and the plugin region.
+fn actions_list(widgets: &MonitorWidgets) -> GtkBox {
+    all::<GtkBox>(widgets)
+        .into_iter()
+        .find(|candidate| candidate.has_css_class("catalog-list"))
+        .expect("the Actions list")
+}
+
 #[test]
-fn the_plugins_group_comes_first_and_the_built_in_categories_follow_under_their_own_heading() {
+fn the_built_in_categories_come_first_and_the_plugins_group_follows_the_last_one() {
     run_gtk_test(|| {
         catalog_fixture("plugin-group-order", |widgets, _layers, _requests| {
+            // odd/tasks/plugin-sidebar-style.md S9.1: the order is as it always was, and there
+            // is no "Built-in" heading.
             let search = catalog_search(widgets);
-            let plugins = list_heading(widgets, "Plugins");
-            let built_in = list_heading(widgets, "Built-in");
-            // Both are the same small heading.
-            assert_eq!(built_in.accessible_role(), plugins.accessible_role());
-            for heading in [&plugins, &built_in] {
-                assert!(heading.has_css_class("catalog-heading"));
-                assert_eq!(heading.xalign(), 0.0);
-            }
+            let plugins = plugin_headings(widgets).remove(0);
+            assert_eq!(plugins.text(), "Plugins");
+            assert!(
+                !texts(widgets).iter().any(|text| text == "Built-in"),
+                "no Built-in heading"
+            );
             let hint = texts(widgets)
                 .into_iter()
                 .find(|text| text.starts_with("No plugins yet"))
@@ -675,53 +666,67 @@ fn the_plugins_group_comes_first_and_the_built_in_categories_follow_under_their_
                 .find(|label| label.text() == hint)
                 .unwrap();
             let basic = header(&item(widgets, "Basic"));
-            // Right under the search field: the Plugins group, then "Built-in" and the categories.
+            let obs = header(&item(widgets, "OBS"));
+            // Under the search field: Basic ... OBS, then the Plugins heading and its hint.
             let order = [
                 tree_position(widgets, &search),
+                tree_position(widgets, &basic),
+                tree_position(widgets, &obs),
                 tree_position(widgets, &plugins),
                 tree_position(widgets, &hint),
-                tree_position(widgets, &built_in),
-                tree_position(widgets, &basic),
             ];
             assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
-            // The list starts with the Plugins group: nothing but it comes before the first
-            // category.
-            let list = all::<GtkBox>(widgets)
-                .into_iter()
-                .find(|candidate| candidate.has_css_class("catalog-list"))
-                .expect("the Actions list");
-            let first = list.first_child().expect("the Plugins group");
-            assert!(plugins.is_ancestor(&first) && !built_in.is_ancestor(&first));
+            // The list starts with the first category: nothing, no heading or divider, comes
+            // before Basic's item, and nothing but the plugin region follows OBS.
+            let list = actions_list(widgets);
+            assert_eq!(
+                list.first_child().as_ref(),
+                Some(item(widgets, "Basic").upcast_ref::<gtk::Widget>()),
+                "the list starts with Basic"
+            );
+            let first_plugin_part = plugins
+                .parent()
+                .and_then(|row| row.parent())
+                .and_then(|bar| bar.parent())
+                .expect("the plugin region");
+            assert_eq!(
+                first_plugin_part.parent().as_ref(),
+                Some(list.upcast_ref::<gtk::Widget>())
+            );
+            assert_eq!(
+                item(widgets, "OBS").next_sibling().as_ref(),
+                Some(&first_plugin_part),
+                "the plugin region follows the last built-in category"
+            );
 
-            // With plugins: their items come before the Built-in heading and every category.
+            // With plugins: their items come after OBS, under the Plugins heading.
             let root = PluginRoot::new("group-order");
             widgets.binding_ui.plugins.load(root.0.clone());
-            let titles = headers(widgets);
             assert_eq!(
-                titles,
+                headers(widgets),
                 [
-                    "Demo",
-                    "Lights",
                     "Basic",
                     "System",
                     "Multimedia",
                     "Organization",
                     "Device",
-                    "OBS"
+                    "OBS",
+                    "Demo",
+                    "Lights"
                 ]
             );
+            assert!(!texts(widgets).iter().any(|text| text == "Built-in"));
             let (demo, lights) = (
                 header(&item(widgets, "Demo")),
                 header(&item(widgets, "Lights")),
             );
-            let basic = header(&item(widgets, "Basic"));
             let order = [
                 tree_position(widgets, &search),
-                tree_position(widgets, &list_heading(widgets, "Plugins")),
+                tree_position(widgets, &header(&item(widgets, "Basic"))),
+                tree_position(widgets, &header(&item(widgets, "OBS"))),
+                tree_position(widgets, &plugin_headings(widgets)[0]),
                 tree_position(widgets, &demo),
                 tree_position(widgets, &lights),
-                tree_position(widgets, &list_heading(widgets, "Built-in")),
-                tree_position(widgets, &basic),
             ];
             assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
             // The built-in categories keep their look: same rows, Basic open by default.
@@ -737,13 +742,12 @@ fn the_plugins_group_comes_first_and_the_built_in_categories_follow_under_their_
 }
 
 #[test]
-fn searching_filters_plugin_and_built_in_items_and_keeps_the_plugin_tools_and_the_group_headings() {
+fn searching_filters_plugin_and_built_in_items_and_keeps_the_plugins_heading_and_the_tools() {
     run_gtk_test(|| {
         catalog_fixture("plugin-search", |widgets, _layers, _requests| {
             let root = PluginRoot::new("search");
             widgets.binding_ui.plugins.load(root.0.clone());
             let search = catalog_search(widgets);
-            let built_in = list_heading(widgets, "Built-in");
             let none = || {
                 all::<Label>(widgets)
                     .into_iter()
@@ -758,10 +762,11 @@ fn searching_filters_plugin_and_built_in_items_and_keeps_the_plugin_tools_and_th
                 }
                 set_search_text(&search, text);
             };
-            assert!(built_in.is_visible() && !none().is_visible());
+            assert!(!none().is_visible());
+            assert!(shown("Basic") && shown("Demo") && shown("Lights"));
 
             // Only a plugin's action matches: its item shows, the other plugin and every
-            // category are hidden, and so is the Built-in heading.
+            // category are hidden.
             search_for("toggle lights");
             assert!(shown("Lights") && !shown("Demo"));
             assert!(row(widgets, "Toggle lights").is_visible());
@@ -775,32 +780,28 @@ fn searching_filters_plugin_and_built_in_items_and_keeps_the_plugin_tools_and_th
             ] {
                 assert!(!shown(name), "{name}");
             }
-            assert!(!built_in.is_visible(), "no built-in category has a match");
             assert!(!none().is_visible());
-            // The plugin tools stay reachable while filtering.
-            assert!(list_heading(widgets, "Plugins").is_visible());
+            // The Plugins heading and the plugin tools stay while filtering.
+            assert!(plugin_headings(widgets)[0].is_visible());
             assert!(add_plugin(widgets).is_visible() && update_plugins(widgets).is_visible());
 
-            // A built-in action: the categories with a match and the Built-in heading show,
-            // both plugins are hidden.
+            // A built-in action: the categories with a match show, both plugins are hidden.
             search_for("run command");
             assert!(shown("Basic") && !shown("Demo") && !shown("Lights"));
-            assert!(built_in.is_visible());
             assert!(row(widgets, "Run command").is_visible());
 
             // Both kinds match.
             search_for("s");
-            assert!(shown("Demo") && shown("Basic") && built_in.is_visible());
+            assert!(shown("Demo") && shown("Basic"));
 
             // Nothing matches.
             search_for("no action is called like this");
             assert!(none().is_visible());
-            assert!(!built_in.is_visible());
 
             // Clearing restores everything.
             set_search_text(&search, "");
-            assert!(!none().is_visible() && built_in.is_visible());
-            assert!(shown("Demo") && shown("Lights") && shown("OBS"));
+            assert!(!none().is_visible());
+            assert!(shown("Demo") && shown("Lights") && shown("Basic") && shown("OBS"));
         })
     });
 }
@@ -1758,7 +1759,7 @@ fn in_view(
 }
 
 #[test]
-fn as_the_window_opens_the_plugins_heading_its_tools_and_every_plugin_are_visible() {
+fn as_the_window_opens_the_list_starts_with_basic_and_the_title_row_shows_the_two_icon_buttons() {
     run_gtk_test(|| {
         let Some(harness) = library_window("plugin-library-open") else {
             return;
@@ -1770,52 +1771,101 @@ fn as_the_window_opens_the_plugins_heading_its_tools_and_every_plugin_are_visibl
             0.0,
             "the list is not scrolled"
         );
+        // odd/tasks/plugin-sidebar-style.md S9.1: the list starts with Basic, open, as it always
+        // did, at the top of the viewport.
+        let list = descendants_of::<GtkBox>(&window)
+            .into_iter()
+            .find(|list| list.has_css_class("catalog-list"))
+            .expect("the Actions list");
+        let basic = library_item(&harness, "Basic");
+        assert_eq!(
+            list.first_child().as_ref(),
+            Some(basic.upcast_ref::<gtk::Widget>()),
+            "the list starts with Basic"
+        );
+        assert_eq!(
+            basic
+                .last_child()
+                .and_downcast::<gtk::Revealer>()
+                .map(|revealer| revealer.reveals_child()),
+            Some(true),
+            "Basic is open as the window opens"
+        );
+        let ((header_top, _), (view_top, _)) = vertical_extent(&window, &scroll, &header(&basic));
+        assert!(
+            in_view(&window, &scroll, &header(&basic)) && header_top - view_top < 12.0,
+            "Basic's header is at the top of the viewport"
+        );
+        assert!(in_view(&window, &scroll, &body_start(&basic)));
+        // S9.2: the title row above the list holds the two icon buttons, in view in the window.
+        let viewport = scroll
+            .compute_bounds(&window)
+            .expect("the viewport's bounds");
+        for (tip, icon) in [
+            ("Add plugin\u{2026}", "list-add-symbolic"),
+            ("Update plugins", "view-refresh-symbolic"),
+        ] {
+            let button = descendants_of::<Button>(&window)
+                .into_iter()
+                .find(|button| button.tooltip_text().as_deref() == Some(tip))
+                .unwrap_or_else(|| panic!("no {tip} button"));
+            assert!(button.label().is_none(), "{tip}: icon only");
+            let image = button.child().and_downcast::<gtk::Image>().expect("icon");
+            assert_eq!(image.icon_name().as_deref(), Some(icon), "{tip}");
+            assert!(button.is_mapped() && button.is_sensitive(), "{tip}");
+            assert!(!button.is_ancestor(&scroll), "{tip} is not in the list");
+            let bounds = button.compute_bounds(&window).unwrap();
+            assert!(
+                bounds.y() >= 0.0
+                    && bounds.y() + bounds.height() <= viewport.y() + 1.0
+                    && bounds.x() >= 0.0
+                    && bounds.x() + bounds.width() <= window.width() as f32,
+                "{tip} is in the title row, above the list and inside the window: {bounds:?}"
+            );
+        }
+        // Top to bottom in the list: Basic ... OBS, the Plugins heading, then the four plugins.
         let heading = descendants_of::<Label>(&window)
             .into_iter()
             .find(|label| label.has_css_class("plugin-heading"))
             .expect("the Plugins heading");
-        let tool = |tip: &str| {
-            descendants_of::<Button>(&window)
-                .into_iter()
-                .find(|button| button.tooltip_text().as_deref() == Some(tip))
-                .unwrap_or_else(|| panic!("no {tip} button"))
-        };
-        let mut shown: Vec<(String, gtk::Widget)> = vec![
-            ("the Plugins heading".into(), heading.clone().upcast()),
+        let mut order: Vec<(String, gtk::Widget)> = vec![
+            ("Basic".into(), header(&basic).upcast()),
             (
-                "Add plugin\u{2026}".into(),
-                tool("Add plugin\u{2026}").upcast(),
+                "OBS".into(),
+                header(&library_item(&harness, "OBS")).upcast(),
             ),
-            ("Update plugins".into(), tool("Update plugins").upcast()),
+            ("the Plugins heading".into(), heading.upcast()),
         ];
         for (_, name, ..) in LIBRARY {
-            shown.push((
-                format!("{name}'s header"),
+            order.push((
+                name.to_string(),
                 header(&library_item(&harness, name)).upcast(),
             ));
         }
-        for (what, widget) in &shown {
-            assert!(
-                in_view(&window, &scroll, widget),
-                "{what} is inside the library viewport as the window opens: {:?}",
-                vertical_extent(&window, &scroll, widget)
-            );
-        }
-        // Top to bottom: the heading, the four plugins in order, then the built-in categories.
-        let tops: Vec<f32> = shown
+        let tops: Vec<f32> = order
             .iter()
             .map(|(_, widget)| widget.compute_bounds(&window).unwrap().y())
             .collect();
         assert!(
-            tops[3..].windows(2).all(|pair| pair[0] < pair[1]),
-            "{tops:?}"
+            tops.windows(2).all(|pair| pair[0] < pair[1]),
+            "{:?}",
+            order
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .zip(&tops)
+                .collect::<Vec<_>>()
         );
-        assert!(tops[0] < tops[3]);
-        let basic = header(&library_item(&harness, "Basic"));
-        assert!(
-            tops[6] < basic.compute_bounds(&window).unwrap().y(),
-            "the plugins come before the built-in categories"
-        );
+        // Scrolled to the end, "Plugins" follows OBS and every plugin is in view.
+        let adjustment = scroll.vadjustment();
+        adjustment.set_value(adjustment.upper() - adjustment.page_size());
+        wait_for_frame(&harness.window);
+        for (name, widget) in &order[2..] {
+            assert!(
+                in_view(&window, &scroll, widget),
+                "{name} is in view at the end of the list: {:?}",
+                vertical_extent(&window, &scroll, widget)
+            );
+        }
     });
 }
 
@@ -1884,9 +1934,14 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
             }
             if fits {
                 assert!(in_view(&window, &scroll, &item), "{name} whole");
-                // Just enough: an item that already showed whole did not move the list.
-                if name == "Discord" {
-                    assert_eq!(adjustment.value(), before, "{name} needed no scrolling");
+                // Just enough: from the unscrolled list the item can only be below the viewport's
+                // end, so it moved until its bottom met the viewport's bottom.
+                let ((_, bottom), (_, view_bottom)) = vertical_extent(&window, &scroll, &item);
+                if adjustment.value() != before {
+                    assert!(
+                        (bottom - view_bottom).abs() <= 2.0,
+                        "{name} moved the list just enough: bottom {bottom}, viewport {view_bottom}"
+                    );
                 }
             } else {
                 let (header_top, view_top) = (
@@ -1901,6 +1956,69 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
             // Close it again, for the next item.
             header.emit_clicked();
         }
+    });
+}
+
+#[test]
+fn opening_the_last_plugin_from_the_unscrolled_list_shows_its_header_switch_and_remove() {
+    run_gtk_test(|| {
+        let Some(harness) = library_window("plugin-library-last") else {
+            return;
+        };
+        let window: gtk::Widget = harness.window.clone().upcast();
+        let scroll = library_scroll(&harness);
+        let adjustment = scroll.vadjustment();
+        assert_eq!(adjustment.value(), 0.0, "the list is not scrolled");
+        // The last plugin of the list, under the built-in categories.
+        let name = LIBRARY[LIBRARY.len() - 1].1;
+        let item = library_item(&harness, name);
+        assert!(
+            !in_view(&window, &scroll, &header(&item)),
+            "{name} starts below the viewport, so opening it must scroll"
+        );
+        header(&item).emit_clicked();
+        let (probe, view, scrolled) = (item.clone(), window.clone(), scroll.clone());
+        wait_until(&format!("{name} to be shown in view"), move || {
+            // Only once it is laid out open: a closed item is a 54px header.
+            probe.height() >= 100 && in_view(&view, &scrolled, &probe)
+        });
+        assert!(in_view(&window, &scroll, &header(&item)), "{name}'s header");
+        let switch = plugin_switch(&item);
+        assert!(in_view(&window, &scroll, &switch), "{name}'s switch");
+        let remove = titled::<Button>(&item, "Remove plugin\u{2026}").expect("Remove");
+        assert_eq!(remove.label().as_deref(), Some("Remove\u{2026}"));
+        assert!(in_view(&window, &scroll, &remove), "{name}'s Remove…");
+        assert!(adjustment.value() > 0.0, "the list scrolled");
+    });
+}
+
+#[test]
+fn opening_an_item_that_already_shows_whole_does_not_move_the_list() {
+    run_gtk_test(|| {
+        let Some(harness) = library_window("plugin-library-still") else {
+            return;
+        };
+        let scroll = library_scroll(&harness);
+        let adjustment = scroll.vadjustment();
+        // Basic is open as the window opens and wholly in view: closing it never scrolls;
+        // opening it again leaves the list where it is.
+        let basic = library_item(&harness, "Basic");
+        let revealer = basic
+            .last_child()
+            .and_downcast::<gtk::Revealer>()
+            .expect("the item's revealer");
+        assert!(revealer.reveals_child());
+        header(&basic).emit_clicked();
+        assert!(!revealer.reveals_child());
+        wait_for_frame(&harness.window);
+        header(&basic).emit_clicked();
+        assert!(revealer.reveals_child());
+        let probe = revealer.clone();
+        wait_until("Basic to be open again", move || probe.is_child_revealed());
+        for _ in 0..6 {
+            wait_for_frame(&harness.window);
+        }
+        assert_eq!(adjustment.value(), 0.0, "Basic already showed whole");
     });
 }
 

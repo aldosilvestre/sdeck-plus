@@ -22,19 +22,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **Plugins come first in the Action library:** the **Plugins** group is now the first group of
-  the Actions list, right under the search field, so your plugins are in view as the window opens
-  instead of below the built-in categories (which follow under a small **Built-in** heading).
-  The **Add plugin…** button, now captioned instead of an unlabelled "+", and the **Update
-  plugins** icon moved from the "Action library" title row into the Plugins heading row; the
-  title row keeps only its title. With no plugin installed the row and the hint "No plugins yet.
-  Choose Add plugin… above, …" are shown. Opening any item of the list, a plugin or a built-in
-  category, now scrolls the library so its header and the start of its body show (the header to
-  the top when the whole item does not fit, otherwise just enough to show all of it); closing an
-  item never scrolls. A plugin's control row ends with a quiet red **Remove…** text button instead
-  of the icon-only trash (same confirmation, tooltip and accessible name), and a disabled plugin
-  with presets still lists its **Bindings**, dimmed, with Apply off ("Enable the plugin to
-  apply.") instead of hiding them.
 - **Plugin items in the Action library:** each plugin's item is laid out like the built-in
   categories and is less crowded. Its header shows the name with a muted **Off** while the plugin
   is disabled and a warning mark while a command it requires is missing (the tooltip names it),
@@ -48,9 +35,14 @@ All notable changes to this project are documented here. The format follows
   plugin folders are one "2 plugin folders skipped" line after the items whose popover gives each
   reason. The plugin's actions follow under an **Actions** label, one line each, and its presets
   under a **Bindings** label, with a keypad-page icon and an **Apply** icon button instead of the
-  captioned **Apply…**; they cannot be dragged. Enabling, Apply and Remove ask and behave as
-  before, actions are still dragged or clicked onto a control and dimmed when they do not fit
-  it, and no file changes.
+  captioned **Apply…**; they cannot be dragged. Opening any item of the list, a plugin or a
+  built-in category, scrolls the library so its header and the start of its body show (the header
+  to the top when the whole item does not fit, otherwise just enough to show all of it); closing
+  an item never scrolls. **Remove…** is a quiet red text button instead of an
+  icon-only trash (same confirmation, tooltip and accessible name), and a disabled plugin with
+  presets still lists its **Bindings**, dimmed, with Apply off ("Enable the plugin to apply.")
+  instead of hiding them. Enabling, Apply and Remove ask and behave as before, actions are still
+  dragged or clicked onto a control and dimmed when they do not fit it, and no file changes.
 - **Binding icons look more finished:** on keys and touch sections, in the window preview and on
   the device, each action's glyph now sits in a rounded chip tinted with its family colour (a soft
   accent fill with a thin accent edge over a dark base, so it still reads over light artwork)
