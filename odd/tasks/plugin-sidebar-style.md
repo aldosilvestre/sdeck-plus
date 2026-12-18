@@ -27,7 +27,7 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - T1 [S1-S7] implement artboard 06 in GTK with tests, captures and docs — gentle-ai-worker — commit: d256c78 (mockups 70a70a2)
 - T2 [S3 S8] fix what the real-plugin captures show: findability of the Plugins section and of the enable/remove controls, labels and icons that need a caption, spacing; tests, captures, docs — gentle-ai-worker — commit: 61aceb9 (captures db76d49)
 - T3 [S9.1 S9.2] restore the list order and the title-row buttons (L15), keeping S9.3-S9.6; tests, captures, docs — gentle-ai-worker — commit: 0147b64
-- T4 [S9.4] trash icon button for Remove instead of the "Remove…" text (L18); tests, captures, docs — worker — commit: pending
+- T4 [S9.4] trash icon button for Remove instead of the "Remove…" text (L18); tests, captures, docs — gentle-ai-worker — commit: 329eed8 (docs 937cf34)
 
 ## Log
 
@@ -49,3 +49,5 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - L16 (evidence, worker mxt2qx8m-1-z9f5): order and title-row buttons restored; src/plugin_ui.rs and src/main.rs byte-identical to 61aceb9^; src/action_catalog.rs differs from it only by the scroll-into-view code (S9.3), src/ui.css only by the S9.4/S9.5 rules. RED: 8 tests failed on the plugins-first code; GREEN after. Removed test: as_the_window_opens_the_plugins_heading_its_tools_and_every_plugin_are_visible (reversed requirement). GTK filters 165 passed; plugin_sdk/plugin_remove_tests/plugin_preset_apply 54 passed; fmt, clippy clean. Real-plugin captures target/plugin-section/real-restored/ checked by the parent: the list starts with Basic, + and refresh icons in the title row, "Plugins" follows OBS, opening Discord from the unscrolled list shows switch, ⓘ and "Remove…". 17 of 18 regenerated doc screenshots are byte-identical to before PR #43.
 - L17 (evidence): full checks at 0147b64: fmt, clippy clean; headless 1720 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 591 passed, 0 failed, 2 ignored. Not pushed; publishing waits for the user.
 - L18 (user, verbatim): "Y tampoco esta el icono para borrar el plugin." The chosen artboard 06 has a red trash icon; PR #43 replaced it with a "Remove…" text button on the parent's own decision. The icon comes back.
+- L19 (evidence, worker mxt7km1r-3-r4w8): `remove::button` is a quiet icon button (`user-trash-symbolic`, destructive-action, 28x28, rgb(251,119,138)); `.plugin-tool` is 28 px for Details, Remove and Apply; RED 3 tests then GREEN. Real-plugin capture target/plugin-section/real-icon/real-open-from-top-discord-dark.png checked by the parent: red trash after ⓘ in Discord's control row.
+- (evidence) full checks at 937cf34 on feat/live-info-chips: fmt, clippy clean; headless 1747 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 591 passed, 0 failed, 2 ignored; `cargo build --release --locked --offline` OK. Published without asking as the user instructed.
