@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - **Remove a plugin from the app:** every plugin's item in the Actions sidebar, enabled or not,
-  has a quiet red **Remove…** button (tooltip "Remove plugin…") in its control row. It asks first, naming the plugin's folder, its config folder
+  has a quiet red trash icon button (tooltip "Remove plugin…", the same icon the profile rows use)
+  at the end of its control row, after **Details**. It asks first, naming the plugin's folder, its config folder
   (`~/.config/sdeck-plus/plugins/<id>/`, where plugins keep settings and tokens) when there is one,
   and how many bindings will be deleted on how many pages; Cancel is the default and changes
   nothing. Remove then deletes, in this order, every binding that uses the plugin on every
@@ -26,8 +27,9 @@ All notable changes to this project are documented here. The format follows
   categories and is less crowded. Its header shows the name with a muted **Off** while the plugin
   is disabled and a warning mark while a command it requires is missing (the tooltip names it),
   instead of "(disabled)" after a cut-off name. Inside, one row holds the **On/Off** switch that
-  replaces the "Enable <plugin> (v…)" check box, a **Details** (ⓘ) button and the **Remove…**
-  button that removes the plugin; while it is off, a single line reads "Only enable plugins you trust.".
+  replaces the "Enable <plugin> (v…)" check box, a **Details** (ⓘ) button and the red trash icon
+  button that removes the plugin (the plugin tools are 28 px quiet icon buttons); while it is off,
+  a single line reads "Only enable plugins you trust.".
   The long legends moved into popovers beside the library: **Details** shows the safety warning,
   the full name, version, ID, folder and each requirement as Found, Missing, Optional, not found
   or Not checked (the inline **Requires** list and its "Missing:" lines are gone), a preset's name
@@ -38,8 +40,7 @@ All notable changes to this project are documented here. The format follows
   captioned **Apply…**; they cannot be dragged. Opening any item of the list, a plugin or a
   built-in category, scrolls the library so its header and the start of its body show (the header
   to the top when the whole item does not fit, otherwise just enough to show all of it); closing
-  an item never scrolls. **Remove…** is a quiet red text button instead of an
-  icon-only trash (same confirmation, tooltip and accessible name), and a disabled plugin with
+  an item never scrolls. A disabled plugin with
   presets still lists its **Bindings**, dimmed, with Apply off ("Enable the plugin to apply.")
   instead of hiding them. Enabling, Apply and Remove ask and behave as before, actions are still
   dragged or clicked onto a control and dimmed when they do not fit it, and no file changes.
@@ -54,8 +55,19 @@ All notable changes to this project are documented here. The format follows
   at least 8 px to the bottom edge, mirrored under top text; touch sections put the chip at the
   left with the caption centred on it, and a merged section centres chip and caption as one group
   between its page indicators. Plugin actions get their own plug icon instead of the "More" dots
-  (which stay on the More actions row). The missing-file cross, live information and preview dials
-  keep their bare glyphs. Nothing stored changes: icons are still derived when drawing.
+  (which stay on the More actions row). The missing-file cross and preview dials keep their bare
+  glyphs. Nothing stored changes: icons are still derived when drawing.
+- **Live information gets the same chips:** the volume, microphone, audio device, input device and
+  Now playing readings, and every other reading that draws a glyph (brightness, CPU, memory,
+  temperature, weather, OBS), now draw it inside the same accent chip as an action's icon, at the
+  same size and place on that key or touch section, so the speaker and the microphone changed too.
+  The value, bar, device name, or title and artist sit where an action's caption sits, centred on
+  the chip (a merged section centres the group; keys start the reading under the chip, and a long
+  device name folds into two lines ending in an ellipsis). The red cross of a muted speaker and
+  the slash of a muted microphone stay on the glyph inside the chip, a grey chip marks an inactive
+  reading, scrolling titles, values, bars and page indicators work as before, and a Now playing
+  application icon takes the chip's place. The time and date, countdowns and the Neo's information
+  window are unchanged. Nothing stored changes.
 
 ## [1.3.0] - 2026-12-16
 

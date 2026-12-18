@@ -65,9 +65,9 @@ reports its expanded state. The body is indented 12px under the header. First on
 tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it runs. Click to
 turn it on."), "On" or a muted "Off" beside it, then the quiet 28px icon button **Details**
 (`help-about-symbolic`, amber while a required command is missing; accessible name "Details of
-<name>", plus ", a required command is missing") and a quiet flat text button **Remove…**
-(error colour, no fill, no icon; see **Remove plugin** below). The whole row, "Remove…" without
-an ellipsis included, fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+<name>", plus ", a required command is missing") and the quiet 28px icon button **Remove** at
+the right end (`user-trash-symbolic`, the profile rows' trash, in the error colour with no fill;
+see **Remove plugin** below). The whole row fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
 "Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
@@ -145,10 +145,11 @@ stores, saves them together (the paired layers save, then the organization) and 
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
 **Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends its
-control row with a quiet text button **Remove…** (`destructive-action` `flat`: error-coloured
-caption, no fill, no icon, tinted only on hover; accessible name "Remove plugin <name>", tooltip
-"Remove plugin…\nDeletes this plugin, its config folder and every binding that uses it, on every
-Stream Deck. You confirm first."). It
+control row, after Details, with a quiet trash icon button (`user-trash-symbolic`, the icon the
+profile rows use, a 28x28 hit box like the other plugin tools; `destructive-action` `flat`:
+error-coloured icon, no fill, tinted only on hover; no text; accessible name "Remove plugin
+<name>", tooltip "Remove plugin…\nDeletes this plugin, its config folder and every binding that
+uses it, on every Stream Deck. You confirm first."). It
 opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
 from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a
@@ -808,11 +809,13 @@ contain secondary content. No field ever scrolls a panel sideways.
   black scrim so the glyph keeps its contrast over light artwork, the icon
   family's accent over it as a soft tint (28% at the top fading to 15% at
   the bottom) and a thin 1.25px accent edge at 60%; the glyph is 68% of the chip
-  and centred in it. Live information readings and preview dials keep their
-  bare glyphs, and the missing-file badge needs no chip: its red disc takes the
-  chip's place. The key layout is on an 8px grid of the 120px key (scaled
-  with the model's key size): a key with no artwork of its own and no live
-  information shows the 56px chip centred across the key 8px from its top,
+  and centred in it. Live information readings on keys and touch sections
+  use the very same chip (see Live information below); preview dials and the
+  Neo's information window keep their bare glyphs, and the missing-file badge
+  needs no chip: its red disc takes the chip's place. The key layout is on an
+  8px grid of the 120px key (scaled with the model's key size): a key with no
+  artwork of its own and no live information shows the 56px chip centred
+  across the key 8px from its top,
   and under it, 8px below, the action summary in up to two 14px bold lines
   (about 14px above the key's bottom edge, never closer than 8px), on black.
   A touch section with no artwork shows a see-through
@@ -845,8 +848,13 @@ contain secondary content. No field ever scrolls a panel sideways.
   note), plus `volume`, `cloud`, `partly-cloudy`, `rain`, `snow`,
   `storm`, `fog`, `cpu`, `memory` and `temperature`, duotone and shadowed
   like key icons and inked in the reading's accent color (cyan audio, amber sun/storm, violet
-  load, green temperature turning amber/red, grey when inactive). Time and
-  date has no icon. Now playing reads MPRIS players: playing shows a violet
+  load, green temperature turning amber/red, grey when inactive). On keys and
+  touch sections the glyph sits in the same accent chip as an action's icon
+  (same size and place on that control, tinted with the reading's accent, so
+  grey while inactive and amber or red under load), 68% of the chip and centred
+  in it; the muted speaker's red cross and the muted microphone's red slash
+  stay on the glyph, inside the chip. Time and date has no icon. Now playing
+  reads MPRIS players: playing shows a violet
   play icon, the title as value and the artist as detail; paused shows the
   pause icon and the same text in grey; no player or a stopped one shows a
   grey `media-idle` icon over a white "Nothing playing" caption; a failing
@@ -858,8 +866,9 @@ contain secondary content. No field ever scrolls a panel sideways.
   replaces the glyph in the same slot in full color (60% opacity while
   paused), with a round dark badge at its bottom-right corner holding the
   `play` (violet) or `pause` (grey) icon; nothing playing keeps
-  `media-idle`. Icons are resolved and decoded once per application on the
-  info worker. A Now playing title
+  `media-idle`; the application's icon takes the chip's place, at the chip's
+  size, with no chip behind it. Icons are resolved and decoded once per
+  application on the info worker. A Now playing title
   shrinks no lower than 75% of the value size (18px on keys, 19px on
   sections); a playing title that still does not fit scrolls right to left at
   that size, clipped to its text column (never into the icon or chevron room):
@@ -867,13 +876,25 @@ contain secondary content. No field ever scrolls a panel sideways.
   A paused title stays still and ellipsized; the artist line never scrolls.
   The device and the preview draw the same frames from a monotonic clock, at
   about 10 fps and only while a title scrolls; unchanged frames are not
-  resent and frames are never stored as artwork. A key stacks icon (32-44px, shrinks first), a 24px bold
-  value, an 8px bar and 14px detail lines, centered inside a 4px margin;
-  detail lines that do not fit are left out, so nothing is cut at the edge. A
-  touch section draws the binding section tile (15% alpha; 10% over the
-  section's own artwork) with a 52px icon on the left and a 26px value, bar
-  and up to two 13px detail lines beside it; an indicated edge keeps 30px and
-  a 44px icon. Long values shrink to fit, then ellipsize.
+  resent and frames are never stored as artwork. A key puts the glyph in the
+  56px chip of an action key (centred across the key, 8px from its top) and
+  starts the reading where an action's caption starts, 72px down: a 24px bold
+  value and an 8px bar, or a title (20px when it has detail) over its 13px
+  detail, centered across the key inside a 4px side margin and ending at least
+  4px above the bottom edge; detail lines that do not fit are folded into the
+  last line that does, which ends in an ellipsis instead of shrinking, so
+  nothing is cut at the edge or lost silently. Other keys draw the same layout
+  scaled with their key size. A touch section draws the binding section tile
+  (15% alpha; 10% over the section's own artwork) with the chip an action has
+  there (60px, 10px inside the tile, centred vertically; 52px beside a page
+  indicator, which keeps 30px) and a 26px value, 8px bar and 13px
+  detail lines in the column of an action's caption (12px right of the chip,
+  up to 8px from the edge), centred vertically on the chip; a merged section
+  centres chip and reading as one group between its page indicators, the bar
+  counting at its full width so the group does not move as the value changes.
+  The scrolling title's column is that caption column. Long values shrink to
+  fit (down to 60%), then ellipsize; the time and date, a countdown and the
+  Neo's information window keep their own layouts.
 - **Strip gestures:** the preview strip's header line (beside the touch
   status, above the sections) carries compact badges for swipe left, swipe
   right, tap and hold, in that order: the gesture glyph (`swipe-left`,
