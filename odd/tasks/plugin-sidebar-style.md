@@ -15,7 +15,7 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 
 ## Tasks
 
-- T1 [S1-S7] implement artboard 06 in GTK with tests, captures and docs — worker — commit: pending
+- T1 [S1-S7] implement artboard 06 in GTK with tests, captures and docs — gentle-ai-worker — commit: d256c78 (mockups 70a70a2)
 
 ## Log
 
@@ -25,3 +25,5 @@ Branch `feat/plugin-sidebar-style` from main d38a30d. The right Inspector is unc
 - L4 (user, verbatim): "tienen que estar la posibilidad de habilitar y deshabilitar el plugin, como asi tambien eliminarlo." / "podrias distinguir aquellas que son acciones del plugin de aquellos que son bindings"
 - L5 (user, verbatim): "la version 6 es mejor" — design/plugin-section/06-sidebar-groups.html chosen; 01-05 and 07 are alternatives.
 - L6 (evidence): audit and before captures in target/plugin-section/before/ via the opt-in test src/tests/plugin_section_capture_tests.rs (STREAMDECK_PLUGIN_SECTION_QA_DIR).
+- L7 (evidence, worker mxsfnlvs-8-jjlp): artboard 06 implemented in GTK. RED 19 failed on the old item, then GREEN; GTK filters 115 passed, plugin_sdk/plugin_remove_tests/plugin_preset_apply 54 passed. Built-in category rows pixel-identical before/after. Decisions: plugin action rows drop the controls subtitle (dimming shows fit); system icons view-grid / document-new / help-about; toggling the switch rebuilds the item (focus lost, as with the old check box). After captures in target/plugin-section/after/ compared with the artboard by the parent.
+- L8 (evidence): full checks at d256c78: fmt, clippy clean; headless 1710 passed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 581 passed, 2 ignored. Not pushed.
