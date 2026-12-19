@@ -1,0 +1,35 @@
+{
+  "title": "Realistic binding icons, without rectangles",
+  "brief": "\"quitale los rectangulos a los nuevos iconos, y hazlos mas entendibles. Lo que debes hacer es generar los iconos y mostrarme como son antes de agregarlos a la app\" and \"lo comento por que el nuevo icono del parlante no parece un parlante, y quisiera ver los otros iconos del clima\". Proposal round for the realistic binding icons of commit 5f708d2: icons drawn alone (no chip or plate; a dark contour and a soft shadow instead), larger, more recognisable at 56-72 px; three speaker alternatives (the user then chose Option A: \"la version A me gusto mas\"); the whole weather set; and the user's own keys and sections on black, vivid purple and light artwork. Every picture is rendered by the app's own drawing code (src/binding_icons), nothing is integrated yet.",
+  "feature": "odd/tasks/binding-icon-style.md",
+  "artboards": [
+    {
+      "file": "01-all-icons.html",
+      "title": "All 60 icons, no rectangles",
+      "tradeoff": "Complete inventory at 96 px grouped by family, each icon named; best for checking that every one is recognisable alone, but it shows no key, section or artwork context (see 04).",
+      "width": 1440,
+      "height": 3548
+    },
+    {
+      "file": "02-speaker-options.html",
+      "title": "Speaker family: Option A chosen",
+      "tradeoff": "Option A / B / C side by side, each as 96 px objects and real touch sections on black and vivid purple; Option A is marked Chosen, B and C stay only as images. Shows the speaker family only (volume levels, mute, device).",
+      "width": 1440,
+      "height": 2900
+    },
+    {
+      "file": "03-weather.html",
+      "title": "Weather set",
+      "tradeoff": "The whole weather set large (128 px), then as real keys with a temperature and as touch sections over vivid purple; shows weather only and the moon is borrowed from the Sleep icon.",
+      "width": 1440,
+      "height": 2140
+    },
+    {
+      "file": "04-on-device.html",
+      "title": "On the device: your setup",
+      "tradeoff": "Fifteen of your own keys and sections composed by the real code over black, vivid purple and light artwork, plus the sections without the tile; the closest to what the device will show, but the artwork is a stand-in.",
+      "width": 1440,
+      "height": 4040
+    }
+  ]
+}

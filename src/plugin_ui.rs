@@ -100,7 +100,6 @@ type Listener = Rc<dyn Fn() -> bool>;
 #[derive(Default)]
 struct HubState {
     registry: RefCell<Option<PluginRegistry>>,
-    root_error: RefCell<Option<String>>,
     control: Cell<Option<PluginControl>>,
     changed: RefCell<Vec<Listener>>,
     control_changed: RefCell<Vec<Listener>>,
@@ -118,6 +117,10 @@ struct HubState {
     removal_host: RefCell<Option<remove::Host>>,
     /// The single open "Remove plugin" confirmation.
     removal_confirmation: RefCell<Option<gtk::MessageDialog>>,
+    /// Test hook: how many plugin items were built from this hub (`item_builds`); every build
+    /// of the Action library's plugin items adds one per plugin.
+    #[cfg(test)]
+    item_builds: Cell<usize>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
@@ -200,21 +203,8 @@ fn notify(listeners: &RefCell<Vec<Listener>>) {
 impl PluginHub {
     /// Reads the manifests under `root`; never runs plugin code.
     pub(crate) fn load(&self, root: PathBuf) {
-        *self.0.root_error.borrow_mut() = None;
         *self.0.registry.borrow_mut() = Some(PluginRegistry::open(root));
         notify(&self.0.changed);
-    }
-
-    /// Loads `<data dir>/sdeck-plus/plugins`, the app-owned global root. Tests load temporary roots.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn load_default(&self) {
-        match sdeck_plus::device_roots::data_dir() {
-            Ok(dir) => self.load(dir.join("plugins")),
-            Err(error) => {
-                *self.0.root_error.borrow_mut() = Some(format!("No plugin folder: {error}"));
-                notify(&self.0.changed);
-            }
-        }
     }
 
     pub(crate) fn root(&self) -> Option<PathBuf> {
@@ -226,9 +216,20 @@ impl PluginHub {
     }
 
     /// Makes this hub take `slot`, the app's one slot that every session's hub shares. Called
-    /// as the session joins the app, before anything can take this hub's own slot.
+    /// as the session is built (`PluginSidebars::attach`), before anything can take this hub's
+    /// own slot.
     pub(crate) fn share_slot(&self, slot: &PluginSlot) {
         *self.0.slot.borrow_mut() = slot.clone();
+    }
+
+    /// What a plugin item offers depends on what is attached to its hub: Remove needs a removal
+    /// host, the presets' Apply a preset host. Whatever the order of loading and attaching, the
+    /// items that were already built are built again; before the first load nothing was built
+    /// from any plugin, and the load builds them.
+    fn attached(&self) {
+        if self.0.registry.borrow().is_some() {
+            notify(&self.0.changed);
+        }
     }
 
     /// Takes the add/remove slot for `work`; while an install, a replace or a removal holds it,
@@ -297,6 +298,12 @@ impl PluginHub {
         self.0.install_delay.get()
     }
 
+    /// How many plugin items the Action library built from this hub so far.
+    #[cfg(test)]
+    pub(crate) fn item_builds(&self) -> usize {
+        self.0.item_builds.get()
+    }
+
     pub(crate) fn add_dialog(&self) -> Option<Rc<crate::plugin_add_ui::State>> {
         self.0.add_dialog.borrow().upgrade()
     }
@@ -332,10 +339,10 @@ impl PluginHub {
             .find(|(manifest, _)| manifest.id == id)
     }
 
-    /// An unusable plugin folder or enabled-state file, as readable messages. Skipped plugin
-    /// folders are [`Self::skipped`].
+    /// An unusable enabled-state file, as readable messages. Skipped plugin folders are
+    /// [`Self::skipped`].
     pub(crate) fn problems(&self) -> Vec<String> {
-        let mut problems: Vec<String> = self.0.root_error.borrow().iter().cloned().collect();
+        let mut problems = Vec::new();
         if let Some(registry) = self.0.registry.borrow().as_ref() {
             if let Some(error) = registry.state_error() {
                 problems.push(format!(
@@ -510,7 +517,7 @@ pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notif
 }
 
 /// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then an
-/// unusable plugin folder or enabled-state file, or the empty-state hint. Always shown, so the
+/// unusable enabled-state file, or the empty-state hint. Always shown, so the
 /// way to add a plugin (the toolbar's Add plugin button) is explained before any plugin exists.
 /// Skipped plugin folders are one line after the items ([`skipped_line`]).
 pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
@@ -674,6 +681,8 @@ pub(crate) fn item_parts(
     enabled: bool,
     fail: Rc<dyn Fn(&str)>,
 ) -> ItemParts {
+    #[cfg(test)]
+    hub.0.item_builds.set(hub.0.item_builds.get() + 1);
     let absent = missing_commands(&manifest.requirements);
     let required: Vec<&Requirement> = absent
         .iter()
@@ -714,10 +723,11 @@ pub(crate) fn item_parts(
     }
 }
 
-/// The top of one plugin's item body: a control row (the explicit enable switch with its state,
-/// the Details button and, when this session can remove plugins, the Remove button), the
-/// one-line trust note while the plugin is off, then the "Actions" group label. `absent` are the
-/// plugin's commands that no `PATH` directory provides.
+/// The top of one plugin's item body: a control row (the explicit enable switch with its state, the
+/// Details button and, right after it, the Remove trash when this session can remove plugins, as
+/// in the chosen artboard 06), the one-line trust note while the plugin is off, then the
+/// "Actions" group label. `absent` are the plugin's commands that no `PATH` directory provides.
+/// The plugin's header row carries no control: it is a plain category-style row.
 fn preface(
     hub: &PluginHub,
     manifest: &PluginManifest,
@@ -761,8 +771,8 @@ fn preface(
     }
     controls.append(&state);
     controls.append(&details_button(hub, manifest, absent));
-    if let Some(button) = remove::button(hub, manifest) {
-        controls.append(&button);
+    if let Some(remove) = remove::button(hub, manifest) {
+        controls.append(&remove);
     }
     preface.append(&controls);
     if !enabled {

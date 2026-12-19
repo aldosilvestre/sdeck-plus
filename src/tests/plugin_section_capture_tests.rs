@@ -2,7 +2,7 @@
 //! `STREAMDECK_PLUGIN_SECTION_QA_DIR` names the folder; unset = nothing runs or is written.
 //!
 //! The real window over scratch roots (`model_session_tests::start`, a Stream Deck + session) at
-//! the default 1120x884 with: a disabled plugin, an enabled plugin with several actions (key,
+//! the default 1150x884 with: a disabled plugin, an enabled plugin with several actions (key,
 //! dial and touch controls), settings, descriptions, presets with descriptions (one the + cannot
 //! take), default images, requirements that are found and a long name and version, an enabled
 //! plugin whose required commands are missing, and two malformed plugin folders. The list keeps
@@ -20,15 +20,30 @@
 //! `STREAMDECK_PLUGIN_SECTION_REAL_ROOT` names a plugins folder (the caller makes it a scratch
 //! copy). The session's plugin root is then a copy of that folder, inside the scratch data dir,
 //! with every plugin's executable replaced by a stub that only leaves a marker, and the fixtures
-//! are not written. Nothing is bound, so nothing is queried or invoked. Captured into the same
+//! are not written. The copy is on disk before the session starts and the window reads it as it
+//! is built; nothing loads or rescans it afterwards (the order of a real start, which the earlier
+//! captures hid by loading the plugins after the window was up), and `real-info.txt` records that
+//! every plugin's item has its trash beside Details at that moment and that its header row holds
+//! no button besides the header. Nothing is bound, so nothing is queried or invoked. Captured into the same
 //! folder as `real-*`: the window as it opens (library not scrolled) and the library scrolled to
 //! the Plugins heading (dark and light), then, dark, every plugin's item expanded (the library
 //! scrolled to its header, the window, a tall render), each plugin's widget tree with sizes and
 //! visibility, the Details and a binding popover of each plugin, one plugin's Remove
-//! confirmation, cancelled, and a disabled plugin with presets enabled in the scratch copy (a
+//! confirmation (opened from the trash button beside Details), cancelled, and a disabled plugin with presets enabled in the scratch copy (a
 //! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
 //! heading, the title row's buttons and every item sit before any scrolling and where each
-//! control of an expanded item lands against the library's viewport.
+//! control of an expanded item lands against the library's viewport. Its dark pass also records the
+//! library's and the Inspector's scrollbars against every control, in every tab, scrolled and not
+//! (`library_gutter_tests::report`: where each scrollbar lies at rest and at its widest, which
+//! controls it covers and by how many px, which clicks it takes), and saves the library with its
+//! scrollbars at their widest (`real-library-scrollbar-widest-0-dark.png` unscrolled, `-100-` at the
+//! bottom).
+//!
+//! A third switch, `STREAMDECK_PLUGIN_SECTION_SYSTEM_LOOK=1` (only with the real-root mode), renders
+//! with the look of a person's desktop instead of the forced test look (Adwaita, Sans 10, 96 dpi):
+//! the dark Adwaita theme and the font "Adwaita Sans 11". Xvfb has no desktop settings, so the
+//! font is set explicitly when it is not already that one; `real-info.txt` says what GTK reported
+//! and what was applied. Only the dark pass runs, as on that desktop.
 use super::model_session_tests::{start, Harness};
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
@@ -45,6 +60,11 @@ use std::{
 
 const QA_DIR: &str = "STREAMDECK_PLUGIN_SECTION_QA_DIR";
 const REAL_ROOT: &str = "STREAMDECK_PLUGIN_SECTION_REAL_ROOT";
+const SYSTEM_LOOK: &str = "STREAMDECK_PLUGIN_SECTION_SYSTEM_LOOK";
+
+/// The desktop's UI font, which the system look sets when GTK does not report it (Xvfb has no
+/// desktop settings).
+const SYSTEM_FONT: &str = "Adwaita Sans 11";
 
 /// The first tooltip line of a plugin item's Remove button.
 const REMOVE: &str = "Remove plugin\u{2026}";
@@ -175,12 +195,11 @@ fn write_plugin(root: &Path, manifest: &serde_json::Value) {
     std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The three plugins, two malformed folders, Rich and Missing enabled, and key 1 bound to
-/// Rich's "Toggle lights" (so the preview shows its default image).
-fn prepare(roots: &feature_runtime::SessionRoots) {
-    let root = plugins_root(roots);
+/// The three plugins, two malformed folders, and Rich and Missing enabled, written under the
+/// plugins folder `root`.
+pub(super) fn write_fixtures(root: &Path) {
     for manifest in [rich_manifest(), disabled_manifest(), missing_manifest()] {
-        write_plugin(&root, &manifest);
+        write_plugin(root, &manifest);
     }
     std::fs::create_dir_all(root.join("broken")).unwrap();
     std::fs::write(root.join("broken/manifest.json"), "{not json").unwrap();
@@ -190,7 +209,7 @@ fn prepare(roots: &feature_runtime::SessionRoots) {
         r#"{"id":"legacy-tool","version":"3","protocol_version":2,"name":"Legacy","executable":"run","actions":[{"id":"a","name":"A","controls":["key"],"settings":[]}]}"#,
     )
     .unwrap();
-    let mut registry = PluginRegistry::open(&root);
+    let mut registry = PluginRegistry::open(root);
     assert!(
         registry.problems().len() == 2,
         "two malformed folders: {:?}",
@@ -203,6 +222,12 @@ fn prepare(roots: &feature_runtime::SessionRoots) {
     assert_eq!(registry.plugins().count(), 3, "three valid plugins");
     registry.set_enabled(RICH, true).unwrap();
     registry.set_enabled(MISSING, true).unwrap();
+}
+
+/// [`write_fixtures`], and key 1 bound to Rich's "Toggle lights" (so the preview shows its
+/// default image).
+fn prepare(roots: &feature_runtime::SessionRoots) {
+    write_fixtures(&plugins_root(roots));
     let mut layers = LayerStore::open_at_model(roots.root_for(&PLUS), &PLUS).unwrap();
     layers
         .bind(
@@ -266,8 +291,27 @@ fn try_item(harness: &Harness, id: &str) -> Option<GtkBox> {
                     label.has_css_class("catalog-category-name") && label.text() == manifest.name
                 })
         })
-        .and_then(|header| header.parent())
-        .and_downcast::<GtkBox>()
+        .and_then(|header| section_of(&header))
+}
+
+/// The item (`catalog-section`) a header belongs to: the header's parent.
+fn section_of(header: &Button) -> Option<GtkBox> {
+    let mut up = header.parent();
+    while let Some(widget) = up {
+        if widget.has_css_class("catalog-section") {
+            return widget.downcast::<GtkBox>().ok();
+        }
+        up = widget.parent();
+    }
+    None
+}
+
+/// The header toggle of `item`: its first `catalog-category` button.
+fn header_of(item: &GtkBox) -> Button {
+    descendants_of::<Button>(item.upcast_ref())
+        .into_iter()
+        .find(|button| button.has_css_class("catalog-category"))
+        .expect("the item's header")
 }
 
 /// The popover button under `within` whose tooltip starts with `title`, or whose own text
@@ -359,10 +403,7 @@ fn set_open(harness: &Harness, id: &str, open: bool) {
         .and_downcast::<gtk::Revealer>()
         .expect("the item's revealer");
     if revealer.reveals_child() != open {
-        item.first_child()
-            .and_downcast::<Button>()
-            .expect("the item's header")
-            .emit_clicked();
+        header_of(&item).emit_clicked();
         if open {
             settle(harness);
         }
@@ -553,7 +594,9 @@ fn capture(directory: &Path) {
     let harness = start("plugin-section-capture", prepare)
         .unwrap_or_else(|| panic!("{QA_DIR} needs a display (run it under xvfb-run)"));
     let _ = app_icon::register();
-    hub(&harness).load(plugins_root(&harness.roots));
+    // The fixtures were on disk before the window was built, and it read them then: nothing
+    // loads or rescans them afterwards, as when a person starts the app.
+    assert_eq!(hub(&harness).plugins().len(), IDS.len(), "read at startup");
     wait_for_frame(&harness.window);
     eprintln!(
         "PLUGIN_SECTION_WINDOW: {}x{} (model {})",
@@ -1008,7 +1051,9 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
         None => notes.add("no Plugins heading label"),
     }
     for id in ids {
-        if let Some(header) = try_item(harness, id).and_then(|item| item.first_child()) {
+        if let Some(header) =
+            try_item(harness, id).map(|item| header_of(&item).upcast::<gtk::Widget>())
+        {
             notes.add(line(&format!("item header {id}"), &header));
         }
     }
@@ -1016,7 +1061,9 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
 
 /// Where each control of the expanded `item` of plugin `id` lands against the library's
 /// viewport and the item's own body: the header, the switch, its On/Off label, Details, the
-/// Remove trash button and the two group labels; what the Remove and Details buttons draw.
+/// Remove trash button (right after Details, in the control row) and the two group labels; what
+/// the Remove and Details buttons draw; whether the trash is Details' next sibling and whether the
+/// header row holds a button besides the header.
 fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     let (scroll, _) = scroller(harness);
@@ -1024,7 +1071,7 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
     let body = item
         .last_child()
         .and_then(|body| body.compute_bounds(window));
-    let header = item.first_child();
+    let header = Some(header_of(item).upcast::<gtk::Widget>());
     let header_bounds = header
         .as_ref()
         .and_then(|header| header.compute_bounds(window));
@@ -1098,7 +1145,29 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
             details.css_classes(),
             ink(harness, &details)
         ));
+        let beside = remove_button(item).is_some_and(|remove| {
+            details.next_sibling().as_ref() == Some(remove.upcast_ref::<gtk::Widget>())
+        });
+        notes.add(format!(
+            "{id}: the trash is Details' next sibling in the control row: {beside}"
+        ));
+        assert!(beside, "{id}: the trash is right after Details");
     }
+    notes.add(format!(
+        "{id}: buttons on the header row besides the header: {}",
+        header_row_extras(item)
+    ));
+}
+
+/// How many buttons the item holds outside its body besides its header toggle (none: the header
+/// row is a plain category row).
+fn header_row_extras(item: &GtkBox) -> usize {
+    let body = item.last_child();
+    descendants_of::<Button>(item.upcast_ref())
+        .into_iter()
+        .filter(|button| !body.as_ref().is_some_and(|body| button.is_ancestor(body)))
+        .filter(|button| !button.has_css_class("catalog-category"))
+        .count()
 }
 
 /// Waits until `widget` is mapped, for at most five seconds.
@@ -1144,6 +1213,67 @@ fn is_open(harness: &Harness, id: &str) -> Option<bool> {
         .map(|revealer| revealer.reveals_child())
 }
 
+/// The look of a person's desktop (see the module docs): the dark Adwaita theme and
+/// [`SYSTEM_FONT`], the rest as GTK has it. Restores what it replaced when dropped.
+struct SystemLook {
+    settings: gtk::Settings,
+    saved: Vec<(&'static str, glib::Value)>,
+}
+
+impl SystemLook {
+    fn apply(dark: bool, notes: &mut Notes) -> Self {
+        let settings = gtk::Settings::default().unwrap();
+        let reported = settings.gtk_font_name().map(|name| name.to_string());
+        let mut wanted: Vec<(&'static str, glib::Value)> = vec![
+            ("gtk-enable-animations", false.to_value()),
+            ("gtk-application-prefer-dark-theme", dark.to_value()),
+        ];
+        if dark {
+            wanted.push(("gtk-theme-name", "Adwaita-dark".to_value()));
+        }
+        if reported.as_deref() != Some(SYSTEM_FONT) {
+            wanted.push(("gtk-font-name", SYSTEM_FONT.to_value()));
+        }
+        let mut saved = Vec::new();
+        for (name, value) in wanted {
+            saved.push((name, settings.property_value(name)));
+            settings.set_property_from_value(name, &value);
+        }
+        notes.add(format!(
+            "system look (dark {dark}): theme {:?}, prefer-dark {}, font {:?} (GTK reported {reported:?}; set explicitly: {}), xft-dpi {}",
+            settings.gtk_theme_name().map(|name| name.to_string()),
+            settings.is_gtk_application_prefer_dark_theme(),
+            settings.gtk_font_name().map(|name| name.to_string()),
+            reported.as_deref() != Some(SYSTEM_FONT),
+            settings.gtk_xft_dpi(),
+        ));
+        Self { settings, saved }
+    }
+}
+
+impl Drop for SystemLook {
+    fn drop(&mut self) {
+        for (name, value) in &self.saved {
+            self.settings.set_property_from_value(name, value);
+        }
+    }
+}
+
+/// The font `widget` draws with, as the loaded font describes itself (its family shows whether
+/// the wanted one was found), and the family and size its context asks for.
+fn loaded_font(widget: &gtk::Widget) -> String {
+    let context = widget.pango_context();
+    let asked = context.font_description();
+    let loaded = asked
+        .as_ref()
+        .and_then(|description| context.load_font(description))
+        .map(|font| font.describe().to_string());
+    format!(
+        "asked {:?}, loaded {loaded:?}",
+        asked.map(|description| description.to_string())
+    )
+}
+
 /// The second mode (see the module docs): a person's own plugins, copied.
 fn capture_real(directory: &Path, source: &Path) {
     std::fs::create_dir_all(directory).unwrap();
@@ -1156,7 +1286,9 @@ fn capture_real(directory: &Path, source: &Path) {
     })
     .unwrap_or_else(|| panic!("{QA_DIR} needs a display (run it under xvfb-run)"));
     let _ = app_icon::register();
-    hub(&harness).load(plugins_root(&harness.roots));
+    // The startup order of a real run: the copy was on disk before the window was built, which
+    // read it as it was built; nothing loads or rescans it afterwards (no Update plugins), so
+    // what is captured is what a person sees as the app opens.
     wait_for_frame(&harness.window);
     assert_eq!(
         (harness.window.width(), harness.window.height()),
@@ -1201,6 +1333,50 @@ fn capture_real(directory: &Path, source: &Path) {
         }
     }
     notes.add(format!("items open as the window opens: {initially:?}"));
+    // Startup order: every plugin's item has the red trash beside Details with nothing loaded or
+    // rescanned after the window was built, its header row has no button besides the header, and
+    // each item was built once.
+    notes.add(format!(
+        "-- startup order: plugins read as the window was built, no load or rescan since; {} item builds for {} plugins --",
+        hub(&harness).item_builds(),
+        plugins.len()
+    ));
+    for id in &ids {
+        let plugin_item = item(&harness, id);
+        let trash = remove_button(&plugin_item);
+        notes.add(format!(
+            "plugin {id}: trash beside Details at startup: {}; header-row buttons besides the header: {}",
+            trash.as_ref().map_or_else(
+                || "NONE".to_owned(),
+                |button| format!(
+                    "built, mapped={} (the item is {}) {}x{}",
+                    button.is_mapped(),
+                    if is_open(&harness, id) == Some(true) {
+                        "open"
+                    } else {
+                        "closed"
+                    },
+                    button.width(),
+                    button.height()
+                )
+            ),
+            header_row_extras(&plugin_item)
+        ));
+        assert!(
+            trash.is_some(),
+            "plugin {id}: no trash beside Details as the window opens"
+        );
+        assert_eq!(
+            header_row_extras(&plugin_item),
+            0,
+            "plugin {id}: its header row holds a button besides the header"
+        );
+    }
+    assert_eq!(
+        hub(&harness).item_builds(),
+        plugins.len(),
+        "each plugin's item was built once"
+    );
     // The plugin the single-plugin captures use: the first enabled one, else the first.
     let focus = plugins
         .iter()
@@ -1214,10 +1390,27 @@ fn capture_real(directory: &Path, source: &Path) {
     notes.add(format!("single-plugin captures use {focus:?}"));
     notes.save(directory);
 
+    let system = std::env::var_os(SYSTEM_LOOK).is_some_and(|on| on == "1");
     for dark in [true, false] {
-        let _look = ExplicitLook::apply_with(dark);
+        if system && !dark {
+            break;
+        }
+        let _look: Box<dyn std::any::Any> = if system {
+            Box::new(SystemLook::apply(dark, &mut notes))
+        } else {
+            Box::new(ExplicitLook::apply_with(dark))
+        };
         let theme = if dark { "dark" } else { "light" };
         wait_for_frame(&harness.window);
+        if let Some(name) = descendants_of::<Label>(harness.window.upcast_ref())
+            .into_iter()
+            .find(|label| label.has_css_class("catalog-category-name"))
+        {
+            notes.add(format!(
+                "{theme}: font of a category name: {}",
+                loaded_font(name.upcast_ref())
+            ));
+        }
         let library = library(&harness);
         for (id, open) in &initially {
             set_open(&harness, id, *open);
@@ -1283,9 +1476,7 @@ fn capture_real(directory: &Path, source: &Path) {
             if let Some((first, open)) = initially.first() {
                 let item = item(&harness, first);
                 let before = scroll.vadjustment().value();
-                if let Some(header) = item.first_child().and_downcast::<Button>() {
-                    header.grab_focus();
-                }
+                header_of(&item).grab_focus();
                 wait_for_frame(&harness.window);
                 let focused = scroll.vadjustment().value();
                 set_open(&harness, first, true);
@@ -1305,6 +1496,46 @@ fn capture_real(directory: &Path, source: &Path) {
                 scroll.vadjustment().set_value(0.0);
                 wait_for_frame(&harness.window);
             }
+        }
+
+        // The library's scrollbar against every control, in every tab, scrolled and not (S10).
+        if dark {
+            notes.add("-- the library's scrollbar against its controls --");
+            let window: &gtk::Widget = harness.window.upcast_ref();
+            let live_info = harness.session.runtime().binding_ui().info_toggle.clone();
+            for line in super::library_gutter_tests::report(&live_info, window) {
+                notes.add(line);
+            }
+            notes.add("-- the Inspector's scrollbar against its controls --");
+            for line in super::library_gutter_tests::inspector_report(window) {
+                notes.add(line);
+            }
+            // The library as it is while the pointer is on a scrollbar: the bars at their
+            // widest (the survey keeps them so while it lives), unscrolled and scrolled.
+            for fraction in [0.0, 1.0] {
+                super::library_gutter_tests::scroll_to_fraction(window, fraction);
+                let survey = super::library_gutter_tests::Survey::take(window);
+                wait_for_frame(&harness.window);
+                save(
+                    &harness,
+                    &library,
+                    directory,
+                    &format!(
+                        "real-library-scrollbar-widest-{:.0}-dark.png",
+                        fraction * 100.0
+                    ),
+                );
+                drop(survey);
+            }
+            super::library_gutter_tests::scroll_to_fraction(window, 0.0);
+            // The report left the library on its Actions tab, scrolled to the top, and closed
+            // what it opened; put the plugin items back as the window opens them.
+            for (id, open) in &initially {
+                set_open(&harness, id, *open);
+            }
+            scroll.vadjustment().set_value(0.0);
+            wait_for_frame(&harness.window);
+            notes.save(directory);
         }
 
         // (b) The library scrolled to the Plugins heading.

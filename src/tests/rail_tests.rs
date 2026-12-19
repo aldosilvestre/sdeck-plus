@@ -394,10 +394,12 @@ fn the_profiles_heading_is_dim_and_regular_while_new_profile_stays_strong() {
 }
 
 #[test]
-fn the_main_window_opens_at_1120_by_884() {
+fn the_main_window_opens_at_1150_by_884() {
     // The app window and the Hyprland float request both read these constants;
-    // a presented window reports its live size, not the requested default.
-    assert_eq!((DEFAULT_WIDTH, DEFAULT_HEIGHT), (1120, 884));
+    // a presented window reports its live size, not the requested default. The width is the
+    // 1120px of before the library's scrollbar gutter, plus the gutter and 10px (DESIGN.md).
+    assert_eq!((DEFAULT_WIDTH, DEFAULT_HEIGHT), (1150, 884));
+    assert_eq!(DEFAULT_WIDTH, 1120 + LIBRARY_GUTTER + 10);
     run_gtk_test(|| {
         if !init_gtk_for_test() {
             return;
@@ -406,6 +408,6 @@ fn the_main_window_opens_at_1120_by_884() {
             .default_width(DEFAULT_WIDTH)
             .default_height(DEFAULT_HEIGHT)
             .build();
-        assert_eq!(window.default_size(), (1120, 884));
+        assert_eq!(window.default_size(), (DEFAULT_WIDTH, DEFAULT_HEIGHT));
     });
 }

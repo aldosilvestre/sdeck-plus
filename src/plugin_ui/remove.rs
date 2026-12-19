@@ -1,7 +1,8 @@
 //! Removing an installed plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8).
-//! Every plugin item, enabled or not, has a quiet trash icon button in the error colour at the
-//! end of its control row (odd/tasks/plugin-sidebar-style.md S3, S6, S9.4). It asks first,
-//! naming the plugin folder, the config folder when there is one and the bindings that go with it
+//! Every plugin item, enabled or not, has a quiet trash icon button in the error colour in the
+//! control row of its opened body, right after the Details button (odd/tasks/plugin-sidebar-style.md
+//! S3, S6, S9.4, L23; `plugin_ui::preface` lays it out); the plugin's header row has none. It asks
+//! first, naming the plugin folder, the config folder when there is one and the bindings that go with it
 //! on every model; only the confirmation removes anything. Then, holding the add/remove slot that
 //! every model's session shares (no install, replace or second removal meanwhile, from any
 //! session), every model's stores are checked before anything changes, the bindings are removed
@@ -87,9 +88,11 @@ impl Host {
 }
 
 impl PluginHub {
-    /// The app side of removals; the sidebar offers Remove only once it has one.
+    /// The app side of removals; the sidebar offers Remove only once it has one. Items built
+    /// before it was set are built again (`PluginHub::attached`).
     pub(crate) fn set_removal_host(&self, host: Host) {
         *self.0.removal_host.borrow_mut() = Some(host);
+        self.attached();
     }
 
     fn removal_host(&self) -> Option<Host> {
@@ -226,9 +229,8 @@ fn bindings_message(name: &str, error: &BindingsError) -> String {
     }
 }
 
-/// The quiet trash icon button (the profile rows' icon, in the error colour, a 28px hit box) at
-/// the end of a plugin item's control row, after Details; `None` while no session can remove
-/// plugins.
+/// The quiet trash icon button (the profile rows' icon, in the error colour, a 28px hit box) for
+/// a plugin item's control row, after Details; `None` while no session can remove plugins.
 pub(crate) fn button(hub: &PluginHub, manifest: &PluginManifest) -> Option<Button> {
     hub.removal_host()?;
     let remove = super::tool_button(

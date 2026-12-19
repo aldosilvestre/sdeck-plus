@@ -18,6 +18,7 @@ use sdeck_plus::{
 };
 
 mod plugin_removal;
+pub(crate) use plugin_removal::PluginSidebars;
 
 /// Where sessions keep their data and the last-model preference.
 #[derive(Clone, Debug)]
@@ -255,10 +256,6 @@ pub(crate) struct SharedHeader {
 /// The registry: which sessions exist, which one the window shows and which
 /// devices are connected to them.
 pub(crate) struct ModelSession {
-    /// The registry itself, for what its sessions hold of it (plugin removal).
-    me: std::rc::Weak<ModelSession>,
-    /// The one plugin add/remove slot every session's plugin sidebar takes.
-    plugin_slot: crate::plugin_ui::PluginSlot,
     roots: SessionRoots,
     header: SharedHeader,
     stack: gtk::Stack,
@@ -285,7 +282,9 @@ pub(crate) struct ModelSession {
 }
 
 impl ModelSession {
-    /// The registry over the first session, already built for `model`.
+    /// The registry over the first session, already built for `model`. `plugins` is what every
+    /// session's plugin sidebar was wired to as it was built: its removal side reaches the
+    /// registry from here on.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         roots: SessionRoots,
@@ -294,6 +293,7 @@ impl ModelSession {
         window: &gtk::Window,
         toast: crate::ui::Toast,
         factory: SessionFactory,
+        plugins: &PluginSidebars,
         first: Session,
     ) -> Rc<Self> {
         let shown = first.model;
@@ -302,9 +302,7 @@ impl ModelSession {
         stack.set_visible_child(&first.root);
         header.menu.bind(first.runtime.clone());
         header.help.follow(shown);
-        let registry = Rc::new_cyclic(|me| Self {
-            me: me.clone(),
-            plugin_slot: crate::plugin_ui::PluginSlot::default(),
+        let registry = Rc::new(Self {
             roots,
             header,
             stack,
@@ -322,7 +320,7 @@ impl ModelSession {
             last_focus: RefCell::new(None),
             syncing: Cell::new(false),
         });
-        registry.attach_plugin_removal(&first);
+        plugins.bind(&registry);
         let weak = Rc::downgrade(&registry);
         registry
             .header
@@ -630,7 +628,6 @@ impl ModelSession {
             artwork_error,
         } = (self.factory)(model, opened, false)?;
         let session = Rc::new(session);
-        self.attach_plugin_removal(&session);
         self.stack.add_named(&session.root, Some(model.id));
         if let Some(focus) = self.last_focus.borrow().clone() {
             session.runtime.focus_changed(focus);

@@ -302,10 +302,11 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   built-in categories and under a "Plugins" heading; opening an item (a plugin or a category)
   scrolls the list so its header and the start of its body show. Its header is like a category's
   (its name, a muted "Off" while disabled, a warning mark while a
-  required command is missing, the action count). The body starts with a control row: an
-  explicit enable switch, a **Details** button whose popover holds the untrusted-code warning,
-  the full name, version, ID, folder and requirements, and a quiet red trash icon button (tooltip
-  "Remove plugin…") that removes the plugin (see "Removing"); while off, "Only enable plugins you trust." follows. Then
+  required command is missing, the action count and the chevron; no button of its own). The
+  body starts with a control row: an explicit enable switch, a **Details** button whose
+  popover holds the untrusted-code warning, the full name, version, ID, folder and requirements,
+  and, right after it, a quiet red trash icon button (tooltip "Remove plugin…") that removes the
+  plugin (see "Removing"); while off, "Only enable plugins you trust." follows. Then
   an "Actions" group with the plugin's actions (dimmed when disabled or when they do not fit the
   selected control) and, for a plugin with presets, a "Bindings" group with its presets and
   their **Apply…** icon buttons (dimmed, Apply off, while the plugin is disabled; see
@@ -333,7 +334,9 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   becomes visible in another after "Update plugins", although runs always use the file on disk.
 - **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
   `src/feature_runtime/model_session/plugin_removal.rs`): the red trash icon button (tooltip
-  "Remove plugin…", accessible name "Remove plugin <name>") at the end of a plugin item's control row (enabled or not) opens one confirmation at a time, "Remove “<name>”?", whose body names
+  "Remove plugin…", accessible name "Remove plugin <name>") in the control row of a plugin's opened
+  item, right after **Details** (enabled or not; the header row has none), opens one
+  confirmation at a time, "Remove “<name>”?", whose body names
   the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
   many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
   summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and
@@ -524,7 +527,7 @@ the check and deletes the staged copy. Every `SourceError`, `StageError` and `In
 shown as a readable sentence. The author-facing description, with the dialog's messages and the
 repository rules, is in [the SDK guide](plugin-sdk.html#installing). Not supported yet: SSH or
 private repositories, choosing a branch, tag or commit, and automatic updates. Removing a plugin
-is the sidebar's red trash icon button (tooltip "Remove plugin…"; see "In the app").
+is the red trash icon button beside Details in the plugin's opened sidebar item (tooltip "Remove plugin…"; see "In the app").
 
 ## Tests
 

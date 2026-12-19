@@ -43,8 +43,8 @@ pub(crate) use model_session::choose_shown;
 #[cfg(test)]
 pub(crate) use model_session::SwitchReason;
 pub(crate) use model_session::{
-    open_session, Created, ModelSession, OpenError, OpenedSession, Session, SessionFactory,
-    SessionRoots, SharedHeader,
+    open_session, Created, ModelSession, OpenError, OpenedSession, PluginSidebars, Session,
+    SessionFactory, SessionRoots, SharedHeader,
 };
 
 /// The root OBS settings live in: the session's, or the Stream Deck + root.

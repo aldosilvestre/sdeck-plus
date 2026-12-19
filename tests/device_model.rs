@@ -384,6 +384,10 @@ const STORE_GOLDENS: [(&str, usize, u64); 4] = [
 const DECODE_GOLDEN: u64 = 0x92decf52e2e0c44b;
 
 /// (image name, observed value) captured before the device model existed.
+/// The four `info_zone` pictures were re-baselined when the section tile (the
+/// translucent graphite rectangle behind a section's reading) was removed:
+/// the clock's text is the same, nothing is drawn behind it any more. Every
+/// other picture here has no tile and is unchanged.
 const IMAGE_GOLDENS: [(&str, &str); 34] = [
     ("compose_button", "120x120 6ec57d0a2f1d6ed5"),
     ("compose_button_blank", "35e96d4cbd0af225"),
@@ -415,10 +419,10 @@ const IMAGE_GOLDENS: [(&str, &str); 34] = [
     ("jpeg EncoderZone(4)", "3802 0e7ec20ebe90e96b"),
     ("clear EncoderZone(4)", "1196 37d982041e60b36f"),
     ("reports EncoderZone(4)", "3 0800f64f84ffd73b"),
-    ("info_zone 1", "4385 4a76faaca24d7215"),
-    ("info_zone 2", "4393 34d9238e06207d90"),
-    ("info_zone 3", "4486 f119590f90b1cfe8"),
-    ("info_zone 4", "4581 2cd3ba4bc4011c97"),
+    ("info_zone 1", "3774 0fadc9dc5212325d"),
+    ("info_zone 2", "3755 ab35cbe3dcab7445"),
+    ("info_zone 3", "3757 a33f7540dcea575c"),
+    ("info_zone 4", "3813 5f07eb19a0a26bc8"),
 ];
 
 #[test]

@@ -5,6 +5,7 @@ use sdeck_plus::binding_icons::{self, BindingIcon};
 use sdeck_plus::device_model::DeviceModel;
 use sdeck_plus::layers::SectionSpan;
 use sdeck_plus::local_artwork::ArtworkTarget;
+use sdeck_plus::preview_layout::DIAL_OBJECT_PX;
 use std::rc::Rc;
 
 /// A binding vocabulary icon drawn in the widget's own foreground color, so
@@ -22,16 +23,19 @@ pub(crate) fn binding_icon(icon: BindingIcon) -> gtk::DrawingArea {
     area
 }
 
-/// Dial icons sit on the device preview, so they use the hardware accent of
-/// the icon's family (as keys and touch sections do); every other icon uses
-/// the theme foreground.
+/// Dial icons sit on the device preview, so they are drawn like keys and touch
+/// sections draw theirs: the realistic object in the icon's own family colours
+/// (no plate), [`DIAL_OBJECT_PX`] across and centred in the knob-sized box the
+/// widget is. Every other icon is a line glyph in the theme foreground, at the
+/// widget's size.
 pub(crate) fn set_binding_icon(area: &gtk::DrawingArea, icon: BindingIcon) {
     area.set_widget_name(icon.id());
     area.set_draw_func(move |area, cairo, width, height| {
         // GTK 4.8 has no Widget::color(); the style context gives the same ink.
         #[allow(deprecated)]
         let color = area.style_context().color();
-        let ink = if area.has_css_class("dial-icon") {
+        let dial = area.has_css_class("dial-icon");
+        let ink = if dial {
             icon.accent()
         } else {
             (
@@ -41,7 +45,10 @@ pub(crate) fn set_binding_icon(area: &gtk::DrawingArea, icon: BindingIcon) {
                 f64::from(color.alpha()),
             )
         };
-        let size = f64::from(width.min(height));
+        let mut size = f64::from(width.min(height));
+        if dial {
+            size = size.min(f64::from(DIAL_OBJECT_PX));
+        }
         let center = (f64::from(width) / 2.0, f64::from(height) / 2.0);
         if let Err(error) = binding_icons::paint(cairo, icon, center, size, ink) {
             eprintln!("Could not draw binding icon: {error}");

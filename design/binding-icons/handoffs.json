@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-all-icons.html",
+  "handoffs": {
+    "01-all-icons.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-18T22:58:10.314Z",
+      "startedAt": "2026-12-18T22:58:15.537Z",
+      "implementedAt": "2026-12-19T04:05:05.484Z",
+      "feature": "odd/tasks/binding-icon-style.md",
+      "note": "Implemented on feat/icons-plugins-sidebar: realistic icons without rectangles on keys, touch sections, live information and preview dials; objects a little smaller at the user's request."
+    }
+  }
+}

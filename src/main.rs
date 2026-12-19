@@ -64,16 +64,29 @@ mod stable_width;
 
 const APP_ID: &str = "dev.streamdeck.EventMonitor";
 const APP_NAME: &str = "sdeck-plus";
-const DEFAULT_WIDTH: i32 = 1120;
+/// The window's default size. The width is the 1120px it had before the Action library got its
+/// scrollbar gutter, plus that gutter and 10px: the preview beside the library keeps the room it
+/// had and gains a little (odd/tasks/plugin-sidebar-style.md S10).
+const DEFAULT_WIDTH: i32 = 1150;
 const DEFAULT_HEIGHT: i32 = 884;
 /// Scale the preview uniformly without stretching it across wide displays.
 const PREVIEW_MAX_SCALE: f64 = 1.35;
 /// In small windows the preview shrinks, down to this scale, so the Action library and the
 /// Inspector beside it always keep their full width (L-sidebars).
 const PREVIEW_MIN_SCALE: f64 = 0.6;
+/// The empty strip at the right of the Action library's content that its scrollbars live in
+/// (odd/tasks/plugin-sidebar-style.md S10). The scrollbars overlay the content they scroll: 6px
+/// wide at rest and 16px while the pointer is on one (Adwaita), so a row, grip, count or chevron
+/// at the right edge was under the bar and a click there went to the bar. The strip is the bar's
+/// widest width and 4px more (the list's rows, with 2px of padding of their own, end 6px from
+/// the widest bar). Everything in the panel ends at the strip's left edge, so the content aligns;
+/// the scrollers' bars sit in the strip.
+/// `tests/library_gutter_tests.rs` measures it against the real scrollbars.
+const LIBRARY_GUTTER: i32 = 20;
 /// The Action library's width, border included, at every window size and whatever tab or
-/// content it shows (L-inspector-width).
-const LIBRARY_WIDTH: i32 = 250;
+/// content it shows (L-inspector-width): the 250px its content has always had plus the
+/// scrollbar gutter.
+const LIBRARY_WIDTH: i32 = 250 + LIBRARY_GUTTER;
 /// The Inspector's width, border included, at every window size and whatever is selected:
 /// forms wrap, ellipsize or scroll vertically inside it (L-inspector-width).
 const INSPECTOR_WIDTH: i32 = 298;
@@ -571,12 +584,14 @@ fn build_ui_in(
     shell.append(&header.root);
     shell.append(&stack);
     let viewport = shell_viewport(&shell);
+    let plugins = feature_runtime::PluginSidebars::new(&roots);
     let factory: feature_runtime::SessionFactory = Box::new({
         let window = window.clone();
         let lifecycle = Rc::downgrade(&lifecycle);
         let toast = toast.clone();
         let shell = shell.downgrade();
         let labels = (header.status.clone(), header.connection_detail.clone());
+        let plugins = plugins.clone();
         move |model, opened, send_initial| {
             let (lifecycle, shell) = lifecycle
                 .upgrade()
@@ -589,6 +604,7 @@ fn build_ui_in(
                     toast: &toast,
                     shell: &shell,
                     labels: (&labels.0, &labels.1),
+                    plugins: &plugins,
                 },
                 model,
                 opened,
@@ -627,6 +643,7 @@ fn build_ui_in(
         window.upcast_ref(),
         toast.clone(),
         factory,
+        &plugins,
         first,
     );
     if observe_focus {
@@ -669,6 +686,8 @@ struct SessionHost<'a> {
     shell: &'a GtkBox,
     /// The window's connection status and detail labels.
     labels: (&'a Label, &'a Label),
+    /// What each session's plugin sidebar is wired to as it is built.
+    plugins: &'a feature_runtime::PluginSidebars,
 }
 
 /// One model's session: its action worker, channel, stores and editor. Its
@@ -737,6 +756,7 @@ fn build_session(
             toast: host.toast.clone(),
             shell: host.shell,
             connection_badge: host.labels.0,
+            plugins: Some(host.plugins),
         },
         send_initial,
     );
@@ -1131,6 +1151,7 @@ fn build_widgets(
             toast: toast.clone(),
             shell: &shell,
             connection_badge: &header.status,
+            plugins: None,
         },
         true,
     );
@@ -1204,6 +1225,9 @@ struct BodyHost<'a> {
     shell: &'a GtkBox,
     /// The header's connection label, which the rail's badge mirrors.
     connection_badge: &'a Label,
+    /// What the plugin sidebar is wired to before anything is built from it; a body built
+    /// without a window around it (tests) has none and loads no plugins.
+    plugins: Option<&'a feature_runtime::PluginSidebars>,
 }
 
 fn build_body(
@@ -1218,6 +1242,7 @@ fn build_body(
         toast,
         shell,
         connection_badge,
+        plugins,
     } = host;
     let updating_layers = Rc::new(Cell::new(false));
     let conflicts = layers.borrow().conflicts().to_vec();
@@ -1392,9 +1417,11 @@ fn build_body(
         .feature_editor
         .set_step_context(&layers, &binding_ui.plugins);
     // Everything below, summaries included, describes the model of these stores.
-    // Tests never read the user's plugin folder; they load a temporary root themselves.
-    #[cfg(not(test))]
-    binding_ui.plugins.load_default();
+    // Before the editor, the presets and the Action library are built from the plugins. A body
+    // built without a window around it (tests) loads a temporary root itself.
+    if let Some(plugins) = plugins {
+        plugins.attach(&binding_ui.plugins);
+    }
     binding_ui.set_model(layers.borrow().model());
     binding_ui.refresh_layer_targets(&layers.borrow().names());
     binding_ui.update_for_control(false);
@@ -1586,6 +1613,7 @@ fn build_body(
     binding_buttons.append(&plugin_ui::rescan_button(&binding_ui.plugins));
     let binding_toolbar = GtkBox::new(Orientation::Vertical, 8);
     binding_toolbar.add_css_class("binding-toolbar");
+    binding_toolbar.set_margin_end(LIBRARY_GUTTER);
     binding_toolbar.append(&binding_buttons);
     let artwork_content = GtkBox::new(Orientation::Vertical, 12);
     let target_picker = add_artwork_controls(&artwork_content, &window, &artwork);
@@ -1958,6 +1986,9 @@ fn build_body(
     // drop targets sit on preview controls that a model change replaces.
     let actions_page = GtkBox::new(Orientation::Vertical, 0);
     let dials_page = GtkBox::new(Orientation::Vertical, 0);
+    // The Dials and Binding pages scroll in the tabs' scroller, so they keep the gutter their
+    // scrollbar lives in; the Actions list keeps it inside its own scroller (action_catalog).
+    dials_page.set_margin_end(LIBRARY_GUTTER);
     tabs.add_titled(&actions_page, Some("actions"), "Actions");
     let dials_tab = tabs.add_titled(&dials_page, Some("dials"), "Dials");
     // Only a model with dials has a Dials tab (and presets to fill it).
@@ -1980,6 +2011,7 @@ fn build_body(
         wiring.connect(&preview);
     }
     let binding_page = GtkBox::new(Orientation::Vertical, 12);
+    binding_page.set_margin_end(LIBRARY_GUTTER);
     binding_page.append(&ui::helper(
         "Options saved with the selected control's binding. Use Save binding to apply them.",
     ));
@@ -1996,7 +2028,8 @@ fn build_body(
     tabs.add_titled(&binding_page, Some("binding"), "Binding");
     let switcher = gtk::StackSwitcher::builder().stack(&tabs).build();
     switcher.add_css_class("sidebar-tabs");
-    // The tab captions may ellipsize, so the catalog can shrink to its 250px minimum.
+    switcher.set_margin_end(LIBRARY_GUTTER);
+    // The tab captions may ellipsize, so the catalog keeps its fixed width.
     let mut tab = switcher.first_child();
     while let Some(button) = tab {
         if let Some(label) = descendant_label(&button) {
@@ -2013,6 +2046,7 @@ fn build_body(
         .vexpand(true)
         .child(&tabs)
         .build();
+    tab_scroll.add_css_class("library-scroll");
     side_panel.append(&tab_scroll);
     // Each side panel keeps one width whatever it shows: neither the height the grid allocates
     // nor the natural width of a tab, a form or a long name changes it (see stable_width).
@@ -6054,6 +6088,7 @@ mod tests {
     mod hover_help_tests;
     mod key_hold_integration_tests;
     mod key_hold_ui_tests;
+    mod library_gutter_tests;
     mod live_info_tests;
     mod merged_sections_editor_tests;
     mod merged_sections_tests;
@@ -6073,6 +6108,7 @@ mod tests {
     mod plugin_image_tests;
     mod plugin_remove_ui_tests;
     mod plugin_section_capture_tests;
+    mod plugin_startup_order_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;
     mod popup_design_tests;

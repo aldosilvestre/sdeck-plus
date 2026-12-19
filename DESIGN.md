@@ -58,16 +58,20 @@ name on the first line of its tooltip "<name>\nShow or hide its actions and bind
 never widens the library), a muted 13px "Off" while the plugin is disabled (name and icon turn
 muted too), an amber `dialog-warning-symbolic` mark while a required command is not found on
 `PATH` (tooltip "Missing command: relayd >= 2.1. Open Details to see the requirements.",
-"Missing commands: a, b. …" for several), the count capsule and the chevron; its accessible name
+"Missing commands: a, b. …" for several), the count capsule and the chevron (a plain category
+row: no button, gap or fixed capsule width besides the header itself, so the name keeps its room;
+Remove is in the opened body, see **Remove plugin** below); its accessible name
 is "<name>", plus ", off" and ", a required command is missing", and every category header
 reports its expanded state. The body is indented 12px under the header. First one control row
 (`plugin-controls`, 34px): the explicit enable `GtkSwitch` (accessible name "Enable <name>",
 tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it runs. Click to
-turn it on."), "On" or a muted "Off" beside it, then the quiet 28px icon button **Details**
-(`help-about-symbolic`, amber while a required command is missing; accessible name "Details of
-<name>", plus ", a required command is missing") and the quiet 28px icon button **Remove** at
-the right end (`user-trash-symbolic`, the profile rows' trash, in the error colour with no fill;
-see **Remove plugin** below). The whole row fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+turn it on."), "On" or a muted "Off" beside it, a flexible space, then, at the right end and as in
+the chosen artboard 06, the quiet 28px icon button **Details** (`help-about-symbolic`, amber
+while a required command is missing; accessible name "Details of <name>", plus ", a required
+command is missing") and, right after it, the quiet 28px icon button **Remove**
+(`user-trash-symbolic`, the profile rows' trash, in the error colour with no fill; see **Remove
+plugin** below), for an enabled and a disabled plugin alike. The
+whole row fits the indented 250px of the library's content (its 270px less the scrollbar gutter, see "Spacing and layout"). While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
 "Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
@@ -144,12 +148,21 @@ for a preset with dial or touch content, a new touch page with its merges on cop
 stores, saves them together (the paired layers save, then the organization) and shows both
 new pages; the toast says "Preset “Streaming” applied: new page “Streaming” and a new touch
 page." or "Could not apply preset “Streaming”: <reason>", and a failure changes nothing.
-**Remove plugin** (`src/plugin_ui/remove.rs`). Every plugin item, enabled or not, ends its
-control row, after Details, with a quiet trash icon button (`user-trash-symbolic`, the icon the
-profile rows use, a 28x28 hit box like the other plugin tools; `destructive-action` `flat`:
-error-coloured icon, no fill, tinted only on hover; no text; accessible name "Remove plugin
-<name>", tooltip "Remove plugin…\nDeletes this plugin, its config folder and every binding that
-uses it, on every Stream Deck. You confirm first."). It
+**Remove plugin** (`src/plugin_ui/remove.rs`, laid out by `plugin_ui::preface`). Every plugin
+item, enabled or not, ends its control row, right after Details, with a quiet trash icon button
+(`user-trash-symbolic`, the icon the profile rows use, a 28x28 hit box like the other plugin
+tools; `destructive-action` `flat`: error-coloured icon, no fill, tinted only on hover; no text;
+accessible name "Remove plugin <name>", tooltip "Remove plugin…\nDeletes this plugin, its config
+folder and every binding that uses it, on every Stream Deck. You confirm first."): the switch,
+"On"/"Off", a flexible space, ⓘ, trash, where the user was told it would be and as artboard 06
+shows it. Opening the item scrolls it into view, so the whole row shows at once. The plugin's
+header row has none (it is a plain category row, not an overlay: no gap, no fixed count width,
+the name keeps all its room and a long one still ellipsizes with the whole name in the tooltip),
+and neither have the built-in category rows. Tab goes from the switch to Details and then to the
+trash, Enter and Space activate it, and Details and the trash end before the library's scrollbar
+gutter (`library_gutter_tests`). The control exists whenever a session can remove plugins, also
+when the plugins were on disk before the window opened (`plugin_removal.rs` wires the removal
+host before the first catalog build; `plugin_startup_order_tests`). It
 opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
 from 1 multi action, on 2 pages. This cannot be undone." ("Deletes its folder <path>." without a
@@ -408,7 +421,8 @@ longer run.
 
 ## 4. Spacing and layout
 
-Default window: 1120x884. The shell has no outer margin: the header, the profile bar and the
+Default window: 1150x884 (the 1120 it had before the library's scrollbar gutter, plus that gutter
+and 10px, so the preview does not shrink). The shell has no outer margin: the header, the profile bar and the
 three panels meet the window edges, and each tool pads itself (`shell_box`; the documentation
 screenshots of the whole window are the window content edge to edge). Tokens: 4px label stacks,
 8px compact controls, 12px action/tool gaps, 16px editor padding and 16px primary region gaps.
@@ -422,7 +436,7 @@ Under Hyprland the window floats: each time the main window maps (first show and
 every show from the tray) an owned worker thread finds the app's own client in
 `j/clients` (pid, class `dev.streamdeck.EventMonitor`, title) and, only if it is
 tiled, sends one `[[BATCH]]` over the command socket: `setfloating`,
-`resizewindowpixel exact 1120 884` (clamped to the monitor's usable area) and
+`resizewindowpixel exact 1150 884` (clamped to the monitor's usable area) and
 `movewindowpixel` to center it, all with `address:0x...`. Floating windows,
 manual resizes, other compositors and any IPC error are left untouched. Code:
 `src/window_float.rs`.
@@ -439,11 +453,27 @@ prototype listed under References). Top to bottom:
   `desk_surface`, 5px 16px padding, a 1px line under it). "PROFILES" and "+" lead it; OBS and the
   connection badge end it (see the profile bar paragraph below).
 - **Three panels** side by side with no gap (`.configuration-grid`):
-  - **Action library** (left, `.action-catalog`): exactly 250px (`LIBRARY_WIDTH`), 14px 12px
-    padding, a 1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline
-    under it) holds the "Action library" heading and the Add plugin… and Update plugins buttons;
-    then come the Actions | Dials | Binding switcher and the visible tab, which scrolls
-    vertically only.
+  - **Action library** (left, `.action-catalog`): exactly 270px (`LIBRARY_WIDTH`: the 250px its
+    content has always had plus a 20px scrollbar gutter, `LIBRARY_GUTTER`), 14px 12px padding, a
+    1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline under it)
+    holds the "Action library" heading and the Add plugin… and Update plugins buttons; then come
+    the Actions | Dials | Binding switcher and the visible tab, which scrolls vertically only.
+    **Scrollbar gutter:** the library's scrollbars are overlay bars drawn over the right edge of
+    what they scroll (6px wide at rest, 16px while the pointer is on one, Adwaita), so a row, drag
+    grip, count, chevron, plugin trash, Details or Apply button at that edge sat under the bar and
+    a click there went to the bar. Everything in the library therefore ends 20px (`LIBRARY_GUTTER`)
+    before the right edge of its scrollers: the title row and the tab switcher (margin), the
+    search entry (margin), the Actions list (margin inside its own scroller) and the Dials and
+    Binding pages (margin). The bars sit in that empty strip, at least 4px clear of the nearest
+    content at their widest (6px clear of the list's rows, which have 2px of padding of their
+    own), and the content has the 250px it had before, with the same room for plugin names. The Inspector's form keeps its own 16px right
+    margin for the same reason. `src/tests/library_gutter_tests.rs` surveys both scrollers and the
+    Inspector's: with every scrollbar forced to its widest (the `hovering` style class), no
+    control or control part of the Actions, Dials and Binding tabs, and no Inspector form
+    control, reaches into a bar or ends within 4px of it (the library), and a pointer pick along
+    the right end of each control returns that control, not the scrollbar; for the + and the + XL,
+    at the default window and the smallest, scrolled to the top, middle and bottom, with every
+    item open and a plugin item of each kind.
   - **Canvas** (centre, `.studio-canvas`): the remaining width, `desk_bg` with a faint dotted
     grid (10% ink dots every 15px). Its header has two rows: the previous, next and parent
     arrows before the page title (`.canvas-title`, for example "Base / Everyday · Page 1 of 2"),
@@ -454,7 +484,7 @@ prototype listed under References). Top to bottom:
   - **Inspector** (right, `.editor-card`): exactly 298px (`INSPECTOR_WIDTH`), 14px 16px
     padding, a 1px `desk_edge` line on its left, 12px between its parts. The "Inspector"
     heading; the selection block (`.inspector-selection`, 1px lines above and below, 18px
-    vertical padding) with the binding icon of the current action (28px, cyan), the heading
+    vertical padding) with the binding icon of the current action (28px, in cyan, so the realistic object of its family), the heading
     ("Configuring: Key 1", ellipsized with the full text as its tooltip) and a muted one-line
     summary of the event and action ("Press · Shortcut", "Hold · Cancel timer"; "Keypad
     artwork" for the Classic's background, "Picture and live information" for the Neo's
@@ -475,8 +505,8 @@ have **Refresh** under them; and each multi action step takes two lines (see "Mu
 The three panels never scroll or pan as a whole: their frame (`content-scroll`) has no
 scrollbars, and only each panel scrolls inside itself, vertically (scrolling them together
 sideways cut the side panels at the window edges). The window therefore cannot get smaller than
-the panels: the 250px library, the canvas with its header and the preview at its smallest scale,
-and the 298px Inspector, about 907px wide and 437 to 484px tall depending on the model.
+the panels: the 270px library, the canvas with its header and the preview at its smallest scale,
+and the 298px Inspector, about 935px wide and 437 to 484px tall depending on the model.
 `src/tests/studio_sidebar_tests.rs` checks every model at the default size, 1024x640, the
 smallest window and 1920x1080: neither side panel is cut, every action form and library tab
 fits, and both panels keep their width whatever is selected.
@@ -634,11 +664,11 @@ is the device card alone, the size of its chassis (426x414 for the +, 556x456
 for the + XL, 348x250 for the Classic, 504x262 for the XL, 244x158 for the Mini,
 296x208 for the Neo) and
 `main-window-xl.png` is the window content configuring the + XL at the default
-1120x884 size (no selector: one model), and `main-window-two-devices.png` (also 1120x884)
+1150x884 size (no selector: one model), and `main-window-two-devices.png` (also 1150x884)
 shows the "Current" selector with a simulated + and + XL connected through
 the real hub. The other whole-window captures (`main-window.png`, `main-window-light.png` and
-the feature captures) are 1120x950, a little taller than the default so the library's
-categories show whole; `profile-rail.png` is the profile bar alone (1120x45) and
+the feature captures) are 1150x950, a little taller than the default so the library's
+categories show whole; `profile-rail.png` is the profile bar alone (1150x45) and
 `multi-action-editor.png` the Inspector alone (298px wide). Each capture is drawn at the
 widget's own painted size, padding and borders included, so padded panels are never squeezed.
 They are written by the documentation screenshot generator, which
@@ -659,7 +689,7 @@ width up to 1272px (`SHELL_MAX_WIDTH`), then centers (`Clamp`, `src/ui/clamp.rs`
 no native clamp). Spare width goes to the canvas, and with it to the preview's scale. The
 Inspector form sits in its own vertical scroller (`settings-scroll`) that takes the panel's
 remaining height, and the library's tabs in another; the catalog list keeps at least 180px of
-height. In the 250px library the Actions / Dials / Binding tabs shrink (the theme's button
+height. In the library's 250px of content the Actions / Dials / Binding tabs shrink (the theme's button
 minimum width is cleared and the captions may ellipsize) and the live-information check caption
 wraps. `Clamp`, `ScaledBin` and `StableWidth` are the only custom layout containers; there is
 no resize polling.
@@ -694,7 +724,7 @@ to it. Delete opens the delete confirmation for that profile; Base keeps a disab
 inside the bar. OBS and "+" have a tooltip that says what they do ("OBS: ...", "New profile:
 ...") and the same text as their accessible description. PROFILES with "+" is the Notebook's
 start action widget and OBS with the badge its end action widget, so OBS is always visible and
-its popover opens fully, in a 1120x884 window and at the smallest window. OBS is frameless
+its popover opens fully, in a 1150x884 window and at the smallest window. OBS is frameless
 (hover shows the surface) so it stays secondary to the tabs. Menu is the window's one
 configuration menu button and lives in the header, not the profile bar: at its right edge and
 vertically centred on the "SDECK-PLUS" title. It keeps its icon + "Menu" caption, tooltip
@@ -773,13 +803,32 @@ contain secondary content. No field ever scrolls a panel sideways.
   clearing text or artwork keeps the clear icon. Profile tabs use the pencil and
   trash of the canvas header's page tools, and button text uses the plain text icon.
 - **Binding icons:** one vocabulary (`src/binding_icons.rs`) maps every
-  action to a duotone vector glyph on a 24-unit grid: a soft fill (35% of
-  the ink) under a crisp round stroke with round caps and joins, in one base
+  action to a picture of its object on a 24-unit grid, drawn in two ways
+  that the size it is painted at, in device pixels, chooses between
+  (`REALISTIC_MIN_PX` = 24). From 24px up (the objects of keys and touch
+  sections of every model, down to the 72px key's 34px, and the dial knobs of
+  the preview, 24px) each icon is a realistic, dimensional object drawn in
+  code with cairo
+  (`binding_icons/realistic/` over the materials kit `binding_icons/material.rs`;
+  no bitmaps, icon theme or generated images): solid shapes filled with
+  light-to-dark gradients in the family colour, a slightly darker rim, a bevel
+  lit on its upper edge and shaded on its lower, an inner shade at the bottom,
+  a specular highlight on glossy parts, steel, rubber, glass, screen and paper
+  beside the family colour where the object has them, the light coming from
+  the top left. The object stands alone: there is no rectangle, plate or chip
+  behind it. A thin dark contour (half a grid unit, never under 1.1 device
+  px) follows its silhouette and a soft shadow falls around it (three rings
+  of 12 stamps at 30/17/9% black, 0.8-3 units out, dropped 1.1 units), so it
+  reads over black, vivid and light artwork alike. Below 24px (menus 16px,
+  gesture badges 11px, mini-maps), where detail
+  collapses, the two-tone line glyph stays: a soft fill (35% of the ink)
+  under a crisp round stroke with round caps and joins, in one base
   weight of 1.85 units and one emphasis weight of 2.5 (chevrons, bars, crosses
-  and the text T; no other width), both grown together below 24px so that no
-  stroke is thinner than 1.25 device px (menus and badges), and each glyph
-  moved so that its ink box is centred on the grid's origin (`glyph_shift`;
-  the live-information muted overlays follow it): go to page, next/previous page, folder, parent folder, command,
+  and the text T; no other width), both grown together so that no stroke is
+  thinner than 1.25 device px. Each drawing is moved so that its ink box is
+  centred on the grid's origin (`glyph_shift` for the line glyph,
+  `realistic_glyph_shift` for the object, whose contour and shadow are not
+  counted): go to page, next/previous page, folder, parent folder, command,
   application, shortcut, named event, play sound, media transport, volume,
   mute, audio output, scroll, text, open file, website, close application,
   shortcut toggle, timer, cancel timer, brightness, sleep, OBS scene, record,
@@ -791,43 +840,69 @@ contain secondary content. No field ever scrolls a panel sideways.
   family, drawn instead of an icon on a key or touch section whose sound or
   file target no longer exists, captioned "Missing file"; unlike other icons it
   also replaces the control's own picture and sits behind button text of any
-  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The caller
-  supplies the ink, so the same picture serves the window (theme foreground
-  for both layers, 16px, decorative with the label carrying the name) and the
-  device. On keys, touch sections and preview dials the ink is the icon
+  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The realistic pictures:
+  speaker = the classic loudspeaker symbol made solid (the option the user
+  chose on the proposal sheets): a glossy magnet box, a steel cone flaring to
+  the right and bold waves of sound (three for volume up, one for down, two
+  for the volume reading); mute and the two microphone mutes = the same object desaturated
+  with a glossy red cross or slash drawn on it (whatever colour the caller
+  gives); headphones with padded band, ear cups and sliders; a studio
+  microphone with a grille capsule, metal yoke, stem and foot (a +/- sign on a
+  dark badge for the input volume steps); play, pause, stop and skip as
+  beveled glossy shapes; notes with beam and stems; a chrome-ringed red lens
+  for record; a monitor with a play mark for the OBS scene; a live dot with
+  waves; an eye with iris and pupil; a terminal window with a glowing prompt;
+  glossy application tiles; a keycap; a lightning bolt; a mouse with wheel; a
+  document with folded corner; a window with a red cross; a switch; a
+  stopwatch with crown, ticks and hand; a sun with rays; a crescent moon; a
+  shaded globe with meridians; a folder with a sheet in it; a plug with metal
+  prongs; clouds, a sun, drops, flakes, a bolt and fog in the colours of
+  the real thing (a white cloud, a golden sun, blue drops, a yellow bolt)
+  whatever the reading's accent is, so no two read alike; a chip with
+  pins, a memory stick with gold contacts, a thermometer whose column is the
+  reading's colour; the missing-file badge is a glossy red disc with a white
+  cross. The caller supplies the colour the object is built from, so the same
+  picture serves every state (the line glyph also serves the window: theme
+  foreground for both layers, 16px, decorative with the label carrying the
+  name). On keys, touch sections and preview dials the colour is the icon
   family's accent from the `@desk_*` palette: navigation, folders and
   gestures neutral `#f0f2fa`, media violet `#baa3f5`, audio cyan `#85dee9`,
   OBS red `#fa7387`, system and apps amber `#facc7a`, web blue `#7db3fa`,
-  weather `#b8c9eb`, load readings green `#7de3b3`. Instead of a hard outline,
-  device icons and captions sit on a soft dark drop shadow (three rings of
-  12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6 units), so they
-  read over light artwork without a box. The Action menu shows the icon before each row name and keeps the
-  check mark on the selected row. Each preview dial draws its caption's icon
-  (20px, in its family accent like the device) on the knob face; it never takes clicks and never
-  reaches the device. On keys and touch sections the glyph sits in an icon
-  chip: a rounded square (corner radius a quarter of its side) with a 50%
-  black scrim so the glyph keeps its contrast over light artwork, the icon
-  family's accent over it as a soft tint (28% at the top fading to 15% at
-  the bottom) and a thin 1.25px accent edge at 60%; the glyph is 68% of the chip
-  and centred in it. Live information readings on keys and touch sections
-  use the very same chip (see Live information below); preview dials and the
-  Neo's information window keep their bare glyphs, and the missing-file badge
-  needs no chip: its red disc takes the chip's place. The key layout is on an
+  weather `#b8c9eb` (the line glyph; the weather objects keep the colours of
+  the real thing), load readings green `#7de3b3`. Line glyphs and captions
+  on the device sit on a soft dark drop shadow instead of a hard outline
+  (three rings of 12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6
+  units), so they read over light artwork without a box (the text's edges stay
+  more than half as dark as the text is bright, even over white artwork); a
+  realistic object carries its own contour and shadow and gets no halo. The
+  Action menu shows the icon before each row name and keeps the
+  check mark on the selected row. Each preview dial draws its action's
+  realistic object on the knob face (24px, about half the knob's 46px, in its
+  family's own colours like on the device, centred, with its contour and
+  shadow and no plate) in a 40px box that never takes clicks and never
+  reaches the device; the caption stays under the knob, and the knob keeps its
+  own selection ring, hover and drag. On keys and touch sections the object
+  is drawn alone in the slot the layout gives it (56px on a key, 60px on a
+  section, 52px beside a page indicator), as wide as the slot, and
+  centred in it; nothing is drawn behind it, so artwork or the strip shows
+  right up to its contour. Live information readings on keys and touch
+  sections use the very same slot (see Live information below); the Neo's
+  information window (a bare object) has no slot, and the missing-file badge
+  is drawn like any other object. The key layout is on an
   8px grid of the 120px key (scaled with the model's key size): a key with no
-  artwork of its own and no live information shows the 56px chip centred
-  across the key 8px from its top,
+  artwork of its own and no live information shows the object in the 56px
+  slot centred across the key 8px from its top,
   and under it, 8px below, the action summary in up to two 14px bold lines
   (about 14px above the key's bottom edge, never closer than 8px), on black.
-  A touch section with no artwork shows a see-through
-  graphite veil (rounded 14px, 15% alpha at the top fading to half at the
-  bottom, light edge fading 12% to 4%) over the strip, so strip artwork shows
-  through and around it and legibility comes from the shadowed icon and text, with the
-  60px chip on the left, 10px inside the tile's inner edge, centred vertically, and up to two
-  17px bold caption lines 12px beside it, vertically centred on the chip; a
+  A touch section with no artwork draws no tile, veil or plate: only the
+  object and its text, over the strip or the section's own artwork, in the
+  60px slot on the left, 10px from the section's edge, centred vertically,
+  with up to two 17px bold caption lines 12px beside it, vertically centred
+  on the object; a
   section that carries a page indicator reserves 30px at that outer edge and uses
-  a 52px chip; a merged section centres the chip and the caption as one group between its
+  a 52px slot; a merged section centres the object and the caption as one group between its
   page indicators (or its edges). User button text keeps its
-  placement: top text puts the chip below it (the upper chip mirrored, 8px
+  placement: top text puts the object below it (the upper slot mirrored, 8px
   from the key's bottom), bottom text puts it above, and
   centered or vertical text leaves the key as before. Icons are derived when
   drawing, never stored, and never replace artwork; other actions' artwork
@@ -846,14 +921,18 @@ contain secondary content. No field ever scrolls a panel sideways.
   slash), recording = `record`, live = `stream`, OBS idle =
   `obs-scene`, now playing = `play`, `pause` or `media-idle` (a struck-through
   note), plus `volume`, `cloud`, `partly-cloudy`, `rain`, `snow`,
-  `storm`, `fog`, `cpu`, `memory` and `temperature`, duotone and shadowed
-  like key icons and inked in the reading's accent color (cyan audio, amber sun/storm, violet
-  load, green temperature turning amber/red, grey when inactive). On keys and
-  touch sections the glyph sits in the same accent chip as an action's icon
-  (same size and place on that control, tinted with the reading's accent, so
-  grey while inactive and amber or red under load), 68% of the chip and centred
-  in it; the muted speaker's red cross and the muted microphone's red slash
-  stay on the glyph, inside the chip. Time and date has no icon. Now playing
+  `storm`, `fog`, `cpu`, `memory` and `temperature`, drawn like key icons (a
+  realistic object from 24px up, the shadowed line glyph below) in the
+  reading's accent color (cyan audio, amber sun/storm, violet
+  load, green temperature turning amber/red, grey when inactive; weather
+  objects keep their own colours and dim to half while inactive). On keys and
+  touch sections the object stands alone in the same slot as an action's icon
+  (same size and place on that control, in the reading's accent, so
+  grey while inactive and amber or red under load), centred in it; the muted
+  speaker's red cross and the muted microphone's red slash
+  stay on the object, inside its slot (the realistic picture is the grey
+  object with its red mark drawn in; only the line glyphs below 24px are
+  marked over in red). Time and date has no icon. Now playing
   reads MPRIS players: playing shows a violet
   play icon, the title as value and the artist as detail; paused shows the
   pause icon and the same text in grey; no player or a stopped one shows a
@@ -866,8 +945,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   replaces the glyph in the same slot in full color (60% opacity while
   paused), with a round dark badge at its bottom-right corner holding the
   `play` (violet) or `pause` (grey) icon; nothing playing keeps
-  `media-idle`; the application's icon takes the chip's place, at the chip's
-  size, with no chip behind it. Icons are resolved and decoded once per
+  `media-idle`; the application's icon takes the object's place, at the
+  slot's size. Icons are resolved and decoded once per
   application on the info worker. A Now playing title
   shrinks no lower than 75% of the value size (18px on keys, 19px on
   sections); a playing title that still does not fit scrolls right to left at
@@ -876,21 +955,21 @@ contain secondary content. No field ever scrolls a panel sideways.
   A paused title stays still and ellipsized; the artist line never scrolls.
   The device and the preview draw the same frames from a monotonic clock, at
   about 10 fps and only while a title scrolls; unchanged frames are not
-  resent and frames are never stored as artwork. A key puts the glyph in the
-  56px chip of an action key (centred across the key, 8px from its top) and
+  resent and frames are never stored as artwork. A key puts the object in the
+  56px slot of an action key (centred across the key, 8px from its top) and
   starts the reading where an action's caption starts, 72px down: a 24px bold
   value and an 8px bar, or a title (20px when it has detail) over its 13px
   detail, centered across the key inside a 4px side margin and ending at least
   4px above the bottom edge; detail lines that do not fit are folded into the
   last line that does, which ends in an ellipsis instead of shrinking, so
   nothing is cut at the edge or lost silently. Other keys draw the same layout
-  scaled with their key size. A touch section draws the binding section tile
-  (15% alpha; 10% over the section's own artwork) with the chip an action has
-  there (60px, 10px inside the tile, centred vertically; 52px beside a page
+  scaled with their key size. A touch section draws no tile (nothing behind the
+  object and the text): the object in the slot an action has there (60px,
+  10px from the section's edge, centred vertically; 52px beside a page
   indicator, which keeps 30px) and a 26px value, 8px bar and 13px
-  detail lines in the column of an action's caption (12px right of the chip,
-  up to 8px from the edge), centred vertically on the chip; a merged section
-  centres chip and reading as one group between its page indicators, the bar
+  detail lines in the column of an action's caption (12px right of the slot,
+  up to 8px from the edge), centred vertically on the object; a merged section
+  centres object and reading as one group between its page indicators, the bar
   counting at its full width so the group does not move as the value changes.
   The scrolling title's column is that caption column. Long values shrink to
   fit (down to 60%), then ellipsize; the time and date, a countdown and the
@@ -958,7 +1037,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   live information on the window" (any live-information source: time and date,
   now playing, volume, weather, ...) is saved with Save binding and cleared by
   Remove (with Undo). The reading is drawn by `info_render` over the window's
-  picture without a section tile: icon on the left (42px), a 22px value, bar
+  picture: icon on the left (42px), a 22px value, bar
   and detail beside it, or a centred 26px value with no icon (time and date);
   a long playing title scrolls as on keys. While a Start timer counts down on
   the shown page, the window shows its countdown too, then returns to its
@@ -1076,7 +1155,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   Keys, dials, a tap or hold on one touch section and the Neo's information
   window; the picture is drawn by `info_render` directly over the key's own
   artwork (120x120), the touch section's (200x100, icon left, value/bar/detail
-  right) or the window's (248x58, the same layout without the tile), never on
+  right) or the window's (248x58, the same layout), never on
   a solid background of its own. Icons and text carry the soft drop shadow
   for legibility and the bar a translucent track. Icon colors
   follow the palette: cyan audio, amber light, violet load that turns amber at
@@ -1164,7 +1243,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   rotates the layout 90 degrees clockwise. White glyphs with a thin black
   outline sit above the key's background. The enlarged key preview (the model's key size) and the
   physical key preview show the key as the device does: its artwork, else its
-  binding icon tile when the text leaves the icon a band, else the neutral
+  binding icon when the text leaves the icon a band, else the neutral
   black key; the derived picture is never stored. When the Pango ink extents
   exceed the key's text area (the key size less 4px), a warning-toned "Text does not fit; try a
   smaller size" sits under the preview; it is informational. Save text is
@@ -1437,7 +1516,7 @@ chooses and saves an action; a user locates profile and OBS settings without
 backend knowledge. Each retains a clear next step and a way back.
 
 The desktop-first physical preview keeps fixed hardware coordinates. Test every model at the
-default 1120x884, 1024x640, the smallest window the panels allow and 1920x1080 (the three panels
+default 1150x884, 1024x640, the smallest window the panels allow and 1920x1080 (the three panels
 side by side at every size, never scrolled sideways, both side panels at their width), 1000x700
 and 1280x800 for the preview's scale, empty/loaded forms, long labels, every action family and all changed popovers in light/dark GTK variants.
 The GTK owner test is the state/geometry harness; fresh native captures and

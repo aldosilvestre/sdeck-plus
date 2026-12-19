@@ -3,7 +3,7 @@
 use sdeck_plus::{
     device_model::{DeviceModel, CLASSIC, NEO, PLUS, PLUS_XL, VIRTUAL_CLASSIC},
     layers::SectionSpan,
-    preview_layout::{ControlRef, PreviewLayout, Rect, MIN_HIT_PX},
+    preview_layout::{ControlRef, PreviewLayout, Rect, DIAL_ICON_PX, DIAL_OBJECT_PX, MIN_HIT_PX},
 };
 
 fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
@@ -38,8 +38,17 @@ fn plus_layout_reproduces_the_shipped_geometry() {
         rail.dials,
         [55, 146, 237, 328].map(|x| r(x, 307, 46, 46)).to_vec()
     );
-    // The icon is centred on the knob, the caption sits under it.
-    assert_eq!(rail.icons[0], r(68, 320, 20, 20));
+    // The icon's box is centred on the knob (it holds a realistic object about
+    // half the knob across, with its contour and shadow), the caption sits
+    // under it.
+    assert_eq!(rail.icons[0], r(58, 310, 40, 40));
+    assert_eq!(DIAL_ICON_PX, 40);
+    // The object is big enough to be drawn as an object, not as a line glyph,
+    // and about half the knob's diameter; its contour and shadow (up to 17 of
+    // 24 grid units from its centre) stay inside the box.
+    assert!(f64::from(DIAL_OBJECT_PX) >= sdeck_plus::binding_icons::REALISTIC_MIN_PX);
+    assert!((0.45..=0.65).contains(&(f64::from(DIAL_OBJECT_PX) / 46.0)));
+    assert!(f64::from(DIAL_OBJECT_PX) * 17.0 / 24.0 <= f64::from(DIAL_ICON_PX) / 2.0);
     assert_eq!(rail.legends[0], r(35, 357, 86, 16));
     assert_eq!(rail.legends[3], r(308, 357, 86, 16));
 }

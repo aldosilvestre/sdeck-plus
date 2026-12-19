@@ -53,8 +53,12 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
             model.id
         );
     }
-    // The catalog never drops below its 250px minimum.
-    assert!(side.width() >= 250.0, "{} at {width}: {side:?}", model.id);
+    // The catalog never drops below its fixed width.
+    assert!(
+        side.width() >= LIBRARY_WIDTH as f32,
+        "{} at {width}: {side:?}",
+        model.id
+    );
     content.measure(Orientation::Horizontal, -1).0 as f64
 }
 
@@ -62,7 +66,7 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
 fn the_catalog_sits_beside_the_preview_at_every_width_for_both_models() {
     run_gtk_test(|| {
         for model in [&PLUS, &PLUS_XL] {
-            for width in [1120, 1000, 900, 800, 640] {
+            for width in [DEFAULT_WIDTH, 1000, 900, 800, 640] {
                 let minimum = assert_beside(model, width);
                 eprintln!("{} at {width}: content minimum width {minimum}", model.id);
             }
@@ -81,12 +85,12 @@ fn catalog_beside_preview_captures_when_explicitly_requested() {
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         for (model, width, height, dark) in [
-            (&PLUS, 1120, 884, true),
-            (&PLUS, 1120, 700, true),
+            (&PLUS, DEFAULT_WIDTH, DEFAULT_HEIGHT, true),
+            (&PLUS, DEFAULT_WIDTH, 700, true),
             (&PLUS, 900, 700, true),
             (&PLUS, 800, 700, true),
-            (&PLUS_XL, 1120, 884, true),
-            (&PLUS, 1120, 884, false),
+            (&PLUS_XL, DEFAULT_WIDTH, DEFAULT_HEIGHT, true),
+            (&PLUS, DEFAULT_WIDTH, DEFAULT_HEIGHT, false),
         ] {
             let _look = super::preview_model_tests::ExplicitLook::apply_with(dark);
             let Some(f) = model_fixture("beside-capture", model, |_, _| {}) else {
@@ -105,7 +109,7 @@ fn catalog_beside_preview_captures_when_explicitly_requested() {
 }
 
 /// The three panels never pan: the window's minimum width is theirs, and from it up to the
-/// default width nothing scrolls and the library keeps its 250px.
+/// default width nothing scrolls and the library keeps its `LIBRARY_WIDTH`.
 #[test]
 fn the_library_keeps_its_width_and_the_workspace_never_pans() {
     run_gtk_test(|| {
@@ -131,7 +135,7 @@ fn the_library_keeps_its_width_and_the_workspace_never_pans() {
                     "{} at {allocated}",
                     model.id
                 );
-                assert_eq!(side.width(), 250, "{} at {allocated}", model.id);
+                assert_eq!(side.width(), LIBRARY_WIDTH, "{} at {allocated}", model.id);
             }
         }
     });
@@ -161,7 +165,11 @@ fn the_catalog_minimum_width_does_not_depend_on_its_height() {
                     model.id
                 );
             }
-            assert!(free <= 250, "{}: the catalog minimum is {free}", model.id);
+            assert!(
+                free <= LIBRARY_WIDTH,
+                "{}: the catalog minimum is {free}",
+                model.id
+            );
         }
     });
 }

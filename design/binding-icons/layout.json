@@ -1,0 +1,25 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 0
+    },
+    "01-all-icons.html": {
+      "x": 1548,
+      "y": 43
+    },
+    "02-speaker-options.html": {
+      "x": 3040,
+      "y": 0
+    },
+    "03-weather.html": {
+      "x": 4560,
+      "y": 0
+    },
+    "04-on-device.html": {
+      "x": 6080,
+      "y": 0
+    }
+  }
+}

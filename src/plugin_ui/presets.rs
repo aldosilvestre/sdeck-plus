@@ -88,8 +88,10 @@ pub(crate) fn attach(
 
 impl PluginHub {
     /// The session presets are applied to; the sidebar lists presets only once it has one.
+    /// Items built before it was set are built again (`PluginHub::attached`).
     pub(crate) fn set_preset_host(&self, host: Host) {
         *self.0.preset_host.borrow_mut() = Some(host);
+        self.attached();
     }
 
     fn preset_host(&self) -> Option<Host> {

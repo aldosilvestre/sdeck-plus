@@ -17,10 +17,10 @@ use sdeck_plus::{
 /// A production window over `model`'s stores, configured like a running session and presented
 /// at `size` (`None` = the smallest size the window allows), with the toast overlay around the
 /// clamp as in the app.
-struct StudioWindow {
-    window: ApplicationWindow,
-    widgets: MonitorWidgets,
-    root: std::path::PathBuf,
+pub(super) struct StudioWindow {
+    pub(super) window: ApplicationWindow,
+    pub(super) widgets: MonitorWidgets,
+    pub(super) root: std::path::PathBuf,
     _requests: mpsc::Receiver<LayerCommand>,
     _hardware: mpsc::Receiver<ArtworkCommand>,
     _device: mpsc::Receiver<DeviceAction>,
@@ -35,7 +35,10 @@ impl Drop for StudioWindow {
     }
 }
 
-fn studio_window(model: &'static DeviceModel, size: Option<(i32, i32)>) -> Option<StudioWindow> {
+pub(super) fn studio_window(
+    model: &'static DeviceModel,
+    size: Option<(i32, i32)>,
+) -> Option<StudioWindow> {
     if !init_gtk_for_test() {
         return None;
     }
@@ -111,7 +114,7 @@ fn class_in(root: &gtk::Widget, class: &str) -> gtk::Widget {
 }
 
 /// The window's content: the toast overlay that holds the whole shell.
-fn content(f: &StudioWindow) -> gtk::Widget {
+pub(super) fn content(f: &StudioWindow) -> gtk::Widget {
     f.window.child().expect("the window content")
 }
 
@@ -509,7 +512,7 @@ fn inspector_controls(f: &StudioWindow) -> Vec<ControlRef> {
 /// each library tab, the Binding tab's live information and catalog searches; then, with a
 /// plugin of the longest names installed, its rows in the library, its action on each control
 /// that offers it and an action whose plugin is missing.
-fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
+pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     use feature_editor::choice::Choice;
     let ui = &f.widgets.binding_ui;
     let mut laid_out = |what: &str| {
