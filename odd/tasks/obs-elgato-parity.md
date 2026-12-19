@@ -9,6 +9,10 @@ S3. "Featuring real-time status displays. That means your key appearance changes
 
 S4. "Medidor en vivo y estado de mute": display audio signal intensity and mute state of an OBS audio source, not the fader position. Separate bindings for Desktop Audio, Music and Microphone show independent levels simultaneously.
 
+S5. "pero yo quiero ver el nivel de volumen de la fuente de OBS." "recuerda que los bindings deben mostrarse como lo que son, que solo muestran informacion. Por que te pedi implementacion de bindings para los plugins y me entragaste cualquier cosa". Present plugin information bindings as selectable live information independent of actions. Include the OBS audio meter as an information source with per-binding input name, not a no-op action.
+
+S6. "Los plugins para el sdeck-plus tambien deberian tener la posibilidad de ver valores en vivo que ellos definan." Found: a plugin value is tied to an action `display` and is queried only when its page is shown and after that plugin's action finishes, so it is not live. Parent decision (protocol v1 stays one process per request): a declared value may state how often the app re-queries it while it is visible, and may carry its own settings so it does not need an action; older manifests keep working unchanged.
+
 ## Tasks
 - T1 | S2 | ObsAction variants, validation, summaries, client requests (obs-websocket v5), protocol tests | route: parent inline | commit:
 - T2 | S2 | Editor choices (OBS category), media command dropdown, parse/populate, binding icons, editor tests | route: parent inline | commit:
@@ -18,6 +22,9 @@ S4. "Medidor en vivo y estado de mute": display audio signal intensity and mute 
 - T5 | S3 | Live state on bound keys; verified against simulated OBS changes, including external changes | route: scoped implementation | commit: pending
 
 - T6 | S4 | Read-only OBS signal meter and mute feedback for a bound source, with simulated OBS and rendering checks | route: parent after worker unavailable | commit: 906f904
+
+- T7 | S5 | First-class plugin value and OBS meter information bindings, per-binding settings, read-only selection and display | route: worker | commit: cdb149c
+- T8 | S6 | Plugin-defined live values: per-value refresh interval and own settings in the manifest, periodic queries for visible controls only, Information selector lists values directly, validator, template, SDK docs and skill | route: worker after the T7 verifier ends | commit: pending
 
 ## Log
 L1. User request (2026-12-19), verbatim: "puedes ver este plugin de el gato y implementar uno igual para sdeck-plus? https://marketplace.elgato.com/product/obs-studio-35615969-830f-45c9-ba0a-1a295bba7fec"
@@ -34,3 +41,11 @@ L6. User example: "por ejemplo si estoy teniendo el volumne del escritorio que m
 L7. T6: implemented one meter subscription for visible named OBS audio keys, external mute events, explicit unavailable/silent/muted views. Targeted device-picture routing test passed (three independent keys); no real hardware or OBS exercised. Independent verification unavailable: HTTP 429.
 
 L8. Meter slice 906f904: cargo fmt, clippy with warnings denied, headless suite, simulated external mute and three device-picture routing checks passed. Real OBS/hardware not exercised. Risk: item 4 (meter worker and GTK updates); independent verifier unavailable (HTTP 429).
+
+L9. User: "pero yo quiero ver el nivel de volumen de la fuente de OBS."
+
+L10. User correction: "recuerda que los bindings deben mostrarse como lo que son, que solo muestran informacion. Por que te pedi implementacion de bindings para los plugins y me entragaste cualquier cosa". No ordinary OBS Choice or no-op plugin action.
+
+L11. T7 committed as cdb149c after the parent's own run: fmt OK, clippy -D warnings OK, headless suite 1812 passed, 0 failed, 2 ignored. Two failures of the first run were fixed first (Neo window entry rule restored in production code; meter test expectation gained the touch section). Independent verifier mxumobcg-e-p04j running (Risk items 3 and 4).
+L12. User (2026-12-19), verbatim: "Los plugins para el sdeck-plus tambien deberian tener la posibilidad de ver valores en vivo que ellos definan."
+L13. Independent verifier mxumobcg-e-p04j on cdb149c vs d19ccb5: S4 met, S5 met, item 3 met (a layers.conf written by the base commit loads identically on plus and neo), item 4 no blocker. Advisories: the meter is the post-fader peak (what the OBS mixer shows); a panicking meter thread would leave the last reading; unknown-kind info rows in hand-edited files are now kept; no automated test for the meter thread lifecycle (needs GTK). Unverified: real OBS, hardware, live GTK timer, editor UI.
