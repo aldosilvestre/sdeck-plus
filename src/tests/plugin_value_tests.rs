@@ -787,7 +787,7 @@ fn information_only_keys_query_two_independent_plugin_values_without_invoking_ac
                     .unwrap();
                 session.binding_ui.load_selected_binding(&session.layers);
                 assert_eq!(session.binding_ui.info_kind.selected(), 2);
-                assert_eq!(session.binding_ui.info_obs_input.text(), "Microphone");
+                assert_eq!(session.binding_ui.info_obs.chosen(), "Microphone");
                 assert_eq!(
                     session.binding_ui.info_from_widgets().unwrap(),
                     Some(sdeck_plus::layers::DisplayBinding::ObsMeter {

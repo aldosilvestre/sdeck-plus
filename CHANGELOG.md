@@ -7,6 +7,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **OBS source volume, and OBS sources chosen instead of typed:** in the Action library's **Binding**
+  tab, **Information type** (under **Show live information on the key**) now offers **OBS source
+  volume** after **OBS audio signal meter**. It shows the fader level of one OBS audio source, the
+  slider position of its mixer, not the signal: the realistic speaker object, the volume as a
+  percentage (OBS's volume multiplier times 100, rounded; a boosted fader shows its real percentage
+  with the bar stopping at full), a bar of that level and the source's name, drawn like the built-in
+  **Volume and mute** and on keys, touch sections and the Neo's information window alike. A muted
+  source shows the grey speaker with the red cross; a source OBS is not reporting (OBS not running,
+  or no such source) shows `--`. It reads the level with `GetInputVolume` and `GetInputMute` and
+  follows the `InputVolumeChanged` and `InputMuteStateChanged` events, so moving the fader in OBS
+  updates the picture. Both OBS types, the volume and the existing signal meter, which is unchanged,
+  now choose their source from a new **OBS audio source** dropdown instead of a typed name. It lists
+  the audio inputs OBS reports (`GetInputList`, keeping the inputs that answer
+  `GetInputAudioTracks`, so a camera is left out), read on a worker and refreshed when OBS creates,
+  removes or renames an input. A source a binding already names stays selected, marked **(not in OBS
+  now)**, even while OBS is offline or does not list it, and is never dropped. While OBS is not
+  connected the dropdown is disabled with the line **Connect OBS to list its audio sources**. The
+  app asks OBS only while the dropdown is on screen. The volume is stored as its own information
+  kind (`obs_volume`); the signal meter's stored rows (`obs_meter`) are unchanged, and a
+  `layers.conf` that holds a volume still loads in an earlier build as an unknown information
+  binding kept verbatim. Saving or pressing an information-only binding runs nothing and changes
+  nothing in OBS.
 - **Live plugin values:** a plugin value can now keep itself up to date and can be chosen without
   an action. A value in a plugin's manifest may carry `refresh_seconds` (a whole number of
   seconds, 1 to 3600): while a key, dial or touch section that shows it is visible on the active
@@ -25,7 +47,7 @@ All notable changes to this project are documented here. The format follows
   seconds (see `docs/plugins.md` and the plugin SDK guide).
 - **Independent live-information bindings:** the Binding editor can select an enabled plugin's
   declared display value with that action's manifest-validated settings, or a read-only OBS audio
-  signal meter with its own input name per control. These are stored as information, not as a
+  signal meter of a source chosen from OBS's own list (see below). These are stored as information, not as a
   `Choice` or a no-op action; an information-only key press invokes no plugin action and changes no
   OBS mute or volume. Missing or disabled plugins' saved display bindings remain intact and are not
   queried until enabled. Existing action bindings, plugin manifests and built-in `info` rows keep

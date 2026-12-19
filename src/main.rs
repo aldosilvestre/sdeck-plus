@@ -2608,8 +2608,8 @@ struct BindingUi {
     info_row: GtkBox,
     info_location_row: GtkBox,
     info_plugin_editor: plugin_ui::PluginEditor,
-    info_obs_input: Entry,
-    info_obs_row: GtkBox,
+    /// The OBS audio source both OBS information types choose from (never typed).
+    info_obs: feature_runtime::obs_sources::ObsSourcePicker,
     /// The model the preview shows; the slots below follow it.
     model: Rc<Cell<&'static sdeck_plus::device_model::DeviceModel>>,
     // The keys, then the touch strip, then the dials (`summary` finds one by control).
@@ -2714,6 +2714,7 @@ impl BindingUi {
             "Built-in information",
             "Plugin display value",
             "OBS audio signal meter",
+            "OBS source volume",
         ]);
         let info_source = gtk::DropDown::from_strings(&labels);
         let info_source_row = labeled("Information to show", &info_source);
@@ -2727,17 +2728,13 @@ impl BindingUi {
         );
         info_location_row.set_visible(false);
         let info_plugin_editor = plugin_ui::PluginEditor::new_information(&plugins);
-        let info_obs_input = Entry::builder()
-            .placeholder_text("Desktop Audio, Music or Microphone")
-            .hexpand(true)
-            .build();
-        let info_obs_row = labeled("OBS audio input name", &info_obs_input);
+        let info_obs = feature_runtime::obs_sources::ObsSourcePicker::new();
         let info_row = GtkBox::new(Orientation::Vertical, 12);
         info_row.append(&labeled("Information type", &info_kind));
         info_row.append(&info_source_row);
         info_row.append(&info_location_row);
         info_row.append(&*info_plugin_editor);
-        info_row.append(&info_obs_row);
+        info_row.append(info_obs.row());
         info_row.set_visible(false);
         let refresh_info = {
             let toggle = info_toggle.clone();
@@ -2747,7 +2744,7 @@ impl BindingUi {
             let row = info_row.clone();
             let location = info_location_row.clone();
             let plugin = info_plugin_editor.clone();
-            let obs = info_obs_row.clone();
+            let obs = info_obs.row().clone();
             move || {
                 let on = toggle.is_active() && toggle.get_visible();
                 row.set_visible(on);
@@ -2759,7 +2756,8 @@ impl BindingUi {
                             == Some(&sdeck_plus::info::InfoSource::Weather),
                 );
                 plugin.set_visible(on && selected == 1);
-                obs.set_visible(on && selected == 2);
+                // The meter and the volume choose their source from the same dropdown.
+                obs.set_visible(on && matches!(selected, 2 | 3));
             }
         };
         let refresh = refresh_info.clone();
@@ -2816,8 +2814,7 @@ impl BindingUi {
             info_row,
             info_location_row,
             info_plugin_editor,
-            info_obs_input,
-            info_obs_row,
+            info_obs,
             model: Rc::new(Cell::new(&sdeck_plus::device_model::PLUS)),
             summaries: preview::ModelSlots::new(
                 (0..preview::widest(|model| {
@@ -3075,7 +3072,7 @@ impl BindingUi {
                     == Some(&sdeck_plus::info::InfoSource::Weather),
         );
         self.info_plugin_editor.set_visible(on && kind == 1);
-        self.info_obs_row.set_visible(on && kind == 2);
+        self.info_obs.row().set_visible(on && matches!(kind, 2 | 3));
     }
 
     fn info_from_widgets(&self) -> Result<Option<sdeck_plus::layers::DisplayBinding>, String> {
@@ -3104,12 +3101,19 @@ impl BindingUi {
                     }
                 })
                 .map(Some),
-            2 => {
-                let input = self.info_obs_input.text().trim().to_string();
+            kind @ (2 | 3) => {
+                let input = self.info_obs.chosen();
+                if input.is_empty() {
+                    return Err("Choose an OBS audio source.".into());
+                }
                 sdeck_plus::obs::ObsAction::ToggleMute(input.clone())
                     .validate()
                     .map_err(|error| error.to_string())?;
-                Ok(Some(sdeck_plus::layers::DisplayBinding::ObsMeter { input }))
+                Ok(Some(if kind == 2 {
+                    sdeck_plus::layers::DisplayBinding::ObsMeter { input }
+                } else {
+                    sdeck_plus::layers::DisplayBinding::ObsVolume { input }
+                }))
             }
             _ => Err("Select a valid information type.".into()),
         }
@@ -3127,29 +3131,34 @@ impl BindingUi {
                     .unwrap_or(0);
                 self.info_source.set_selected(index);
                 self.info_plugin_editor.reset();
-                self.info_obs_input.set_text("");
+                self.info_obs.choose("");
             }
             Some(sdeck_plus::layers::DisplayBinding::Plugin(binding)) => {
                 self.info_kind.set_selected(1);
                 self.info_plugin_editor.populate(&binding);
-                self.info_obs_input.set_text("");
+                self.info_obs.choose("");
             }
             Some(sdeck_plus::layers::DisplayBinding::PluginValue(binding)) => {
                 self.info_kind.set_selected(1);
                 self.info_plugin_editor
                     .populate_display(&sdeck_plus::plugins::PluginDisplay::Value(binding));
-                self.info_obs_input.set_text("");
+                self.info_obs.choose("");
             }
             Some(sdeck_plus::layers::DisplayBinding::ObsMeter { input }) => {
                 self.info_kind.set_selected(2);
                 self.info_plugin_editor.reset();
-                self.info_obs_input.set_text(&input);
+                self.info_obs.choose(&input);
+            }
+            Some(sdeck_plus::layers::DisplayBinding::ObsVolume { input }) => {
+                self.info_kind.set_selected(3);
+                self.info_plugin_editor.reset();
+                self.info_obs.choose(&input);
             }
             None => {
                 self.info_kind.set_selected(0);
                 self.info_source.set_selected(0);
                 self.info_plugin_editor.reset();
-                self.info_obs_input.set_text("");
+                self.info_obs.choose("");
             }
         }
         self.info_location.set_text(location);
@@ -3527,7 +3536,7 @@ impl BindingUi {
             self.info_kind.selected().to_string(),
             self.info_source.selected().to_string(),
             self.info_location.text().to_string(),
-            self.info_obs_input.text().to_string(),
+            self.info_obs.chosen(),
             // Like the plugin action below: the plugin list can change under an idle editor, so
             // only a plugin value the user is choosing counts.
             if self.info_toggle.is_active() && self.info_kind.selected() == 1 {
@@ -3588,7 +3597,6 @@ impl BindingUi {
             &self.application_entry,
             &self.return_seconds,
             &self.info_location,
-            &self.info_obs_input,
         ] {
             let notify = notify.clone();
             entry.connect_changed(move |_| notify());
@@ -3617,6 +3625,7 @@ impl BindingUi {
             check.connect_toggled(move |_| notify());
         }
         self.info_plugin_editor.connect_changed(notify.clone());
+        self.info_obs.connect_changed(notify.clone());
         let args_notify = notify.clone();
         self.args_view
             .buffer()
@@ -4168,6 +4177,8 @@ struct ArtworkUi {
 struct InfoState {
     values: std::collections::BTreeMap<sdeck_plus::info::InfoSource, sdeck_plus::info::InfoValue>,
     obs_meters: std::collections::BTreeMap<String, sdeck_plus::info::InfoValue>,
+    /// Latest fader reading of every OBS source a key, section or window shows the volume of.
+    obs_volumes: std::collections::BTreeMap<String, sdeck_plus::info::InfoValue>,
     marquee: PreviewMarquee,
     countdown: Option<timer_artwork::CountdownArtwork>,
     plugin: feature_runtime::plugin_values::PluginValues,
@@ -6235,6 +6246,8 @@ mod tests {
     mod multi_action_runtime_tests;
     mod multimedia_action_tests;
     mod neo_window_ui_tests;
+    mod obs_fake;
+    mod obs_source_tests;
     mod organize_popover_tests;
     mod page_return_tests;
     mod page_ui_tests;

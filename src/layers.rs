@@ -345,14 +345,19 @@ pub const RESTORE_CONFLICT: &str = "this control was changed after it was remove
 pub type DisplayBinding = DisplayBindingKind;
 
 /// Built-in information remains represented by its existing source id; plugin values and named
-/// OBS meters carry their own per-control settings.
+/// OBS meters and volumes carry their own per-control settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayBindingKind {
     Source(crate::info::InfoSource),
     Plugin(crate::plugins::PluginBinding),
     /// A standalone plugin value with this control's settings.
     PluginValue(crate::plugins::PluginValueBinding),
+    /// The live signal meter of an OBS audio input.
     ObsMeter {
+        input: String,
+    },
+    /// The fader level and mute state of an OBS audio input; stored as its own kind.
+    ObsVolume {
         input: String,
     },
 }
@@ -637,7 +642,8 @@ impl LayerStore {
                 DisplayBindingKind::Source(source) => Some(*source),
                 DisplayBindingKind::Plugin(_)
                 | DisplayBindingKind::PluginValue(_)
-                | DisplayBindingKind::ObsMeter { .. } => None,
+                | DisplayBindingKind::ObsMeter { .. }
+                | DisplayBindingKind::ObsVolume { .. } => None,
             });
             if had_action || page_return.is_some() || display.is_some() {
                 removed.push(RemovedBinding {
@@ -766,6 +772,9 @@ impl LayerStore {
                     crate::info::InformationBinding::ObsMeter { input } => {
                         DisplayBindingKind::ObsMeter { input }
                     }
+                    crate::info::InformationBinding::ObsVolume { input } => {
+                        DisplayBindingKind::ObsVolume { input }
+                    }
                 })
             })
             .transpose()?;
@@ -787,7 +796,8 @@ impl LayerStore {
                 DisplayBindingKind::PluginValue(binding) => binding
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?,
-                DisplayBindingKind::ObsMeter { input } => {
+                DisplayBindingKind::ObsMeter { input }
+                | DisplayBindingKind::ObsVolume { input } => {
                     crate::obs::ObsAction::ToggleMute(input.clone()).validate()?;
                 }
             }
@@ -837,7 +847,8 @@ impl LayerStore {
             DisplayBindingKind::Source(source) => Some(*source),
             DisplayBindingKind::Plugin(_)
             | DisplayBindingKind::PluginValue(_)
-            | DisplayBindingKind::ObsMeter { .. } => None,
+            | DisplayBindingKind::ObsMeter { .. }
+            | DisplayBindingKind::ObsVolume { .. } => None,
         }
     }
 
@@ -858,6 +869,11 @@ impl LayerStore {
             }
             DisplayBindingKind::ObsMeter { input } => {
                 Some(crate::info::InformationBinding::ObsMeter {
+                    input: input.clone(),
+                })
+            }
+            DisplayBindingKind::ObsVolume { input } => {
+                Some(crate::info::InformationBinding::ObsVolume {
                     input: input.clone(),
                 })
             }
@@ -889,7 +905,8 @@ impl LayerStore {
                 DisplayBindingKind::Source(source) => Some(*source),
                 DisplayBindingKind::Plugin(_)
                 | DisplayBindingKind::PluginValue(_)
-                | DisplayBindingKind::ObsMeter { .. } => None,
+                | DisplayBindingKind::ObsMeter { .. }
+                | DisplayBindingKind::ObsVolume { .. } => None,
             })
             .collect()
     }
@@ -1058,7 +1075,8 @@ impl LayerStore {
                     )),
                     DisplayBindingKind::Plugin(_)
                     | DisplayBindingKind::PluginValue(_)
-                    | DisplayBindingKind::ObsMeter { .. } => {
+                    | DisplayBindingKind::ObsMeter { .. }
+                    | DisplayBindingKind::ObsVolume { .. } => {
                         text.push_str(&format!(
                             "info2\t{}\t{}\t{}\n",
                             hex(layer.name.as_bytes()),
@@ -1386,6 +1404,9 @@ fn encode_display_binding(binding: &DisplayBindingKind) -> io::Result<String> {
         DisplayBindingKind::ObsMeter { input } => crate::info::InformationBinding::ObsMeter {
             input: input.clone(),
         },
+        DisplayBindingKind::ObsVolume { input } => crate::info::InformationBinding::ObsVolume {
+            input: input.clone(),
+        },
         DisplayBindingKind::Source(_) => {
             return Err(invalid("built-in information uses the legacy info row"));
         }
@@ -1401,7 +1422,7 @@ fn unknown_display_kind(value: &str) -> Option<String> {
     let json = unhex(value).ok()?;
     let json: serde_json::Value = serde_json::from_str(&json).ok()?;
     let kind = json.get("kind")?.as_str()?;
-    (!matches!(kind, "plugin" | "plugin_value" | "obs_meter"))
+    (!matches!(kind, "plugin" | "plugin_value" | "obs_meter" | "obs_volume"))
         .then(|| kind.chars().take(32).collect::<String>())
 }
 
@@ -1417,6 +1438,9 @@ fn decode_display_binding(value: &str) -> Result<DisplayBindingKind, String> {
         }
         crate::info::InformationBinding::ObsMeter { input } => {
             DisplayBindingKind::ObsMeter { input }
+        }
+        crate::info::InformationBinding::ObsVolume { input } => {
+            DisplayBindingKind::ObsVolume { input }
         }
     })
 }

@@ -7,7 +7,7 @@ mod client;
 mod config;
 mod transport;
 
-pub use client::{Client, InputMeter};
+pub use client::{Client, InputMeter, InputVolume};
 pub use config::ObsConfig;
 
 use crate::desktop_actions::VolumeDirection;

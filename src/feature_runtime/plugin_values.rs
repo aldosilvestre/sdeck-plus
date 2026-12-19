@@ -27,7 +27,10 @@ pub(crate) enum Shown {
     Plugin(PluginBinding),
     /// A standalone plugin value, with the settings of this control.
     PluginValue(PluginValueBinding),
+    /// The live signal peak of the named OBS input.
     ObsMeter(String),
+    /// The fader level and mute state of the named OBS input.
+    ObsVolume(String),
 }
 
 impl From<PluginDisplay> for Shown {
@@ -273,7 +276,7 @@ impl ArtworkUi {
                 InformationBinding::PluginValue { binding } => {
                     self.available_display(PluginDisplay::Value(binding))
                 }
-                InformationBinding::ObsMeter { .. } => None,
+                InformationBinding::ObsMeter { .. } | InformationBinding::ObsVolume { .. } => None,
             };
         }
         let triggers = store.section_triggers(layer, zone);
@@ -307,7 +310,9 @@ impl ArtworkUi {
             let display = match explicit {
                 Some(InformationBinding::Plugin { binding }) => PluginDisplay::Action(binding),
                 Some(InformationBinding::PluginValue { binding }) => PluginDisplay::Value(binding),
-                Some(InformationBinding::ObsMeter { .. }) => return None,
+                Some(
+                    InformationBinding::ObsMeter { .. } | InformationBinding::ObsVolume { .. },
+                ) => return None,
                 None => PluginDisplay::Action(self.displaying_binding(layer, &trigger)?),
             };
             Some((ArtworkTarget::Keypad(key), self.available_display(display)?))
@@ -371,6 +376,11 @@ impl ArtworkUi {
                 .into_iter()
                 .map(|(target, name)| (target, Shown::ObsMeter(name))),
         );
+        shown.extend(
+            self.obs_volume_targets(layer)
+                .into_iter()
+                .map(|(target, name)| (target, Shown::ObsVolume(name))),
+        );
         shown.sort_by_key(|(target, _)| match target {
             ArtworkTarget::Keypad(key) => (0, *key),
             ArtworkTarget::EncoderZone(zone) => (1, *zone),
@@ -385,10 +395,10 @@ impl ArtworkUi {
         if let Some(source) = store.zone_info_source(layer, zone) {
             return Some(Shown::Info(source));
         }
-        if let Some(sdeck_plus::info::InformationBinding::ObsMeter { input }) =
-            store.zone_information(layer, zone)
-        {
-            return Some(Shown::ObsMeter(input));
+        match store.zone_information(layer, zone) {
+            Some(InformationBinding::ObsMeter { input }) => return Some(Shown::ObsMeter(input)),
+            Some(InformationBinding::ObsVolume { input }) => return Some(Shown::ObsVolume(input)),
+            _ => {}
         }
         drop(store);
         self.zone_plugin(layer, zone).map(Shown::from)
@@ -407,6 +417,13 @@ impl ArtworkUi {
                 .info
                 .borrow()
                 .obs_meters
+                .get(name)
+                .cloned()
+                .unwrap_or_else(placeholder),
+            Shown::ObsVolume(name) => self
+                .info
+                .borrow()
+                .obs_volumes
                 .get(name)
                 .cloned()
                 .unwrap_or_else(placeholder),

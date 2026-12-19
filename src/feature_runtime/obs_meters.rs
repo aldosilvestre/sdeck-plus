@@ -47,7 +47,9 @@ impl ArtworkUi {
                     continue;
                 }
                 Some(
-                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                    InformationBinding::Plugin { .. }
+                    | InformationBinding::PluginValue { .. }
+                    | InformationBinding::ObsVolume { .. },
                 ) => continue,
                 None => {}
             }
@@ -67,7 +69,9 @@ impl ArtworkUi {
                     targets.push((ArtworkTarget::EncoderZone(zone), input));
                 }
                 Some(
-                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                    InformationBinding::Plugin { .. }
+                    | InformationBinding::PluginValue { .. }
+                    | InformationBinding::ObsVolume { .. },
                 )
                 | None => {}
             }
@@ -78,7 +82,9 @@ impl ArtworkUi {
                     targets.push((ArtworkTarget::TouchStripBackground, input));
                 }
                 Some(
-                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                    InformationBinding::Plugin { .. }
+                    | InformationBinding::PluginValue { .. }
+                    | InformationBinding::ObsVolume { .. },
                 )
                 | None => {}
             }

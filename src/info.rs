@@ -219,6 +219,9 @@ pub enum InformationBinding {
     },
     /// OBS's live signal meter for this particular input name.
     ObsMeter { input: String },
+    /// The fader level and mute state of this particular OBS input, as its mixer slider has
+    /// them (not the signal). Stored as its own kind, apart from the meter.
+    ObsVolume { input: String },
 }
 
 impl InformationBinding {
@@ -231,7 +234,9 @@ impl InformationBinding {
             Self::PluginValue { binding } => binding
                 .validate()
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error)),
-            Self::ObsMeter { input } => crate::obs::ObsAction::ToggleMute(input.clone()).validate(),
+            Self::ObsMeter { input } | Self::ObsVolume { input } => {
+                crate::obs::ObsAction::ToggleMute(input.clone()).validate()
+            }
         }
     }
 }
@@ -354,6 +359,34 @@ pub fn parse_volume(output: &str) -> Option<InfoValue> {
             format!("{shown}%"),
         )
     })
+}
+
+/// What a key shows for the fader of OBS source `name`: drawn like the system volume (the
+/// speaker, grey with a red cross while muted; the level as a percentage, `inputVolumeMul` times
+/// 100 rounded, and a bar of it that stops at full for a boosted fader) with the source's name
+/// below. `None`, OBS offline or the source missing, is unavailable, never a zero level.
+pub fn obs_volume_value(name: &str, volume: Option<&crate::obs::InputVolume>) -> InfoValue {
+    let mut value = match volume {
+        None => InfoSource::Volume.unavailable(),
+        Some(volume) => {
+            let shown = percent(volume.multiplier).unwrap_or(0);
+            InfoValue {
+                inactive: volume.muted,
+                glyph: if volume.muted {
+                    Glyph::SpeakerMuted
+                } else {
+                    Glyph::Speaker
+                },
+                ..InfoValue::gauge(
+                    Glyph::Speaker,
+                    u8::try_from(shown.min(100)).unwrap_or(100),
+                    format!("{shown}%"),
+                )
+            }
+        }
+    };
+    value.detail = name.to_owned();
+    value
 }
 
 /// Parses `wpctl inspect` output for the device description.
@@ -1249,5 +1282,112 @@ mod tests {
         save_location(&root, " Madrid ").unwrap();
         assert_eq!(load_location(&root).as_deref(), Some("Madrid"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn fader(multiplier: f64, muted: bool) -> crate::obs::InputVolume {
+        crate::obs::InputVolume {
+            multiplier,
+            db: 20.0 * multiplier.log10(),
+            muted,
+        }
+    }
+
+    #[test]
+    fn obs_volume_reads_like_the_system_volume_with_the_source_name_below() {
+        let reading = |volume: Option<crate::obs::InputVolume>| {
+            let value = obs_volume_value("Music", volume.as_ref());
+            (
+                value.glyph,
+                value.level,
+                value.headline,
+                value.detail,
+                value.inactive,
+            )
+        };
+        // The fader as a percentage (inputVolumeMul * 100, rounded) and a bar of that level.
+        assert_eq!(
+            reading(Some(fader(0.456, false))),
+            (
+                Glyph::Speaker,
+                Some(46),
+                "46%".into(),
+                "Music".into(),
+                false
+            )
+        );
+        assert_eq!(
+            reading(Some(fader(0.0, false))),
+            (Glyph::Speaker, Some(0), "0%".into(), "Music".into(), false)
+        );
+        // A boosted fader keeps its honest percentage; the bar stops at full.
+        assert_eq!(
+            reading(Some(fader(1.2, false))),
+            (
+                Glyph::Speaker,
+                Some(100),
+                "120%".into(),
+                "Music".into(),
+                false
+            )
+        );
+        // Muted: the grey speaker with the red cross (as the system volume), level kept.
+        assert_eq!(
+            reading(Some(fader(0.5, true))),
+            (
+                Glyph::SpeakerMuted,
+                Some(50),
+                "50%".into(),
+                "Music".into(),
+                true
+            )
+        );
+        // OBS offline or the source missing: unavailable, never a zero level.
+        assert_eq!(
+            reading(None),
+            (Glyph::Speaker, None, "--".into(), "Music".into(), true)
+        );
+        // The system volume draws the same speaker object and the same bar.
+        let system = parse_volume("Volume: 0.46").unwrap();
+        let obs = obs_volume_value("Music", Some(&fader(0.456, false)));
+        assert_eq!((system.glyph, system.level), (obs.glyph, obs.level));
+        assert_eq!(
+            InfoSource::Volume.unavailable().glyph,
+            obs_volume_value("Music", None).glyph
+        );
+    }
+
+    #[test]
+    fn the_obs_volume_binding_has_its_own_stored_kind_and_the_meter_keeps_its_own() {
+        let volume = InformationBinding::ObsVolume {
+            input: "Music".into(),
+        };
+        let meter = InformationBinding::ObsMeter {
+            input: "Music".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&volume).unwrap(),
+            r#"{"kind":"obs_volume","input":"Music"}"#
+        );
+        // The meter's stored shape is byte for byte what earlier builds wrote.
+        assert_eq!(
+            serde_json::to_string(&meter).unwrap(),
+            r#"{"kind":"obs_meter","input":"Music"}"#
+        );
+        for binding in [volume, meter] {
+            let json = serde_json::to_string(&binding).unwrap();
+            assert_eq!(
+                serde_json::from_str::<InformationBinding>(&json).unwrap(),
+                binding
+            );
+            binding.validate().unwrap();
+        }
+        for name in ["", "  ", "Mi\nc", &"x".repeat(513)] {
+            let binding = InformationBinding::ObsVolume { input: name.into() };
+            assert_eq!(
+                binding.validate().unwrap_err().kind(),
+                std::io::ErrorKind::InvalidInput,
+                "{name:?}"
+            );
+        }
     }
 }

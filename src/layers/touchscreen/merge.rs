@@ -295,7 +295,8 @@ impl LayerStore {
                     DisplayBindingKind::Source(source) => Some(*source),
                     DisplayBindingKind::Plugin(_)
                     | DisplayBindingKind::PluginValue(_)
-                    | DisplayBindingKind::ObsMeter { .. } => None,
+                    | DisplayBindingKind::ObsMeter { .. }
+                    | DisplayBindingKind::ObsVolume { .. } => None,
                 });
                 if had_action || page_return.is_some() || display.is_some() {
                     removed.push(RemovedBinding {

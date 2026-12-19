@@ -678,6 +678,184 @@ fn unknown_information_rows_are_kept_as_conflicts() {
     assert_eq!(store.layers()["Base"].bindings.len(), 1);
 }
 
+fn hex_of(text: &str) -> String {
+    text.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn obs_volume_and_obs_meter_are_stored_as_separate_kinds_on_the_same_source() {
+    use crate::info::InformationBinding;
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let meter = |input: &str| InformationBinding::ObsMeter {
+        input: input.into(),
+    };
+    let volume = |input: &str| InformationBinding::ObsVolume {
+        input: input.into(),
+    };
+    // Two keys on the same source, one of each, and a third source's volume.
+    for (key, value) in [
+        (1, meter("Music")),
+        (2, volume("Music")),
+        (3, volume("Desktop Audio")),
+    ] {
+        store
+            .set_information("Base", &Trigger::KeyPress(key), Some(value))
+            .unwrap();
+    }
+    // An unusable name is refused for the volume as it is for the meter, and stores nothing.
+    for name in ["", "  ", "Mi\nc", &"x".repeat(513)] {
+        assert!(store
+            .set_information("Base", &Trigger::KeyPress(4), Some(volume(name)))
+            .is_err());
+    }
+    assert_eq!(store.information("Base", &Trigger::KeyPress(4)), None);
+    store.persist().unwrap();
+
+    // The meter's row is what earlier builds wrote; the volume has its own kind.
+    let text = fs::read_to_string(fixture.0.join("layers.conf")).unwrap();
+    let row = |trigger: &str, json: &str| format!("info2\t42617365\t{trigger}\t{}\n", hex_of(json));
+    assert!(text.contains(&row("k:1", r#"{"kind":"obs_meter","input":"Music"}"#)));
+    assert!(text.contains(&row("k:2", r#"{"kind":"obs_volume","input":"Music"}"#)));
+    assert!(text.contains(&row(
+        "k:3",
+        r#"{"kind":"obs_volume","input":"Desktop Audio"}"#
+    )));
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(
+        reloaded.conflicts().is_empty(),
+        "{:?}",
+        reloaded.conflicts()
+    );
+    for (key, value) in [
+        (1, meter("Music")),
+        (2, volume("Music")),
+        (3, volume("Desktop Audio")),
+    ] {
+        let trigger = Trigger::KeyPress(key);
+        assert_eq!(reloaded.binding("Base", &trigger), None);
+        assert_eq!(reloaded.information("Base", &trigger), Some(value));
+        assert_eq!(reloaded.info_source("Base", &trigger), None);
+    }
+    assert!(reloaded.info_sources().is_empty());
+    for index in 0..3 {
+        assert_eq!(
+            reloaded.matching_action(&crate::protocol::Event::Key {
+                index,
+                pressed: true,
+            }),
+            None,
+            "an information-only volume runs nothing"
+        );
+    }
+}
+
+#[test]
+fn obs_volume_survives_touchscreen_pages_and_the_neo_window_beside_a_meter() {
+    use crate::{
+        info::InformationBinding, local_artwork::ArtworkStore, organization::Organization,
+    };
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let mut organization = Organization::open_at(&fixture.0, &store).unwrap();
+    let page = organization.create_page(&mut store).unwrap();
+    organization.sync(&store);
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(store.active())).unwrap();
+    store
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = store.touchscreen_owner(&page).unwrap().to_owned();
+    let volume = InformationBinding::ObsVolume {
+        input: "Microphone".into(),
+    };
+    let meter = InformationBinding::ObsMeter {
+        input: "Microphone".into(),
+    };
+    store
+        .set_information(&owner, &Trigger::ZoneTap(1), Some(volume.clone()))
+        .unwrap();
+    store
+        .set_information(&owner, &Trigger::ZonePress(2), Some(meter.clone()))
+        .unwrap();
+    store.persist().unwrap();
+    organization.persist().unwrap();
+
+    let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    let organization = Organization::open_at(&fixture.0, &reloaded).unwrap();
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(reloaded.active())).unwrap();
+    reloaded
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = reloaded.touchscreen_owner(&page).unwrap();
+    for (trigger, expected) in [
+        (Trigger::ZoneTap(1), volume.clone()),
+        (Trigger::ZonePress(2), meter),
+    ] {
+        assert_eq!(reloaded.binding(owner, &trigger), None);
+        assert_eq!(reloaded.information(owner, &trigger), Some(expected));
+    }
+
+    // The Neo's information window needs its own entry, as for every other kind.
+    let neo = crate::device_model::DeviceModel::by_id("neo").unwrap();
+    let neo_root = fixture.0.join("neo");
+    let mut neo_store = LayerStore::open_at_model(&neo_root, neo).unwrap();
+    assert!(neo_store
+        .set_information("Base", &Trigger::Window, Some(volume.clone()))
+        .is_err());
+    neo_store
+        .bind("Base", Trigger::Window, Action::None)
+        .and_then(|_| neo_store.set_information("Base", &Trigger::Window, Some(volume.clone())))
+        .unwrap();
+    neo_store.persist().unwrap();
+    let reopened = LayerStore::open_at_model(&neo_root, neo).unwrap();
+    assert_eq!(reopened.information("Base", &Trigger::Window), Some(volume));
+}
+
+#[test]
+fn obs_volume_is_a_known_kind_while_an_unknown_information_kind_is_still_kept_verbatim() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.0).unwrap();
+    let known = hex_of(r#"{"kind":"obs_volume","input":"Music"}"#);
+    let unknown = hex_of(r#"{"kind":"obs_level","input":"Music"}"#);
+    fs::write(
+        fixture.0.join("layers.conf"),
+        format!(
+            "streamdeck-layers-v1\nlayer\t42617365\ninfo2\t42617365\tk:1\t{known}\ninfo2\t42617365\tk:2\t{unknown}\n"
+        ),
+    )
+    .unwrap();
+
+    let store = LayerStore::open_at(&fixture.0).unwrap();
+
+    // The volume is loaded; only the genuinely unknown kind is a (kept) conflict.
+    assert_eq!(
+        store.information("Base", &Trigger::KeyPress(1)),
+        Some(crate::info::InformationBinding::ObsVolume {
+            input: "Music".into()
+        })
+    );
+    assert_eq!(store.conflicts().len(), 1);
+    assert!(store.conflicts()[0].kept);
+    assert!(
+        store.conflicts()[0].reason.contains("obs_level"),
+        "{}",
+        store.conflicts()[0].reason
+    );
+    store.persist().unwrap();
+    let text = fs::read_to_string(fixture.0.join("layers.conf")).unwrap();
+    assert!(
+        text.contains(&format!("info2\t42617365\tk:1\t{known}\n")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("info2\t42617365\tk:2\t{unknown}\n")),
+        "the unknown kind is written back unchanged: {text}"
+    );
+}
+
 #[test]
 fn explicit_obs_controls_survive_layer_storage_and_reload() {
     let fixture = Fixture::new();

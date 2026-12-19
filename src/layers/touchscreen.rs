@@ -299,7 +299,8 @@ impl Touchscreens {
                                             }
                                             super::DisplayBindingKind::Plugin(_)
                                             | super::DisplayBindingKind::PluginValue(_)
-                                            | super::DisplayBindingKind::ObsMeter { .. } => {
+                                            | super::DisplayBindingKind::ObsMeter { .. }
+                                            | super::DisplayBindingKind::ObsVolume { .. } => {
                                                 super::encode_display_binding(binding)
                                                     .map(|encoded| format!("info2:{encoded}"))
                                             }

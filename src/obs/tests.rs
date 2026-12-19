@@ -11,6 +11,8 @@ mod config;
 mod errors;
 #[path = "tests_parity.rs"]
 mod parity;
+#[path = "tests_sources.rs"]
+mod sources;
 #[path = "tests_volume.rs"]
 mod volume;
 

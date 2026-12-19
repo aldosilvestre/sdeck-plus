@@ -30,6 +30,8 @@ mod key_swap;
 mod model_session;
 mod multi;
 mod obs_meters;
+pub(crate) mod obs_sources;
+mod obs_volumes;
 mod page_controls;
 #[cfg(test)]
 mod page_return_tests;
@@ -342,6 +344,7 @@ pub(crate) struct FeatureRuntime {
     /// Multi action sequences in progress, one per binding.
     multi: Rc<RefCell<multi::Runs<glib::SourceId>>>,
     meter_timer: Rc<RefCell<Option<glib::SourceId>>>,
+    volume_timer: Rc<RefCell<Option<glib::SourceId>>>,
     info_watch: Rc<RefCell<Option<mpsc::Sender<std::collections::BTreeSet<InfoSource>>>>>,
     brightness: Rc<Cell<u8>>,
     sleeping: Rc<Cell<bool>>,
@@ -487,6 +490,8 @@ impl FeatureRuntime {
         let touch_buttons = Rc::new(RefCell::new(sdeck_plus::layers::TouchButtonPresses::new(
             layers.borrow().model(),
         )));
+        // The source dropdown reads this session's OBS settings.
+        ui.info_obs.set_root(layers.borrow().root().to_owned());
         let runtime = Self {
             layers,
             organization: Rc::new(RefCell::new(Some(organization))),
@@ -514,6 +519,7 @@ impl FeatureRuntime {
             page_return: Rc::new(RefCell::new(None)),
             multi: Rc::default(),
             meter_timer: Rc::default(),
+            volume_timer: Rc::default(),
             info_watch: Rc::new(RefCell::new(None)),
             brightness: Rc::new(Cell::new(100)),
             sleeping: Rc::new(Cell::new(false)),
@@ -1010,6 +1016,7 @@ impl FeatureRuntime {
         };
         let root = self.layers.borrow().root().to_owned();
         self.start_meter_worker(root.clone());
+        self.start_volume_worker(root.clone());
         match sdeck_plus::info::spawn_worker(root, events) {
             Ok(sender) => *self.info_watch.borrow_mut() = Some(sender),
             Err(error) => eprintln!("Could not start the information reader: {error}"),
@@ -1700,6 +1707,12 @@ impl FeatureRuntime {
         if message.starts_with("OBS") {
             self.obs_status.set_text(message);
             crate::ui::feedback(&self.obs_status, failed);
+        }
+        // New or tested connection settings: list OBS's sources again now.
+        if !failed
+            && (message.starts_with("OBS settings saved") || message.starts_with("OBS connected"))
+        {
+            self.ui.info_obs.refresh();
         }
     }
 }

@@ -1162,6 +1162,32 @@ contain secondary content. No field ever scrolls a panel sideways.
   70 and red at 85, media violet while playing, grey when inactive, paused or
   idle, red for the muted cross and recording.
   Readings come from a worker thread, never the GTK thread.
+- **OBS information types:** the live-information form's **Information type** selector lists
+  "Built-in information", "Plugin display value", "OBS audio signal meter" and "OBS source
+  volume", in that order. The two OBS types share one labelled "OBS audio source" dropdown below
+  it (the source is chosen, never typed): its first row, "Choose an audio source", stands for
+  nothing chosen (saving then says "Choose an OBS audio source."), the next rows are the audio
+  inputs OBS reports in OBS's order (an input that answers `GetInputAudioTracks`; a camera is not
+  listed), and a chosen name OBS does not list is appended as "<name> (not in OBS now)" and stays
+  selected. While OBS is not connected the dropdown is insensitive and a muted helper line (the
+  `helper` style) under it reads "Connect OBS to list its audio sources" (its tooltip holds the
+  reason); with OBS connected but no audio inputs it reads "OBS reports no audio sources". The
+  list is read on an owned worker thread that keeps one events connection to OBS and lists again on
+  `InputCreated`, `InputRemoved` and `InputNameChanged`; GTK only receives the lists, rebuilds the
+  rows under a guard and never marks the editor dirty for them (the fingerprint holds the chosen
+  name, not the rows, so an idle editor stays clean when a list arrives, like a plugin list).
+  The worker runs only while the dropdown is mapped (the Binding tab open with an OBS type
+  chosen) and is asked again when the OBS settings are saved or tested. The signal meter draws the
+  source's live peak (microphone object, dB, level bar, "Muted", "Silent", `--`). The source volume
+  draws the fader like the built-in "Volume and mute": the realistic speaker object (grey with the
+  red cross while muted, level kept) in the cyan audio accent, the percentage `inputVolumeMul` x
+  100 rounded as the headline (a boosted fader shows its real percentage, the bar stops at full),
+  the bar and the source's name as the detail; `--` greyed when OBS is offline or the source is
+  missing. It reads `GetInputVolume` and `GetInputMute` once and follows `InputVolumeChanged` and
+  `InputMuteStateChanged` (an `obs-volume` worker with one connection for every visible source,
+  newest reading only). Keys, dial sections and the Neo window draw either type through the same
+  slot as other live information; both are stored as information rows (`obs_meter`, `obs_volume`),
+  never as actions, and saving or pressing a key bound to one runs nothing.
 - **Action guidance:** explain the selected action and expected values beside
   its fields. Native file/folder/audio pickers populate absolute paths. A
   stale picker result must not write into another editor context.
@@ -1343,6 +1369,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   Action choices include existing toggles plus explicit start/stop recording,
   pause/resume recording, and start/stop streaming. Choosing or saving an
   action never executes it.
+  The OBS audio source dropdown of the OBS information types uses these same
+  settings and lists the sources only while OBS is connected.
 - **Device model:** every model has a complete session of its own: its
   widget tree (built once, the model-driven preview and the editor), runtime,
   stores, action worker, information reader and event channel. A session is
