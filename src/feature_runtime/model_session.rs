@@ -153,6 +153,7 @@ impl FeatureRuntime {
 
     /// Stop the information reader; it ends once its sender is gone.
     pub(crate) fn stop_info_worker(&self) {
+        self.stop_meter_worker();
         self.info_watch.borrow_mut().take();
     }
 }

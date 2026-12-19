@@ -122,3 +122,49 @@ fn input_volume_has_a_stable_shape_and_summary() {
         "OBS input volume down 5 dB: Mic"
     );
 }
+
+#[test]
+fn mixer_snapshot_keeps_peaks_silence_and_mute_separate_per_input() {
+    use super::{read, respond, send, server};
+    let (cfg, peer) = server(false, |mut socket| {
+        for name in ["Desktop", "Music", "Mic"] {
+            let req = read(&mut socket);
+            assert_eq!(req["d"]["requestType"], "GetInputMute");
+            assert_eq!(req["d"]["requestData"], json!({"inputName": name}));
+            respond(&mut socket, &req, json!({"inputMuted":name == "Mic"}));
+        }
+        assert_eq!(
+            read(&mut socket),
+            json!({"op":3,"d":{"eventSubscriptions":65544}})
+        );
+        send(&mut socket, json!({"op":2,"d":{"negotiatedRpcVersion":1}}));
+        let mut frame = json!({"op":5,"d":{"eventType":"InputVolumeMeters","eventIntent":65536,"eventData":{"inputs":[
+            {"inputName":"Mic","inputLevelsMul":[[0.1,0.8,0.9]]},
+            {"inputName":"Music","inputLevelsMul":[[0,0,0]]},
+            {"inputName":"Desktop","inputLevelsMul":[[0.1,0.25,0.8],[0.1,0.5,1.0]]}
+        ]}}});
+        send(&mut socket, frame.clone());
+        send(
+            &mut socket,
+            json!({"op":5,"d":{"eventType":"InputMuteStateChanged","eventData":{"inputName":"Music","inputMuted":true}}}),
+        );
+        frame["d"]["eventData"]["inputs"][2]["inputLevelsMul"] = json!([[0.01, 0.02, 0.03]]);
+        send(&mut socket, frame);
+    });
+    let mut snapshots = Vec::new();
+    Client::new(cfg)
+        .watch_input_meters(&["Desktop", "Music", "Mic"], |v| {
+            snapshots.push(v);
+            snapshots.len() < 2
+        })
+        .unwrap();
+    let levels = &snapshots[0];
+    assert_eq!(snapshots[1]["Desktop"].peak, 0.02);
+    assert!(snapshots[1]["Music"].muted);
+    assert!(!snapshots[1]["Desktop"].muted);
+    assert_eq!(levels["Desktop"].peak, 0.5);
+    assert!(!levels["Music"].muted);
+    assert_eq!(levels["Music"].peak, 0.0);
+    assert!(levels["Mic"].muted);
+    peer.join().unwrap();
+}

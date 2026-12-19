@@ -4034,6 +4034,7 @@ struct ArtworkUi {
 #[derive(Default)]
 struct InfoState {
     values: std::collections::BTreeMap<sdeck_plus::info::InfoSource, sdeck_plus::info::InfoValue>,
+    obs_meters: std::collections::BTreeMap<String, sdeck_plus::info::InfoValue>,
     marquee: PreviewMarquee,
     countdown: Option<timer_artwork::CountdownArtwork>,
     plugin: feature_runtime::plugin_values::PluginValues,

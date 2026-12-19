@@ -78,6 +78,7 @@ permissions on its own.
   restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
   to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
   sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
+  For independent live mixer meters, bind **Toggle input mute** or **OBS input volume up/down** on separate keys to the exact OBS mixer names (e.g. Desktop Audio, Music and Mic). Each shows its own signal and mute state.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
   app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,

@@ -232,3 +232,95 @@ impl Client {
         })
     }
 }
+
+/// Latest post-fader signal peak (linear amplitude) and independent OBS mute flag.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InputMeter {
+    pub peak: f64,
+    pub muted: bool,
+}
+
+impl Client {
+    /// Samples all requested mixer inputs in one meter event. Missing inputs
+    /// are absent, never reported as a successful zero reading.
+    ///
+    /// # Errors
+    /// Returns connection, validation or protocol errors. Never changes OBS state.
+    pub fn watch_input_meters(
+        &self,
+        names: &[&str],
+        mut publish: impl FnMut(std::collections::BTreeMap<String, InputMeter>) -> bool,
+    ) -> io::Result<()> {
+        use std::collections::BTreeMap;
+        for name in names {
+            super::validate_name(name)?;
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        let mut session = Session::connect(&self.config)?;
+        let mut mutes = BTreeMap::new();
+        for &name in names {
+            if mutes.contains_key(name) {
+                continue;
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Mute {
+                input_muted: bool,
+            }
+            match session.query::<Mute>("GetInputMute", json!({"inputName":name})) {
+                Ok(status) => {
+                    mutes.insert(name, status.input_muted);
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        session.subscribe_mixer()?;
+        loop {
+            let event = session.next_event()?;
+            if event["eventType"] == "InputMuteStateChanged" {
+                let data = &event["eventData"];
+                if let (Some(name), Some(muted)) =
+                    (data["inputName"].as_str(), data["inputMuted"].as_bool())
+                {
+                    if let Some(previous) = mutes.get_mut(name) {
+                        *previous = muted;
+                    }
+                }
+                continue;
+            }
+            if event["eventType"] != "InputVolumeMeters" {
+                continue;
+            }
+            let mut result = BTreeMap::new();
+            let invalid = || super::transport::protocol_error("invalid OBS meter event");
+            for input in event["eventData"]["inputs"]
+                .as_array()
+                .ok_or_else(invalid)?
+            {
+                let Some(name) = input["inputName"].as_str() else {
+                    continue;
+                };
+                let Some(&muted) = mutes.get(name) else {
+                    continue;
+                };
+                let Some(peak) = input["inputLevelsMul"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|channel| channel.get(1)?.as_f64())
+                    .filter(|v| *v >= 0.0)
+                    .reduce(f64::max)
+                else {
+                    continue;
+                };
+                result.insert(name.to_owned(), InputMeter { peak, muted });
+            }
+            if !publish(result) {
+                return Ok(());
+            }
+        }
+    }
+}

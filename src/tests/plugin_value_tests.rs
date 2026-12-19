@@ -845,3 +845,40 @@ fn a_failing_plugin_shows_two_dashes() {
         )
     });
 }
+
+#[test]
+fn named_obs_mixer_keys_route_each_value_to_its_own_device_picture() {
+    use sdeck_plus::obs::ObsAction;
+    let (root, artwork, hardware) = bare_ui("obs-mixer-pictures");
+    for (key, name, level) in [(1, "Desktop", 90), (2, "Music", 50), (3, "Mic", 0)] {
+        artwork
+            .layers
+            .borrow_mut()
+            .bind(
+                "Base",
+                Trigger::KeyPress(key),
+                Action::Feature(FeatureAction::Obs(ObsAction::ToggleMute(name.into()))),
+            )
+            .unwrap();
+        artwork.info.borrow_mut().obs_meters.insert(
+            name.into(),
+            InfoValue::gauge(Glyph::Microphone, level, name.into()),
+        );
+    }
+    for (target, shown) in artwork.shown_targets("Base") {
+        artwork.send_merged("Base", artwork.shown_command("Base", target, &shown));
+    }
+    let actual: Vec<_> = composed(&hardware)
+        .into_iter()
+        .map(|(target, value)| (target, value.headline, value.level))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (ArtworkTarget::Keypad(1), "Desktop".into(), Some(90)),
+            (ArtworkTarget::Keypad(2), "Music".into(), Some(50)),
+            (ArtworkTarget::Keypad(3), "Mic".into(), Some(0))
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

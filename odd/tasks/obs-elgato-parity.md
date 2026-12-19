@@ -7,6 +7,8 @@ S1. "puedes ver este plugin de el gato y implementar uno igual para sdeck-plus?"
 S2. Already built in (unchanged): Record, Record Pause, Stream, Scene, Source, Mute. New built-in actions: Toggle/Start/Stop replay buffer, Save replay, Switch scene collection, Media control (play/pause, restart, stop, next, previous on a media input), Toggle studio mode, Set preview scene, Transition preview to program, Toggle source filter, Screenshot (OBS's own screenshot of the output, saved where OBS saves screenshots), Set scene transition, Add chapter marker.
 S3. "Featuring real-time status displays. That means your key appearance changes with each press!" — human choice: "Sí, incluir estado en vivo". Stateful action keys must reflect actual OBS state, including changes made from OBS.
 
+S4. "Medidor en vivo y estado de mute": display audio signal intensity and mute state of an OBS audio source, not the fader position. Separate bindings for Desktop Audio, Music and Microphone show independent levels simultaneously.
+
 ## Tasks
 - T1 | S2 | ObsAction variants, validation, summaries, client requests (obs-websocket v5), protocol tests | route: parent inline | commit:
 - T2 | S2 | Editor choices (OBS category), media command dropdown, parse/populate, binding icons, editor tests | route: parent inline | commit:
@@ -15,6 +17,8 @@ S3. "Featuring real-time status displays. That means your key appearance changes
 
 - T5 | S3 | Live state on bound keys; verified against simulated OBS changes, including external changes | route: scoped implementation | commit: pending
 
+- T6 | S4 | Read-only OBS signal meter and mute feedback for a bound source, with simulated OBS and rendering checks | route: worker | commit: pending
+
 ## Log
 L1. User request (2026-12-19), verbatim: "puedes ver este plugin de el gato y implementar uno igual para sdeck-plus? https://marketplace.elgato.com/product/obs-studio-35615969-830f-45c9-ba0a-1a295bba7fec"
 L2. Human choice among external plugin / extend built-in / plugin for missing only: "Extender el OBS integrado de la app".
@@ -22,3 +26,9 @@ L2. Human choice among external plugin / extend built-in / plugin for missing on
 L3. "Sí, incluir estado en vivo". GTK sidebar minimum fails on both base and candidate (935x480 vs 1024x640); independent verifier unavailable (429), no verdict.
 
 L4. Local slice boundary: T1 + icon mapping 47e36a8; T2–T3 df401e0. No push. T5 not implemented. Explorer unavailable (HTTP 429).
+
+L5. User correction: "no me refiero a elegir una fuente de audio del OBS, sino a ver el estado de una fuente de audio." Choice: "Medidor en vivo y estado de mute". A meter follows signal intensity with the fader fixed, distinguishing mute, silence and unavailable; this supersedes a readout of the configured fader.
+
+L6. User example: "por ejemplo si estoy teniendo el volumne del escritorio que me muestre el volumen ese, al igual que podria tener en otro lado el volumne de la musica o del microfono deberia mostrarme el nivel."
+
+L7. T6: implemented one meter subscription for visible named OBS audio keys, external mute events, explicit unavailable/silent/muted views. Targeted device-picture routing test passed (three independent keys); no real hardware or OBS exercised. Independent verification unavailable: HTTP 429.

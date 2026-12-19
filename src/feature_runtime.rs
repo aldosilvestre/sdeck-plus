@@ -29,6 +29,7 @@ mod key_hold;
 mod key_swap;
 mod model_session;
 mod multi;
+mod obs_meters;
 mod page_controls;
 #[cfg(test)]
 mod page_return_tests;
@@ -340,6 +341,7 @@ pub(crate) struct FeatureRuntime {
     page_return: Rc<RefCell<Option<glib::SourceId>>>,
     /// Multi action sequences in progress, one per binding.
     multi: Rc<RefCell<multi::Runs<glib::SourceId>>>,
+    meter_timer: Rc<RefCell<Option<glib::SourceId>>>,
     info_watch: Rc<RefCell<Option<mpsc::Sender<std::collections::BTreeSet<InfoSource>>>>>,
     brightness: Rc<Cell<u8>>,
     sleeping: Rc<Cell<bool>>,
@@ -511,6 +513,7 @@ impl FeatureRuntime {
             timer_sound: Rc::new(RefCell::new(timer_sound::TimerSound::default())),
             page_return: Rc::new(RefCell::new(None)),
             multi: Rc::default(),
+            meter_timer: Rc::default(),
             info_watch: Rc::new(RefCell::new(None)),
             brightness: Rc::new(Cell::new(100)),
             sleeping: Rc::new(Cell::new(false)),
@@ -1006,6 +1009,7 @@ impl FeatureRuntime {
             return;
         };
         let root = self.layers.borrow().root().to_owned();
+        self.start_meter_worker(root.clone());
         match sdeck_plus::info::spawn_worker(root, events) {
             Ok(sender) => *self.info_watch.borrow_mut() = Some(sender),
             Err(error) => eprintln!("Could not start the information reader: {error}"),

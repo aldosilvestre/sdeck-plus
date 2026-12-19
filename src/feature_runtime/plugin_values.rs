@@ -19,6 +19,7 @@ pub(crate) enum Shown {
     Info(InfoSource),
     /// The value a plugin action with a display reports.
     Plugin(PluginBinding),
+    ObsMeter(String),
 }
 
 /// In-memory answers of plugins; never stored in any configuration.
@@ -162,6 +163,11 @@ impl ArtworkUi {
                     .map(|(target, binding)| (target, Shown::Plugin(binding))),
             )
             .collect();
+        shown.extend(
+            self.obs_meter_targets(layer)
+                .into_iter()
+                .map(|(target, name)| (target, Shown::ObsMeter(name))),
+        );
         shown.sort_by_key(|(target, _)| match target {
             ArtworkTarget::Keypad(key) => (0, *key),
             ArtworkTarget::EncoderZone(zone) => (1, *zone),
@@ -187,6 +193,13 @@ impl ArtworkUi {
         shown: &Shown,
     ) -> InfoValue {
         match shown {
+            Shown::ObsMeter(name) => self
+                .info
+                .borrow()
+                .obs_meters
+                .get(name)
+                .cloned()
+                .unwrap_or_else(placeholder),
             Shown::Info(source) => self.info_value(*source),
             Shown::Plugin(binding) => self.plugin_value(layer, target, binding),
         }

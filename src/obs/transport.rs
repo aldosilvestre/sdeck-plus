@@ -186,10 +186,14 @@ impl Session {
         }
         if !status.result {
             // Never expose untrusted server comments, which may echo credentials.
-            return Err(io::Error::other(format!(
-                "OBS rejected request (code {})",
-                status.code
-            )));
+            return Err(io::Error::new(
+                if status.code == 600 {
+                    io::ErrorKind::NotFound
+                } else {
+                    io::ErrorKind::Other
+                },
+                format!("OBS rejected request (code {})", status.code),
+            ));
         }
         Ok(response.response_data)
     }
@@ -201,6 +205,20 @@ impl Session {
     ) -> io::Result<T> {
         self.request(request_type, data)?
             .ok_or_else(|| protocol_error("OBS response data is missing"))
+    }
+
+    pub(super) fn subscribe_mixer(&mut self) -> io::Result<()> {
+        self.send(
+            3,
+            serde_json::json!({"eventSubscriptions": (1 << 16) | (1 << 3)}),
+        )?;
+        let _: Identified = self.receive(2)?;
+        Ok(())
+    }
+
+    pub(super) fn next_event(&mut self) -> io::Result<serde_json::Value> {
+        self.socket.get_mut().deadline = Instant::now() + TIMEOUT;
+        self.receive(5)
     }
 
     fn send(&mut self, op: u8, d: impl Serialize) -> io::Result<()> {
