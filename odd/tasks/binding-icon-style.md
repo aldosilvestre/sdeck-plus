@@ -21,8 +21,8 @@ Polish the icons drawn for bindings on keys and touch strip sections (window pre
 
 - T1 [S1 S2 S3] restyle with before/after contact sheets and device renders; re-baseline only look-pinning hashes — gentle-ai-worker — commit: b954757
 - T2 [S4] chips for live-information glyphs, before/after renders of the user's five sources, tests — gentle-ai-worker — commit: 096a2d3 (docs 937cf34)
-- T3 [S5] realistic glyphs for all 60 icons at composed sizes, before/after sheets, tests — worker — commit: pending
-- T4 [S5] integrate the approved icons: no section tile, realistic dial icons in the preview, look tests adapted to the plate-less layout, docs text — worker — commit: pending
+- T3 [S5] realistic glyphs for all 60 icons at composed sizes, before/after sheets, tests — gentle-ai-worker — commit: see `git log` of feat/icons-plugins-sidebar (single branch, L22)
+- T4 [S5] integrate the approved icons: no section tile, realistic dial icons in the preview, look tests adapted to the plate-less layout, docs text — gentle-ai-worker — commit: see `git log` of feat/icons-plugins-sidebar (single branch, L22)
 
 ## Log
 
@@ -39,3 +39,4 @@ Polish the icons drawn for bindings on keys and touch strip sections (window pre
 - L10 (user, verbatim, on the first realistic version 5f708d2): "quitale los rectangulos a los nuevos iconos, y hazlos mas entendibles. Lo que debes hacer es generar los iconos y mostrarme como son antes de agregarlos a la app" / "lo comento por que el nuevo icono del parlante no parece un parlante, y quisiera ver los otros iconos del clima" / "mejora el icono del parlante, y tambien quitales los rectangulos que cubren a los iconos."
 - L11 (evidence, worker mxtj7804-7-d4mp, proposal round, uncommitted at that point): chip removed (`draw_chip` gone, `Chip` = layout slot, GLYPH_SHARE 1.14), `with_silhouette` contour + shadow, speaker options A/B/C rendered, weather redrawn in natural colours, swipe/tap/hold/stream/brightness/microphone/thermometer redrawn; sheets in target/binding-icons-realistic/proposal/, artboards design/binding-icons/01-04. 13 look-pinning lib tests fail because the chip is gone (list in the worker report: chip position/tint/plate tests in binding_icons::tests and the Neo window volume hash in info_render).
 - L12 (user decisions): speaker "la version A me gusto mas"; icons "Sí, agregalos así"; touch section tile "Sacalo". Everything lands in the single branch feat/icons-plugins-sidebar ("manten todo dentro de una misma rama").
+- (evidence, 2026-12-19) full checks on feat/icons-plugins-sidebar at 48ba521: fmt, clippy clean; headless 1780 passed, 0 failed (sim_multi_probes skipped, pre-existing flaky); GTK Xvfb 607 passed, 0 failed, 2 ignored; `cargo build --release --locked --offline` OK. Preview (target/debug, 00:36) approved by the user: "bien, mejor".
