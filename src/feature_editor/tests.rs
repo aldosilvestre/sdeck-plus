@@ -180,6 +180,152 @@ impl FeatureEditor {
         assert!(!self.number_row.is_visible());
     }
 
+    /// OBS actions of Elgato's plugin: each is offered in the OBS category, shows only its own
+    /// fields, builds exactly its action, and the playback dropdown follows `ObsMediaCommand::ALL`.
+    pub(crate) fn assert_obs_parity_fields(&self) {
+        let offered = self.offered();
+        let labels = [
+            (Choice::ObsToggleReplayBuffer, "Toggle replay buffer"),
+            (Choice::ObsStartReplayBuffer, "Start replay buffer"),
+            (Choice::ObsStopReplayBuffer, "Stop replay buffer"),
+            (Choice::ObsSaveReplay, "Save replay"),
+            (Choice::SceneCollection, "Switch scene collection"),
+            (Choice::ObsMedia, "Control media source"),
+            (Choice::StudioMode, "Toggle studio mode"),
+            (Choice::PreviewScene, "Set preview scene"),
+            (Choice::TransitionToProgram, "Transition to program"),
+            (Choice::ObsFilter, "Toggle source filter"),
+            (Choice::ObsScreenshot, "Take screenshot"),
+            (Choice::ObsTransition, "Set scene transition"),
+            (Choice::ChapterMarker, "Add chapter marker"),
+        ];
+        for (choice, label) in labels {
+            assert_eq!(choice.label(), label);
+            assert_eq!(choice.category(), 4, "{label} belongs to the OBS category");
+            assert!(offered.contains(&label), "{label} is offered");
+            assert!(!choice.description().is_empty(), "{label} is described");
+        }
+        // Given each choice and the fields it asks for, when parsed, then exactly its action.
+        let media = |command| ObsAction::Media {
+            input: "Intro video".into(),
+            command,
+        };
+        let cases = [
+            (Choice::ObsToggleReplayBuffer, ObsAction::ToggleReplayBuffer),
+            (Choice::ObsStartReplayBuffer, ObsAction::StartReplayBuffer),
+            (Choice::ObsStopReplayBuffer, ObsAction::StopReplayBuffer),
+            (Choice::ObsSaveReplay, ObsAction::SaveReplayBuffer),
+            (
+                Choice::SceneCollection,
+                ObsAction::SceneCollection("Gaming".into()),
+            ),
+            (
+                Choice::ObsMedia,
+                ObsAction::Media {
+                    input: "Gaming".into(),
+                    command: ObsMediaCommand::PlayPause,
+                },
+            ),
+            (Choice::StudioMode, ObsAction::ToggleStudioMode),
+            (
+                Choice::PreviewScene,
+                ObsAction::PreviewScene("Gaming".into()),
+            ),
+            (Choice::TransitionToProgram, ObsAction::TransitionToProgram),
+            (
+                Choice::ObsFilter,
+                ObsAction::ToggleFilter {
+                    source: "Gaming".into(),
+                    filter: "Blur".into(),
+                },
+            ),
+            (Choice::ObsScreenshot, ObsAction::Screenshot),
+            (
+                Choice::ObsTransition,
+                ObsAction::Transition("Gaming".into()),
+            ),
+            (Choice::ChapterMarker, ObsAction::ChapterMarker),
+        ];
+        for (choice, action) in cases {
+            self.select_catalog_choice(choice);
+            assert_eq!(self.choice(), Ok(choice));
+            self.first.set_text("Gaming");
+            self.second.set_text("Blur");
+            assert_eq!(
+                self.parse().unwrap(),
+                FeatureAction::Obs(action),
+                "{choice:?}"
+            );
+            // The playback dropdown is shown for Control media source only.
+            assert_eq!(
+                self.media_row.is_visible(),
+                choice == Choice::ObsMedia,
+                "{choice:?}"
+            );
+            // Picking it from the editor's own dropdowns reaches the same choice.
+            self.reset();
+            self.category.set_selected(choice.category());
+            self.refresh_choices();
+            let index = self.choices().position(|value| value == choice).unwrap();
+            self.action.set_selected(index as u32);
+            assert_eq!(self.choice(), Ok(choice));
+        }
+        // The dropdown lists the commands in `ObsMediaCommand::ALL` order.
+        let listed: Vec<_> = (0..ObsMediaCommand::ALL.len())
+            .map(|index| {
+                self.media
+                    .model()
+                    .and_then(|model| model.item(index as u32))
+                    .and_then(|item| item.downcast::<gtk::StringObject>().ok())
+                    .map(|item| item.string().to_string())
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            ["Play / pause", "Restart", "Stop", "Next", "Previous"]
+        );
+        for (index, command) in ObsMediaCommand::ALL.into_iter().enumerate() {
+            let saved = FeatureAction::Obs(media(command));
+            // Opening a saved action selects its command and shows only name + playback...
+            self.populate(&saved);
+            assert_eq!(self.choice(), Ok(Choice::ObsMedia));
+            assert_eq!(self.media.selected(), index as u32, "{command:?}");
+            assert_eq!(self.first.text(), "Intro video");
+            assert!(self.first_row.is_visible() && self.media_row.is_visible());
+            assert!(!self.second_row.is_visible() && !self.flag_row.is_visible());
+            assert_eq!(self.parse().unwrap(), saved);
+            // ...and picking another command in the dropdown changes the parsed action.
+            let other = ObsMediaCommand::ALL[(index + 1) % ObsMediaCommand::ALL.len()];
+            self.media
+                .set_selected(((index + 1) % ObsMediaCommand::ALL.len()) as u32);
+            assert_eq!(self.parse().unwrap(), FeatureAction::Obs(media(other)));
+        }
+        // A new draft starts on the first command, and leaving the choice hides the row.
+        self.populate(&FeatureAction::Obs(media(ObsMediaCommand::Previous)));
+        self.reset();
+        assert_eq!(self.media.selected(), 0);
+        assert!(!self.media_row.is_visible());
+        self.populate(&FeatureAction::Obs(media(ObsMediaCommand::Stop)));
+        self.populate(&FeatureAction::Obs(ObsAction::Scene("Main scene".into())));
+        assert!(!self.media_row.is_visible());
+        // Required names: an empty one is refused.
+        for (choice, first, second) in [
+            (Choice::SceneCollection, "", ""),
+            (Choice::ObsMedia, "", ""),
+            (Choice::PreviewScene, "", ""),
+            (Choice::ObsTransition, "", ""),
+            (Choice::ObsFilter, "", "Blur"),
+            (Choice::ObsFilter, "Camera", ""),
+        ] {
+            self.select_catalog_choice(choice);
+            self.first.set_text(first);
+            self.second.set_text(second);
+            assert!(self.parse().is_err(), "{choice:?} {first:?} {second:?}");
+        }
+        self.reset();
+    }
+
     pub(crate) fn select_category(&self, category: u32) {
         self.reset();
         self.category.set_selected(category);
@@ -194,18 +340,25 @@ impl FeatureEditor {
         for action in examples() {
             self.populate(&action);
             assert_eq!(self.parse().unwrap(), action);
+            // Rows in order: first, second, text, number, direction, media, flag.
             let expected = match action {
                 FeatureAction::Desktop(DesktopAction::Text { .. }) => {
-                    vec![false, false, true, false, false, true]
+                    vec![false, false, true, false, false, false, true]
                 }
                 FeatureAction::Desktop(DesktopAction::ShortcutToggle { .. }) => {
-                    vec![true, true, false, false, false, false]
+                    vec![true, true, false, false, false, false, false]
                 }
                 FeatureAction::Desktop(DesktopAction::MouseScroll { .. }) => {
-                    vec![false, false, false, true, true, false]
+                    vec![false, false, false, true, true, false, false]
                 }
                 FeatureAction::Obs(ObsAction::SourceVisibility { .. }) => {
-                    vec![true, true, false, false, false, true]
+                    vec![true, true, false, false, false, false, true]
+                }
+                FeatureAction::Obs(ObsAction::ToggleFilter { .. }) => {
+                    vec![true, true, false, false, false, false, false]
+                }
+                FeatureAction::Obs(ObsAction::Media { .. }) => {
+                    vec![true, false, false, false, false, true, false]
                 }
                 FeatureAction::Desktop(
                     DesktopAction::Open { .. }
@@ -214,11 +367,17 @@ impl FeatureEditor {
                     | DesktopAction::PlayAudio { .. },
                 )
                 | FeatureAction::Navigation(NavigationAction::OpenFolder(_))
-                | FeatureAction::Obs(ObsAction::Scene(_) | ObsAction::ToggleMute(_)) => {
-                    vec![true, false, false, false, false, false]
+                | FeatureAction::Obs(
+                    ObsAction::Scene(_)
+                    | ObsAction::ToggleMute(_)
+                    | ObsAction::SceneCollection(_)
+                    | ObsAction::PreviewScene(_)
+                    | ObsAction::Transition(_),
+                ) => {
+                    vec![true, false, false, false, false, false, false]
                 }
                 FeatureAction::Obs(ObsAction::InputVolume { .. }) => {
-                    vec![true, false, false, true, false, false]
+                    vec![true, false, false, true, false, false, false]
                 }
                 FeatureAction::Desktop(DesktopAction::VolumeStep { .. })
                 | FeatureAction::Desktop(DesktopAction::InputVolumeStep { .. })
@@ -229,8 +388,8 @@ impl FeatureEditor {
                 | FeatureAction::Navigation(NavigationAction::GoToPage(_))
                 | FeatureAction::Device(
                     DeviceAction::Brightness(_) | DeviceAction::AdjustBrightness(_),
-                ) => vec![false, false, false, true, false, false],
-                _ => vec![false; 6],
+                ) => vec![false, false, false, true, false, false, false],
+                _ => vec![false; 7],
             };
             let visible: Vec<_> = [
                 &self.first_row,
@@ -238,6 +397,7 @@ impl FeatureEditor {
                 &self.text_row,
                 &self.number_row,
                 &self.direction_row,
+                &self.media_row,
                 &self.flag_row,
             ]
             .into_iter()
@@ -538,7 +698,28 @@ pub(crate) fn examples() -> Vec<FeatureAction> {
             source: "Camera".into(),
             visible: false,
         }),
+        FeatureAction::Obs(ObsAction::ToggleReplayBuffer),
+        FeatureAction::Obs(ObsAction::StartReplayBuffer),
+        FeatureAction::Obs(ObsAction::StopReplayBuffer),
+        FeatureAction::Obs(ObsAction::SaveReplayBuffer),
+        FeatureAction::Obs(ObsAction::SceneCollection("Gaming".into())),
+        FeatureAction::Obs(ObsAction::ToggleStudioMode),
+        FeatureAction::Obs(ObsAction::PreviewScene("Main scene".into())),
+        FeatureAction::Obs(ObsAction::TransitionToProgram),
+        FeatureAction::Obs(ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: "Color correction".into(),
+        }),
+        FeatureAction::Obs(ObsAction::Screenshot),
+        FeatureAction::Obs(ObsAction::Transition("Fade".into())),
+        FeatureAction::Obs(ObsAction::ChapterMarker),
     ];
+    for command in ObsMediaCommand::ALL {
+        actions.push(FeatureAction::Obs(ObsAction::Media {
+            input: "Intro video".into(),
+            command,
+        }));
+    }
     for command in [
         MediaCommand::PlayPause,
         MediaCommand::Stop,

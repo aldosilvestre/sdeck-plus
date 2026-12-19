@@ -50,6 +50,19 @@ pub(crate) enum Choice {
     ResumeRecording,
     StartStreaming,
     StopStreaming,
+    ObsToggleReplayBuffer,
+    ObsStartReplayBuffer,
+    ObsStopReplayBuffer,
+    ObsSaveReplay,
+    SceneCollection,
+    ObsMedia,
+    StudioMode,
+    PreviewScene,
+    TransitionToProgram,
+    ObsFilter,
+    ObsScreenshot,
+    ObsTransition,
+    ChapterMarker,
 }
 
 impl Choice {
@@ -163,6 +176,25 @@ impl Choice {
             Self::ResumeRecording => FeatureAction::Obs(O::ResumeRecording),
             Self::StartStreaming => FeatureAction::Obs(O::StartStreaming),
             Self::StopStreaming => FeatureAction::Obs(O::StopStreaming),
+            Self::ObsToggleReplayBuffer => FeatureAction::Obs(O::ToggleReplayBuffer),
+            Self::ObsStartReplayBuffer => FeatureAction::Obs(O::StartReplayBuffer),
+            Self::ObsStopReplayBuffer => FeatureAction::Obs(O::StopReplayBuffer),
+            Self::ObsSaveReplay => FeatureAction::Obs(O::SaveReplayBuffer),
+            Self::SceneCollection => FeatureAction::Obs(O::SceneCollection(text())),
+            Self::ObsMedia => FeatureAction::Obs(O::Media {
+                input: text(),
+                command: sdeck_plus::obs::ObsMediaCommand::PlayPause,
+            }),
+            Self::StudioMode => FeatureAction::Obs(O::ToggleStudioMode),
+            Self::PreviewScene => FeatureAction::Obs(O::PreviewScene(text())),
+            Self::TransitionToProgram => FeatureAction::Obs(O::TransitionToProgram),
+            Self::ObsFilter => FeatureAction::Obs(O::ToggleFilter {
+                source: text(),
+                filter: text(),
+            }),
+            Self::ObsScreenshot => FeatureAction::Obs(O::Screenshot),
+            Self::ObsTransition => FeatureAction::Obs(O::Transition(text())),
+            Self::ChapterMarker => FeatureAction::Obs(O::ChapterMarker),
         }
     }
 
@@ -215,10 +247,23 @@ impl Choice {
             Self::ResumeRecording => "Resume the paused OBS recording.",
             Self::StartStreaming => "Start OBS streaming using the service and output settings configured in OBS.",
             Self::StopStreaming => "Stop the current OBS stream.",
+            Self::ObsToggleReplayBuffer => "Start or stop the OBS replay buffer. Enable Replay Buffer in OBS output settings first.",
+            Self::ObsStartReplayBuffer => "Start the OBS replay buffer. Enable Replay Buffer in OBS output settings first.",
+            Self::ObsStopReplayBuffer => "Stop the OBS replay buffer.",
+            Self::ObsSaveReplay => "Save the last seconds held by the active OBS replay buffer to a file.",
+            Self::SceneCollection => "Switch OBS to an existing scene collection. Match its name exactly; OBS reloads its scenes.",
+            Self::ObsMedia => "Control playback of an OBS media source. Match the source name exactly. Play / pause pauses a playing source and plays any other.",
+            Self::StudioMode => "Turn OBS Studio Mode on or off.",
+            Self::PreviewScene => "Show an existing scene in the Studio Mode preview. Studio Mode must be on. Match its name exactly.",
+            Self::TransitionToProgram => "Push the Studio Mode preview scene live with the current transition. Studio Mode must be on.",
+            Self::ObsFilter => "Show or hide a filter on an OBS source or scene. Match both names exactly.",
+            Self::ObsScreenshot => "Take a screenshot of the OBS output, saved where OBS saves its screenshots (the recording folder).",
+            Self::ObsTransition => "Make an existing OBS scene transition the current one. Match its name exactly.",
+            Self::ChapterMarker => "Insert a chapter marker in the active OBS recording. Needs OBS 30.2 or later and a recording format that supports chapters (Hybrid MP4).",
         }
     }
 
-    pub(crate) const ALL: [Self; 47] = [
+    pub(crate) const ALL: [Self; 60] = [
         Self::ShortcutToggle,
         Self::Text,
         Self::Open,
@@ -266,6 +311,19 @@ impl Choice {
         Self::ResumeRecording,
         Self::StartStreaming,
         Self::StopStreaming,
+        Self::ObsToggleReplayBuffer,
+        Self::ObsStartReplayBuffer,
+        Self::ObsStopReplayBuffer,
+        Self::ObsSaveReplay,
+        Self::SceneCollection,
+        Self::ObsMedia,
+        Self::StudioMode,
+        Self::PreviewScene,
+        Self::TransitionToProgram,
+        Self::ObsFilter,
+        Self::ObsScreenshot,
+        Self::ObsTransition,
+        Self::ChapterMarker,
     ];
 
     pub(crate) fn category(self) -> u32 {
@@ -316,7 +374,20 @@ impl Choice {
             | Self::PauseRecording
             | Self::ResumeRecording
             | Self::StartStreaming
-            | Self::StopStreaming => 4,
+            | Self::StopStreaming
+            | Self::ObsToggleReplayBuffer
+            | Self::ObsStartReplayBuffer
+            | Self::ObsStopReplayBuffer
+            | Self::ObsSaveReplay
+            | Self::SceneCollection
+            | Self::ObsMedia
+            | Self::StudioMode
+            | Self::PreviewScene
+            | Self::TransitionToProgram
+            | Self::ObsFilter
+            | Self::ObsScreenshot
+            | Self::ObsTransition
+            | Self::ChapterMarker => 4,
         }
     }
 
@@ -369,6 +440,19 @@ impl Choice {
             Self::ResumeRecording => "Resume recording",
             Self::StartStreaming => "Start streaming",
             Self::StopStreaming => "Stop streaming",
+            Self::ObsToggleReplayBuffer => "Toggle replay buffer",
+            Self::ObsStartReplayBuffer => "Start replay buffer",
+            Self::ObsStopReplayBuffer => "Stop replay buffer",
+            Self::ObsSaveReplay => "Save replay",
+            Self::SceneCollection => "Switch scene collection",
+            Self::ObsMedia => "Control media source",
+            Self::StudioMode => "Toggle studio mode",
+            Self::PreviewScene => "Set preview scene",
+            Self::TransitionToProgram => "Transition to program",
+            Self::ObsFilter => "Toggle source filter",
+            Self::ObsScreenshot => "Take screenshot",
+            Self::ObsTransition => "Set scene transition",
+            Self::ChapterMarker => "Add chapter marker",
         }
     }
 }

@@ -73,7 +73,11 @@ permissions on its own.
   16 steps and waits in order from one key.
 - **OBS Studio:** switch scenes, toggle or explicitly start, stop, pause and resume
   recording and streaming, mute inputs, raise or lower an input's volume in dB
-  and show or hide sources over the local WebSocket server.
+  and show or hide sources over the local WebSocket server. It also toggles, starts, stops and
+  saves the replay buffer, switches scene collections, controls a media source (play / pause,
+  restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
+  to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
+  sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
   app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,

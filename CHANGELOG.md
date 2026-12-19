@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **OBS actions in step with Elgato's OBS Studio plugin:** thirteen new actions under
+  **More actions > OBS** complete the list of Elgato's plugin; record, record pause, stream,
+  scene, source and mute were already there. **Toggle replay buffer**, **Start replay buffer**,
+  **Stop replay buffer** and **Save replay** (the replay buffer must be enabled in OBS);
+  **Switch scene collection**; **Control media source** (a media source name and a **Playback**
+  command: **Play / pause**, **Restart**, **Stop**, **Next** or **Previous**; **Play / pause**
+  pauses a source that is playing and plays it in any other state); **Toggle studio mode**,
+  **Set preview scene** and **Transition to program** (the last two need Studio Mode on);
+  **Toggle source filter** (a source and a filter name); **Take screenshot** (OBS's own screenshot
+  of its output, saved where OBS saves its screenshots); **Set scene transition**; and
+  **Add chapter marker**, which needs OBS 30.2 or later and a recording format that supports
+  chapters (Hybrid MP4). Names must match OBS exactly. Actions saved by earlier versions are
+  stored exactly as before.
+
 ## [2.0.0] - 2026-12-19
 
 Version 2 gives the app a new look and rounds out plugin support.

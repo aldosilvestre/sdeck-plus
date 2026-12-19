@@ -8,7 +8,7 @@ use sdeck_plus::{
     },
     device_control::DeviceAction,
     features::{FeatureAction, TouchscreenAction},
-    obs::{ObsAction, DEFAULT_INPUT_VOLUME_STEP_DB},
+    obs::{ObsAction, ObsMediaCommand, DEFAULT_INPUT_VOLUME_STEP_DB},
     organization::NavigationAction,
 };
 use std::{
@@ -45,12 +45,15 @@ pub(crate) struct EditorWidgets {
     /// Whether `number` currently holds a volume step rather than another numeric field.
     volume_mode: Cell<Option<u8>>,
     direction: gtk::DropDown,
+    /// OBS media command, in `ObsMediaCommand::ALL` order.
+    media: gtk::DropDown,
     flag: CheckButton,
     first_row: GtkBox,
     second_row: GtkBox,
     text_row: GtkBox,
     number_row: GtkBox,
     direction_row: GtkBox,
+    media_row: GtkBox,
     flag_row: GtkBox,
     first_label: Label,
     second_label: Label,
@@ -230,6 +233,8 @@ impl FeatureEditor {
             .build();
         let number = Entry::builder().width_chars(8).build();
         let direction = gtk::DropDown::from_strings(&["Up", "Down", "Left", "Right"]);
+        let media =
+            gtk::DropDown::from_strings(&["Play / pause", "Restart", "Stop", "Next", "Previous"]);
         let flag = CheckButton::new();
         let (first_row, first_label) = field("", &first);
         let browse_file = crate::ui::button("document-open-symbolic", "Choose file...");
@@ -263,6 +268,7 @@ impl FeatureEditor {
         ));
         let (number_row, number_label) = field("", &number);
         let (direction_row, _) = field("Direction", &direction);
+        let (media_row, _) = field("Playback", &media);
         let (flag_row, _) = field("Options", &flag);
         let audio_output = audio_output::OutputPicker::new(audio_output::Kind::Output);
         let audio_input = audio_output::OutputPicker::new(audio_output::Kind::Input);
@@ -272,6 +278,7 @@ impl FeatureEditor {
             &text_row,
             &number_row,
             &direction_row,
+            &media_row,
             &flag_row,
         ] {
             root.append(row);
@@ -292,12 +299,14 @@ impl FeatureEditor {
             number,
             volume_mode: Cell::new(None),
             direction,
+            media,
             flag,
             first_row,
             second_row,
             text_row,
             number_row,
             direction_row,
+            media_row,
             flag_row,
             first_label,
             second_label,
@@ -554,6 +563,7 @@ impl FeatureEditor {
             &self.text_row,
             &self.number_row,
             &self.direction_row,
+            &self.media_row,
             &self.flag_row,
         ] {
             row.set_visible(false);
@@ -583,14 +593,18 @@ impl FeatureEditor {
             Choice::OpenFolder => "Studio",
             Choice::Scene | Choice::Visibility => "Main scene",
             Choice::ObsMute | Choice::ObsInputVolumeUp | Choice::ObsInputVolumeDown => "Microphone",
+            Choice::SceneCollection => "Gaming",
+            Choice::ObsMedia => "Intro video",
+            Choice::PreviewScene => "Main scene",
+            Choice::ObsFilter => "Camera",
+            Choice::ObsTransition => "Fade",
             _ => "",
         }));
-        self.second
-            .set_placeholder_text(Some(if choice == Choice::ShortcutToggle {
-                "SUPER+D"
-            } else {
-                "Camera"
-            }));
+        self.second.set_placeholder_text(Some(match choice {
+            Choice::ShortcutToggle => "SUPER+D",
+            Choice::ObsFilter => "Color correction",
+            _ => "Camera",
+        }));
         self.number.set_placeholder_text(Some(match choice {
             Choice::Scroll => "3",
             Choice::GoToPage => "2",
@@ -618,6 +632,11 @@ impl FeatureEditor {
             Choice::ObsMute | Choice::ObsInputVolumeUp | Choice::ObsInputVolumeDown => {
                 Some("Input name")
             }
+            Choice::SceneCollection => Some("Scene collection name"),
+            Choice::ObsMedia => Some("Media source name"),
+            Choice::PreviewScene => Some("Scene name"),
+            Choice::ObsFilter => Some("Source name"),
+            Choice::ObsTransition => Some("Transition name"),
             _ => None,
         };
         if let Some(label) = first {
@@ -634,6 +653,10 @@ impl FeatureEditor {
                 self.second_row.set_visible(true);
                 self.flag.set_label(Some("Visible"));
                 self.flag_row.set_visible(true);
+            }
+            Choice::ObsFilter => {
+                self.second_label.set_text("Filter name");
+                self.second_row.set_visible(true);
             }
             Choice::Text => {
                 self.text_row.set_visible(true);
@@ -674,6 +697,7 @@ impl FeatureEditor {
             self.number_row.set_visible(true);
         }
         self.direction_row.set_visible(choice == Choice::Scroll);
+        self.media_row.set_visible(choice == Choice::ObsMedia);
     }
 
     /// Run `notify` with the selected action's icon whenever the selection
@@ -694,7 +718,7 @@ impl FeatureEditor {
             let notify = notify.clone();
             entry.connect_changed(move |_| notify());
         }
-        for dropdown in [&self.category, &self.action, &self.direction] {
+        for dropdown in [&self.category, &self.action, &self.direction, &self.media] {
             let notify = notify.clone();
             dropdown.connect_selected_notify(move |_| notify());
         }
@@ -719,6 +743,7 @@ impl FeatureEditor {
                 .to_string(),
             self.number.text().to_string(),
             self.direction.selected().to_string(),
+            self.media.selected().to_string(),
             self.flag.is_active().to_string(),
             self.steps
                 .as_ref()
@@ -760,6 +785,7 @@ impl FeatureEditor {
         self.number.set_text("1");
         self.volume_mode.set(None);
         self.direction.set_selected(0);
+        self.media.set_selected(0);
         self.flag.set_active(false);
         if let Some(steps) = &self.steps {
             steps.clear();
@@ -914,6 +940,27 @@ impl FeatureEditor {
                 source: second,
                 visible: self.flag.is_active(),
             }),
+            Choice::ObsToggleReplayBuffer => FeatureAction::Obs(ObsAction::ToggleReplayBuffer),
+            Choice::ObsStartReplayBuffer => FeatureAction::Obs(ObsAction::StartReplayBuffer),
+            Choice::ObsStopReplayBuffer => FeatureAction::Obs(ObsAction::StopReplayBuffer),
+            Choice::ObsSaveReplay => FeatureAction::Obs(ObsAction::SaveReplayBuffer),
+            Choice::SceneCollection => FeatureAction::Obs(ObsAction::SceneCollection(first)),
+            Choice::ObsMedia => FeatureAction::Obs(ObsAction::Media {
+                input: first,
+                command: *ObsMediaCommand::ALL
+                    .get(self.media.selected() as usize)
+                    .ok_or("Select a playback command.")?,
+            }),
+            Choice::StudioMode => FeatureAction::Obs(ObsAction::ToggleStudioMode),
+            Choice::PreviewScene => FeatureAction::Obs(ObsAction::PreviewScene(first)),
+            Choice::TransitionToProgram => FeatureAction::Obs(ObsAction::TransitionToProgram),
+            Choice::ObsFilter => FeatureAction::Obs(ObsAction::ToggleFilter {
+                source: first,
+                filter: second,
+            }),
+            Choice::ObsScreenshot => FeatureAction::Obs(ObsAction::Screenshot),
+            Choice::ObsTransition => FeatureAction::Obs(ObsAction::Transition(first)),
+            Choice::ChapterMarker => FeatureAction::Obs(ObsAction::ChapterMarker),
         };
         action.validate().map_err(|error| error.to_string())?;
         Ok(action)
@@ -1070,6 +1117,40 @@ impl FeatureEditor {
                     self.flag.set_active(*visible);
                     Choice::Visibility
                 }
+                ObsAction::ToggleReplayBuffer => Choice::ObsToggleReplayBuffer,
+                ObsAction::StartReplayBuffer => Choice::ObsStartReplayBuffer,
+                ObsAction::StopReplayBuffer => Choice::ObsStopReplayBuffer,
+                ObsAction::SaveReplayBuffer => Choice::ObsSaveReplay,
+                ObsAction::SceneCollection(name) => {
+                    self.first.set_text(name);
+                    Choice::SceneCollection
+                }
+                ObsAction::Media { input, command } => {
+                    self.first.set_text(input);
+                    let index = ObsMediaCommand::ALL
+                        .iter()
+                        .position(|value| value == command)
+                        .unwrap_or(0);
+                    self.media.set_selected(index as u32);
+                    Choice::ObsMedia
+                }
+                ObsAction::ToggleStudioMode => Choice::StudioMode,
+                ObsAction::PreviewScene(scene) => {
+                    self.first.set_text(scene);
+                    Choice::PreviewScene
+                }
+                ObsAction::TransitionToProgram => Choice::TransitionToProgram,
+                ObsAction::ToggleFilter { source, filter } => {
+                    self.first.set_text(source);
+                    self.second.set_text(filter);
+                    Choice::ObsFilter
+                }
+                ObsAction::Screenshot => Choice::ObsScreenshot,
+                ObsAction::Transition(name) => {
+                    self.first.set_text(name);
+                    Choice::ObsTransition
+                }
+                ObsAction::ChapterMarker => Choice::ChapterMarker,
             },
             FeatureAction::Timer { seconds } => {
                 self.number.set_text(&seconds.to_string());

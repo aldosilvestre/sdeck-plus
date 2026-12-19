@@ -536,6 +536,95 @@ fn explicit_obs_controls_survive_layer_storage_and_reload() {
 }
 
 #[test]
+fn obs_parity_actions_survive_layer_storage_and_reload() {
+    use crate::obs::ObsMediaCommand;
+    // Given every action added for parity with Elgato's OBS plugin, with each media command.
+    let mut actions = vec![
+        ObsAction::ToggleReplayBuffer,
+        ObsAction::StartReplayBuffer,
+        ObsAction::StopReplayBuffer,
+        ObsAction::SaveReplayBuffer,
+        ObsAction::SceneCollection("Gaming / 2".into()),
+        ObsAction::ToggleStudioMode,
+        ObsAction::PreviewScene("BRB".into()),
+        ObsAction::TransitionToProgram,
+        ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: "Color correction".into(),
+        },
+        ObsAction::Screenshot,
+        ObsAction::Transition("Fade".into()),
+        ObsAction::ChapterMarker,
+    ];
+    actions.extend(ObsMediaCommand::ALL.map(|command| ObsAction::Media {
+        input: "Intro video".into(),
+        command,
+    }));
+    // A Stream Deck + has eight keys, so bind them eight at a time in fresh stores.
+    for chunk in actions.chunks(8) {
+        let fixture = Fixture::new();
+        let mut store = LayerStore::open_at(&fixture.0).unwrap();
+        for (index, action) in chunk.iter().enumerate() {
+            store
+                .bind(
+                    "Base",
+                    Trigger::KeyPress(u8::try_from(index + 1).unwrap()),
+                    Action::Feature(FeatureAction::Obs(action.clone())),
+                )
+                .unwrap();
+        }
+        // When they are stored and the store is opened again.
+        store.persist().unwrap();
+        let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+        // Then nothing is reported and every key holds the same action.
+        assert!(reloaded.diagnostics().is_empty());
+        assert!(reloaded.conflicts().is_empty());
+        for (index, action) in chunk.iter().enumerate() {
+            assert_eq!(
+                reloaded.layers()["Base"].bindings
+                    [&Trigger::KeyPress(u8::try_from(index + 1).unwrap())],
+                Action::Feature(FeatureAction::Obs(action.clone())),
+                "{action:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_invalid_obs_parity_name_is_not_stored() {
+    use crate::obs::ObsMediaCommand;
+    // Given a new action with an empty name.
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    for action in [
+        ObsAction::SceneCollection(String::new()),
+        ObsAction::PreviewScene(" ".into()),
+        ObsAction::Transition("a\nb".into()),
+        ObsAction::Media {
+            input: String::new(),
+            command: ObsMediaCommand::Stop,
+        },
+        ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: String::new(),
+        },
+    ] {
+        // When it is bound, then it is refused and the key stays unbound.
+        let error = store
+            .bind(
+                "Base",
+                Trigger::KeyPress(1),
+                Action::Feature(FeatureAction::Obs(action.clone())),
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{action:?}");
+        assert!(!store.layers()["Base"]
+            .bindings
+            .contains_key(&Trigger::KeyPress(1)));
+    }
+}
+
+#[test]
 fn audio_input_and_obs_input_volume_actions_survive_layer_storage_and_reload() {
     use crate::desktop_actions::{DesktopAction, VolumeDirection};
     let fixture = Fixture::new();
