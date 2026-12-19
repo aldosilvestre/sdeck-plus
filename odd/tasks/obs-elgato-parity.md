@@ -17,7 +17,7 @@ S4. "Medidor en vivo y estado de mute": display audio signal intensity and mute 
 
 - T5 | S3 | Live state on bound keys; verified against simulated OBS changes, including external changes | route: scoped implementation | commit: pending
 
-- T6 | S4 | Read-only OBS signal meter and mute feedback for a bound source, with simulated OBS and rendering checks | route: worker | commit: pending
+- T6 | S4 | Read-only OBS signal meter and mute feedback for a bound source, with simulated OBS and rendering checks | route: parent after worker unavailable | commit: 906f904
 
 ## Log
 L1. User request (2026-12-19), verbatim: "puedes ver este plugin de el gato y implementar uno igual para sdeck-plus? https://marketplace.elgato.com/product/obs-studio-35615969-830f-45c9-ba0a-1a295bba7fec"
@@ -32,3 +32,5 @@ L5. User correction: "no me refiero a elegir una fuente de audio del OBS, sino a
 L6. User example: "por ejemplo si estoy teniendo el volumne del escritorio que me muestre el volumen ese, al igual que podria tener en otro lado el volumne de la musica o del microfono deberia mostrarme el nivel."
 
 L7. T6: implemented one meter subscription for visible named OBS audio keys, external mute events, explicit unavailable/silent/muted views. Targeted device-picture routing test passed (three independent keys); no real hardware or OBS exercised. Independent verification unavailable: HTTP 429.
+
+L8. Meter slice 906f904: cargo fmt, clippy with warnings denied, headless suite, simulated external mute and three device-picture routing checks passed. Real OBS/hardware not exercised. Risk: item 4 (meter worker and GTK updates); independent verifier unavailable (HTTP 429).
