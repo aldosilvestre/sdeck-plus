@@ -71,9 +71,14 @@ pub(crate) fn connect(
     let catalog = GtkBox::new(Orientation::Vertical, 8);
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search actions"));
+    // The scrollbars live in the library's gutter, to the right of every row and of the search.
+    search.set_margin_end(LIBRARY_GUTTER);
     catalog.append(&search);
     let list = GtkBox::new(Orientation::Vertical, 6);
     list.add_css_class("catalog-list");
+    // The list's scrollbar is drawn over the right edge of this scroller's viewport; the gutter
+    // keeps the rows out from under it (S10).
+    list.set_margin_end(LIBRARY_GUTTER);
     let assign: Assign = {
         let ui = ui.clone();
         let layers = layers.clone();
@@ -364,6 +369,7 @@ pub(crate) fn connect(
         .vexpand(true)
         .child(&list)
         .build();
+    scroll.add_css_class("catalog-scroll");
     catalog.append(&scroll);
     let model = ui.model.get();
     for (index, key) in keys.iter().take(usize::from(model.keys())).enumerate() {

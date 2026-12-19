@@ -28,7 +28,12 @@
 //! confirmation (opened from the trash button on its header row), cancelled, and a disabled plugin with presets enabled in the scratch copy (a
 //! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
 //! heading, the title row's buttons and every item sit before any scrolling and where each
-//! control of an expanded item lands against the library's viewport.
+//! control of an expanded item lands against the library's viewport. Its dark pass also records the
+//! library's and the Inspector's scrollbars against every control, in every tab, scrolled and not
+//! (`library_gutter_tests::report`: where each scrollbar lies at rest and at its widest, which
+//! controls it covers and by how many px, which clicks it takes), and saves the library with its
+//! scrollbars at their widest (`real-library-scrollbar-widest-0-dark.png` unscrolled, `-100-` at the
+//! bottom).
 //!
 //! A third switch, `STREAMDECK_PLUGIN_SECTION_SYSTEM_LOOK=1` (only with the real-root mode), renders
 //! with the look of a person's desktop instead of the forced test look (Adwaita, Sans 10, 96 dpi):
@@ -186,12 +191,11 @@ fn write_plugin(root: &Path, manifest: &serde_json::Value) {
     std::fs::set_permissions(dir.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The three plugins, two malformed folders, Rich and Missing enabled, and key 1 bound to
-/// Rich's "Toggle lights" (so the preview shows its default image).
-fn prepare(roots: &feature_runtime::SessionRoots) {
-    let root = plugins_root(roots);
+/// The three plugins, two malformed folders, and Rich and Missing enabled, written under the
+/// plugins folder `root`.
+pub(super) fn write_fixtures(root: &Path) {
     for manifest in [rich_manifest(), disabled_manifest(), missing_manifest()] {
-        write_plugin(&root, &manifest);
+        write_plugin(root, &manifest);
     }
     std::fs::create_dir_all(root.join("broken")).unwrap();
     std::fs::write(root.join("broken/manifest.json"), "{not json").unwrap();
@@ -201,7 +205,7 @@ fn prepare(roots: &feature_runtime::SessionRoots) {
         r#"{"id":"legacy-tool","version":"3","protocol_version":2,"name":"Legacy","executable":"run","actions":[{"id":"a","name":"A","controls":["key"],"settings":[]}]}"#,
     )
     .unwrap();
-    let mut registry = PluginRegistry::open(&root);
+    let mut registry = PluginRegistry::open(root);
     assert!(
         registry.problems().len() == 2,
         "two malformed folders: {:?}",
@@ -214,6 +218,12 @@ fn prepare(roots: &feature_runtime::SessionRoots) {
     assert_eq!(registry.plugins().count(), 3, "three valid plugins");
     registry.set_enabled(RICH, true).unwrap();
     registry.set_enabled(MISSING, true).unwrap();
+}
+
+/// [`write_fixtures`], and key 1 bound to Rich's "Toggle lights" (so the preview shows its
+/// default image).
+fn prepare(roots: &feature_runtime::SessionRoots) {
+    write_fixtures(&plugins_root(roots));
     let mut layers = LayerStore::open_at_model(roots.root_for(&PLUS), &PLUS).unwrap();
     layers
         .bind(
@@ -1412,6 +1422,46 @@ fn capture_real(directory: &Path, source: &Path) {
                 scroll.vadjustment().set_value(0.0);
                 wait_for_frame(&harness.window);
             }
+        }
+
+        // The library's scrollbar against every control, in every tab, scrolled and not (S10).
+        if dark {
+            notes.add("-- the library's scrollbar against its controls --");
+            let window: &gtk::Widget = harness.window.upcast_ref();
+            let live_info = harness.session.runtime().binding_ui().info_toggle.clone();
+            for line in super::library_gutter_tests::report(&live_info, window) {
+                notes.add(line);
+            }
+            notes.add("-- the Inspector's scrollbar against its controls --");
+            for line in super::library_gutter_tests::inspector_report(window) {
+                notes.add(line);
+            }
+            // The library as it is while the pointer is on a scrollbar: the bars at their
+            // widest (the survey keeps them so while it lives), unscrolled and scrolled.
+            for fraction in [0.0, 1.0] {
+                super::library_gutter_tests::scroll_to_fraction(window, fraction);
+                let survey = super::library_gutter_tests::Survey::take(window);
+                wait_for_frame(&harness.window);
+                save(
+                    &harness,
+                    &library,
+                    directory,
+                    &format!(
+                        "real-library-scrollbar-widest-{:.0}-dark.png",
+                        fraction * 100.0
+                    ),
+                );
+                drop(survey);
+            }
+            super::library_gutter_tests::scroll_to_fraction(window, 0.0);
+            // The report left the library on its Actions tab, scrolled to the top, and closed
+            // what it opened; put the plugin items back as the window opens them.
+            for (id, open) in &initially {
+                set_open(&harness, id, *open);
+            }
+            scroll.vadjustment().set_value(0.0);
+            wait_for_frame(&harness.window);
+            notes.save(directory);
         }
 
         // (b) The library scrolled to the Plugins heading.

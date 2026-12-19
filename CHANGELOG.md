@@ -70,6 +70,21 @@ All notable changes to this project are documented here. The format follows
   reading, scrolling titles, values, bars and page indicators work as before, and a Now playing
   application icon takes the chip's place. The time and date, countdowns and the Neo's information
   window are unchanged. Nothing stored changes.
+- **A little wider window and library:** the window opens at 1150 x 884 (it was 1120 x 884) and the
+  Action library is 270 px wide (it was 250 px): the extra 20 px is an empty strip at its right
+  for its scrollbars (see Fixed), so the content has the room it had and the preview beside it
+  gains 10 px. The smallest window the panels allow is 20 px wider (about 935 px).
+
+### Fixed
+
+- **The Action library's scrollbar no longer covers its controls:** the scrollbar is drawn over
+  the right edge of the list and grows when the pointer reaches it, so it sat on top of the drag
+  grips, the chevrons and the ends of the rows and headers, and a click aimed at one of them landed
+  on the bar instead. The library now keeps a 20 px strip at its right for its scrollbars (in the
+  Actions, Dials and Binding tabs, and for the search box, the title row and the tabs), and
+  everything in it ends before that strip. A test checks every kind of row in every tab, scrolled
+  to the top, the middle and the bottom, at the default and the smallest window, for the Stream
+  Deck + and the + XL, with the scrollbar at its widest, so it cannot come back.
 
 ## [1.3.0] - 2026-12-16
 

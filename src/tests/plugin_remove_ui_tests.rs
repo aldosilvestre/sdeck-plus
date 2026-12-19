@@ -871,7 +871,11 @@ fn a_long_plugin_name_never_pushes_the_trash_count_or_chevron_out_of_the_library
                 (DEFAULT_WIDTH, DEFAULT_HEIGHT)
             );
             let panel = descendants_with_class(&window, "settings-sidebar");
-            assert_eq!(panel.width(), 250, "the library keeps its 250px");
+            assert_eq!(
+                panel.width(),
+                LIBRARY_WIDTH,
+                "the library keeps its {LIBRARY_WIDTH}px"
+            );
             let panel_bounds = panel.compute_bounds(&window).unwrap();
             for name in [LONG, "Demo", "Lights"] {
                 let item = preface(&harness, name).unwrap_or_else(|| panic!("{name}'s item"));

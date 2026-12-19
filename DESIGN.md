@@ -67,7 +67,7 @@ tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it r
 turn it on."), "On" or a muted "Off" beside it, then, at the right end, the quiet 28px icon button
 **Details** (`help-about-symbolic`, amber while a required command is missing; accessible name
 "Details of <name>", plus ", a required command is missing"); Remove is not repeated here. The
-whole row fits the indented 250px panel. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+whole row fits the indented 250px of the library's content. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
 "Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
@@ -155,7 +155,7 @@ user sees how to remove a plugin without opening anything; built-in category row
 header is a `GtkOverlay`: the toggle `GtkButton` (icon, name, marks, a 16px gap, count, chevron)
 with the trash laid over the gap, so the trash is a button of its own, not inside the toggle: Tab
 goes from the toggle to it, Enter and Space activate it, and a click on it never opens or closes
-the item. The name keeps the rest of the 250px row and ellipsizes sooner (about 24px less); the
+the item. The name keeps the rest of the library's 250px row and ellipsizes sooner (about 24px less); the
 tooltip names it whole. It
 opens one confirmation at a time (another Remove replaces it) in the deletion confirmation's layout: the title "Remove “Demo”?", the body
 "Deletes its folder <path> and its config folder <path>. Deletes 2 bindings and removes its steps
@@ -415,7 +415,8 @@ longer run.
 
 ## 4. Spacing and layout
 
-Default window: 1120x884. The shell has no outer margin: the header, the profile bar and the
+Default window: 1150x884 (the 1120 it had before the library's scrollbar gutter, plus that gutter
+and 10px, so the preview does not shrink). The shell has no outer margin: the header, the profile bar and the
 three panels meet the window edges, and each tool pads itself (`shell_box`; the documentation
 screenshots of the whole window are the window content edge to edge). Tokens: 4px label stacks,
 8px compact controls, 12px action/tool gaps, 16px editor padding and 16px primary region gaps.
@@ -429,7 +430,7 @@ Under Hyprland the window floats: each time the main window maps (first show and
 every show from the tray) an owned worker thread finds the app's own client in
 `j/clients` (pid, class `dev.streamdeck.EventMonitor`, title) and, only if it is
 tiled, sends one `[[BATCH]]` over the command socket: `setfloating`,
-`resizewindowpixel exact 1120 884` (clamped to the monitor's usable area) and
+`resizewindowpixel exact 1150 884` (clamped to the monitor's usable area) and
 `movewindowpixel` to center it, all with `address:0x...`. Floating windows,
 manual resizes, other compositors and any IPC error are left untouched. Code:
 `src/window_float.rs`.
@@ -446,11 +447,27 @@ prototype listed under References). Top to bottom:
   `desk_surface`, 5px 16px padding, a 1px line under it). "PROFILES" and "+" lead it; OBS and the
   connection badge end it (see the profile bar paragraph below).
 - **Three panels** side by side with no gap (`.configuration-grid`):
-  - **Action library** (left, `.action-catalog`): exactly 250px (`LIBRARY_WIDTH`), 14px 12px
-    padding, a 1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline
-    under it) holds the "Action library" heading and the Add plugin… and Update plugins buttons;
-    then come the Actions | Dials | Binding switcher and the visible tab, which scrolls
-    vertically only.
+  - **Action library** (left, `.action-catalog`): exactly 270px (`LIBRARY_WIDTH`: the 250px its
+    content has always had plus a 20px scrollbar gutter, `LIBRARY_GUTTER`), 14px 12px padding, a
+    1px `desk_edge` line on its right. Its title row (`.binding-toolbar`, a hairline under it)
+    holds the "Action library" heading and the Add plugin… and Update plugins buttons; then come
+    the Actions | Dials | Binding switcher and the visible tab, which scrolls vertically only.
+    **Scrollbar gutter:** the library's scrollbars are overlay bars drawn over the right edge of
+    what they scroll (6px wide at rest, 16px while the pointer is on one, Adwaita), so a row, drag
+    grip, count, chevron, plugin trash, Details or Apply button at that edge sat under the bar and
+    a click there went to the bar. Everything in the library therefore ends 20px (`LIBRARY_GUTTER`)
+    before the right edge of its scrollers: the title row and the tab switcher (margin), the
+    search entry (margin), the Actions list (margin inside its own scroller) and the Dials and
+    Binding pages (margin). The bars sit in that empty strip, at least 4px clear of the nearest
+    content at their widest (6px clear of the list's rows, which have 2px of padding of their
+    own), and the content has the 250px it had before, with the same room for plugin names. The Inspector's form keeps its own 16px right
+    margin for the same reason. `src/tests/library_gutter_tests.rs` surveys both scrollers and the
+    Inspector's: with every scrollbar forced to its widest (the `hovering` style class), no
+    control or control part of the Actions, Dials and Binding tabs, and no Inspector form
+    control, reaches into a bar or ends within 4px of it (the library), and a pointer pick along
+    the right end of each control returns that control, not the scrollbar; for the + and the + XL,
+    at the default window and the smallest, scrolled to the top, middle and bottom, with every
+    item open and a plugin item of each kind.
   - **Canvas** (centre, `.studio-canvas`): the remaining width, `desk_bg` with a faint dotted
     grid (10% ink dots every 15px). Its header has two rows: the previous, next and parent
     arrows before the page title (`.canvas-title`, for example "Base / Everyday · Page 1 of 2"),
@@ -482,8 +499,8 @@ have **Refresh** under them; and each multi action step takes two lines (see "Mu
 The three panels never scroll or pan as a whole: their frame (`content-scroll`) has no
 scrollbars, and only each panel scrolls inside itself, vertically (scrolling them together
 sideways cut the side panels at the window edges). The window therefore cannot get smaller than
-the panels: the 250px library, the canvas with its header and the preview at its smallest scale,
-and the 298px Inspector, about 907px wide and 437 to 484px tall depending on the model.
+the panels: the 270px library, the canvas with its header and the preview at its smallest scale,
+and the 298px Inspector, about 935px wide and 437 to 484px tall depending on the model.
 `src/tests/studio_sidebar_tests.rs` checks every model at the default size, 1024x640, the
 smallest window and 1920x1080: neither side panel is cut, every action form and library tab
 fits, and both panels keep their width whatever is selected.
@@ -641,11 +658,11 @@ is the device card alone, the size of its chassis (426x414 for the +, 556x456
 for the + XL, 348x250 for the Classic, 504x262 for the XL, 244x158 for the Mini,
 296x208 for the Neo) and
 `main-window-xl.png` is the window content configuring the + XL at the default
-1120x884 size (no selector: one model), and `main-window-two-devices.png` (also 1120x884)
+1150x884 size (no selector: one model), and `main-window-two-devices.png` (also 1150x884)
 shows the "Current" selector with a simulated + and + XL connected through
 the real hub. The other whole-window captures (`main-window.png`, `main-window-light.png` and
-the feature captures) are 1120x950, a little taller than the default so the library's
-categories show whole; `profile-rail.png` is the profile bar alone (1120x45) and
+the feature captures) are 1150x950, a little taller than the default so the library's
+categories show whole; `profile-rail.png` is the profile bar alone (1150x45) and
 `multi-action-editor.png` the Inspector alone (298px wide). Each capture is drawn at the
 widget's own painted size, padding and borders included, so padded panels are never squeezed.
 They are written by the documentation screenshot generator, which
@@ -666,7 +683,7 @@ width up to 1272px (`SHELL_MAX_WIDTH`), then centers (`Clamp`, `src/ui/clamp.rs`
 no native clamp). Spare width goes to the canvas, and with it to the preview's scale. The
 Inspector form sits in its own vertical scroller (`settings-scroll`) that takes the panel's
 remaining height, and the library's tabs in another; the catalog list keeps at least 180px of
-height. In the 250px library the Actions / Dials / Binding tabs shrink (the theme's button
+height. In the library's 250px of content the Actions / Dials / Binding tabs shrink (the theme's button
 minimum width is cleared and the captions may ellipsize) and the live-information check caption
 wraps. `Clamp`, `ScaledBin` and `StableWidth` are the only custom layout containers; there is
 no resize polling.
@@ -701,7 +718,7 @@ to it. Delete opens the delete confirmation for that profile; Base keeps a disab
 inside the bar. OBS and "+" have a tooltip that says what they do ("OBS: ...", "New profile:
 ...") and the same text as their accessible description. PROFILES with "+" is the Notebook's
 start action widget and OBS with the badge its end action widget, so OBS is always visible and
-its popover opens fully, in a 1120x884 window and at the smallest window. OBS is frameless
+its popover opens fully, in a 1150x884 window and at the smallest window. OBS is frameless
 (hover shows the surface) so it stays secondary to the tabs. Menu is the window's one
 configuration menu button and lives in the header, not the profile bar: at its right edge and
 vertically centred on the "SDECK-PLUS" title. It keeps its icon + "Menu" caption, tooltip
@@ -1444,7 +1461,7 @@ chooses and saves an action; a user locates profile and OBS settings without
 backend knowledge. Each retains a clear next step and a way back.
 
 The desktop-first physical preview keeps fixed hardware coordinates. Test every model at the
-default 1120x884, 1024x640, the smallest window the panels allow and 1920x1080 (the three panels
+default 1150x884, 1024x640, the smallest window the panels allow and 1920x1080 (the three panels
 side by side at every size, never scrolled sideways, both side panels at their width), 1000x700
 and 1280x800 for the preview's scale, empty/loaded forms, long labels, every action family and all changed popovers in light/dark GTK variants.
 The GTK owner test is the state/geometry harness; fresh native captures and
