@@ -88,9 +88,11 @@ impl Host {
 }
 
 impl PluginHub {
-    /// The app side of removals; the sidebar offers Remove only once it has one.
+    /// The app side of removals; the sidebar offers Remove only once it has one. Items built
+    /// before it was set are built again (`PluginHub::attached`).
     pub(crate) fn set_removal_host(&self, host: Host) {
         *self.0.removal_host.borrow_mut() = Some(host);
+        self.attached();
     }
 
     fn removal_host(&self) -> Option<Host> {

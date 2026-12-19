@@ -14,13 +14,17 @@
 //! other store is opened, so nothing is created there. A root without stores is skipped. Every model is checked before any binding changes: one whose stores cannot be read
 //! or saved refuses the whole removal.
 //!
-//! Every session's plugin sidebar takes the registry's one add/remove slot, so an install,
-//! replace or removal started from one model's session refuses another from any session.
+//! Every session's plugin sidebar takes the one add/remove slot of [`PluginSidebars`], so an
+//! install, replace or removal started from one model's session refuses another from any
+//! session.
 
 use super::*;
-use crate::plugin_ui::remove::{BindingsError, BindingsRemoved, Host, ModelBindings, Remover};
+use crate::plugin_ui::{
+    remove::{BindingsError, BindingsRemoved, Host, ModelBindings, Remover},
+    PluginHub, PluginSlot,
+};
 use sdeck_plus::layers::PluginBindingCounts;
-use std::{path::Path, rc::Weak};
+use std::{cell::RefCell, path::Path, rc::Weak};
 
 /// A save of a live session, answered once by its layer worker.
 type Saved = mpsc::Receiver<Result<(), String>>;
@@ -92,15 +96,51 @@ impl FeatureRuntime {
     }
 }
 
-impl ModelSession {
-    /// Lets `session`'s plugin sidebar remove plugins from every model, and makes its installs,
-    /// replaces and removals take the one slot every session shares.
-    pub(super) fn attach_plugin_removal(&self, session: &Session) {
-        let plugins = &session.runtime.ui.plugins;
-        plugins.share_slot(&self.plugin_slot);
-        plugins.set_removal_host(Host::new(Rc::new(Sessions(self.me.clone()))));
+/// What every session's plugin sidebar is wired to, handed to each session as its window is built:
+/// the one add/remove slot, the removal side (the registry, which does not exist yet while the
+/// first session is built) and the plugins folder. Everything is attached BEFORE the session's
+/// Action library builds its plugin items, so they come out complete (the trash button of a
+/// plugin's header row exists only with a removal host) and are built once; a host attached later
+/// still rebuilds them (`PluginHub::set_removal_host`), so the order never matters.
+#[derive(Clone)]
+pub(crate) struct PluginSidebars {
+    /// The plugins folder every session reads: `<data dir>/plugins`.
+    root: PathBuf,
+    /// The one plugin add/remove slot every session's plugin sidebar takes.
+    slot: PluginSlot,
+    /// The registry, once it exists; its sessions' removal hosts reach it through here.
+    registry: Rc<RefCell<Weak<ModelSession>>>,
+}
+
+impl PluginSidebars {
+    pub(crate) fn new(roots: &SessionRoots) -> Self {
+        Self {
+            root: roots.data_dir.join("plugins"),
+            slot: PluginSlot::default(),
+            registry: Rc::default(),
+        }
     }
 
+    /// Lets `hub`'s plugin sidebar remove plugins from every model, makes its installs, replaces
+    /// and removals take the shared slot, and reads the plugins folder into it. A test window
+    /// reads only a plugins folder its test put in its scratch roots; the app always reads it,
+    /// there or not (the empty hint names it).
+    pub(crate) fn attach(&self, hub: &PluginHub) {
+        hub.share_slot(&self.slot);
+        hub.set_removal_host(Host::new(Rc::new(Sessions(self.registry.clone()))));
+        if cfg!(test) && !self.root.is_dir() {
+            return;
+        }
+        hub.load(self.root.clone());
+    }
+
+    /// The registry exists: the removal hosts handed out so far reach it.
+    pub(super) fn bind(&self, registry: &Rc<ModelSession>) {
+        *self.registry.borrow_mut() = Rc::downgrade(registry);
+    }
+}
+
+impl ModelSession {
     fn count_plugin_bindings(&self, id: &str) -> Result<PluginBindingCounts, BindingsError> {
         let mut total = PluginBindingCounts::default();
         for model in DeviceModel::connectable() {
@@ -193,13 +233,17 @@ impl ModelSession {
     }
 }
 
-/// The removal side every session's plugin sidebar shares: the registry, held weakly.
-struct Sessions(Weak<ModelSession>);
+/// The removal side every session's plugin sidebar shares: the registry, held weakly and set
+/// once it exists ([`PluginSidebars::bind`]).
+struct Sessions(Rc<RefCell<Weak<ModelSession>>>);
 
 impl Sessions {
+    fn upgrade(&self) -> Option<Rc<ModelSession>> {
+        self.0.borrow().upgrade()
+    }
+
     fn registry(&self) -> Result<Rc<ModelSession>, String> {
-        self.0
-            .upgrade()
+        self.upgrade()
             .ok_or_else(|| "the window is closing".to_owned())
     }
 }
@@ -235,13 +279,13 @@ impl Remover for Sessions {
     }
 
     fn finished(&self, id: &str) {
-        if let Some(registry) = self.0.upgrade() {
+        if let Some(registry) = self.upgrade() {
             registry.plugin_removed(id);
         }
     }
 
     fn report(&self, message: &str, failed: bool) {
-        if let Some(registry) = self.0.upgrade() {
+        if let Some(registry) = self.upgrade() {
             registry.shown_session().runtime.ui.report(message, failed);
         }
     }

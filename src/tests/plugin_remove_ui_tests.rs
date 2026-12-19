@@ -23,7 +23,7 @@ const DEMO: &str = "demo";
 const LIGHTS: &str = "lights";
 const REMOVE: &str = "Remove plugin\u{2026}";
 
-fn plugins_root(roots: &feature_runtime::SessionRoots) -> PathBuf {
+pub(super) fn plugins_root(roots: &feature_runtime::SessionRoots) -> PathBuf {
     roots.data_dir.join("plugins")
 }
 
@@ -117,7 +117,7 @@ fn hub(harness: &Harness) -> plugin_ui::PluginHub {
     harness.session.runtime().binding_ui().plugins.clone()
 }
 
-fn descendants<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
+pub(super) fn descendants<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
     if let Some(item) = widget.downcast_ref::<T>() {
         found.push(item.clone());
     }
@@ -147,7 +147,7 @@ fn section_of(header: &Button) -> Option<GtkBox> {
 }
 
 /// The header toggle of `item`: its first `catalog-category` button.
-fn header_of(item: &GtkBox) -> Button {
+pub(super) fn header_of(item: &GtkBox) -> Button {
     let mut buttons: Vec<Button> = Vec::new();
     descendants(item.upcast_ref(), &mut buttons);
     buttons
@@ -157,7 +157,7 @@ fn header_of(item: &GtkBox) -> Button {
 }
 
 /// The item's body: the revealer that holds the control row, the actions and the bindings.
-fn revealer_of(item: &GtkBox) -> gtk::Revealer {
+pub(super) fn revealer_of(item: &GtkBox) -> gtk::Revealer {
     item.last_child()
         .and_downcast::<gtk::Revealer>()
         .expect("the item's revealer")
@@ -176,7 +176,7 @@ fn header_line(header: &Button) -> Vec<gtk::Widget> {
 }
 
 /// The library's scroller, from an item's header.
-fn library_of(item: &GtkBox) -> gtk::ScrolledWindow {
+pub(super) fn library_of(item: &GtkBox) -> gtk::ScrolledWindow {
     item.ancestor(gtk::ScrolledWindow::static_type())
         .and_downcast::<gtk::ScrolledWindow>()
         .expect("the library's scroller")
@@ -184,7 +184,7 @@ fn library_of(item: &GtkBox) -> gtk::ScrolledWindow {
 
 /// Whether a pointer click at the centre of `widget` is delivered to it (or to something in it)
 /// rather than to a widget under or around it.
-fn click_lands_on(window: &gtk::Widget, widget: &impl IsA<gtk::Widget>) -> bool {
+pub(super) fn click_lands_on(window: &gtk::Widget, widget: &impl IsA<gtk::Widget>) -> bool {
     let bounds = widget.compute_bounds(window).expect("bounds in the window");
     window
         .pick(
@@ -206,7 +206,7 @@ fn scroll_to_plugins(harness: &Harness) {
 }
 
 /// [`preface`], looked for under `within` only: the item whose header shows `name`.
-fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
+pub(super) fn preface_in(within: &gtk::Widget, name: &str) -> Option<GtkBox> {
     let mut buttons: Vec<Button> = Vec::new();
     descendants(within, &mut buttons);
     buttons
@@ -227,7 +227,7 @@ fn remove_button(harness: &Harness, name: &str) -> Option<Button> {
 }
 
 /// The item's quiet trash button: its tooltip starts with the line "Remove plugin…".
-fn remove_button_in(within: &gtk::Widget, name: &str) -> Option<Button> {
+pub(super) fn remove_button_in(within: &gtk::Widget, name: &str) -> Option<Button> {
     let item = preface_in(within, name)?;
     let mut buttons: Vec<Button> = Vec::new();
     descendants(item.upcast_ref(), &mut buttons);
@@ -243,7 +243,7 @@ fn confirmations(harness: &Harness) -> Vec<gtk::MessageDialog> {
 }
 
 /// The confirmations open over `window`.
-fn confirmations_of(window: &ApplicationWindow) -> Vec<gtk::MessageDialog> {
+pub(super) fn confirmations_of(window: &ApplicationWindow) -> Vec<gtk::MessageDialog> {
     gtk::Window::list_toplevels()
         .into_iter()
         .filter_map(|toplevel| toplevel.downcast::<gtk::MessageDialog>().ok())
@@ -1232,7 +1232,7 @@ fn removal_waits_for_the_install_slot() {
 }
 
 /// The stack page of `model`'s session: everything its editor shows, sidebar included.
-fn session_page(harness: &Harness, model: &'static DeviceModel) -> gtk::Widget {
+pub(super) fn session_page(harness: &Harness, model: &'static DeviceModel) -> gtk::Widget {
     let mut stacks: Vec<gtk::Stack> = Vec::new();
     descendants(harness.window.upcast_ref(), &mut stacks);
     let pages: Vec<gtk::Widget> = stacks

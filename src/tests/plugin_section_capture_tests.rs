@@ -20,7 +20,11 @@
 //! `STREAMDECK_PLUGIN_SECTION_REAL_ROOT` names a plugins folder (the caller makes it a scratch
 //! copy). The session's plugin root is then a copy of that folder, inside the scratch data dir,
 //! with every plugin's executable replaced by a stub that only leaves a marker, and the fixtures
-//! are not written. Nothing is bound, so nothing is queried or invoked. Captured into the same
+//! are not written. The copy is on disk before the session starts and the window reads it as it
+//! is built; nothing loads or rescans it afterwards (the order of a real start, which the earlier
+//! captures hid by loading the plugins after the window was up), and `real-info.txt` records that
+//! every plugin's header row has its trash at that moment. Nothing is bound, so nothing is queried
+//! or invoked. Captured into the same
 //! folder as `real-*`: the window as it opens (library not scrolled) and the library scrolled to
 //! the Plugins heading (dark and light), then, dark, every plugin's item expanded (the library
 //! scrolled to its header, the window, a tall render), each plugin's widget tree with sizes and
@@ -591,7 +595,9 @@ fn capture(directory: &Path) {
     let harness = start("plugin-section-capture", prepare)
         .unwrap_or_else(|| panic!("{QA_DIR} needs a display (run it under xvfb-run)"));
     let _ = app_icon::register();
-    hub(&harness).load(plugins_root(&harness.roots));
+    // The fixtures were on disk before the window was built, and it read them then: nothing
+    // loads or rescans them afterwards, as when a person starts the app.
+    assert_eq!(hub(&harness).plugins().len(), IDS.len(), "read at startup");
     wait_for_frame(&harness.window);
     eprintln!(
         "PLUGIN_SECTION_WINDOW: {}x{} (model {})",
@@ -1258,7 +1264,9 @@ fn capture_real(directory: &Path, source: &Path) {
     })
     .unwrap_or_else(|| panic!("{QA_DIR} needs a display (run it under xvfb-run)"));
     let _ = app_icon::register();
-    hub(&harness).load(plugins_root(&harness.roots));
+    // The startup order of a real run: the copy was on disk before the window was built, which
+    // read it as it was built; nothing loads or rescans it afterwards (no Update plugins), so
+    // what is captured is what a person sees as the app opens.
     wait_for_frame(&harness.window);
     assert_eq!(
         (harness.window.width(), harness.window.height()),
@@ -1303,6 +1311,37 @@ fn capture_real(directory: &Path, source: &Path) {
         }
     }
     notes.add(format!("items open as the window opens: {initially:?}"));
+    // Startup order: every plugin's header row has the red trash with nothing loaded or rescanned
+    // after the window was built, and each item was built once.
+    notes.add(format!(
+        "-- startup order: plugins read as the window was built, no load or rescan since; {} item builds for {} plugins --",
+        hub(&harness).item_builds(),
+        plugins.len()
+    ));
+    for id in &ids {
+        let trash = remove_button(&item(&harness, id));
+        notes.add(format!(
+            "plugin {id}: trash on the header row at startup: {}",
+            trash.as_ref().map_or_else(
+                || "NONE".to_owned(),
+                |button| format!(
+                    "mapped={} {}x{}",
+                    button.is_mapped(),
+                    button.width(),
+                    button.height()
+                )
+            )
+        ));
+        assert!(
+            trash.is_some_and(|button| button.is_mapped()),
+            "plugin {id}: no trash on its header row as the window opens"
+        );
+    }
+    assert_eq!(
+        hub(&harness).item_builds(),
+        plugins.len(),
+        "each plugin's item was built once"
+    );
     // The plugin the single-plugin captures use: the first enabled one, else the first.
     let focus = plugins
         .iter()
