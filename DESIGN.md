@@ -478,7 +478,7 @@ prototype listed under References). Top to bottom:
   - **Inspector** (right, `.editor-card`): exactly 298px (`INSPECTOR_WIDTH`), 14px 16px
     padding, a 1px `desk_edge` line on its left, 12px between its parts. The "Inspector"
     heading; the selection block (`.inspector-selection`, 1px lines above and below, 18px
-    vertical padding) with the binding icon of the current action (28px, cyan), the heading
+    vertical padding) with the binding icon of the current action (28px, in cyan, so the realistic object of its family), the heading
     ("Configuring: Key 1", ellipsized with the full text as its tooltip) and a muted one-line
     summary of the event and action ("Press · Shortcut", "Hold · Cancel timer"; "Keypad
     artwork" for the Classic's background, "Picture and live information" for the Neo's
@@ -797,13 +797,32 @@ contain secondary content. No field ever scrolls a panel sideways.
   clearing text or artwork keeps the clear icon. Profile tabs use the pencil and
   trash of the canvas header's page tools, and button text uses the plain text icon.
 - **Binding icons:** one vocabulary (`src/binding_icons.rs`) maps every
-  action to a duotone vector glyph on a 24-unit grid: a soft fill (35% of
-  the ink) under a crisp round stroke with round caps and joins, in one base
+  action to a picture of its object on a 24-unit grid, drawn in two ways
+  that the size it is painted at, in device pixels, chooses between
+  (`REALISTIC_MIN_PX` = 24). From 24px up (the objects of keys and touch
+  sections of every model, down to the 72px key's 38px, and the dial knobs of
+  the preview, 26px) each icon is a realistic, dimensional object drawn in
+  code with cairo
+  (`binding_icons/realistic/` over the materials kit `binding_icons/material.rs`;
+  no bitmaps, icon theme or generated images): solid shapes filled with
+  light-to-dark gradients in the family colour, a slightly darker rim, a bevel
+  lit on its upper edge and shaded on its lower, an inner shade at the bottom,
+  a specular highlight on glossy parts, steel, rubber, glass, screen and paper
+  beside the family colour where the object has them, the light coming from
+  the top left. The object stands alone: there is no rectangle, plate or chip
+  behind it. A thin dark contour (half a grid unit, never under 1.1 device
+  px) follows its silhouette and a soft shadow falls around it (three rings
+  of 12 stamps at 30/17/9% black, 0.8-3 units out, dropped 1.1 units), so it
+  reads over black, vivid and light artwork alike. Below 24px (menus 16px,
+  gesture badges 11px, mini-maps), where detail
+  collapses, the two-tone line glyph stays: a soft fill (35% of the ink)
+  under a crisp round stroke with round caps and joins, in one base
   weight of 1.85 units and one emphasis weight of 2.5 (chevrons, bars, crosses
-  and the text T; no other width), both grown together below 24px so that no
-  stroke is thinner than 1.25 device px (menus and badges), and each glyph
-  moved so that its ink box is centred on the grid's origin (`glyph_shift`;
-  the live-information muted overlays follow it): go to page, next/previous page, folder, parent folder, command,
+  and the text T; no other width), both grown together so that no stroke is
+  thinner than 1.25 device px. Each drawing is moved so that its ink box is
+  centred on the grid's origin (`glyph_shift` for the line glyph,
+  `realistic_glyph_shift` for the object, whose contour and shadow are not
+  counted): go to page, next/previous page, folder, parent folder, command,
   application, shortcut, named event, play sound, media transport, volume,
   mute, audio output, scroll, text, open file, website, close application,
   shortcut toggle, timer, cancel timer, brightness, sleep, OBS scene, record,
@@ -815,43 +834,69 @@ contain secondary content. No field ever scrolls a panel sideways.
   family, drawn instead of an icon on a key or touch section whose sound or
   file target no longer exists, captioned "Missing file"; unlike other icons it
   also replaces the control's own picture and sits behind button text of any
-  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The caller
-  supplies the ink, so the same picture serves the window (theme foreground
-  for both layers, 16px, decorative with the label carrying the name) and the
-  device. On keys, touch sections and preview dials the ink is the icon
+  placement, large and centered) and a `generic` fallback (a four-pointed sparkle). The realistic pictures:
+  speaker = the classic loudspeaker symbol made solid (the option the user
+  chose on the proposal sheets): a glossy magnet box, a steel cone flaring to
+  the right and bold waves of sound (three for volume up, one for down, two
+  for the volume reading); mute and the two microphone mutes = the same object desaturated
+  with a glossy red cross or slash drawn on it (whatever colour the caller
+  gives); headphones with padded band, ear cups and sliders; a studio
+  microphone with a grille capsule, metal yoke, stem and foot (a +/- sign on a
+  dark badge for the input volume steps); play, pause, stop and skip as
+  beveled glossy shapes; notes with beam and stems; a chrome-ringed red lens
+  for record; a monitor with a play mark for the OBS scene; a live dot with
+  waves; an eye with iris and pupil; a terminal window with a glowing prompt;
+  glossy application tiles; a keycap; a lightning bolt; a mouse with wheel; a
+  document with folded corner; a window with a red cross; a switch; a
+  stopwatch with crown, ticks and hand; a sun with rays; a crescent moon; a
+  shaded globe with meridians; a folder with a sheet in it; a plug with metal
+  prongs; clouds, a sun, drops, flakes, a bolt and fog in the colours of
+  the real thing (a white cloud, a golden sun, blue drops, a yellow bolt)
+  whatever the reading's accent is, so no two read alike; a chip with
+  pins, a memory stick with gold contacts, a thermometer whose column is the
+  reading's colour; the missing-file badge is a glossy red disc with a white
+  cross. The caller supplies the colour the object is built from, so the same
+  picture serves every state (the line glyph also serves the window: theme
+  foreground for both layers, 16px, decorative with the label carrying the
+  name). On keys, touch sections and preview dials the colour is the icon
   family's accent from the `@desk_*` palette: navigation, folders and
   gestures neutral `#f0f2fa`, media violet `#baa3f5`, audio cyan `#85dee9`,
   OBS red `#fa7387`, system and apps amber `#facc7a`, web blue `#7db3fa`,
-  weather `#b8c9eb`, load readings green `#7de3b3`. Instead of a hard outline,
-  device icons and captions sit on a soft dark drop shadow (three rings of
-  12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6 units), so they
-  read over light artwork without a box. The Action menu shows the icon before each row name and keeps the
-  check mark on the selected row. Each preview dial draws its caption's icon
-  (20px, in its family accent like the device) on the knob face; it never takes clicks and never
-  reaches the device. On keys and touch sections the glyph sits in an icon
-  chip: a rounded square (corner radius a quarter of its side) with a 50%
-  black scrim so the glyph keeps its contrast over light artwork, the icon
-  family's accent over it as a soft tint (28% at the top fading to 15% at
-  the bottom) and a thin 1.25px accent edge at 60%; the glyph is 68% of the chip
-  and centred in it. Live information readings on keys and touch sections
-  use the very same chip (see Live information below); preview dials and the
-  Neo's information window keep their bare glyphs, and the missing-file badge
-  needs no chip: its red disc takes the chip's place. The key layout is on an
+  weather `#b8c9eb` (the line glyph; the weather objects keep the colours of
+  the real thing), load readings green `#7de3b3`. Line glyphs and captions
+  on the device sit on a soft dark drop shadow instead of a hard outline
+  (three rings of 12 stamps at 28/15/8% black, 0.6-2.3 units out, dropped 0.6
+  units), so they read over light artwork without a box (the text's edges stay
+  more than half as dark as the text is bright, even over white artwork); a
+  realistic object carries its own contour and shadow and gets no halo. The
+  Action menu shows the icon before each row name and keeps the
+  check mark on the selected row. Each preview dial draws its action's
+  realistic object on the knob face (26px, about half the knob's 46px, in its
+  family's own colours like on the device, centred, with its contour and
+  shadow and no plate) in a 40px box that never takes clicks and never
+  reaches the device; the caption stays under the knob, and the knob keeps its
+  own selection ring, hover and drag. On keys and touch sections the object
+  is drawn alone in the slot the layout gives it (56px on a key, 60px on a
+  section, 52px beside a page indicator), 14% larger than the slot's side, and
+  centred in it; nothing is drawn behind it, so artwork or the strip shows
+  right up to its contour. Live information readings on keys and touch
+  sections use the very same slot (see Live information below); the Neo's
+  information window (a bare object) has no slot, and the missing-file badge
+  is drawn like any other object. The key layout is on an
   8px grid of the 120px key (scaled with the model's key size): a key with no
-  artwork of its own and no live information shows the 56px chip centred
-  across the key 8px from its top,
+  artwork of its own and no live information shows the object in the 56px
+  slot centred across the key 8px from its top,
   and under it, 8px below, the action summary in up to two 14px bold lines
   (about 14px above the key's bottom edge, never closer than 8px), on black.
-  A touch section with no artwork shows a see-through
-  graphite veil (rounded 14px, 15% alpha at the top fading to half at the
-  bottom, light edge fading 12% to 4%) over the strip, so strip artwork shows
-  through and around it and legibility comes from the shadowed icon and text, with the
-  60px chip on the left, 10px inside the tile's inner edge, centred vertically, and up to two
-  17px bold caption lines 12px beside it, vertically centred on the chip; a
+  A touch section with no artwork draws no tile, veil or plate: only the
+  object and its text, over the strip or the section's own artwork, in the
+  60px slot on the left, 10px from the section's edge, centred vertically,
+  with up to two 17px bold caption lines 12px beside it, vertically centred
+  on the object; a
   section that carries a page indicator reserves 30px at that outer edge and uses
-  a 52px chip; a merged section centres the chip and the caption as one group between its
+  a 52px slot; a merged section centres the object and the caption as one group between its
   page indicators (or its edges). User button text keeps its
-  placement: top text puts the chip below it (the upper chip mirrored, 8px
+  placement: top text puts the object below it (the upper slot mirrored, 8px
   from the key's bottom), bottom text puts it above, and
   centered or vertical text leaves the key as before. Icons are derived when
   drawing, never stored, and never replace artwork; other actions' artwork
@@ -870,14 +915,18 @@ contain secondary content. No field ever scrolls a panel sideways.
   slash), recording = `record`, live = `stream`, OBS idle =
   `obs-scene`, now playing = `play`, `pause` or `media-idle` (a struck-through
   note), plus `volume`, `cloud`, `partly-cloudy`, `rain`, `snow`,
-  `storm`, `fog`, `cpu`, `memory` and `temperature`, duotone and shadowed
-  like key icons and inked in the reading's accent color (cyan audio, amber sun/storm, violet
-  load, green temperature turning amber/red, grey when inactive). On keys and
-  touch sections the glyph sits in the same accent chip as an action's icon
-  (same size and place on that control, tinted with the reading's accent, so
-  grey while inactive and amber or red under load), 68% of the chip and centred
-  in it; the muted speaker's red cross and the muted microphone's red slash
-  stay on the glyph, inside the chip. Time and date has no icon. Now playing
+  `storm`, `fog`, `cpu`, `memory` and `temperature`, drawn like key icons (a
+  realistic object from 24px up, the shadowed line glyph below) in the
+  reading's accent color (cyan audio, amber sun/storm, violet
+  load, green temperature turning amber/red, grey when inactive; weather
+  objects keep their own colours and dim to half while inactive). On keys and
+  touch sections the object stands alone in the same slot as an action's icon
+  (same size and place on that control, in the reading's accent, so
+  grey while inactive and amber or red under load), centred in it; the muted
+  speaker's red cross and the muted microphone's red slash
+  stay on the object, inside its slot (the realistic picture is the grey
+  object with its red mark drawn in; only the line glyphs below 24px are
+  marked over in red). Time and date has no icon. Now playing
   reads MPRIS players: playing shows a violet
   play icon, the title as value and the artist as detail; paused shows the
   pause icon and the same text in grey; no player or a stopped one shows a
@@ -890,8 +939,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   replaces the glyph in the same slot in full color (60% opacity while
   paused), with a round dark badge at its bottom-right corner holding the
   `play` (violet) or `pause` (grey) icon; nothing playing keeps
-  `media-idle`; the application's icon takes the chip's place, at the chip's
-  size, with no chip behind it. Icons are resolved and decoded once per
+  `media-idle`; the application's icon takes the object's place, at the
+  slot's size. Icons are resolved and decoded once per
   application on the info worker. A Now playing title
   shrinks no lower than 75% of the value size (18px on keys, 19px on
   sections); a playing title that still does not fit scrolls right to left at
@@ -900,21 +949,21 @@ contain secondary content. No field ever scrolls a panel sideways.
   A paused title stays still and ellipsized; the artist line never scrolls.
   The device and the preview draw the same frames from a monotonic clock, at
   about 10 fps and only while a title scrolls; unchanged frames are not
-  resent and frames are never stored as artwork. A key puts the glyph in the
-  56px chip of an action key (centred across the key, 8px from its top) and
+  resent and frames are never stored as artwork. A key puts the object in the
+  56px slot of an action key (centred across the key, 8px from its top) and
   starts the reading where an action's caption starts, 72px down: a 24px bold
   value and an 8px bar, or a title (20px when it has detail) over its 13px
   detail, centered across the key inside a 4px side margin and ending at least
   4px above the bottom edge; detail lines that do not fit are folded into the
   last line that does, which ends in an ellipsis instead of shrinking, so
   nothing is cut at the edge or lost silently. Other keys draw the same layout
-  scaled with their key size. A touch section draws the binding section tile
-  (15% alpha; 10% over the section's own artwork) with the chip an action has
-  there (60px, 10px inside the tile, centred vertically; 52px beside a page
+  scaled with their key size. A touch section draws no tile (nothing behind the
+  object and the text): the object in the slot an action has there (60px,
+  10px from the section's edge, centred vertically; 52px beside a page
   indicator, which keeps 30px) and a 26px value, 8px bar and 13px
-  detail lines in the column of an action's caption (12px right of the chip,
-  up to 8px from the edge), centred vertically on the chip; a merged section
-  centres chip and reading as one group between its page indicators, the bar
+  detail lines in the column of an action's caption (12px right of the slot,
+  up to 8px from the edge), centred vertically on the object; a merged section
+  centres object and reading as one group between its page indicators, the bar
   counting at its full width so the group does not move as the value changes.
   The scrolling title's column is that caption column. Long values shrink to
   fit (down to 60%), then ellipsize; the time and date, a countdown and the
@@ -982,7 +1031,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   live information on the window" (any live-information source: time and date,
   now playing, volume, weather, ...) is saved with Save binding and cleared by
   Remove (with Undo). The reading is drawn by `info_render` over the window's
-  picture without a section tile: icon on the left (42px), a 22px value, bar
+  picture: icon on the left (42px), a 22px value, bar
   and detail beside it, or a centred 26px value with no icon (time and date);
   a long playing title scrolls as on keys. While a Start timer counts down on
   the shown page, the window shows its countdown too, then returns to its
@@ -1100,7 +1149,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   Keys, dials, a tap or hold on one touch section and the Neo's information
   window; the picture is drawn by `info_render` directly over the key's own
   artwork (120x120), the touch section's (200x100, icon left, value/bar/detail
-  right) or the window's (248x58, the same layout without the tile), never on
+  right) or the window's (248x58, the same layout), never on
   a solid background of its own. Icons and text carry the soft drop shadow
   for legibility and the bar a translucent track. Icon colors
   follow the palette: cyan audio, amber light, violet load that turns amber at
@@ -1188,7 +1237,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   rotates the layout 90 degrees clockwise. White glyphs with a thin black
   outline sit above the key's background. The enlarged key preview (the model's key size) and the
   physical key preview show the key as the device does: its artwork, else its
-  binding icon tile when the text leaves the icon a band, else the neutral
+  binding icon when the text leaves the icon a band, else the neutral
   black key; the derived picture is never stored. When the Pango ink extents
   exceed the key's text area (the key size less 4px), a warning-toned "Text does not fit; try a
   smaller size" sits under the preview; it is informational. Save text is

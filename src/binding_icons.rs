@@ -1,14 +1,20 @@
 //! One icon vocabulary for bindings, shared by the physical device images and
 //! the GTK window.
 //!
-//! Every glyph is a monochrome vector path on a 24-unit grid with one round
-//! base stroke and one emphasis weight, centred on its ink box, drawn with
-//! cairo. Drawing needs no icon theme, display or decoder, so the same picture
-//! reaches hardware JPEGs, headless tests and window widgets, and the caller
-//! chooses the ink (white on keys, the theme's foreground in the window). On
-//! keys and touch sections the glyph sits in a chip tinted with its family's
-//! accent; live information (`info_render`) draws its glyph in the same chip,
-//! on the same grid.
+//! Every icon has two drawings on a 24-unit grid, centred on their ink box,
+//! drawn with cairo, and [`paint`] picks one by the size it paints at in device
+//! pixels. From [`REALISTIC_MIN_PX`] up (keys and touch sections) it is a
+//! realistic, dimensional object built from the materials of `material`
+//! (`realistic` holds the 60 pictures): gradients in the family colour, a rim,
+//! a bevel, a highlight and a contact shadow. Below it (menus, dial knobs,
+//! gesture badges), where detail would collapse, it is the monochrome two-tone
+//! line glyph with one round base stroke and one emphasis weight. Drawing needs
+//! no icon theme, display or decoder, so the same picture reaches hardware
+//! JPEGs, headless tests and window widgets, and the caller chooses the colour
+//! (the family's accent on keys, the theme's foreground in the window). On keys
+//! and touch sections the object stands alone, with no plate behind it, in a
+//! slot of the layout (a [`Chip`]); live information (`info_render`) draws its
+//! picture in the same slot, on the same grid.
 
 use crate::button_text::{ButtonText, TextOrientation, VerticalAlignment};
 use crate::device_model::{DeviceModel, PLUS};
@@ -28,6 +34,10 @@ use gtk::{
 };
 use std::f64::consts::{PI, TAU};
 
+mod material;
+#[cfg(test)]
+mod proposal;
+mod realistic;
 #[cfg(test)]
 mod tests;
 
@@ -513,16 +523,48 @@ impl BindingIcon {
     }
 }
 
-/// Draw `icon` centered on `center`, `size` pixels square, in `ink`, as a
-/// duotone: a soft fill ([`SOFT_ALPHA`] of the ink) under a crisp round
-/// stroke. The glyph's ink box is centered on `center` (see
-/// [`glyph_shift`]), and its strokes are the grid's base weight and its one
-/// emphasis weight, at least [`MIN_STROKE_PX`] wide on screen. `ink`'s own
-/// alpha fades the whole picture evenly.
+/// Draw `icon` centered on `center`, `size` pixels square (in the context's
+/// units), in `ink`. From [`REALISTIC_MIN_PX`] device pixels up it is a
+/// realistic object in `ink` as its family colour, on a dark contour and a
+/// soft shadow (see [`realistic_glyph_shift`]); below, a duotone: a soft fill
+/// ([`SOFT_ALPHA`] of the ink) under a crisp round stroke, centered by
+/// [`glyph_shift`], with the grid's base weight and its one emphasis weight, at
+/// least [`MIN_STROKE_PX`] wide on screen. `ink`'s own alpha fades the whole
+/// picture evenly.
 ///
 /// # Errors
 /// Returns cairo drawing failures.
 pub fn paint(
+    cairo: &Context,
+    icon: BindingIcon,
+    center: (f64, f64),
+    size: f64,
+    ink: Ink,
+) -> Result<(), cairo::Error> {
+    if paints_realistic(cairo, size) {
+        return realistic::paint(cairo, icon, center, size, ink);
+    }
+    paint_line(cairo, icon, center, size, ink)
+}
+
+/// The size, in pixels of the picture they are drawn in, from which pictures
+/// are realistic objects: keys and touch sections of every model and the dial
+/// knobs of the preview draw their icons from this size up, while menus
+/// (16 px), gesture badges (11 px) and mini-maps, where detail would
+/// collapse, keep the line glyphs.
+pub const REALISTIC_MIN_PX: f64 = 24.0;
+
+/// Whether a picture `size` units square in `cairo`'s current coordinates is
+/// big enough on the device to be drawn as a realistic object.
+pub(crate) fn paints_realistic(cairo: &Context, size: f64) -> bool {
+    let (across, down) = cairo
+        .user_to_device_distance(size, 0.0)
+        .unwrap_or((size, 0.0));
+    across.hypot(down) >= REALISTIC_MIN_PX
+}
+
+/// The two-tone line glyph of [`paint`], at any size.
+fn paint_line(
     cairo: &Context,
     icon: BindingIcon,
     center: (f64, f64),
@@ -586,6 +628,27 @@ pub fn glyph_shift(icon: BindingIcon) -> (f64, f64) {
 /// Draw `icon` at eight pixels to the unit with its drawn coordinates, and
 /// answer the shift that centers its ink box, to a thirty-second of a unit.
 fn measure_shift(icon: BindingIcon) -> (f64, f64) {
+    ink_box_shift(|cairo| {
+        cairo.set_line_width(STROKE);
+        cairo.set_line_cap(cairo::LineCap::Round);
+        cairo.set_line_join(cairo::LineJoin::Round);
+        cairo.new_path();
+        glyph(
+            cairo,
+            icon,
+            Pen {
+                red: 1.0,
+                green: 1.0,
+                blue: 1.0,
+            },
+        )
+    })
+}
+
+/// Run `draw` at eight pixels to the unit around the middle of a canvas, and
+/// answer the shift that centers the box around the ink it left, to a
+/// thirty-second of a unit.
+fn ink_box_shift(draw: impl FnOnce(&Context) -> Result<(), cairo::Error>) -> (f64, f64) {
     const SCALE: f64 = 8.0;
     const SIDE: i32 = 256;
     let Ok(mut surface) = cairo::ImageSurface::create(cairo::Format::ARgb32, SIDE, SIDE) else {
@@ -597,21 +660,7 @@ fn measure_shift(icon: BindingIcon) -> (f64, f64) {
         };
         cairo.translate(f64::from(SIDE) / 2.0, f64::from(SIDE) / 2.0);
         cairo.scale(SCALE, SCALE);
-        cairo.set_line_width(STROKE);
-        cairo.set_line_cap(cairo::LineCap::Round);
-        cairo.set_line_join(cairo::LineJoin::Round);
-        cairo.new_path();
-        if glyph(
-            &cairo,
-            icon,
-            Pen {
-                red: 1.0,
-                green: 1.0,
-                blue: 1.0,
-            },
-        )
-        .is_err()
-        {
+        if draw(&cairo).is_err() {
             return (0.0, 0.0);
         }
     }
@@ -652,8 +701,17 @@ fn measure_shift(icon: BindingIcon) -> (f64, f64) {
     (middle(left, right), middle(top, bottom))
 }
 
+/// The shift [`paint`] applies to `icon` when it draws the realistic object
+/// (from [`REALISTIC_MIN_PX`] up), on the 24-unit grid; the line glyph's is
+/// [`glyph_shift`].
+pub fn realistic_glyph_shift(icon: BindingIcon) -> (f64, f64) {
+    realistic::shift(icon)
+}
+
 /// Draw `icon` like [`paint`] over a soft dark drop shadow, so it reads over
-/// any key color or artwork on the device without a hard outline.
+/// any key color or artwork on the device without a hard outline. A realistic
+/// object (from [`REALISTIC_MIN_PX`] up) brings its own dark contour and soft
+/// shadow and gets no halo.
 ///
 /// # Errors
 /// Returns cairo drawing failures.
@@ -664,8 +722,12 @@ pub fn paint_outlined(
     size: f64,
     ink: Ink,
 ) -> Result<(), cairo::Error> {
+    if paints_realistic(cairo, size) {
+        // A realistic object carries its own contact shadow and rim.
+        return realistic::paint(cairo, icon, center, size, ink);
+    }
     with_soft_shadow(cairo, size / 24.0, |cairo| {
-        paint(cairo, icon, center, size, ink)
+        paint_line(cairo, icon, center, size, ink)
     })
 }
 
@@ -939,8 +1001,10 @@ pub fn paint_target_merged(
 const INK: Ink = (0.94, 0.95, 0.98, 1.0);
 const KEY: i32 = 120;
 
-/// A rounded square holding a glyph, in the coordinates of the picture it
-/// is drawn in: the 120 px key, or a touch section in pixels.
+/// The slot of the layout that holds a picture, in the coordinates of the
+/// picture it is drawn in: the 120 px key, or a touch section in pixels. The
+/// object is drawn alone in it (a little larger than the slot: nothing is
+/// drawn behind it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Chip {
     pub(crate) x: f64,
@@ -959,24 +1023,16 @@ impl Chip {
     }
 }
 
-/// The glyph's size as a share of its chip's side.
-const GLYPH_SHARE: f64 = 0.68;
-/// A chip's corner radius as a share of its side.
-const CHIP_RADIUS: f64 = 0.25;
-/// Opacity of the dark scrim under a chip's tint, so a glyph keeps its
-/// contrast over light artwork.
-const CHIP_SCRIM: f64 = 0.5;
-/// Opacity of the family accent over the scrim, at a chip's top and bottom.
-const CHIP_TINT: (f64, f64) = (0.28, 0.15);
-/// Opacity and width, in pixels of the 120 px key, of a chip's thin edge.
-const CHIP_EDGE: (f64, f64) = (0.6, 1.25);
+/// The object's size as a share of its slot's side: with no plate behind it
+/// the object takes the room the plate's margin left.
+const GLYPH_SHARE: f64 = 1.14;
 
 /// The 120 px key on an 8 px grid: margins and gaps are one step, and the
-/// chip is seven.
+/// object's slot is seven (the object itself is drawn a little larger).
 const KEY_GRID: f64 = 8.0;
 pub(crate) const KEY_SIDE: f64 = 120.0;
 const KEY_CHIP: f64 = 7.0 * KEY_GRID;
-/// The chip in the upper part of the key, centred across it.
+/// The slot in the upper part of the key, centred across it.
 pub(crate) const KEY_CHIP_UPPER: Chip = Chip {
     x: (KEY_SIDE - KEY_CHIP) / 2.0,
     y: KEY_GRID,
@@ -988,30 +1044,30 @@ const KEY_CHIP_LOWER: Chip = Chip {
     y: KEY_SIDE - KEY_GRID - KEY_CHIP,
     size: KEY_CHIP,
 };
-/// Where the caption starts: one step under the upper chip. Two lines of
+/// Where the caption starts: one step under the upper slot. Two lines of
 /// 14 px text end about 14 px above the key's bottom edge.
 pub(crate) const KEY_CAPTION_TOP: f64 = KEY_GRID + KEY_CHIP + KEY_GRID;
 /// The caption's column on a key: where it starts and how wide it is.
 pub(crate) const KEY_CAPTION_COLUMN: (f64, f64) = (4.0, KEY_SIDE - 8.0);
 
-/// A touch section's chip side, and the smaller one beside a page indicator.
+/// A touch section's slot side, and the smaller one beside a page indicator.
 const SECTION_CHIP: f64 = 60.0;
 const SECTION_CHIP_NARROW: f64 = 52.0;
-/// Space between a section's chip and its caption.
+/// Space between a section's slot and its caption.
 const SECTION_GAP: f64 = 12.0;
 /// Room a page indicator takes at a section's outer edge.
 const INDICATOR_ROOM: f64 = 30.0;
 
-/// Where a touch section puts its chip and the caption beside it, for the
+/// Where a touch section puts its object and the caption beside it, for the
 /// binding icons and the live information drawn on the section: one grid, so
 /// both read as one family.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SectionGrid {
-    /// The chip's side: smaller beside a page indicator.
+    /// The slot's side: smaller beside a page indicator.
     pub(crate) size: f64,
-    /// Where the chip of a single section starts.
+    /// Where the slot of a single section starts.
     pub(crate) first: f64,
-    /// The width of the caption column beside the chip.
+    /// The width of the caption column beside the slot.
     pub(crate) column: f64,
     height: f64,
     /// A merged section centres its group between these.
@@ -1040,7 +1096,7 @@ impl SectionGrid {
         }
     }
 
-    /// The chip starting at `x`, centred between the section's top and bottom.
+    /// The slot starting at `x`, centred between the section's top and bottom.
     pub(crate) fn chip(&self, x: f64) -> Chip {
         Chip {
             x,
@@ -1049,12 +1105,12 @@ impl SectionGrid {
         }
     }
 
-    /// Where the caption column starts beside a chip starting at `x`.
+    /// Where the caption column starts beside a slot starting at `x`.
     pub(crate) fn caption_x(&self, chip_x: f64) -> f64 {
         chip_x + self.size + SECTION_GAP
     }
 
-    /// Where the chip of a merged section starts when it and its caption
+    /// Where the slot of a merged section starts when it and its caption
     /// (`text` pixels wide, if it has one) are centred as one group.
     pub(crate) fn merged_x(&self, text: Option<f64>) -> f64 {
         let group = self.size + text.map_or(0.0, |text| SECTION_GAP + text);
@@ -1062,49 +1118,15 @@ impl SectionGrid {
     }
 }
 
-/// Draw `chip` for an icon of the family accent `accent`: a dark scrim so
-/// glyphs keep their contrast over light artwork, the accent as a soft tint
-/// (stronger at the top), and a thin accent edge, all inside the chip's box.
-pub(crate) fn draw_chip(cairo: &Context, chip: Chip, accent: Ink) -> Result<(), cairo::Error> {
-    let (edge_alpha, edge_width) = CHIP_EDGE;
-    let edge_width = edge_width * chip.size / KEY_CHIP;
-    let inset = edge_width / 2.0;
-    let side = chip.size - edge_width;
-    rounded(
-        cairo,
-        chip.x + inset,
-        chip.y + inset,
-        side,
-        side,
-        chip.size * CHIP_RADIUS - inset,
-    );
-    cairo.set_source_rgba(0.0, 0.0, 0.0, CHIP_SCRIM);
-    cairo.fill_preserve()?;
-    let tint = cairo::LinearGradient::new(0.0, chip.y, 0.0, chip.y + chip.size);
-    tint.add_color_stop_rgba(0.0, accent.0, accent.1, accent.2, CHIP_TINT.0);
-    tint.add_color_stop_rgba(1.0, accent.0, accent.1, accent.2, CHIP_TINT.1);
-    cairo.set_source(&tint)?;
-    cairo.fill_preserve()?;
-    cairo.set_source_rgba(accent.0, accent.1, accent.2, edge_alpha);
-    cairo.set_line_width(edge_width);
-    cairo.stroke()
-}
-
-/// Draw `icon` in `chip`: the chip in the icon's family accent, then the
-/// glyph centred in it over its soft shadow. A missing file is its own red
-/// badge, so its disc takes the chip's place instead.
+/// Draw `icon` alone in `chip`'s slot, in its family accent: a dark contour
+/// around its silhouette and a soft shadow, no plate (see `realistic`).
 fn draw_chip_icon(cairo: &Context, icon: BindingIcon, chip: Chip) -> Result<(), cairo::Error> {
-    let accent = icon.accent();
-    if icon == BindingIcon::MissingFile {
-        return paint_outlined(cairo, icon, chip.centre(), chip.size, accent);
-    }
-    draw_chip(cairo, chip, accent)?;
-    paint_outlined(cairo, icon, chip.centre(), chip.glyph(), accent)
+    paint_outlined(cairo, icon, chip.centre(), chip.glyph(), icon.accent())
 }
 
 /// What a key shows without artwork or user text, in the 120 px key's
-/// coordinates: `icon` in `chip`, and `caption` (bold, 14 px, at most two
-/// lines) under the upper chip.
+/// coordinates: `icon` in `chip`'s slot, and `caption` (bold, 14 px, at most
+/// two lines) under the upper slot.
 fn draw_key_picture(
     cairo: &Context,
     icon: BindingIcon,
@@ -1133,8 +1155,8 @@ pub fn key_has_room(text: Option<&ButtonText>) -> bool {
 }
 
 /// Compose the 120x120 image of a key that has no artwork of its own: the
-/// binding's icon in its chip over black, with `caption` below it, or with
-/// the user's button text exactly where it was placed (the chip above bottom
+/// binding's icon object over black, with `caption` below it, or with
+/// the user's button text exactly where it was placed (the object above bottom
 /// text, below top text).
 ///
 /// Returns `None` when the user's text leaves no free band for the icon
@@ -1187,7 +1209,7 @@ pub fn compose_key_image_over_for(
         return Ok(None);
     }
     let text = text.filter(|text| !text.text.is_empty());
-    // (chip, caption) for each free band: the chip above the user's bottom
+    // (slot, caption) for each free band: the slot above the user's bottom
     // text, and below the user's top text.
     let (chip, caption) = match text {
         None => (KEY_CHIP_UPPER, Some(caption)),
@@ -1269,11 +1291,11 @@ fn compose_missing_key_image(
 }
 
 /// Compose a 200x100 touch-section foreground for a section without artwork:
-/// a translucent graphite tile with rounded corners (the strip background
-/// shows through it and around it), the icon in its chip on the left and up
-/// to two caption lines beside it, centred on the chip. It is drawn over the
-/// strip like section artwork. `previous`/`next` reserve the outer edge where
-/// a page indicator paints.
+/// the icon's object at the left and up to two caption lines beside it,
+/// centred on the object, and nothing else (no tile or plate: everything the
+/// picture does not draw is transparent, so the strip background shows
+/// through). It is drawn over the strip like section artwork.
+/// `previous`/`next` reserve the outer edge where a page indicator paints.
 ///
 /// # Errors
 /// Returns cairo or allocation failures.
@@ -1295,8 +1317,7 @@ pub fn compose_zone_image(
 
 /// [`compose_zone_image`] for touch sections `span` of `model`: one section,
 /// or a merged section drawn once at the width of the sections it covers,
-/// its tile spanning them and its chip and caption centred as one group
-/// between the page indicators.
+/// its object and caption centred as one group between the page indicators.
 ///
 /// # Errors
 /// Sections the model lacks, and cairo or allocation failures.
@@ -1327,8 +1348,6 @@ pub fn compose_span_image_for(
     .map_err(|error| error.to_string())?;
     {
         let cairo = Context::new(&surface).map_err(|error| error.to_string())?;
-        draw_zone_tile(&cairo, ZONE_TILE_ALPHA, (zone_width, zone_height))
-            .map_err(|error| error.to_string())?;
         let layout = (!caption.is_empty()).then(|| {
             let layout = caption_layout(caption, 17.0, grid.column as i32, 2);
             layout.set_alignment(pango::Alignment::Left);
@@ -1336,8 +1355,8 @@ pub fn compose_span_image_for(
         });
         let (text_width, text_height) =
             layout.as_ref().map_or((0, 0), |layout| layout.pixel_size());
-        // A section's chip stays at its left, so the chips of neighbours
-        // line up; a merged section centres chip and caption as one group
+        // A section's object stays at its left, so the objects of neighbours
+        // line up; a merged section centres object and caption as one group
         // between its page indicators.
         let x = if span.is_merged() {
             grid.merged_x(layout.as_ref().map(|_| f64::from(text_width)))
@@ -1347,7 +1366,7 @@ pub fn compose_span_image_for(
         let chip = grid.chip(x);
         draw_chip_icon(&cairo, icon, chip).map_err(|error| error.to_string())?;
         if let Some(layout) = layout {
-            // The caption is vertically centred on the chip.
+            // The caption is vertically centred on the object.
             let top = (chip.centre().1 - f64::from(text_height) / 2.0).round();
             draw_caption(&cairo, &layout, (grid.caption_x(x), top))
                 .map_err(|error| error.to_string())?;
@@ -1376,38 +1395,6 @@ pub fn compose_span_image_for(
         zone_height,
         zone_width * 4,
     ))
-}
-
-/// Section tile opacity over the plain strip (at its top; it fades downwards).
-pub(crate) const ZONE_TILE_ALPHA: f64 = 0.15;
-/// Section tile opacity over the section's own artwork, so the artwork shows.
-pub(crate) const ZONE_TILE_ARTWORK_ALPHA: f64 = 0.10;
-
-/// The section tile: a graphite veil like the hardware rail, clearly
-/// see-through (`alpha` at the top, fading to about half towards the bottom)
-/// so strip or section artwork stays visible, with a subtle light edge.
-/// Legibility comes from the soft shadow of icons and text, not from the
-/// fill. Binding icons and live information share it. `(width, height)` is
-/// the section's (or merged section's) size; the tile is inset 3.5 px at the
-/// sides and 4.5 px at the top and bottom.
-pub(crate) fn draw_zone_tile(
-    cairo: &Context,
-    alpha: f64,
-    (width, height): (i32, i32),
-) -> Result<(), cairo::Error> {
-    let (width, height) = (f64::from(width), f64::from(height));
-    rounded(cairo, 3.5, 4.5, width - 7.0, height - 9.0, 14.0);
-    let fill = cairo::LinearGradient::new(0.0, 4.0, 0.0, height - 4.0);
-    fill.add_color_stop_rgba(0.0, 0.22, 0.25, 0.30, alpha);
-    fill.add_color_stop_rgba(1.0, 0.12, 0.14, 0.17, alpha * 0.5);
-    cairo.set_source(&fill)?;
-    cairo.fill_preserve()?;
-    let edge = cairo::LinearGradient::new(0.0, 4.0, 0.0, height - 4.0);
-    edge.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.12);
-    edge.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.04);
-    cairo.set_source(&edge)?;
-    cairo.set_line_width(1.0);
-    cairo.stroke()
 }
 
 /// An opaque RGB pixbuf as an RGB24 cairo surface.

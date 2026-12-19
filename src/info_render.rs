@@ -77,7 +77,7 @@ pub fn compose_info_image_for(
 /// Compose the information window of `model` (the Stream Deck Neo's 248x58
 /// window): the reading drawn directly over the window's own picture of the
 /// page (transparent without one), its icon on the left and the value, bar
-/// and detail beside it, like a touch section without its tile.
+/// and detail beside it, like a touch section.
 ///
 /// # Errors
 /// A model without an information window, and background decoding, cairo or
@@ -116,11 +116,11 @@ fn key_size(model: &DeviceModel) -> i32 {
 }
 
 /// Compose one 200x100 touch-strip section of the Stream Deck +: the
-/// section's own artwork (or transparency, so the strip shows) under the
-/// translucent section tile that binding icons use, with the icon in the chip
-/// an action has there and the value, bar and detail in the column of an
-/// action's caption. `previous`/`next` keep the outer edge free for the page
-/// indicator that paints over the section afterwards.
+/// section's own artwork (or transparency, so the strip shows) with the
+/// icon's object where an action has it and the value, bar and detail in the
+/// column of an action's caption, and nothing else (no tile or plate behind
+/// them). `previous`/`next` keep the outer edge free for the page indicator
+/// that paints over the section afterwards.
 ///
 /// # Errors
 /// Returns background decoding, cairo or surface allocation failures.
@@ -156,8 +156,7 @@ pub fn compose_zone_image_at(
 
 /// [`compose_zone_image_at`] for touch sections `span` of `model`: one
 /// section, or a merged section drawn once at the width of the sections it
-/// covers, its tile spanning them and its chip and reading centered across it
-/// as one group.
+/// covers, its object and reading centered across it as one group.
 ///
 /// # Errors
 /// Sections the model lacks, and background decoding, cairo or surface
@@ -305,7 +304,7 @@ enum Shape {
         next: bool,
         merged: bool,
     },
-    /// An information window: short and wide, with no section tile.
+    /// An information window: short and wide.
     Window,
 }
 
@@ -334,18 +333,10 @@ fn compose(
                 next,
                 merged,
             } => {
-                // Over artwork the tile is lighter so the artwork stays visible.
-                let alpha = if background.is_some() {
-                    crate::binding_icons::ZONE_TILE_ARTWORK_ALPHA
-                } else {
-                    crate::binding_icons::ZONE_TILE_ALPHA
-                };
-                crate::binding_icons::draw_zone_tile(&cairo, alpha, (width, height)).and_then(
-                    |()| {
-                        let plan = section_plan(value, previous, next, merged, (width, height));
-                        draw_parts(&cairo, value, &plan, elapsed)
-                    },
-                )
+                // Nothing is drawn behind the parts: the artwork or the strip
+                // shows around them.
+                let plan = section_plan(value, previous, next, merged, (width, height));
+                draw_parts(&cairo, value, &plan, elapsed)
             }
             Shape::Key => draw_parts(&cairo, value, &key_plan(value, width), elapsed),
             Shape::Window => draw_parts(&cairo, value, &window_plan(value, width, height), elapsed),
@@ -449,13 +440,14 @@ fn make_layout(
     layout
 }
 
-/// The reading's icon from the binding icon vocabulary, as a duotone in its
-/// accent color over the vocabulary's soft shadow so it reads over any
-/// artwork. In a `chip` (`rect` is the chip's box) it sits in the same accent
-/// chip an action's icon does, at the size and place an action's glyph has;
-/// bare it fills `rect`. A muted speaker keeps a grey speaker with a red
-/// cross, a muted microphone a grey microphone with a red slash, both inside
-/// the chip.
+/// The reading's icon from the binding icon vocabulary, in its accent color:
+/// a realistic object from 24 px up, a duotone over the vocabulary's soft
+/// shadow below, so it reads over any artwork. In a `chip` (`rect` is the
+/// slot's box) it stands alone, with no plate, at the size and place an
+/// action's object has; bare it fills `rect`. A muted speaker keeps a grey
+/// speaker with a red cross, a muted microphone a grey microphone with a red
+/// slash, both in the object's place (the realistic picture has the mark
+/// drawn in; the line glyph is marked over here).
 fn draw_icon(
     cairo: &Context,
     value: &InfoValue,
@@ -470,14 +462,20 @@ fn draw_icon(
     let Some(icon) = BindingIcon::for_glyph(value.glyph) else {
         return Ok(());
     };
-    let ink = |color: Color| (color.0, color.1, color.2, 1.0);
+    // Weather pictures keep the colours of the real thing whatever the
+    // reading's accent is, so an unavailable reading dims them instead.
+    let fade = if value.inactive && binding_icons::IconCategory::Weather == icon.category() {
+        0.5
+    } else {
+        1.0
+    };
+    let ink = |color: Color| (color.0, color.1, color.2, fade);
     let rect = if chip {
         let chip = binding_icons::Chip {
             x: rect.x,
             y: rect.y,
             size: rect.width,
         };
-        binding_icons::draw_chip(cairo, chip, ink(color))?;
         let (centre, side) = (chip.centre(), chip.glyph());
         Rect {
             x: centre.0 - side / 2.0,
@@ -490,6 +488,11 @@ fn draw_icon(
     };
     let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
     binding_icons::paint_outlined(cairo, icon, center, rect.width, ink(color))?;
+    // A realistic object has its red cross or slash drawn in (a grey object,
+    // a glossy red mark); only the line glyphs of small sizes are marked over.
+    if binding_icons::paints_realistic(cairo, rect.width) {
+        return Ok(());
+    }
     // The overlays are placed by the glyph's drawn coordinates, which the
     // picture moves by this much to center the glyph's ink.
     let (shift_x, shift_y) = binding_icons::glyph_shift(icon);
@@ -600,19 +603,20 @@ fn draw_text(
     })
 }
 
-/// The tile of one 200x100 section (see [`section_tile`]).
+/// The room of one 200x100 section (see [`section_room`]).
 #[cfg(test)]
-const SECTION_TILE: Rect = Rect {
+const SECTION_ROOM: Rect = Rect {
     x: 3.5,
     y: 4.5,
     width: 193.0,
     height: 91.0,
 };
 
-/// The section tile shared with binding icons (`binding_icons::draw_zone_tile`)
-/// on a section, or merged section, `width`x`height` pixels: inset 3.5 px at
-/// the sides and 4.5 px at the top and bottom.
-fn section_tile((width, height): (i32, i32)) -> Rect {
+/// The room live information is laid out in on a section, or merged section,
+/// `width`x`height` pixels: inset 3.5 px at the sides and 4.5 px at the top
+/// and bottom. (The section's old tile filled it; nothing is drawn there now,
+/// but the grid stays what it was.)
+fn section_room((width, height): (i32, i32)) -> Rect {
     Rect {
         x: 3.5,
         y: 4.5,
@@ -960,12 +964,12 @@ fn zone_plan(value: &InfoValue, previous: bool, next: bool) -> Plan {
     section_plan(value, previous, next, false, (200, 100))
 }
 
-/// Wide layout on the tile of a section (or `merged` section) `area` pixels
-/// wide and high: the icon in the chip an action has there, on the same
+/// Wide layout in the room of a section (or `merged` section) `area` pixels
+/// wide and high: the icon's object where an action has it, on the same
 /// grid, and the value, bar and detail stacked in the column of an action's
-/// caption, centered on the chip. A merged section centers chip and reading
-/// as one group, as actions do. Without an icon the text is centered on the
-/// tile.
+/// caption, centered on the object. A merged section centers object and
+/// reading as one group, as actions do. Without an icon the text is centered
+/// in the room.
 fn section_plan(
     value: &InfoValue,
     previous: bool,
@@ -973,10 +977,10 @@ fn section_plan(
     merged: bool,
     area: (i32, i32),
 ) -> Plan {
-    let tile = section_tile(area);
-    let left = tile.x + if previous { CHEVRON_ROOM } else { 0.0 } + 6.0;
-    let right = tile.right() - if next { CHEVRON_ROOM } else { 0.0 } - 6.0;
-    let vertical = (tile.y + 5.0, tile.bottom() - 5.0);
+    let room = section_room(area);
+    let left = room.x + if previous { CHEVRON_ROOM } else { 0.0 } + 6.0;
+    let right = room.right() - if next { CHEVRON_ROOM } else { 0.0 } - 6.0;
+    let vertical = (room.y + 5.0, room.bottom() - 5.0);
     if value.glyph == Glyph::None {
         let stack = text_column(
             value,
@@ -1354,8 +1358,8 @@ mod tests {
         let muted = compose_info_image(&value, None).unwrap();
         let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
         // A point of the glyph by its drawn coordinates on the 24-unit grid,
-        // which the picture moves to center the glyph's ink.
-        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::Mute);
+        // which the picture moves to center the object's ink.
+        let (shift_x, shift_y) = binding_icons::realistic_glyph_shift(BindingIcon::Mute);
         let at = |x: f64, y: f64| {
             pixel(
                 &muted,
@@ -1363,25 +1367,27 @@ mod tests {
                 (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
             )
         };
-        // The whole cross is red, its centre and both strokes near their ends.
+        // The whole cross is red (glossy, so lighter and darker reds), its
+        // centre and both strokes near their ends: it is centred at
+        // (7.6, 0) with arms 3.6 units either way.
         for (x, y) in [
-            (7.5, 0.0),
-            (5.0, -2.5),
-            (10.0, 2.5),
-            (5.0, 2.5),
-            (10.0, -2.5),
+            (7.6, 0.0),
+            (5.2, -2.4),
+            (10.0, 2.4),
+            (5.2, 2.4),
+            (10.0, -2.4),
         ] {
             let [red, green, _] = at(x, y);
             assert!(
-                red > 200 && green < 150,
+                red > 130 && red > green + 70,
                 "cross at ({x}, {y}) is red: {red},{green}"
             );
         }
-        // The speaker keeps its grey.
-        let [red, green, _] = at(-10.5, 0.0);
+        // The speaker keeps its grey: its cabinet is neither red nor cyan.
+        let [red, green, blue] = at(-8.0, 0.0);
         assert!(
-            red < 200 && green > 100,
-            "speaker stays grey: {red},{green}"
+            green > 100 && red.abs_diff(green) < 40 && green.abs_diff(blue) < 40,
+            "speaker stays grey: {red},{green},{blue}"
         );
         let ((low, y), _) = bar_points(&value);
         assert!(near(pixel(&muted, low, y), GREY));
@@ -1397,7 +1403,7 @@ mod tests {
             .unwrap();
         let muted = compose_info_image(&value, None).unwrap();
         let icon = glyph_in(key_plan(&value, SIZE).icon.unwrap());
-        let (shift_x, shift_y) = binding_icons::glyph_shift(BindingIcon::MicrophoneMute);
+        let (shift_x, shift_y) = binding_icons::realistic_glyph_shift(BindingIcon::MicrophoneMute);
         let at = |x: f64, y: f64| {
             pixel(
                 &muted,
@@ -1405,17 +1411,19 @@ mod tests {
                 (icon.y + icon.height * (0.5 + (y + shift_y) / 24.0)) as usize,
             )
         };
-        for (x, y) in [(7.0, 7.0), (-7.0, -7.0), (0.0, 0.0)] {
+        // The slash runs from (-8.2, -9.2) to (8.2, 9.4).
+        for (x, y) in [(6.0, 6.0), (-6.0, -6.0), (0.0, 0.1)] {
             let [red, green, _] = at(x, y);
             assert!(
-                red > 200 && green < 150,
+                red > 100 && red > green + 70,
                 "slash at ({x}, {y}) is red: {red},{green}"
             );
         }
-        let [red, green, _] = at(3.75, -6.0);
+        // The capsule beside the slash stays grey, not red or cyan.
+        let [red, green, blue] = at(3.0, -6.0);
         assert!(
-            red < 200 && green > 100,
-            "microphone stays grey: {red},{green}"
+            green > 40 && red.abs_diff(green) < 45 && green.abs_diff(blue) < 45,
+            "microphone stays grey: {red},{green},{blue}"
         );
         let ((low, y), _) = bar_points(&value);
         assert!(near(pixel(&muted, low, y), GREY));
@@ -1506,14 +1514,29 @@ mod tests {
         ]
     }
 
-    /// Pixels close to an ink, ignoring the shadow and antialiasing.
-    fn inked(image: &Pixbuf, color: Color) -> usize {
-        let bytes = image.read_pixel_bytes();
-        let channels = image.n_channels() as usize;
-        bytes
-            .chunks(channels)
-            .filter(|p| (channels < 4 || p[3] > 200) && near([p[0], p[1], p[2]], color))
-            .count()
+    /// How many opaque pixels of `image` inside `slot` are the lavender of
+    /// the media family (blue over red over green, however lit or shaded) and
+    /// how many are grey (bright enough not to be the dark chip plate, with
+    /// no hue); text and the rest of the picture are left out.
+    fn media_and_grey(image: &Pixbuf, slot: Rect) -> (usize, usize) {
+        let (mut media, mut grey) = (0, 0);
+        for y in slot.y as usize..slot.bottom() as usize {
+            for x in slot.x as usize..slot.right() as usize {
+                let [red, green, blue, alpha] = rgba(image, x, y);
+                if alpha < 200 {
+                    continue;
+                }
+                let (red, green, blue) = (i32::from(red), i32::from(green), i32::from(blue));
+                if blue > green + 25 && red > green + 8 && blue > red {
+                    media += 1;
+                } else if red.max(green).max(blue) > 90
+                    && red.max(green).max(blue) - red.min(green).min(blue) < 40
+                {
+                    grey += 1;
+                }
+            }
+        }
+        (media, grey)
     }
 
     #[test]
@@ -1525,11 +1548,17 @@ mod tests {
         for value in [playing, paused, idle] {
             let key = compose_info_image(value, None).unwrap();
             let section = compose_zone_image(value, None, false, false).unwrap();
-            // Playing ink is the media violet; paused and idle icons are grey.
-            let violet = inked(&key, MEDIA) + inked(&section, MEDIA);
-            let grey = inked(&key, GREY) + inked(&section, GREY);
+            // Playing is the media violet (a lit, shaded object, with only
+            // its highlights near white); paused and idle icons are grey.
+            let (key_media, key_grey) = media_and_grey(&key, key_plan(value, SIZE).icon.unwrap());
+            let (zone_media, zone_grey) =
+                media_and_grey(&section, zone_plan(value, false, false).icon.unwrap());
+            let (violet, grey) = (key_media + zone_media, key_grey + zone_grey);
             if value.glyph == Glyph::Play {
-                assert!(violet > 100 && grey == 0, "{value:?}: {violet} {grey}");
+                assert!(
+                    violet > 300 && violet > 4 * grey,
+                    "{value:?}: {violet} {grey}"
+                );
             } else {
                 assert!(violet == 0 && grey > 100, "{value:?}: {violet} {grey}");
             }
@@ -1697,8 +1726,8 @@ mod tests {
             assert!(corner(&playing, MEDIA) > 10, "play badge");
             assert_eq!(corner(&paused, MEDIA), 0);
             assert!(corner(&paused, GREY) > 10, "pause badge");
-            // Without an icon, the glyph is drawn as before.
-            assert!(inked(&image, MEDIA) > 100);
+            // Without an icon, the glyph is drawn as before: a lavender object.
+            assert!(media_and_grey(&image, slot).0 > 100);
             assert!(!red(rgba(
                 &image,
                 (slot.x + 6.0) as usize,
@@ -1768,34 +1797,35 @@ mod tests {
     }
 
     #[test]
-    fn touch_sections_show_live_information_on_the_section_tile() {
+    fn touch_sections_show_live_information_with_no_tile_behind_it() {
         let weather = &samples()[0];
         let image = compose_zone_image(weather, None, false, false).unwrap();
-        // The same translucent graphite tile as binding-icon sections: not
-        // transparent and not black, with transparent rounded corners.
-        let tile = rgba(&image, 100, 92);
-        assert!(tile[3] > 8 && tile[3] < 60, "see-through tile: {tile:?}");
-        assert!(tile[0] > 20, "graphite, not black: {tile:?}");
-        assert_eq!(rgba(&image, 0, 0)[3], 0);
-        assert_eq!(rgba(&image, 199, 99)[3], 0);
+        // The section's old graphite tile is gone: the strip shows wherever
+        // the object and the text are not (the tile covered (100, 92) and the
+        // corners' inset, none of which holds anything).
+        for (x, y) in [(100, 92), (100, 8), (190, 50), (0, 0), (199, 99), (6, 6)] {
+            assert_eq!(rgba(&image, x, y)[3], 0, "({x}, {y}) is clear");
+        }
+        // The reading itself is drawn.
+        assert!((0..200).any(|x| (0..100).any(|y| rgba(&image, x, y)[3] > 200)));
     }
 
     #[test]
-    fn section_parts_stay_on_the_tile_and_out_of_the_chevron_room() {
+    fn section_parts_stay_in_the_room_and_out_of_the_chevron_room() {
         for value in samples() {
             for (previous, next) in [(false, false), (true, false), (false, true), (true, true)] {
                 let plan = zone_plan(&value, previous, next);
-                let left = SECTION_TILE.x + if previous { CHEVRON_ROOM } else { 0.0 };
-                let right = SECTION_TILE.right() - if next { CHEVRON_ROOM } else { 0.0 };
+                let left = SECTION_ROOM.x + if previous { CHEVRON_ROOM } else { 0.0 };
+                let right = SECTION_ROOM.right() - if next { CHEVRON_ROOM } else { 0.0 };
                 assert_eq!(plan.headline.is_some(), !value.headline.is_empty());
                 assert_eq!(plan.bar.is_some(), value.level.is_some());
                 for rect in plan.rects() {
                     assert!(
                         rect.x >= left
                             && rect.right() <= right
-                            && rect.y >= SECTION_TILE.y
-                            && rect.bottom() <= SECTION_TILE.bottom(),
-                        "{value:?} ({previous}, {next}): {rect:?} leaves the tile"
+                            && rect.y >= SECTION_ROOM.y
+                            && rect.bottom() <= SECTION_ROOM.bottom(),
+                        "{value:?} ({previous}, {next}): {rect:?} leaves the room"
                     );
                 }
                 // A scrolling title is clipped to its column instead.
@@ -1915,11 +1945,13 @@ mod tests {
         })
     }
 
-    /// The pictures that draw no glyph, and the Neo's window, keep every
-    /// pixel they had before live information got chips (FNV-1a of the
-    /// straight RGBA bytes, taken from the code before the chips).
+    /// Pinned pictures (FNV-1a of the straight RGBA bytes): the keys and the
+    /// Neo window's clock keep every pixel they had before live information got
+    /// chips. The sections' clocks were re-baselined once, when the section tile
+    /// was removed (text only is left); the Neo window's volume once when its
+    /// bare speaker became the realistic Option A speaker with its contour.
     #[test]
-    fn readings_without_a_glyph_and_the_neo_window_keep_their_pixels() {
+    fn pinned_clocks_and_the_neo_window_keep_their_pixels() {
         use crate::device_model::{NEO, PLUS_XL};
         let clock = InfoValue {
             detail: "Fri 16 Oct".into(),
@@ -1971,15 +2003,21 @@ mod tests {
                 )
             })
             .collect();
+        // Everything here is glyphless and its text unchanged. Re-baselined:
+        // the three sections (they had the translucent graphite tile under
+        // their text, now removed: the same text, nothing behind it), and the
+        // Neo window's volume (its bare glyph is the realistic Option A
+        // speaker with its dark contour and soft shadow, no longer the first
+        // realistic drawing).
         let expected = [
             ("key clock", "120x120 1ec6ef103b54c543"),
             ("xl key clock", "112x112 fe2ac1d12fa9ea43"),
             ("key countdown", "120x120 0a3b9fd2dd07bff1"),
-            ("zone clock", "200x100 7aa668dac069098e"),
-            ("zone clock, indicators", "200x100 7aa668dac069098e"),
-            ("merged clock", "400x100 63c02c3262219f6e"),
+            ("zone clock", "200x100 5170968dee9c4d18"),
+            ("zone clock, indicators", "200x100 5170968dee9c4d18"),
+            ("merged clock", "400x100 9ead720f7bb078d8"),
             ("neo window clock", "248x58 6e4b9337cb0b1413"),
-            ("neo window volume", "248x58 0e4904bcb9e61e39"),
+            ("neo window volume", "248x58 3854e6622ede1723"),
         ];
         assert_eq!(actual, expected.map(|(name, hash)| (name, hash.to_owned())));
     }

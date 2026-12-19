@@ -995,9 +995,9 @@ sudo udevadm control --reload-rules</code></pre>
               <p>In the <strong>Binding</strong> tab of the Action library, tick <strong>Show live information on the key</strong> for the selected key or dial and choose volume (crossed out while muted), audio output device,
                  Stream Deck brightness, time and date, weather, CPU, memory, temperature (bars turn amber and red under load), OBS state (recording, streaming and scene)
                  the microphone (<strong>Microphone volume and mute</strong>, crossed out while muted, or the <strong>Audio input device</strong> name, also crossed out while muted, both with a microphone icon) or <strong>Now playing</strong> (the title and artist with a play icon, greyed with a pause icon while paused, and <em>Nothing playing</em> when no media plays).
-                 On a key the icon sits in the same rounded chip as a binding's icon, with the value, bar and caption under it where a binding's caption starts, drawn over the key's own image
-                 and always fitting; on a touch section the chip sits at the left of the see-through tile, as for a binding, with the value, bar and caption beside it, centred on the chip and
-                 leaving the page-indicator edge free. A muted speaker or microphone keeps its red cross or slash inside the chip. Only the control showing a value is redrawn, the binding's action still runs, and the
+                 On a key the icon is the same realistic object as a binding's icon, with no plate behind it, and the value, bar and caption under it where a binding's caption starts, drawn over the key's own image
+                 and always fitting; on a touch section the object sits at the left, as for a binding, with nothing drawn behind it, and the value, bar and caption beside it, centred on the object and
+                 leaving the page-indicator edge free. A muted speaker or microphone is a grey object with its red cross or slash. Only the control showing a value is redrawn, the binding's action still runs, and the
                  window preview matches the device. The Stream Deck Neo's info window shows a reading too, chosen with <strong>Show live information on the window</strong> (see <a href="#device-neo">Stream Deck Neo</a>).</p>
               <figure>
                 <a href="screenshots/binding-tab.png"><img src="screenshots/binding-tab.png" width="1120" height="950" loading="lazy" decoding="async" style="max-width: 100%; height: auto" alt="Binding tab with the live-information toggle for the selected control"></a>
@@ -1150,9 +1150,12 @@ sudo udevadm control --reload-rules</code></pre>
             </article>
             <article class="card wide">
               <h4>Binding icons</h4>
-              <p>Every action has a two-tone icon used in the <strong>Action</strong> and <strong>More actions</strong> menus, on the preview dials, and on keys and touch sections without
+              <p>Every action has an icon used in the <strong>Action</strong> and <strong>More actions</strong> menus, on the preview dials, and on keys and touch sections without
                  their own artwork, both in the preview and on the device. Each family has its own color: media violet, audio cyan, OBS red, apps and system amber, websites blue,
-                 pages and folders white. On keys and touch sections the icon sits in a rounded chip tinted with that color, and plugin actions show a plug. Badges above the preview strip list what swipes, tap and hold do (dimmed while an unbound swipe keeps its default page change).
+                 pages and folders white. On keys and touch sections, and on the preview dials, the icon is a realistic picture of its object (a loudspeaker with a cone and sound waves, a studio microphone, a stopwatch,
+                 a globe, a plug with metal prongs, a glossy record lens&hellip;) in that color, standing alone: no rectangle, plate or tile behind it, only a thin dark contour and a soft shadow so it reads over black or over your artwork,
+                 and touch sections draw nothing behind their object and caption either. The weather pictures keep the colors of the real thing; a muted speaker or microphone is the same grey object with a red cross or slash.
+                 In menus and in the gesture badges, where detail would blur, the same icon is a small two-tone line drawing. Plugin actions show a plug. Badges above the preview strip list what swipes, tap and hold do (dimmed while an unbound swipe keeps its default page change).
                  Your artwork normally wins; an idle <strong>Start timer</strong> key keeps its icon over the image when button text leaves room (the running countdown and <strong>Cancel timer</strong> are unchanged). A missing sound/file target instead shows a red cross even over artwork or behind centered/vertical text (live information retains priority). For other action icons, button text keeps its placement (the icon uses free space above or below it), and keys set to <strong>None</strong> or left unassigned stay black.
                  Icons are never saved into your artwork or text.</p>
             </article>

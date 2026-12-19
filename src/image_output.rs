@@ -1518,7 +1518,7 @@ mod tests {
             .flat_map(|y| (0..120).map(move |x| (x, y)))
             .filter(|&(x, y)| {
                 let [red, green, blue] = pixel(&image, x, y);
-                red > 200 && green > 150 && blue < 170
+                red > 140 && green > 95 && red > blue.saturating_add(50)
             })
             .count();
         assert!(amber > 100, "the icon is drawn over it: {amber}");
@@ -1551,7 +1551,7 @@ mod tests {
                 let image =
                     compose_touchscreen_zone(zone, Some(&own), Some(&value), true, true).unwrap();
                 assert_eq!(pixel(&image, x, 50), [255, 255, 255]);
-                // The artwork stays visible around the section tile.
+                // The artwork stays visible around the section's object and text.
                 assert_eq!(pixel(&image, 100, 2), [0, 0, 255]);
                 let jpeg = prepare_touchscreen_zone_jpeg(
                     zone,
