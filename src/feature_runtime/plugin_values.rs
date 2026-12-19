@@ -111,15 +111,38 @@ impl ArtworkUi {
             .then_some(binding)
     }
 
-    /// The plugin binding a touch section shows, unless live information covers the section.
+    /// An explicitly selected plugin value wins over an action's value. Only an enabled action
+    /// that still declares a display is queryable; a missing or disabled choice stays stored but
+    /// draws nothing and is never run.
+    fn available_information_plugin(&self, binding: PluginBinding) -> Option<PluginBinding> {
+        let key = (binding.plugin_id.clone(), binding.action_id.clone());
+        self.info
+            .borrow()
+            .plugin
+            .displays
+            .contains(&key)
+            .then_some(binding)
+    }
+
+    /// The plugin binding a touch section shows, unless another information choice covers it.
     /// The triggers are those whose live information it shows, in the same order
     /// (`LayerStore::section_triggers`): a merged section shows its own tap's or hold's
     /// value, never that of the dials under it.
     fn zone_plugin(&self, layer: &str, zone: u8) -> Option<PluginBinding> {
-        if self.layers.borrow().zone_info_source(layer, zone).is_some() {
+        let store = self.layers.borrow();
+        if store.zone_info_source(layer, zone).is_some() {
             return None;
         }
-        let triggers = self.layers.borrow().section_triggers(layer, zone);
+        if let Some(binding) = store.zone_information(layer, zone) {
+            return match binding {
+                sdeck_plus::info::InformationBinding::Plugin { binding } => {
+                    self.available_information_plugin(binding)
+                }
+                sdeck_plus::info::InformationBinding::ObsMeter { .. } => None,
+            };
+        }
+        let triggers = store.section_triggers(layer, zone);
+        drop(store);
         triggers
             .iter()
             .find_map(|trigger| self.displaying_binding(layer, trigger))
@@ -134,12 +157,21 @@ impl ArtworkUi {
         let model = self.layers.borrow().model();
         let keys = model.key_numbers().filter_map(|key| {
             let trigger = Trigger::KeyPress(key);
-            if self.layers.borrow().info_source(layer, &trigger).is_some() {
-                return None;
-            }
+            let explicit = {
+                let layers = self.layers.borrow();
+                if layers.info_source(layer, &trigger).is_some() {
+                    return None;
+                }
+                layers.information(layer, &trigger)
+            };
+            let binding = match explicit {
+                Some(sdeck_plus::info::InformationBinding::Plugin { binding }) => binding,
+                Some(sdeck_plus::info::InformationBinding::ObsMeter { .. }) => return None,
+                None => self.displaying_binding(layer, &trigger)?,
+            };
             Some((
                 ArtworkTarget::Keypad(key),
-                self.displaying_binding(layer, &trigger)?,
+                self.available_information_plugin(binding)?,
             ))
         });
         let zones = model.zone_numbers().filter_map(|zone| {
@@ -148,7 +180,23 @@ impl ArtworkUi {
                 self.zone_plugin(layer, zone)?,
             ))
         });
-        keys.chain(zones).collect()
+        let window = if model.has_info_window() {
+            let trigger = Trigger::Window;
+            let store = self.layers.borrow();
+            if store.info_source(layer, &trigger).is_some() {
+                None
+            } else {
+                match store.information(layer, &trigger) {
+                    Some(sdeck_plus::info::InformationBinding::Plugin { binding }) => self
+                        .available_information_plugin(binding)
+                        .map(|binding| (ArtworkTarget::TouchStripBackground, binding)),
+                    _ => None,
+                }
+            }
+        } else {
+            None
+        };
+        keys.chain(zones).chain(window).collect()
     }
 
     /// Everything a key or touch section draws instead of its usual picture on `layer`.
@@ -178,10 +226,17 @@ impl ArtworkUi {
 
     /// What a touch section shows on `layer`, if anything.
     pub(crate) fn zone_shown(&self, layer: &str, zone: u8) -> Option<Shown> {
-        match self.layers.borrow().zone_info_source(layer, zone) {
-            Some(source) => Some(Shown::Info(source)),
-            None => self.zone_plugin(layer, zone).map(Shown::Plugin),
+        let store = self.layers.borrow();
+        if let Some(source) = store.zone_info_source(layer, zone) {
+            return Some(Shown::Info(source));
         }
+        if let Some(sdeck_plus::info::InformationBinding::ObsMeter { input }) =
+            store.zone_information(layer, zone)
+        {
+            return Some(Shown::ObsMeter(input));
+        }
+        drop(store);
+        self.zone_plugin(layer, zone).map(Shown::Plugin)
     }
 
     /// The picture value for one shown thing: the reading, or the plugin's latest answer

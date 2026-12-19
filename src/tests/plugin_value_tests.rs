@@ -5,7 +5,7 @@ use crate::feature_runtime::plugin_values::Shown;
 use sdeck_plus::organization::Organization;
 use sdeck_plus::{
     features::FeatureAction,
-    info::{Glyph, InfoSource, InfoValue},
+    info::{Glyph, InfoSource, InfoValue, InformationBinding},
     plugins::{PluginBinding, PluginRegistry, QueryOutcome},
 };
 use std::collections::BTreeSet;
@@ -26,10 +26,12 @@ impl ValuePlugin {
         std::fs::write(
             dir.join("manifest.json"),
             r#"{"id":"demo","version":"1.0.0","protocol_version":1,"name":"Demo","executable":"run",
-                "values":[{"id":"level","label":"Level"}],
+                "values":[{"id":"level","label":"Level"},{"id":"status","label":"Status"}],
                 "actions":[
                   {"id":"show","name":"Show level","controls":["key","dial_press","dial_turn","touch"],
                    "display":"level",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"status","name":"Show status","controls":["touch"],"display":"status",
                    "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
                   {"id":"plain","name":"Plain","controls":["key","dial_press","dial_turn","touch"],"settings":[]}]}"#,
         )
@@ -46,7 +48,13 @@ if [ "$kind" = invoke ]; then
 elif [ -f fail ]; then
   printf '{"protocol_version":1,"request_id":"%s","ok":false,"error":"broken"}\n' "$id"
 else
-  printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":%s}\n' "$id" "$(cat value.json)"
+  case "$line" in
+    *'"value":"status"'*)
+      case "$line" in *'"zone":7'*) headline='Status 7' ;; *) headline='Status 1' ;; esac
+      printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":{"headline":"%s","detail":"Independent value","level":7}}\n' "$id" "$headline"
+      ;;
+    *) printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":%s}\n' "$id" "$(cat value.json)" ;;
+  esac
 fi
 "#,
         )
@@ -90,6 +98,17 @@ fn show(zone: u64) -> PluginBinding {
     PluginBinding::new(
         "demo",
         "show",
+        serde_json::json!({ "zone": zone })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    )
+}
+
+fn show_status(zone: u64) -> PluginBinding {
+    PluginBinding::new(
+        "demo",
+        "status",
         serde_json::json!({ "zone": zone })
             .as_object()
             .cloned()
@@ -465,6 +484,7 @@ fn controls_without_plugin_values_are_unchanged() {
 struct Session {
     plugin: ValuePlugin,
     runtime: feature_runtime::FeatureRuntime,
+    binding_ui: BindingUi,
     hub: plugin_ui::PluginHub,
     artwork: ArtworkUi,
     layers: Rc<RefCell<LayerStore>>,
@@ -572,9 +592,10 @@ fn with_session(
     window.set_child(Some(&widgets.root));
     window.present();
     wait_for_frame(&window);
-    let (runtime, hub) = (
+    let (runtime, hub, binding_ui) = (
         widgets.feature_runtime.clone(),
         widgets.binding_ui.plugins.clone(),
+        widgets.binding_ui.clone(),
     );
     hub.load(plugin.0.clone());
     // What the window drew while it was built is not what a started session shows.
@@ -596,6 +617,7 @@ fn with_session(
     let session = Session {
         plugin,
         runtime,
+        binding_ui,
         hub,
         artwork,
         layers,
@@ -669,6 +691,148 @@ fn a_touch_zone_bound_to_a_display_action_shows_the_plugins_value() {
             |session| {
                 session.await_headline(ArtworkTarget::EncoderZone(2), "70%");
                 assert!(picture_size(&session.artwork, ArtworkTarget::EncoderZone(2)).is_some());
+            },
+        )
+    });
+}
+
+#[test]
+fn information_only_keys_query_two_independent_plugin_values_without_invoking_actions() {
+    run_gtk_test(|| {
+        with_session(
+            "independent-info",
+            true,
+            |layers| {
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(1),
+                        Some(InformationBinding::Plugin { binding: show(1) }),
+                    )
+                    .unwrap();
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(2),
+                        Some(InformationBinding::Plugin {
+                            binding: show_status(7),
+                        }),
+                    )
+                    .unwrap();
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(3),
+                        Some(InformationBinding::ObsMeter {
+                            input: "Microphone".into(),
+                        }),
+                    )
+                    .unwrap();
+            },
+            |session| {
+                let first = ArtworkTarget::Keypad(1);
+                let second = ArtworkTarget::Keypad(2);
+                session.await_headline(first, "70%");
+                session.await_headline(second, "Status 7");
+                assert_eq!(session.latest(first).unwrap().detail, "Brightness");
+                assert_eq!(session.latest(second).unwrap().detail, "Independent value");
+                assert_eq!(session.plugin.calls("query"), 2);
+
+                session
+                    .binding_ui
+                    .select_control(ControlKind::Button, Some(2), true)
+                    .unwrap();
+                session.binding_ui.load_selected_binding(&session.layers);
+                assert_eq!(session.binding_ui.info_kind.selected(), 1);
+                assert_eq!(
+                    session.binding_ui.info_plugin_editor.binding().unwrap(),
+                    show_status(7),
+                    "the editor reads back the independent value and its setting"
+                );
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .binding("Base", &Trigger::KeyPress(2)),
+                    None,
+                    "information-only keys have no action binding"
+                );
+                session
+                    .binding_ui
+                    .select_control(ControlKind::Button, Some(3), true)
+                    .unwrap();
+                session.binding_ui.load_selected_binding(&session.layers);
+                assert_eq!(session.binding_ui.info_kind.selected(), 2);
+                assert_eq!(session.binding_ui.info_obs_input.text(), "Microphone");
+                assert_eq!(
+                    session.binding_ui.info_from_widgets().unwrap(),
+                    Some(sdeck_plus::layers::DisplayBinding::ObsMeter {
+                        input: "Microphone".into(),
+                    }),
+                    "the editor reads back the meter's per-control input name"
+                );
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .binding("Base", &Trigger::KeyPress(3)),
+                    None
+                );
+
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 0,
+                        pressed: true,
+                    });
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 1,
+                        pressed: true,
+                    });
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 2,
+                        pressed: true,
+                    });
+                assert_eq!(session.plugin.calls("invoke"), 0);
+                assert_eq!(session.plugin.calls("query"), 2);
+            },
+        )
+    });
+}
+
+#[test]
+fn a_disabled_information_plugin_is_retained_and_never_queried_until_enabled() {
+    run_gtk_test(|| {
+        with_session(
+            "disabled-independent-info",
+            false,
+            |layers| {
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(1),
+                        Some(InformationBinding::Plugin { binding: show(1) }),
+                    )
+                    .unwrap();
+            },
+            |session| {
+                assert_eq!(session.plugin.calls("query"), 0);
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(InformationBinding::Plugin { binding: show(1) })
+                );
+                assert!(session.artwork.shown_targets("Base").is_empty());
+                session.hub.set_enabled("demo", true).unwrap();
+                session.await_headline(ArtworkTarget::Keypad(1), "70%");
+                assert_eq!(session.plugin.calls("query"), 1);
+                assert_eq!(session.plugin.calls("invoke"), 0);
             },
         )
     });
@@ -844,6 +1008,88 @@ fn a_failing_plugin_shows_two_dashes() {
             },
         )
     });
+}
+
+#[test]
+fn information_only_obs_meters_keep_distinct_inputs_and_render_to_their_keys() {
+    let (root, artwork, hardware) = bare_ui("obs-information-only");
+    for (key, input, level) in [(1, "Desktop Audio", 90), (2, "Music", 45)] {
+        artwork
+            .layers
+            .borrow_mut()
+            .set_information(
+                "Base",
+                &Trigger::KeyPress(key),
+                Some(InformationBinding::ObsMeter {
+                    input: input.into(),
+                }),
+            )
+            .unwrap();
+        artwork.info.borrow_mut().obs_meters.insert(
+            input.into(),
+            InfoValue::gauge(Glyph::Microphone, level, format!("{level} dB")),
+        );
+        assert_eq!(
+            artwork
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(key)),
+            None
+        );
+    }
+    artwork
+        .layers
+        .borrow_mut()
+        .set_information(
+            "Base",
+            &Trigger::EncoderPress(1),
+            Some(InformationBinding::ObsMeter {
+                input: "Microphone".into(),
+            }),
+        )
+        .unwrap();
+    artwork.info.borrow_mut().obs_meters.insert(
+        "Microphone".into(),
+        InfoValue::gauge(Glyph::Microphone, 62, "62 dB".into()),
+    );
+    assert_eq!(
+        artwork
+            .layers
+            .borrow()
+            .binding("Base", &Trigger::EncoderPress(1)),
+        None
+    );
+    assert_eq!(
+        artwork.shown_targets("Base"),
+        vec![
+            (
+                ArtworkTarget::Keypad(1),
+                Shown::ObsMeter("Desktop Audio".into()),
+            ),
+            (ArtworkTarget::Keypad(2), Shown::ObsMeter("Music".into())),
+            (
+                ArtworkTarget::EncoderZone(1),
+                Shown::ObsMeter("Microphone".into()),
+            ),
+        ]
+    );
+    for (target, shown) in artwork.shown_targets("Base") {
+        artwork.send_merged("Base", artwork.shown_command("Base", target, &shown));
+    }
+    let actual: Vec<_> = composed(&hardware)
+        .into_iter()
+        .map(|(target, value)| (target, value.headline, value.level))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (ArtworkTarget::Keypad(1), "90 dB".into(), Some(90)),
+            (ArtworkTarget::Keypad(2), "45 dB".into(), Some(45)),
+            // The touch section's information-only meter reaches the device like a key's.
+            (ArtworkTarget::EncoderZone(1), "62 dB".into(), Some(62)),
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

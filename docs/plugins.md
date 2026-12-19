@@ -77,8 +77,15 @@ A plugin may declare values it can report, and an action may name the one it dis
   An action without `display` has nothing to query. Both keys are omitted when unused, so a manifest
   without them behaves exactly as before; an app build that predates them rejects a manifest that
   has them (unknown fields are rejected).
-- `PluginRegistry::query` asks for the value (see "Query protocol" below); the saved
-  `PluginBinding` is unchanged, it is still just plugin, action and settings.
+- `PluginRegistry::query` asks for the value (see "Query protocol" below). In addition to the
+  existing action-bound display, the app's **Binding** editor can select a declared display as an
+  independent live-information binding. It stores the plugin, display action and that action's
+  manifest-validated settings for that control; the action itself need not list that control in
+  `controls`. The display binding is separate from the action binding, so saving it or pressing an
+  information-only key never sends an `invoke` request. The plugin must be enabled to query it; a
+  missing or disabled plugin's saved binding is retained without querying until available.
+- Existing built-in information rows and action bindings keep their format. Independent plugin
+  displays use a separate information record rather than a `Choice` or a no-op action.
 
 ### Default images (optional)
 

@@ -359,6 +359,176 @@ fn numeric_page_return_rows_from_earlier_builds_do_not_discard_the_configuration
 }
 
 #[test]
+fn information_only_key_persists_without_an_action_and_does_not_dispatch_one() {
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let key = Trigger::KeyPress(1);
+    store
+        .set_info("Base", &key, Some(InfoSource::Clock))
+        .unwrap();
+    store.persist().unwrap();
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(reloaded.conflicts().is_empty());
+    assert_eq!(reloaded.binding("Base", &key), None);
+    assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Clock));
+    assert_eq!(
+        reloaded.matching_action(&crate::protocol::Event::Key {
+            index: 0,
+            pressed: true,
+        }),
+        None
+    );
+}
+
+#[test]
+fn independent_information_bindings_roundtrip_on_touchscreen_pages_without_actions() {
+    use crate::{
+        info::InformationBinding,
+        plugins::{PluginBinding, Settings},
+    };
+    use crate::{local_artwork::ArtworkStore, organization::Organization};
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let mut organization = Organization::open_at(&fixture.0, &store).unwrap();
+    let page = organization.create_page(&mut store).unwrap();
+    organization.sync(&store);
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(store.active())).unwrap();
+    store
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = store.touchscreen_owner(&page).unwrap().to_owned();
+    let mut settings = Settings::new();
+    settings.insert("zone".into(), serde_json::Value::from(4));
+    let plugin = InformationBinding::Plugin {
+        binding: PluginBinding::new("demo", "display", settings),
+    };
+    let meter = InformationBinding::ObsMeter {
+        input: "Microphone".into(),
+    };
+    store
+        .set_information(&owner, &Trigger::ZoneTap(1), Some(plugin.clone()))
+        .unwrap();
+    store
+        .set_information(&owner, &Trigger::ZonePress(2), Some(meter.clone()))
+        .unwrap();
+    store.persist().unwrap();
+    organization.persist().unwrap();
+
+    let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    let organization = Organization::open_at(&fixture.0, &reloaded).unwrap();
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(reloaded.active())).unwrap();
+    reloaded
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = reloaded.touchscreen_owner(&page).unwrap();
+    for (trigger, expected) in [
+        (Trigger::ZoneTap(1), plugin),
+        (Trigger::ZonePress(2), meter),
+    ] {
+        assert_eq!(reloaded.binding(owner, &trigger), None);
+        assert_eq!(reloaded.information(owner, &trigger), Some(expected));
+    }
+}
+
+#[test]
+fn independent_plugin_values_and_named_obs_meters_persist_per_key_without_actions() {
+    use crate::info::InformationBinding;
+    use crate::plugins::{PluginBinding, Settings};
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let settings = |zone| {
+        let mut settings = Settings::new();
+        settings.insert("zone".into(), serde_json::Value::from(zone));
+        settings
+    };
+    let first = Trigger::KeyPress(1);
+    let second = Trigger::KeyPress(2);
+    let third = Trigger::KeyPress(3);
+    let fourth = Trigger::KeyPress(4);
+    for (trigger, value) in [
+        (
+            &first,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "level", settings(1)),
+            },
+        ),
+        (
+            &second,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "status", settings(7)),
+            },
+        ),
+        (
+            &third,
+            InformationBinding::ObsMeter {
+                input: "Desktop Audio".into(),
+            },
+        ),
+        (
+            &fourth,
+            InformationBinding::ObsMeter {
+                input: "Music".into(),
+            },
+        ),
+    ] {
+        store.set_information("Base", trigger, Some(value)).unwrap();
+    }
+    assert!(store
+        .set_information(
+            "Base",
+            &Trigger::KeyPress(5),
+            Some(InformationBinding::ObsMeter { input: "  ".into() }),
+        )
+        .is_err());
+    store.persist().unwrap();
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(reloaded.conflicts().is_empty());
+    for (trigger, value) in [
+        (
+            &first,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "level", settings(1)),
+            },
+        ),
+        (
+            &second,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "status", settings(7)),
+            },
+        ),
+        (
+            &third,
+            InformationBinding::ObsMeter {
+                input: "Desktop Audio".into(),
+            },
+        ),
+        (
+            &fourth,
+            InformationBinding::ObsMeter {
+                input: "Music".into(),
+            },
+        ),
+    ] {
+        assert_eq!(reloaded.binding("Base", trigger), None);
+        assert_eq!(reloaded.information("Base", trigger), Some(value));
+    }
+    assert!(reloaded.info_sources().is_empty());
+    for index in 0..4 {
+        assert_eq!(
+            reloaded.matching_action(&crate::protocol::Event::Key {
+                index,
+                pressed: true,
+            }),
+            None
+        );
+    }
+}
+
+#[test]
 fn live_information_survives_reload_and_follows_its_control() {
     let fixture = Fixture::new();
     let mut store = LayerStore::open_at(&fixture.0).unwrap();
@@ -369,9 +539,10 @@ fn live_information_survives_reload_and_follows_its_control() {
     store
         .set_info("Base", &key, Some(InfoSource::Volume))
         .unwrap();
-    assert!(store
+    store
         .set_info("Base", &Trigger::KeyPress(2), Some(InfoSource::Clock))
-        .is_err());
+        .unwrap();
+    assert_eq!(store.binding("Base", &Trigger::KeyPress(2)), None);
     store
         .bind(
             "Base",
@@ -413,13 +584,17 @@ fn live_information_survives_reload_and_follows_its_control() {
     let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
     assert!(reloaded.conflicts().is_empty());
     assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Volume));
+    assert_eq!(
+        reloaded.info_source("Base", &Trigger::KeyPress(2)),
+        Some(InfoSource::Clock)
+    );
     assert_eq!(reloaded.zone_info_source("Base", 2), Some(InfoSource::Cpu));
     assert_eq!(
         reloaded.info_sources().into_iter().collect::<Vec<_>>(),
         [InfoSource::Volume, InfoSource::Clock, InfoSource::Cpu]
     );
     reloaded.swap_keys("Base", 1, 2).unwrap();
-    assert_eq!(reloaded.info_source("Base", &key), None);
+    assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Clock));
     assert_eq!(
         reloaded.info_source("Base", &Trigger::KeyPress(2)),
         Some(InfoSource::Volume)
@@ -431,6 +606,7 @@ fn live_information_survives_reload_and_follows_its_control() {
         Some(InfoSource::Clock)
     );
     reloaded.unbind("Base", &Trigger::ZoneTap(4)).unwrap();
+    reloaded.set_info("Base", &key, None).unwrap();
     assert!(reloaded.info_sources().is_empty());
 }
 

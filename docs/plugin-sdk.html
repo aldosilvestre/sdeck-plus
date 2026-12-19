@@ -424,7 +424,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
         <header>
           <p class="eyebrow">Contract</p>
           <h2 id="show-value-title">Showing a value</h2>
-          <p>An action can show something the plugin knows, such as a brightness or a scene. Declare the value, point the action at it with <code>display</code>, and answer a second kind of request, <code>query</code>.</p>
+          <p>An action can expose something the plugin knows, such as a brightness or a scene. Declare the value, point the action at it with <code>display</code>, and answer a second kind of request, <code>query</code>. The user can show that value either through the existing action binding or as an independent live-information binding.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-obs)">
           <div class="cards">
@@ -448,6 +448,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                 <li>Same limits as any request: cleared environment, a 5 s default deadline, process group killed afterwards, stdout 16 KiB.</li>
                 <li><strong>Answer from your own remembered state, quickly, and never block.</strong> Do not contact the device to answer a query when you can report what you last set.</li>
               </ul>
+              <p>In the app's <strong>Binding</strong> editor, the user can choose a declared plugin display as live information without assigning its action. The selected action's manifest settings are validated and saved independently for each control, and its <code>controls</code> list restricts action assignment—not which controls may display its value. A query starts your plugin to read the value; saving or pressing an information-only key sends no <code>invoke</code> request and runs no action. A separately assigned action keeps its usual behavior. The plugin must be enabled for queries; a saved binding for a missing or disabled plugin is not queried until it is available.</p>
             </article>
           </div>
         </div>

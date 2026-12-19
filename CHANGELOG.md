@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Independent live-information bindings:** the Binding editor can select an enabled plugin's
+  declared display value with that action's manifest-validated settings, or a read-only OBS audio
+  signal meter with its own input name per control. These are stored as information, not as a
+  `Choice` or a no-op action; an information-only key press invokes no plugin action and changes no
+  OBS mute or volume. Missing or disabled plugins' saved display bindings remain intact and are not
+  queried until enabled. Existing action bindings, plugin manifests and built-in `info` rows keep
+  their format and behavior.
 - **OBS actions in step with Elgato's OBS Studio plugin:** thirteen new actions under
   **More actions > OBS** complete the list of Elgato's plugin; record, record pause, stream,
   scene, source and mute were already there. **Toggle replay buffer**, **Start replay buffer**,

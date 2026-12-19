@@ -4,7 +4,7 @@ use crate::{ArtworkTarget, ArtworkUi};
 use gtk::glib;
 use sdeck_plus::{
     features::FeatureAction,
-    info::{Glyph, InfoValue},
+    info::{Glyph, InfoValue, InformationBinding},
     layers::{Action, Trigger},
     obs::{Client, InputMeter, ObsAction, ObsConfig},
 };
@@ -34,22 +34,48 @@ fn reading(name: &str, meter: Option<&InputMeter>) -> InfoValue {
 impl ArtworkUi {
     pub(super) fn obs_meter_targets(&self, layer: &str) -> Vec<(ArtworkTarget, String)> {
         let store = self.layers.borrow();
-        store
-            .model()
-            .key_numbers()
-            .filter_map(|key| {
-                let trigger = Trigger::KeyPress(key);
-                if store.info_source(layer, &trigger).is_some() {
-                    return None;
+        let model = store.model();
+        let mut targets = Vec::new();
+        for key in model.key_numbers() {
+            let trigger = Trigger::KeyPress(key);
+            if store.info_source(layer, &trigger).is_some() {
+                continue;
+            }
+            match store.information(layer, &trigger) {
+                Some(InformationBinding::ObsMeter { input }) => {
+                    targets.push((ArtworkTarget::Keypad(key), input));
+                    continue;
                 }
-                match store.binding(layer, &trigger)? {
-                    Action::Feature(FeatureAction::Obs(
-                        ObsAction::ToggleMute(input) | ObsAction::InputVolume { input, .. },
-                    )) => Some((ArtworkTarget::Keypad(key), input)),
-                    _ => None,
+                Some(InformationBinding::Plugin { .. }) => continue,
+                None => {}
+            }
+            if let Some(Action::Feature(FeatureAction::Obs(
+                ObsAction::ToggleMute(input) | ObsAction::InputVolume { input, .. },
+            ))) = store.binding(layer, &trigger)
+            {
+                targets.push((ArtworkTarget::Keypad(key), input));
+            }
+        }
+        for zone in model.zone_numbers() {
+            if store.zone_info_source(layer, zone).is_some() {
+                continue;
+            }
+            match store.zone_information(layer, zone) {
+                Some(InformationBinding::ObsMeter { input }) => {
+                    targets.push((ArtworkTarget::EncoderZone(zone), input));
                 }
-            })
-            .collect()
+                Some(InformationBinding::Plugin { .. }) | None => {}
+            }
+        }
+        if model.has_info_window() {
+            match store.information(layer, &Trigger::Window) {
+                Some(InformationBinding::ObsMeter { input }) => {
+                    targets.push((ArtworkTarget::TouchStripBackground, input));
+                }
+                Some(InformationBinding::Plugin { .. }) | None => {}
+            }
+        }
+        targets
     }
 }
 

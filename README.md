@@ -65,7 +65,8 @@ permissions on its own.
 - **Live information:** volume, audio output, microphone volume and input
   device (with a microphone icon), time, weather, CPU, memory,
   temperature, device brightness, OBS state and now playing, updated on the
-  device.
+  device; choose plugin display values or OBS signal meters as information-only
+  bindings, with per-control settings or mixer input names.
 - **Actions:** commands, applications, keyboard shortcuts, media and volume
   control (configurable volume step, default 5%), audio-output switching, the same
   for the microphone (input volume, mute, rotate input devices, a dial preset), sounds, closing an application, brightness, timers, page
@@ -78,9 +79,9 @@ permissions on its own.
   restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
   to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
   sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
-  For independent live mixer meters, bind **Toggle input mute** or **OBS input volume up/down** on separate keys to the exact OBS mixer names (e.g. Desktop Audio, Music and Mic). Each shows its own signal and mute state.
+  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and enter its exact OBS mixer name. For a read-only information-only meter, choose **OBS audio signal meter** and enter a separate name per key (e.g. Desktop Audio, Music and Mic); each shows its own signal peak and mute state, not the fader position, and pressing it changes no OBS state.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
-  app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
+  app by folder path or public HTTPS repository address, checked before anything is installed; declared plugin values can be selected as live information independently of actions, with validated settings per control; plugin actions can also show their live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,
   and a plugin can offer presets (layouts of its own actions) that you apply
   to a new page after confirming (see

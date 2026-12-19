@@ -288,14 +288,22 @@ impl LayerStore {
         for section in (SectionSpan { first, last }).absorbed() {
             for trigger in [Trigger::ZoneTap(section), Trigger::ZonePress(section)] {
                 let page_return = page.returns.remove(&trigger);
-                let info = page.displays.remove(&trigger);
-                if let Some(action) = page.bindings.remove(&trigger) {
+                let display = page.displays.remove(&trigger);
+                let action = page.bindings.remove(&trigger);
+                let had_action = action.is_some();
+                let info = display.as_ref().and_then(|binding| match binding {
+                    DisplayBindingKind::Source(source) => Some(*source),
+                    DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+                });
+                if had_action || page_return.is_some() || display.is_some() {
                     removed.push(RemovedBinding {
                         layer: page.name.clone(),
                         trigger,
-                        action,
+                        action: action.unwrap_or(Action::None),
+                        had_action,
                         page_return,
                         info,
+                        display,
                     });
                 }
             }

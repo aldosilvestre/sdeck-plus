@@ -55,7 +55,8 @@ struct StoredPage {
 #[serde(deny_unknown_fields)]
 struct StoredBinding {
     trigger: String,
-    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     page_return: Option<(String, u32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,6 +114,7 @@ impl Touchscreens {
                     ));
                 }
                 data.merged = merge::checked_spans(model, page.merged)?;
+                let mut seen_triggers = BTreeSet::new();
                 for binding in page.bindings {
                     if let Some(reason) = unknown_trigger_kind(&binding.trigger) {
                         // As with an unknown action: leave the file and disable writes.
@@ -124,31 +126,39 @@ impl Touchscreens {
                     }
                     let trigger =
                         decode_trigger(model, &binding.trigger).map_err(|error| invalid(&error))?;
-                    if let Some(reason) = unknown_action_kind(&binding.action) {
-                        // Not rewritten without it, not read without it: leave
-                        // the file as it is and disable writes.
-                        return Err(invalid(&format!(
-                            "binding {} uses an action this build cannot read ({reason}); \
-                             the file is left untouched and saving is disabled",
-                            binding.trigger
-                        )));
-                    }
-                    let action = decode_action(&binding.action).map_err(|error| invalid(&error))?;
-                    validate_binding_action(&trigger, &action)?;
+                    let action = if let Some(encoded) = &binding.action {
+                        if let Some(reason) = unknown_action_kind(encoded) {
+                            // Not rewritten without it, not read without it: leave
+                            // the file as it is and disable writes.
+                            return Err(invalid(&format!(
+                                "binding {} uses an action this build cannot read ({reason}); \
+                                 the file is left untouched and saving is disabled",
+                                binding.trigger
+                            )));
+                        }
+                        let action = decode_action(encoded).map_err(|error| invalid(&error))?;
+                        validate_binding_action(&trigger, &action)?;
+                        Some(action)
+                    } else {
+                        None
+                    };
                     data.check_not_merged_away(&trigger)?;
                     if !(trigger.is_touchscreen()
                         || document.version >= 2 && trigger.belongs_to_touchscreen_page())
-                        || data
-                            .bindings
-                            .insert(trigger.clone(), action.clone())
-                            .is_some()
+                        || !seen_triggers.insert(trigger.clone())
+                        || (action.is_none()
+                            && binding.page_return.is_none()
+                            && binding.information.is_none())
                     {
                         return Err(invalid("invalid or duplicate touchscreen binding"));
                     }
-                    if let Action::SwitchLayer(target) = action {
-                        if !layers.contains_key(&target) {
+                    if let Some(Action::SwitchLayer(target)) = &action {
+                        if !layers.contains_key(target) {
                             return Err(invalid("unknown touchscreen target layer"));
                         }
+                    }
+                    if let Some(action) = action {
+                        data.bindings.insert(trigger.clone(), action);
                     }
                     if let Some((layer, seconds)) = binding.page_return {
                         let value = PageReturn { layer, seconds };
@@ -162,9 +172,23 @@ impl Touchscreens {
                         if !shows_information(&trigger) {
                             return Err(invalid("invalid touchscreen information trigger"));
                         }
-                        let source = crate::info::InfoSource::from_id(&source)
-                            .ok_or_else(|| invalid("unknown touchscreen information source"))?;
-                        data.displays.insert(trigger, source);
+                        let binding = if let Some(value) = source.strip_prefix("info2:") {
+                            super::decode_display_binding(value).map_err(|error| invalid(&error))?
+                        } else {
+                            super::DisplayBindingKind::Source(
+                                crate::info::InfoSource::from_id(&source).ok_or_else(|| {
+                                    invalid("unknown touchscreen information source")
+                                })?,
+                            )
+                        };
+                        if let super::DisplayBindingKind::Plugin(binding) = &binding {
+                            crate::info::InformationBinding::Plugin {
+                                binding: binding.clone(),
+                            }
+                            .validate()
+                            .map_err(|error| invalid(&error.to_string()))?;
+                        }
+                        data.displays.insert(trigger, binding);
                     }
                 }
                 pages.push(data);
@@ -245,21 +269,41 @@ impl Touchscreens {
                     .pages
                     .iter()
                     .map(|page| {
-                        let bindings = page
+                        let triggers: BTreeSet<_> = page
                             .bindings
-                            .iter()
-                            .map(|(trigger, action)| {
+                            .keys()
+                            .chain(page.returns.keys())
+                            .chain(page.displays.keys())
+                            .cloned()
+                            .collect();
+                        let bindings = triggers
+                            .into_iter()
+                            .map(|trigger| {
                                 Ok(StoredBinding {
-                                    trigger: encode_trigger(trigger),
-                                    action: encode_action(action)?,
+                                    trigger: encode_trigger(&trigger),
+                                    action: page
+                                        .bindings
+                                        .get(&trigger)
+                                        .map(encode_action)
+                                        .transpose()?,
                                     page_return: page
                                         .returns
-                                        .get(trigger)
+                                        .get(&trigger)
                                         .map(|value| (value.layer.clone(), value.seconds)),
                                     information: page
                                         .displays
-                                        .get(trigger)
-                                        .map(|source| source.id().to_owned()),
+                                        .get(&trigger)
+                                        .map(|binding| match binding {
+                                            super::DisplayBindingKind::Source(source) => {
+                                                Ok(source.id().to_owned())
+                                            }
+                                            super::DisplayBindingKind::Plugin(_)
+                                            | super::DisplayBindingKind::ObsMeter { .. } => {
+                                                super::encode_display_binding(binding)
+                                                    .map(|encoded| format!("info2:{encoded}"))
+                                            }
+                                        })
+                                        .transpose()?,
                                 })
                             })
                             .collect::<io::Result<Vec<_>>>()?;
@@ -345,8 +389,7 @@ impl Touchscreens {
             page.returns.retain(|trigger, value| {
                 value.layer != name && page.bindings.contains_key(trigger)
             });
-            page.displays
-                .retain(|trigger, _| page.bindings.contains_key(trigger));
+            // Information-only controls do not need an action row to stay addressable.
         }
         self.layer_profiles.remove(name);
     }
@@ -481,7 +524,7 @@ impl LayerStore {
                                 page.returns.insert(trigger.clone(), value.clone());
                             }
                             if let Some(source) = root.displays.get(trigger) {
-                                page.displays.insert(trigger.clone(), *source);
+                                page.displays.insert(trigger.clone(), source.clone());
                             }
                         }
                     }
@@ -524,7 +567,7 @@ impl LayerStore {
                     .displays
                     .iter()
                     .filter(|(trigger, _)| trigger.belongs_to_touchscreen_page())
-                    .map(|(trigger, source)| (trigger.clone(), *source))
+                    .map(|(trigger, source)| (trigger.clone(), source.clone()))
                     .collect();
                 let mut page = Layer {
                     name: String::new(),

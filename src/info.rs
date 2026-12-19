@@ -5,6 +5,7 @@ use crate::{
     event_api::MonitorEvent,
     obs,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,7 +23,7 @@ pub use app_icon::{resolve as resolve_app_icon, AppIcon, AppIcons, IconDirs};
 const SETTINGS: &str = "info.json";
 const ELLIPSIS: &str = "\u{2026}";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum InfoSource {
     Volume,
     AudioDevice,
@@ -197,6 +198,32 @@ impl InfoSource {
             Self::InputVolume => Some(["get-volume", "@DEFAULT_AUDIO_SOURCE@"]),
             Self::InputDevice => Some(["inspect", "@DEFAULT_AUDIO_SOURCE@"]),
             _ => None,
+        }
+    }
+}
+
+/// A first-class information-only binding whose parameters belong to that control, not to its
+/// action. Built-in sources keep their established `info` persistence row; these variants are
+/// stored separately and never participate in action dispatch.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InformationBinding {
+    /// A plugin action's declared display value plus its validated, per-control settings.
+    Plugin {
+        binding: crate::plugins::PluginBinding,
+    },
+    /// OBS's live signal meter for this particular input name.
+    ObsMeter { input: String },
+}
+
+impl InformationBinding {
+    /// Validates settings without requiring the plugin to be installed or enabled.
+    pub fn validate(&self) -> std::io::Result<()> {
+        match self {
+            Self::Plugin { binding } => binding
+                .validate()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error)),
+            Self::ObsMeter { input } => crate::obs::ObsAction::ToggleMute(input.clone()).validate(),
         }
     }
 }

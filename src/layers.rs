@@ -341,6 +341,18 @@ impl PageReturn {
 /// Why [`LayerStore::restore_removed`] refused: the control changed after its removal.
 pub const RESTORE_CONFLICT: &str = "this control was changed after it was removed";
 
+/// What a control displays, stored independently from its action binding.
+pub type DisplayBinding = DisplayBindingKind;
+
+/// Built-in information remains represented by its existing source id; plugin values and named
+/// OBS meters carry their own per-control settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DisplayBindingKind {
+    Source(crate::info::InfoSource),
+    Plugin(crate::plugins::PluginBinding),
+    ObsMeter { input: String },
+}
+
 /// A binding taken out by [`LayerStore::unbind_control`], with its metadata.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RemovedBinding {
@@ -348,8 +360,13 @@ pub struct RemovedBinding {
     pub layer: String,
     pub trigger: Trigger,
     pub action: Action,
+    /// Whether an action row existed; `Action::None` can itself be a stored override.
+    pub had_action: bool,
     pub page_return: Option<PageReturn>,
+    /// Built-in information source, retained in its original public form.
     pub info: Option<crate::info::InfoSource>,
+    /// Full independent display binding, including plugin settings and named OBS inputs.
+    pub display: Option<DisplayBinding>,
 }
 
 #[derive(Clone, Debug)]
@@ -357,7 +374,7 @@ pub struct Layer {
     pub name: String,
     pub bindings: BTreeMap<Trigger, Action>,
     pub returns: BTreeMap<Trigger, PageReturn>,
-    pub displays: BTreeMap<Trigger, crate::info::InfoSource>,
+    pub displays: BTreeMap<Trigger, DisplayBinding>,
     /// Merged touch sections of a touch page, sorted and never overlapping
     /// (see [`LayerStore::merge_sections`]); always empty on a keypad layer.
     pub merged: Vec<SectionSpan>,
@@ -550,6 +567,24 @@ impl LayerStore {
         data.bindings.insert(trigger, action);
         Ok(())
     }
+    /// Remove only the action and its page return, leaving an independent information binding
+    /// untouched.
+    pub fn unbind_action(&mut self, layer: &str, trigger: &Trigger) -> io::Result<Option<Action>> {
+        if self.binding_layer(layer, trigger).is_none() {
+            return Err(invalid("unknown layer"));
+        }
+        validate_trigger(self.model, trigger)?;
+        let data = self.binding_layer_mut(layer, trigger).expect("checked");
+        data.returns.remove(trigger);
+        if needs_entry_for_information(trigger) {
+            // The window's reading cannot outlive its entry.
+            data.displays.remove(trigger);
+        }
+        let removed = data.bindings.remove(trigger);
+        self.forget_kept_binding(layer, trigger);
+        Ok(removed)
+    }
+
     pub fn unbind(&mut self, layer: &str, trigger: &Trigger) -> io::Result<bool> {
         if self.binding_layer(layer, trigger).is_none() {
             return Err(invalid("unknown layer"));
@@ -591,14 +626,22 @@ impl LayerStore {
                 continue;
             };
             let page_return = data.returns.remove(&trigger);
-            let info = data.displays.remove(&trigger);
-            if let Some(action) = data.bindings.remove(&trigger) {
+            let display = data.displays.remove(&trigger);
+            let action = data.bindings.remove(&trigger);
+            let had_action = action.is_some();
+            let info = display.as_ref().and_then(|binding| match binding {
+                DisplayBindingKind::Source(source) => Some(*source),
+                DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+            });
+            if had_action || page_return.is_some() || display.is_some() {
                 removed.push(RemovedBinding {
                     layer: data.name.clone(),
                     trigger,
-                    action,
+                    action: action.unwrap_or(Action::None),
+                    had_action,
                     page_return,
                     info,
+                    display,
                 });
             }
         }
@@ -632,9 +675,17 @@ impl LayerStore {
         }
         let mut next = self.clone();
         for item in removed {
-            next.bind(&item.layer, item.trigger.clone(), item.action.clone())?;
+            if item.had_action {
+                next.bind(&item.layer, item.trigger.clone(), item.action.clone())?;
+            } else {
+                next.unbind_action(&item.layer, &item.trigger)?;
+            }
             next.set_return(&item.layer, &item.trigger, item.page_return.clone())?;
-            next.set_info(&item.layer, &item.trigger, item.info)?;
+            let display = item
+                .display
+                .clone()
+                .or_else(|| item.info.map(DisplayBindingKind::Source));
+            next.set_display(&item.layer, &item.trigger, display)?;
         }
         *self = next;
         Ok(())
@@ -672,39 +723,88 @@ impl LayerStore {
         }
         Ok(())
     }
-    /// Set or clear the live information drawn on a key bound to `trigger`.
+    /// Set or clear the live information drawn on a display-capable trigger. This does not
+    /// create, clear or require an action binding.
     ///
     /// # Errors
-    /// Unknown layers, non-key triggers and triggers without a binding.
+    /// Unknown layers or triggers that cannot display information.
     pub fn set_info(
         &mut self,
         layer: &str,
         trigger: &Trigger,
         value: Option<crate::info::InfoSource>,
     ) -> io::Result<()> {
+        self.set_display(layer, trigger, value.map(DisplayBindingKind::Source))
+    }
+
+    /// Set or clear an independent plugin-value or named OBS-meter binding.
+    ///
+    /// # Errors
+    /// Unknown layers, non-display triggers, invalid plugin settings or OBS input names.
+    pub fn set_information(
+        &mut self,
+        layer: &str,
+        trigger: &Trigger,
+        value: Option<crate::info::InformationBinding>,
+    ) -> io::Result<()> {
+        let value = value
+            .map(|value| {
+                value.validate()?;
+                Ok::<_, io::Error>(match value {
+                    crate::info::InformationBinding::Plugin { binding } => {
+                        DisplayBindingKind::Plugin(binding)
+                    }
+                    crate::info::InformationBinding::ObsMeter { input } => {
+                        DisplayBindingKind::ObsMeter { input }
+                    }
+                })
+            })
+            .transpose()?;
+        self.set_display(layer, trigger, value)
+    }
+
+    pub fn set_display(
+        &mut self,
+        layer: &str,
+        trigger: &Trigger,
+        value: Option<DisplayBindingKind>,
+    ) -> io::Result<()> {
+        if let Some(binding) = &value {
+            match binding {
+                DisplayBindingKind::Source(_) => {}
+                DisplayBindingKind::Plugin(binding) => binding
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?,
+                DisplayBindingKind::ObsMeter { input } => {
+                    crate::obs::ObsAction::ToggleMute(input.clone()).validate()?;
+                }
+            }
+        }
         validate_trigger(self.model, trigger)?;
+        if value.is_some() && !shows_information(trigger) {
+            return Err(invalid(
+                "live information is available on keys, dials and the touch strip only",
+            ));
+        }
         let data = self
             .binding_layer_mut(layer, trigger)
             .ok_or_else(|| invalid("unknown layer"))?;
+        data.check_not_merged_away(trigger)?;
+        if value.is_some()
+            && needs_entry_for_information(trigger)
+            && !data.bindings.contains_key(trigger)
+        {
+            return Err(invalid("no binding for this control"));
+        }
         let owner = data.name.clone();
         match value {
-            Some(source) => {
-                if !shows_information(trigger) {
-                    return Err(invalid(
-                        "live information is available on keys, dials and the touch strip only",
-                    ));
-                }
-                if !data.bindings.contains_key(trigger) {
-                    return Err(invalid("no binding for this control"));
-                }
-                data.displays.insert(trigger.clone(), source);
+            Some(binding) => {
+                data.displays.insert(trigger.clone(), binding);
             }
             None => {
                 data.displays.remove(trigger);
             }
         }
-        // The user chose this control's information: a stored choice this build
-        // could not read no longer applies.
         self.kept.retain(|row| {
             !(row.kind == KeptKind::Info
                 && row.is_for(trigger)
@@ -712,11 +812,37 @@ impl LayerStore {
         });
         Ok(())
     }
-    pub fn info_source(&self, layer: &str, trigger: &Trigger) -> Option<crate::info::InfoSource> {
+
+    pub fn display_binding(&self, layer: &str, trigger: &Trigger) -> Option<DisplayBinding> {
         self.binding_layer(layer, trigger)?
             .displays
             .get(trigger)
-            .copied()
+            .cloned()
+    }
+
+    pub fn info_source(&self, layer: &str, trigger: &Trigger) -> Option<crate::info::InfoSource> {
+        match self.binding_layer(layer, trigger)?.displays.get(trigger)? {
+            DisplayBindingKind::Source(source) => Some(*source),
+            DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+        }
+    }
+
+    pub fn information(
+        &self,
+        layer: &str,
+        trigger: &Trigger,
+    ) -> Option<crate::info::InformationBinding> {
+        match self.binding_layer(layer, trigger)?.displays.get(trigger)? {
+            DisplayBindingKind::Source(_) => None,
+            DisplayBindingKind::Plugin(binding) => Some(crate::info::InformationBinding::Plugin {
+                binding: binding.clone(),
+            }),
+            DisplayBindingKind::ObsMeter { input } => {
+                Some(crate::info::InformationBinding::ObsMeter {
+                    input: input.clone(),
+                })
+            }
+        }
     }
     /// Information drawn on one section of the touch strip: a dial's own
     /// section (press, then turns) or a tap or hold on that section. A
@@ -727,10 +853,23 @@ impl LayerStore {
             .iter()
             .find_map(|trigger| self.info_source(layer, trigger))
     }
-    /// Every source used by any layer, so the reader knows what to poll.
+    pub fn zone_information(
+        &self,
+        layer: &str,
+        zone: u8,
+    ) -> Option<crate::info::InformationBinding> {
+        self.section_triggers(layer, zone)
+            .iter()
+            .find_map(|trigger| self.information(layer, trigger))
+    }
+    /// Every built-in source used by any layer, so the reader knows what to poll.
     pub fn info_sources(&self) -> std::collections::BTreeSet<crate::info::InfoSource> {
         self.configurations()
-            .flat_map(|layer| layer.displays.values().copied())
+            .flat_map(|layer| layer.displays.values())
+            .filter_map(|binding| match binding {
+                DisplayBindingKind::Source(source) => Some(*source),
+                DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+            })
             .collect()
     }
     pub fn page_return(&self, layer: &str, trigger: &Trigger) -> Option<PageReturn> {
@@ -888,13 +1027,23 @@ impl LayerStore {
                     value.seconds
                 ));
             }
-            for (trigger, source) in &layer.displays {
-                text.push_str(&format!(
-                    "info\t{}\t{}\t{}\n",
-                    hex(layer.name.as_bytes()),
-                    encode_trigger(trigger),
-                    source.id()
-                ));
+            for (trigger, binding) in &layer.displays {
+                match binding {
+                    DisplayBindingKind::Source(source) => text.push_str(&format!(
+                        "info\t{}\t{}\t{}\n",
+                        hex(layer.name.as_bytes()),
+                        encode_trigger(trigger),
+                        source.id()
+                    )),
+                    DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => {
+                        text.push_str(&format!(
+                            "info2\t{}\t{}\t{}\n",
+                            hex(layer.name.as_bytes()),
+                            encode_trigger(trigger),
+                            encode_display_binding(binding)?
+                        ));
+                    }
+                }
             }
             for row in self.kept.iter().filter(|row| row.layer == layer.name) {
                 text.push_str(&row.row);
@@ -926,6 +1075,11 @@ fn shows_information(trigger: &Trigger) -> bool {
             | Trigger::ZonePress(_)
             | Trigger::Window
     )
+}
+/// Keys, dials and touch sections can show information with no action. The Neo's information
+/// window keeps its established rule: its reading needs the window's own (action-less) entry.
+fn needs_entry_for_information(trigger: &Trigger) -> bool {
+    *trigger == Trigger::Window
 }
 fn validate_trigger(model: &DeviceModel, t: &Trigger) -> io::Result<()> {
     match t {
@@ -1198,6 +1352,45 @@ fn decode_trigger(model: &DeviceModel, s: &str) -> Result<Trigger, String> {
     validate_trigger(model, &t).map_err(|e| e.to_string())?;
     Ok(t)
 }
+fn encode_display_binding(binding: &DisplayBindingKind) -> io::Result<String> {
+    let value = match binding {
+        DisplayBindingKind::Plugin(binding) => crate::info::InformationBinding::Plugin {
+            binding: binding.clone(),
+        },
+        DisplayBindingKind::ObsMeter { input } => crate::info::InformationBinding::ObsMeter {
+            input: input.clone(),
+        },
+        DisplayBindingKind::Source(_) => {
+            return Err(invalid("built-in information uses the legacy info row"));
+        }
+    };
+    let json = serde_json::to_vec(&value).map_err(io::Error::other)?;
+    if json.len() > MAX_FIELD * 2 {
+        return Err(invalid("information settings exceed the storage limit"));
+    }
+    Ok(hex(&json))
+}
+
+fn unknown_display_kind(value: &str) -> Option<String> {
+    let json = unhex(value).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&json).ok()?;
+    let kind = json.get("kind")?.as_str()?;
+    (!matches!(kind, "plugin" | "obs_meter")).then(|| kind.chars().take(32).collect::<String>())
+}
+
+fn decode_display_binding(value: &str) -> Result<DisplayBindingKind, String> {
+    let json = unhex(value)?;
+    let information: crate::info::InformationBinding = serde_json::from_str(&json)
+        .map_err(|error| format!("invalid information binding: {error}"))?;
+    information.validate().map_err(|error| error.to_string())?;
+    Ok(match information {
+        crate::info::InformationBinding::Plugin { binding } => DisplayBindingKind::Plugin(binding),
+        crate::info::InformationBinding::ObsMeter { input } => {
+            DisplayBindingKind::ObsMeter { input }
+        }
+    })
+}
+
 pub(crate) fn encode_action(a: &Action) -> io::Result<String> {
     validate_action(a)?;
     Ok(match a {
@@ -1598,7 +1791,8 @@ fn apply_row(
             let source = match crate::info::InfoSource::from_id(source) {
                 Some(source) => source,
                 None if shows_information(&trigger)
-                    && (data.bindings.contains_key(&trigger)
+                    && (!needs_entry_for_information(&trigger)
+                        || data.bindings.contains_key(&trigger)
                         || has_kept_binding(kept, &layer, &trigger))
                     && !data.displays.contains_key(&trigger)
                     && !kept.iter().any(|row| {
@@ -1616,12 +1810,52 @@ fn apply_row(
                 None => return Err("unknown information source".into()),
             };
             if !shows_information(&trigger)
-                || !data.bindings.contains_key(&trigger)
+                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
                 || data.displays.contains_key(&trigger)
             {
                 return Err("invalid or duplicate live information".into());
             }
-            data.displays.insert(trigger, source);
+            data.displays
+                .insert(trigger, DisplayBindingKind::Source(source));
+        }
+        ["info2", layer, trigger, value] => {
+            let layer = canonical_layer_name(&unhex(layer)?);
+            if let Some(reason) = unknown_trigger_kind(trigger) {
+                return keep_unknown_control(layers, kept, layer, trigger, KeptKind::Info, row)
+                    .map(|()| Some(reason));
+            }
+            let trigger = decode_trigger(model, trigger)?;
+            let data = layers
+                .get_mut(&layer)
+                .ok_or("information references missing layer")?;
+            if let Some(kind) = unknown_display_kind(value) {
+                if !shows_information(&trigger)
+                    || (needs_entry_for_information(&trigger)
+                        && !data.bindings.contains_key(&trigger)
+                        && !has_kept_binding(kept, &layer, &trigger))
+                    || data.displays.contains_key(&trigger)
+                    || kept.iter().any(|row| {
+                        row.kind == KeptKind::Info && row.layer == layer && row.is_for(&trigger)
+                    })
+                {
+                    return Err("invalid or duplicate live information".into());
+                }
+                kept.push(KeptRow {
+                    layer,
+                    control: KeptControl::Known(trigger),
+                    kind: KeptKind::Info,
+                    row: row.into(),
+                });
+                return Ok(Some(format!("unknown information binding kind '{kind}'")));
+            }
+            let binding = decode_display_binding(value)?;
+            if !shows_information(&trigger)
+                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
+                || data.displays.contains_key(&trigger)
+            {
+                return Err("invalid or duplicate live information".into());
+            }
+            data.displays.insert(trigger, binding);
         }
         _ => return Err("malformed layer configuration".into()),
     }
@@ -1663,7 +1897,7 @@ fn keep_unknown_control(
         kept.iter()
             .any(|row| row.kind == wanted && row.layer == layer && row.control == control)
     };
-    if has(kind) || (kind != KeptKind::Binding && !has(KeptKind::Binding)) {
+    if has(kind) || (kind == KeptKind::PageReturn && !has(KeptKind::Binding)) {
         return Err(invalid.into());
     }
     kept.push(KeptRow {

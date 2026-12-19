@@ -308,6 +308,89 @@ fn restoring_returns_every_binding_return_and_display_exactly() {
 }
 
 #[test]
+fn removing_and_restoring_an_information_only_control_does_not_create_an_action() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let trigger = Trigger::KeyPress(1);
+    store
+        .set_info("Base", &trigger, Some(InfoSource::Clock))
+        .unwrap();
+
+    let removed = store
+        .unbind_control("Base", ControlKind::Button, 1)
+        .unwrap();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].action, Action::None);
+    assert!(!removed[0].had_action);
+    assert_eq!(store.info_source("Base", &trigger), None);
+
+    store.restore_removed(&removed).unwrap();
+    assert_eq!(store.binding("Base", &trigger), None);
+    assert_eq!(store.info_source("Base", &trigger), Some(InfoSource::Clock));
+}
+
+#[test]
+fn the_neo_window_keeps_needing_its_own_entry_for_every_kind_of_information() {
+    let fixture = Fixture::new();
+    let neo = crate::device_model::DeviceModel::by_id("neo").unwrap();
+    let mut store = LayerStore::open_at_model(&fixture.0, neo).unwrap();
+    let meter = crate::info::InformationBinding::ObsMeter {
+        input: "Microphone".into(),
+    };
+    // A key may show information alone; the window may not.
+    store
+        .set_information("Base", &Trigger::KeyPress(1), Some(meter.clone()))
+        .unwrap();
+    assert_eq!(
+        store
+            .set_information("Base", &Trigger::Window, Some(meter.clone()))
+            .unwrap_err()
+            .to_string(),
+        "no binding for this control"
+    );
+    assert_eq!(store.information("Base", &Trigger::Window), None);
+    assert!(store
+        .set_info("Base", &Trigger::Window, Some(InfoSource::Clock))
+        .is_err());
+
+    store
+        .bind("Base", Trigger::Window, Action::None)
+        .and_then(|_| store.set_information("Base", &Trigger::Window, Some(meter.clone())))
+        .unwrap();
+    assert_eq!(store.information("Base", &Trigger::Window), Some(meter));
+    store.persist().unwrap();
+    let reopened = LayerStore::open_at_model(&fixture.0, neo).unwrap();
+    assert_eq!(
+        reopened.information("Base", &Trigger::Window),
+        store.information("Base", &Trigger::Window)
+    );
+
+    // Taking the entry away takes the reading with it; the key's reading is untouched.
+    store.unbind_action("Base", &Trigger::Window).unwrap();
+    assert_eq!(store.information("Base", &Trigger::Window), None);
+    assert!(store.information("Base", &Trigger::KeyPress(1)).is_some());
+
+    // A stored reading without an entry is refused on load, as it always was.
+    let text = fs::read_to_string(fixture.0.join("layers.conf")).unwrap();
+    let without_entry: String = text
+        .lines()
+        .filter(|line| !line.starts_with("binding\t") || !line.contains("\twindow\t"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(without_entry, text);
+    fs::write(fixture.0.join("layers.conf"), &without_entry).unwrap();
+    let refused = LayerStore::open_at_model(&fixture.0, neo).unwrap();
+    let conflict = refused
+        .conflicts()
+        .iter()
+        .find(|conflict| conflict.row.contains("\twindow\t"))
+        .expect("the window reading without its entry is refused");
+    assert_eq!(conflict.reason, "invalid or duplicate live information");
+    assert_eq!(refused.information("Base", &Trigger::Window), None);
+    assert!(refused.information("Base", &Trigger::KeyPress(1)).is_some());
+}
+
+#[test]
 fn a_failed_restore_changes_nothing() {
     let fixture = Fixture::new();
     let mut store = fixture.store();
@@ -319,8 +402,10 @@ fn a_failed_restore_changes_nothing() {
         layer: "Gone".into(),
         trigger: Trigger::KeyPress(2),
         action: text("b"),
+        had_action: true,
         page_return: None,
         info: None,
+        display: None,
     });
     assert!(store.restore_removed(&removed).is_err());
     assert!(store.binding("Base", &Trigger::KeyPress(1)).is_none());
@@ -386,8 +471,10 @@ fn restore_refuses_when_a_later_binding_with_a_return_sits_on_a_restored_trigger
         layer: "Base".into(),
         trigger: Trigger::KeyPress(1),
         action: text("old"),
+        had_action: true,
         page_return: None,
         info: None,
+        display: None,
     });
     let before = dump(&store);
     assert!(store.restore_removed(&removed).is_err());

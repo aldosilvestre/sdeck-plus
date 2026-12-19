@@ -982,6 +982,7 @@ struct EditorState {
     plugin_model: gtk::StringList,
     action: gtk::DropDown,
     action_model: gtk::StringList,
+    display_only: bool,
     description: Label,
     notice: Label,
     form: GtkBox,
@@ -1012,6 +1013,16 @@ impl std::ops::Deref for PluginEditor {
 
 impl PluginEditor {
     pub(crate) fn new(hub: &PluginHub) -> Self {
+        Self::with_mode(hub, false)
+    }
+
+    /// A selector for independent information bindings; only enabled plugin actions that declare
+    /// display values are offered, and the form validates their own settings.
+    pub(crate) fn new_information(hub: &PluginHub) -> Self {
+        Self::with_mode(hub, true)
+    }
+
+    fn with_mode(hub: &PluginHub, display_only: bool) -> Self {
         let root = GtkBox::new(Orientation::Vertical, 12);
         let plugin_model = gtk::StringList::new(&[]);
         let plugin = gtk::DropDown::new(Some(plugin_model.clone()), gtk::Expression::NONE);
@@ -1029,7 +1040,14 @@ impl PluginEditor {
         let description = crate::ui::helper("");
         let form = GtkBox::new(Orientation::Vertical, 10);
         root.append(&crate::labeled("Plugin", &plugin));
-        root.append(&crate::labeled("Plugin action", &action));
+        root.append(&crate::labeled(
+            if display_only {
+                "Plugin value and settings"
+            } else {
+                "Plugin action"
+            },
+            &action,
+        ));
         root.append(&description);
         root.append(&notice);
         root.append(&form);
@@ -1040,6 +1058,7 @@ impl PluginEditor {
             plugin_model,
             action,
             action_model,
+            display_only,
             description,
             notice,
             form,
@@ -1134,10 +1153,9 @@ impl PluginEditor {
             None => {
                 let saved = self.0.saved.borrow().clone();
                 if let Some(saved) = saved.filter(|saved| {
-                    !matches!(
-                        self.0.hub.binding_state(saved),
-                        BindingState::Available | BindingState::Disabled
-                    )
+                    let state = self.0.hub.binding_state(saved);
+                    !matches!(state, BindingState::Available)
+                        && !(state == BindingState::Disabled && !self.0.display_only)
                 }) {
                     self.populate(&saved);
                     return;
@@ -1159,7 +1177,15 @@ impl PluginEditor {
     ) -> bool {
         let state = &self.0;
         let was_quiet = state.quiet.replace(true);
-        let plugins = state.hub.plugins();
+        let all_plugins = state.hub.plugins();
+        let plugins: Vec<_> = if state.display_only {
+            all_plugins
+                .into_iter()
+                .filter(|(_, enabled)| *enabled)
+                .collect()
+        } else {
+            all_plugins
+        };
         let names: Vec<String> = plugins
             .iter()
             .map(|(manifest, enabled)| {
@@ -1192,16 +1218,41 @@ impl PluginEditor {
                     .actions
                     .iter()
                     .filter(|candidate| {
-                        control.is_none_or(|control| candidate.controls.contains(&control))
+                        (!state.display_only || candidate.display.is_some())
+                            && (state.display_only
+                                || control
+                                    .is_none_or(|control| candidate.controls.contains(&control)))
                     })
                     .cloned()
                     .collect()
             })
             .unwrap_or_default();
-        let labels: Vec<&str> = offered
+        let labels: Vec<String> = offered
             .iter()
-            .map(|candidate| candidate.name.as_str())
+            .map(|candidate| {
+                if state.display_only {
+                    let label = candidate
+                        .display
+                        .as_deref()
+                        .and_then(|id| {
+                            plugins
+                                .get(plugin_index)?
+                                .0
+                                .values
+                                .iter()
+                                .find(|value| value.id == id)
+                        })
+                        .map(|value| value.label.as_str());
+                    match label {
+                        Some(label) => format!("{label} · {}", candidate.name),
+                        None => candidate.name.clone(),
+                    }
+                } else {
+                    candidate.name.clone()
+                }
+            })
             .collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         state
             .action_model
             .splice(0, state.action_model.n_items(), &labels);
@@ -1221,11 +1272,23 @@ impl PluginEditor {
             .get(plugin_index)
             .is_some_and(|(_, enabled)| !enabled);
         self.set_notice(if plugins.is_empty() {
-            "No plugins are installed. Add one to the plugin folder and rescan."
+            if state.display_only {
+                "No enabled plugin display values are available. Enable a plugin with a declared display value."
+            } else {
+                "No plugins are installed. Add one to the plugin folder and rescan."
+            }
         } else if chosen.is_none() {
-            "This plugin has no actions for the selected control."
+            if state.display_only {
+                "This plugin has no display value."
+            } else {
+                "This plugin has no actions for the selected control."
+            }
         } else if disabled {
-            "This plugin is disabled. The binding can be saved; enable the plugin in the sidebar to run it."
+            if state.display_only {
+                "This plugin is disabled. Its saved information stays selected, but no query runs until it is enabled."
+            } else {
+                "This plugin is disabled. The binding can be saved; enable the plugin in the sidebar to run it."
+            }
         } else {
             ""
         });
@@ -1339,6 +1402,7 @@ impl PluginEditor {
     pub(crate) fn populate(&self, binding: &PluginBinding) {
         let state = self.0.hub.binding_state(binding);
         let shown = matches!(state, BindingState::Available | BindingState::Disabled)
+            && (!self.0.display_only || state == BindingState::Available)
             && self.show(
                 Some(&binding.plugin_id),
                 Some(&binding.action_id),
@@ -1369,7 +1433,11 @@ impl PluginEditor {
                 binding.plugin_id, binding.action_id
             );
         }
-        self.set_notice(&text);
+        if self.0.display_only && state == BindingState::Disabled {
+            self.set_notice("This plugin is disabled. The saved information binding and settings are kept; enable it to query the value.");
+        } else {
+            self.set_notice(&text);
+        }
     }
 
     /// Starts a fresh draft for `plugin/action` (catalog assignment).
@@ -1395,11 +1463,14 @@ impl PluginEditor {
         let (Some(plugin), Some(action)) = (self.selected_plugin(), self.selected_action()) else {
             return Err("Select a plugin action.".into());
         };
+        if self.0.display_only && action.display.is_none() {
+            return Err("Select a plugin action that declares a display value.".into());
+        }
         if let Some(control) = self
             .0
             .hub
             .control()
-            .filter(|control| !action.controls.contains(control))
+            .filter(|control| !self.0.display_only && !action.controls.contains(control))
         {
             return Err(format!(
                 "\"{}\" cannot be bound to a {}.",
