@@ -67,7 +67,7 @@ tooltip "On: its actions can run. Click to turn it off." / "Off: nothing of it r
 turn it on."), "On" or a muted "Off" beside it, then, at the right end, the quiet 28px icon button
 **Details** (`help-about-symbolic`, amber while a required command is missing; accessible name
 "Details of <name>", plus ", a required command is missing"); Remove is not repeated here. The
-whole row fits the indented 250px of the library's content. While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
+whole row fits the indented 250px of the library's content (its 270px less the scrollbar gutter, see "Spacing and layout"). While the plugin is off, one muted line "Only enable plugins you trust." follows. Then a
 small muted "Actions" group label and the plugin's actions, one line each (icon, name, grip),
 draggable and clickable like any catalog row, and, for an enabled plugin with presets, a
 "Bindings" group, dimmed while the plugin is off (see **Plugin presets**). Legends live in popovers beside the library (to its
@@ -800,8 +800,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   action to a picture of its object on a 24-unit grid, drawn in two ways
   that the size it is painted at, in device pixels, chooses between
   (`REALISTIC_MIN_PX` = 24). From 24px up (the objects of keys and touch
-  sections of every model, down to the 72px key's 38px, and the dial knobs of
-  the preview, 26px) each icon is a realistic, dimensional object drawn in
+  sections of every model, down to the 72px key's 34px, and the dial knobs of
+  the preview, 24px) each icon is a realistic, dimensional object drawn in
   code with cairo
   (`binding_icons/realistic/` over the materials kit `binding_icons/material.rs`;
   no bitmaps, icon theme or generated images): solid shapes filled with
@@ -871,13 +871,13 @@ contain secondary content. No field ever scrolls a panel sideways.
   realistic object carries its own contour and shadow and gets no halo. The
   Action menu shows the icon before each row name and keeps the
   check mark on the selected row. Each preview dial draws its action's
-  realistic object on the knob face (26px, about half the knob's 46px, in its
+  realistic object on the knob face (24px, about half the knob's 46px, in its
   family's own colours like on the device, centred, with its contour and
   shadow and no plate) in a 40px box that never takes clicks and never
   reaches the device; the caption stays under the knob, and the knob keeps its
   own selection ring, hover and drag. On keys and touch sections the object
   is drawn alone in the slot the layout gives it (56px on a key, 60px on a
-  section, 52px beside a page indicator), 14% larger than the slot's side, and
+  section, 52px beside a page indicator), as wide as the slot, and
   centred in it; nothing is drawn behind it, so artwork or the strip shows
   right up to its contour. Live information readings on keys and touch
   sections use the very same slot (see Live information below); the Neo's

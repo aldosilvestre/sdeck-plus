@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Remove a plugin from the app:** every plugin's item in the Actions sidebar, enabled or not,
+- **Remove a plugin from the app:** every plugin's item in the Action library, enabled or not,
   has a quiet red trash icon button (tooltip "Remove plugin…", the same icon the profile rows use)
   on its header row, before the count and the chevron, so it is visible without opening the item.
   It asks first, naming the plugin's folder, its config folder
@@ -44,35 +44,39 @@ All notable changes to this project are documented here. The format follows
   to the top when the whole item does not fit, otherwise just enough to show all of it); closing
   an item never scrolls. A disabled plugin with
   presets still lists its **Bindings**, dimmed, with Apply off ("Enable the plugin to apply.")
-  instead of hiding them. Enabling, Apply and Remove ask and behave as before, actions are still
-  dragged or clicked onto a control and dimmed when they do not fit it, and no file changes.
-- **Binding icons are realistic objects, with no rectangle behind them:** on keys and touch sections,
-  in the window preview, on the device and in live information, each of the 60 icons is now a
-  dimensional picture of its object, drawn in code (no bitmaps, icon theme or generated images):
-  solid shapes with light-to-dark gradients in the family colour, a lit bevel, a specular highlight
-  and real-object detail: a loudspeaker with a magnet box, a steel cone and bold sound waves (three,
-  two or one for volume up, the reading and down), headphones, a studio microphone with grille, yoke
-  and stand, beveled glossy play, pause, stop and skip buttons, a red record lens in a chrome ring,
-  an OBS monitor with a play mark, a shaded globe, a terminal with a prompt, glossy application
-  tiles, a keycap, a stopwatch, a folder with a sheet in it, a plug with metal prongs, a chip, a
-  memory stick and a thermometer, and the rest of the vocabulary. The weather icons keep the colours
-  of the real thing (a white cloud, a golden sun, blue drops, a yellow bolt), so no two read alike.
-  A muted speaker or microphone is the same grey object with a glossy red cross or slash. Each
-  object stands alone and a little larger than before: no chip, plate or rectangle behind it, only
-  a thin dark contour and a soft shadow so it reads over black, vivid or light artwork. Touch
-  sections lose their see-through graphite tile too: only the object and its text are drawn over the
-  strip or your artwork, and the captions keep a dark outline so they stay legible over any of
-  them. The preview's dial knobs show the same object (about half the knob across, centred, in its
-  own colours) instead of a thin line glyph. Below 24 px (the menus and the gesture badges) the
-  simple two-tone line glyphs stay, because detail collapses there; the 72 px keys of the smaller
-  models draw the objects too. Those line glyphs use one stroke weight plus one heavier weight and
-  keep at least 1.25 px of stroke, and every icon is centred on its drawn shape. Keys follow an
-  8 px grid: the object up top, the action summary (up to two bold lines) under it with at least
-  8 px to the bottom edge, mirrored under top text; touch sections put the object at the left with
-  the caption centred on it, and a merged section centres object and caption as one group between
-  its page indicators. Plugin actions get their own plug icon instead of the "More" dots (which
-  stay on the More actions row). Which icon an action gets, the captions and every stored file are
-  unchanged: icons are still derived when drawing.
+  instead of hiding them. The list keeps its order (the built-in categories first, Basic to OBS,
+  then the **Plugins** heading with the plugin items), and **Add plugin** and **Update plugins**
+  stay icon buttons in the Action library's title row. Enabling, Apply and Remove ask and behave
+  as before, actions are still dragged or clicked onto a control and dimmed when they do not fit
+  it, and no file changes.
+- **Binding icons are realistic objects, with no rectangle behind them:** on keys and touch
+  sections, in the window preview, on the device and in live information, each of the 60 icons is
+  now a dimensional picture of its object, drawn in code (no bitmaps, icon theme or generated
+  images): solid shapes with light-to-dark gradients in the family colour, a lit bevel, a specular
+  highlight and real-object detail: the classic loudspeaker symbol made solid (a glossy box, a steel
+  cone flaring to the right and bold sound waves: three, two or one for volume up, the reading and
+  down), headphones, a studio microphone with grille, yoke and stand, beveled glossy play, pause,
+  stop and skip buttons, a red record lens in a chrome ring, an OBS monitor with a play mark, a
+  shaded globe, a terminal with a prompt, glossy application tiles, a keycap, a stopwatch, a folder
+  with a sheet in it, a plug with metal prongs, a chip, a memory stick and a thermometer, and the
+  rest of the vocabulary. The weather icons are redrawn and keep the colours of the real thing (a
+  white cloud, a golden sun, blue drops, a yellow bolt), so no two read alike. A muted speaker or
+  microphone is the same grey object with a glossy red cross or slash. Each object stands alone and
+  fills the slot the layout gives it (about 56 px on a 120 px key): no chip, plate or rectangle
+  behind it, only a thin dark contour and a soft shadow so it reads over black, vivid or light
+  artwork. Touch sections lose their see-through tile too: only the object and its text are drawn
+  over the strip or your artwork, and the captions keep their soft dark shadow so they stay legible
+  over any of them. The preview's dial knobs show the same object (24 px, about half the knob
+  across, centred, in its own colours) instead of a thin line glyph. Below 24 px (the menus and the
+  gesture badges) the simple two-tone line glyphs stay, because detail collapses there; the 72 px
+  keys of the smaller models draw the objects too. Those line glyphs use one stroke weight plus one
+  heavier weight and keep at least 1.25 px of stroke, and every icon is centred on its drawn shape.
+  Keys follow an 8 px grid: the object up top, the action summary (up to two bold lines) under it
+  with at least 8 px to the bottom edge, mirrored under top text; touch sections put the object at
+  the left with the caption centred on it, and a merged section centres object and caption as one
+  group between its page indicators. Plugin actions get their own plug icon instead of the "More"
+  dots (which stay on the More actions row). Which icon an action gets, the captions and every
+  stored file are unchanged: icons are still derived when drawing.
 - **Live information draws the same objects:** the volume, microphone, audio device, input device and
   Now playing readings, and every other reading that draws a glyph (brightness, CPU, memory,
   temperature, weather, OBS), now draw the same realistic object as an action's icon, at the same
