@@ -1283,7 +1283,7 @@ fn keys_stand_the_object_alone_above_the_caption() {
         .expect("an icon key");
     let object = object_box(&bare);
     assert!(
-        (54..=66).contains(&object.width()) && (54..=66).contains(&object.height()),
+        (46..=58).contains(&object.width()) && (46..=58).contains(&object.height()),
         "a large object: {object:?}"
     );
     assert!(
@@ -1326,10 +1326,10 @@ fn sections_put_the_object_at_the_left_clear_of_the_indicators() {
     };
     let object = object_of(&bare("Record", false, false));
     assert!(
-        (54..=70).contains(&object.width()) && (54..=70).contains(&object.height()),
+        (48..=62).contains(&object.width()) && (48..=62).contains(&object.height()),
         "object {object:?}"
     );
-    assert!((4..=10).contains(&object.left), "at the left: {object:?}");
+    assert!((4..=14).contains(&object.left), "at the left: {object:?}");
     assert!(
         (object.middle().1 - 50.0).abs() <= 1.0,
         "centred in the section: {object:?}"
@@ -1412,7 +1412,7 @@ fn user_text_on_top_puts_the_object_in_the_lower_part_of_the_key() {
     let upper_key = bare(VerticalAlignment::Bottom);
     let upper = find_where(&upper_key, |_, y, pixel| y < 74 && lit(pixel)).expect("an object");
     assert!(
-        upper.top <= 10 && upper.bottom < 72,
+        upper.top <= 12 && upper.bottom < 72,
         "the upper part: {upper:?}"
     );
     // The lower object mirrors the upper one.

@@ -1024,8 +1024,9 @@ impl Chip {
 }
 
 /// The object's size as a share of its slot's side: with no plate behind it
-/// the object takes the room the plate's margin left.
-const GLYPH_SHARE: f64 = 1.14;
+/// the object fills its slot (the user asked for it a little smaller than the
+/// first 1.14, which reached into the plate's old margin).
+const GLYPH_SHARE: f64 = 1.0;
 
 /// The 120 px key on an 8 px grid: margins and gaps are one step, and the
 /// object's slot is seven (the object itself is drawn a little larger).

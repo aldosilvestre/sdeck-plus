@@ -39,7 +39,7 @@ pub const DIAL_ICON_PX: i32 = 40;
 /// Side the realistic object itself is drawn at in that box: about half the
 /// knob's diameter, and above the size from which icons are objects rather
 /// than line glyphs (`binding_icons::REALISTIC_MIN_PX`).
-pub const DIAL_OBJECT_PX: i32 = 26;
+pub const DIAL_OBJECT_PX: i32 = 24;
 
 const BRAND_Y: i32 = 6;
 const BRAND_H: i32 = 24;
