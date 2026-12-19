@@ -212,6 +212,11 @@ pub enum InformationBinding {
     Plugin {
         binding: crate::plugins::PluginBinding,
     },
+    /// A standalone plugin value (one that declares its own settings) plus this control's
+    /// settings; no action is involved.
+    PluginValue {
+        binding: crate::plugins::PluginValueBinding,
+    },
     /// OBS's live signal meter for this particular input name.
     ObsMeter { input: String },
 }
@@ -221,6 +226,9 @@ impl InformationBinding {
     pub fn validate(&self) -> std::io::Result<()> {
         match self {
             Self::Plugin { binding } => binding
+                .validate()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error)),
+            Self::PluginValue { binding } => binding
                 .validate()
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error)),
             Self::ObsMeter { input } => crate::obs::ObsAction::ToggleMute(input.clone()).validate(),

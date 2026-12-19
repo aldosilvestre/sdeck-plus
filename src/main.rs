@@ -3094,8 +3094,15 @@ impl BindingUi {
             }
             1 => self
                 .info_plugin_editor
-                .binding()
-                .map(sdeck_plus::layers::DisplayBinding::Plugin)
+                .display()
+                .map(|display| match display {
+                    sdeck_plus::plugins::PluginDisplay::Action(binding) => {
+                        sdeck_plus::layers::DisplayBinding::Plugin(binding)
+                    }
+                    sdeck_plus::plugins::PluginDisplay::Value(binding) => {
+                        sdeck_plus::layers::DisplayBinding::PluginValue(binding)
+                    }
+                })
                 .map(Some),
             2 => {
                 let input = self.info_obs_input.text().trim().to_string();
@@ -3125,6 +3132,12 @@ impl BindingUi {
             Some(sdeck_plus::layers::DisplayBinding::Plugin(binding)) => {
                 self.info_kind.set_selected(1);
                 self.info_plugin_editor.populate(&binding);
+                self.info_obs_input.set_text("");
+            }
+            Some(sdeck_plus::layers::DisplayBinding::PluginValue(binding)) => {
+                self.info_kind.set_selected(1);
+                self.info_plugin_editor
+                    .populate_display(&sdeck_plus::plugins::PluginDisplay::Value(binding));
                 self.info_obs_input.set_text("");
             }
             Some(sdeck_plus::layers::DisplayBinding::ObsMeter { input }) => {
@@ -6221,6 +6234,7 @@ mod tests {
     mod page_ui_tests;
     mod plugin_add_ui_tests;
     mod plugin_image_tests;
+    mod plugin_live_value_tests;
     mod plugin_remove_ui_tests;
     mod plugin_section_capture_tests;
     mod plugin_startup_order_tests;

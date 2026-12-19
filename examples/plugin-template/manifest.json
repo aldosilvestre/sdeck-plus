@@ -7,6 +7,16 @@
   "requirements": [
     {"kind": "command", "name": "python3", "version": ">= 3.8", "description": "Runs the plugin; standard library only, no pip packages"}
   ],
+  "values": [
+    {
+      "id": "clock",
+      "label": "Clock",
+      "refresh_seconds": 5,
+      "settings": [
+        {"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "say-hello",

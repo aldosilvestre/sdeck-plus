@@ -14,10 +14,10 @@ use std::os::unix::fs::PermissionsExt;
 /// A temporary plugins folder holding one `demo` plugin: `show` has a display, `plain` has not.
 /// The script answers queries from `value.json` (or fails while `fail` exists) and logs every
 /// request kind to `calls.log`.
-struct ValuePlugin(std::path::PathBuf);
+pub(super) struct ValuePlugin(pub(super) std::path::PathBuf);
 
 impl ValuePlugin {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let root =
             std::env::temp_dir().join(format!("sdeck-plugin-value-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -26,12 +26,19 @@ impl ValuePlugin {
         std::fs::write(
             dir.join("manifest.json"),
             r#"{"id":"demo","version":"1.0.0","protocol_version":1,"name":"Demo","executable":"run",
-                "values":[{"id":"level","label":"Level"},{"id":"status","label":"Status"}],
+                "values":[{"id":"level","label":"Level"},{"id":"status","label":"Status"},
+                  {"id":"gauge","label":"Gauge","refresh_seconds":2,
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"steady","label":"Steady",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"ticker","label":"Ticker","refresh_seconds":1}],
                 "actions":[
                   {"id":"show","name":"Show level","controls":["key","dial_press","dial_turn","touch"],
                    "display":"level",
                    "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
                   {"id":"status","name":"Show status","controls":["touch"],"display":"status",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"tick","name":"Show ticker","controls":["key","touch"],"display":"ticker",
                    "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
                   {"id":"plain","name":"Plain","controls":["key","dial_press","dial_turn","touch"],"settings":[]}]}"#,
         )
@@ -40,6 +47,7 @@ impl ValuePlugin {
             dir.join("run"),
             r#"#!/bin/sh
 read line
+printf '%s\n' "$line" >> requests.log
 id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
 case "$line" in *'"type":"query"'*) kind=query ;; *) kind=invoke ;; esac
 echo "$kind" >> calls.log
@@ -49,6 +57,11 @@ elif [ -f fail ]; then
   printf '{"protocol_version":1,"request_id":"%s","ok":false,"error":"broken"}\n' "$id"
 else
   case "$line" in
+    *'"value":"gauge"'*|*'"value":"steady"'*|*'"value":"ticker"'*)
+      zone=$(printf '%s' "$line" | sed -n 's/.*"zone":\([0-9]*\).*/\1/p')
+      value=$(printf '%s' "$line" | sed 's/.*"value":"\([a-z]*\)".*/\1/')
+      printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":{"headline":"%s %s","level":%s}}\n' "$id" "$value" "${zone:-0}" "${zone:-0}"
+      ;;
     *'"value":"status"'*)
       case "$line" in *'"zone":7'*) headline='Status 7' ;; *) headline='Status 1' ;; esac
       printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":{"headline":"%s","detail":"Independent value","level":7}}\n' "$id" "$headline"
@@ -65,7 +78,7 @@ fi
         plugin
     }
 
-    fn enable(&self) {
+    pub(super) fn enable(&self) {
         PluginRegistry::open(&self.0)
             .set_enabled("demo", true)
             .unwrap();
@@ -79,7 +92,16 @@ fi
         std::fs::write(self.0.join("demo/fail"), "").unwrap();
     }
 
-    fn calls(&self, kind: &str) -> usize {
+    /// Every request line the plugin received so far, oldest first.
+    pub(super) fn requests(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.0.join("demo/requests.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    pub(super) fn calls(&self, kind: &str) -> usize {
         std::fs::read_to_string(self.0.join("demo/calls.log"))
             .unwrap_or_default()
             .lines()
@@ -137,7 +159,9 @@ fn outcome(headline: &str) -> QueryOutcome {
 }
 
 /// Every information picture queued for the device, flattened, in order.
-fn composed(commands: &mpsc::Receiver<ArtworkCommand>) -> Vec<(ArtworkTarget, InfoValue)> {
+pub(super) fn composed(
+    commands: &mpsc::Receiver<ArtworkCommand>,
+) -> Vec<(ArtworkTarget, InfoValue)> {
     let mut found = Vec::new();
     for command in commands.try_iter() {
         let list = match command {
@@ -159,7 +183,7 @@ fn composed(commands: &mpsc::Receiver<ArtworkCommand>) -> Vec<(ArtworkTarget, In
     found
 }
 
-fn bare_ui(
+pub(super) fn bare_ui(
     tag: &str,
 ) -> (
     std::path::PathBuf,
@@ -481,13 +505,13 @@ fn controls_without_plugin_values_are_unchanged() {
 
 // ---- live: queries on the plugin query worker -------------------------------------------------
 
-struct Session {
-    plugin: ValuePlugin,
-    runtime: feature_runtime::FeatureRuntime,
-    binding_ui: BindingUi,
-    hub: plugin_ui::PluginHub,
-    artwork: ArtworkUi,
-    layers: Rc<RefCell<LayerStore>>,
+pub(super) struct Session {
+    pub(super) plugin: ValuePlugin,
+    pub(super) runtime: feature_runtime::FeatureRuntime,
+    pub(super) binding_ui: BindingUi,
+    pub(super) hub: plugin_ui::PluginHub,
+    pub(super) artwork: ArtworkUi,
+    pub(super) layers: Rc<RefCell<LayerStore>>,
     seen: RefCell<Vec<(ArtworkTarget, InfoValue)>>,
     icons: RefCell<Vec<ArtworkTarget>>,
     hardware: mpsc::Receiver<ArtworkCommand>,
@@ -523,7 +547,7 @@ impl Session {
         }
     }
 
-    fn latest(&self, target: ArtworkTarget) -> Option<InfoValue> {
+    pub(super) fn latest(&self, target: ArtworkTarget) -> Option<InfoValue> {
         self.drain();
         self.seen
             .borrow()
@@ -534,7 +558,7 @@ impl Session {
     }
 
     /// Runs the main loop until `target` shows `headline`, failing after a bounded wait.
-    fn await_headline(&self, target: ArtworkTarget, headline: &str) {
+    pub(super) fn await_headline(&self, target: ArtworkTarget, headline: &str) {
         let wake =
             glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
         let started = std::time::Instant::now();
@@ -554,7 +578,7 @@ impl Session {
 }
 
 /// A full window over a temporary plugins folder; `setup` binds controls before it opens.
-fn with_session(
+pub(super) fn with_session(
     tag: &str,
     enabled: bool,
     setup: impl FnOnce(&mut LayerStore),

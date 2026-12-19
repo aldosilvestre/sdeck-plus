@@ -76,6 +76,16 @@ Unknown fields are rejected at every level. At most 64 KiB. Example (identical t
   "requirements": [
     {"kind": "command", "name": "python3", "version": ">= 3.8", "description": "Runs the plugin; standard library only, no pip packages"}
   ],
+  "values": [
+    {
+      "id": "clock",
+      "label": "Clock",
+      "refresh_seconds": 5,
+      "settings": [
+        {"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}
+      ]
+    }
+  ],
   "actions": [
     {
       "id": "say-hello",
@@ -203,9 +213,10 @@ The plugin writes exactly ONE line on stdout and exits with status 0:
 | `OutputTooLarge` | stdout over 16 KiB; the process is killed |
 | `Timeout` | the 5 s deadline passed |
 | `NoDisplay` | a query on an action that declares no `display` (nothing runs) |
+| `UnknownValue` | a standalone query of a value the plugin does not declare with its own `settings` (nothing runs) |
 
 Complete minimal plugin, standard library only (identical to `examples/plugin-template/run`). It is
-importable (`main(argv, stdin, stdout, environ)`), always returns 0, validates before acting and never
+importable (`main(argv, stdin, stdout, environ, now)`), always returns 0, validates before acting and never
 prints a traceback. Replace `say_hello` and its settings check with your action:
 
 ```python run
@@ -213,12 +224,13 @@ prints a traceback. Replace `say_hello` and its settings check with your action:
 """Starter plugin for sdeck-plus (protocol v1, standard library only).
 
 Reads one JSON request line on stdin and writes exactly one JSON response line on stdout.
-Diagnostics, if any, go to stderr. It only builds a greeting: no side effects.
+Diagnostics, if any, go to stderr. It only builds a greeting and reads the clock: no side effects.
 """
 
 import json
 import re
 import sys
+from datetime import datetime, timezone
 
 PROTOCOL_VERSION = 1
 MAX_REQUEST_BYTES = 64 * 1024
@@ -255,29 +267,49 @@ def say_hello(settings):
     return greeting.upper() if shout else greeting
 
 
+def clock(settings, now):
+    """The `clock` value (the app asks every 5 s while a key shows it): the time, and a bar that
+    fills over each minute. It only reads the clock."""
+    if not isinstance(settings, dict) or set(settings) - {"utc"}:
+        raise PluginFailure("settings must hold at most `utc`")
+    utc = settings.get("utc", False)
+    if not isinstance(utc, bool):
+        raise PluginFailure("utc must be true or false")
+    moment = now.astimezone(timezone.utc) if utc else now.astimezone()
+    return {"headline": moment.strftime("%H:%M:%S"), "detail": "UTC" if utc else "Local time",
+            "level": moment.second * 100 // 60}
+
+
 ACTIONS = {"say-hello": say_hello}
+VALUES = {"clock": clock}
 
 
-def handle(request):
+def handle(request, now):
+    """Returns what to add to the reply: a `message` for an invoke, a `value` for a query."""
+    if request.get("type") == "query":
+        value = VALUES.get(request.get("value"))
+        if value is None:
+            raise PluginFailure("unknown value")
+        return {"value": value(request.get("settings", {}), now())}
     if request.get("type") != "invoke":
         raise PluginFailure("unsupported request type")
     action = ACTIONS.get(request.get("action"))
     if action is None:
         raise PluginFailure("unknown action")
-    return action(request.get("settings", {}))
+    return {"message": action(request.get("settings", {}))[:MAX_MESSAGE]}
 
 
-def reply(stdout, request_id, ok, text):
-    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok}
-    body["message" if ok else "error"] = text[:MAX_MESSAGE]
+def reply(stdout, request_id, ok, body):
+    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok, **body}
     stdout.write(json.dumps(body) + "\n")
     stdout.flush()
 
 
-def main(argv=None, stdin=None, stdout=None, environ=None):
+def main(argv=None, stdin=None, stdout=None, environ=None, now=None):
     """Always returns 0: failures are answered with ok:false, never with a traceback."""
     stdin = sys.stdin if stdin is None else stdin
     stdout = sys.stdout if stdout is None else stdout
+    now = (lambda: datetime.now(timezone.utc)) if now is None else now
     request_id = "unknown"
     try:
         try:
@@ -291,12 +323,12 @@ def main(argv=None, stdin=None, stdout=None, environ=None):
             request_id = candidate
         if type(request.get("protocol_version")) is not int or request["protocol_version"] != 1:
             raise PluginFailure("unsupported protocol_version")
-        reply(stdout, request_id, True, handle(request))
+        reply(stdout, request_id, True, handle(request, now))
     except PluginFailure as failure:
-        reply(stdout, request_id, False, str(failure))
+        reply(stdout, request_id, False, {"error": str(failure)[:MAX_MESSAGE]})
     except Exception as error:  # last resort: no traceback, no error text
         print(f"internal error: {type(error).__name__}", file=sys.stderr)
-        reply(stdout, request_id, False, "internal error in the plugin")
+        reply(stdout, request_id, False, {"error": "internal error in the plugin"})
     return 0
 
 
@@ -331,6 +363,14 @@ Answer with one line and exit 0:
 ```
 
 `headline` is required (1-32 printable characters), `detail` optional (at most 64 printable characters), `level` an optional integer 0-100; unknown fields are rejected. Failure is `ok:false` with `error`, as for an invocation. Same limits as an invocation (5 s, 16 KiB). Answer from your own remembered state, quickly, and never block or contact the device. A query on an action without `display` fails with `NoDisplay` before anything runs. Check it with `plugin_validate <dir> --query <action>` (it RUNS the plugin).
+
+#### Live values: `refresh_seconds` and a value's own `settings` (optional)
+
+A value may add two optional keys: `{"id": "clock", "label": "Clock", "refresh_seconds": 5, "settings": [{"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}]}`.
+
+- `refresh_seconds`: an integer 1-3600 (anything else, even `0`, `3601`, `1.5` or `"5"`, rejects the manifest). While a control showing the value is visible on the active page of a session with a connected Stream Deck, the app asks again every that many seconds. Without it, the app asks only when a page is shown and after one of the plugin's actions finishes. Every refresh starts your process (5 s deadline), so choose the longest interval that is useful and answer quickly from state you have. The app never asks while the previous query of that control is unanswered, skips a tick when the query queue is already half full, shows `--` for a failed query and asks again only at the next interval, and stops when the page changes, the binding is removed, the plugin is disabled or removed, or the device disconnects.
+- `settings`: a list of fields with the same rules and limits as an action's `settings` (at most 16, unique ids). Present, even as `[]`, the value is **standalone**: the user can choose it under Information in the Binding editor with no action, with settings kept per control. The query is the one above: `"value"` is the value id and `"settings"` the value's own validated settings, no `action`; nothing is invoked. A value displayed by an action is still asked for with that action's settings. A query for a value that is not declared with `settings` never runs your plugin (`UnknownValue`).
+- Compatibility: a manifest without these keys is unchanged. Unknown fields are still rejected, so an sdeck-plus build that predates them rejects a manifest that uses them; say so in your README and keep the keys out if you must support such builds.
 
 ## Step 4 - runtime constraints to design for
 

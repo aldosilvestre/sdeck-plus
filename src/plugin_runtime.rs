@@ -8,12 +8,16 @@
 //!
 //! Display `query` requests (the value a plugin shows on a control) have a worker of their own
 //! with their own bounded queue, so a burst of refreshes never makes a key press fail with
-//! [`Rejected::Busy`]. Identical pending queries are coalesced.
+//! [`Rejected::Busy`]. Identical pending queries are coalesced. A query the app repeats on a
+//! timer (a value with `refresh_seconds`) is admitted only while fewer than [`PERIODIC_LIMIT`]
+//! (half the queue) wait ([`QuerySender::submit_periodic`]), so it never takes the room the
+//! on-demand queries need.
 use sdeck_plus::{
     event_api::MonitorEvent,
     local_artwork::ArtworkTarget,
     plugins::{
-        InvokeOptions, InvokeOutcome, PluginBinding, PluginError, PluginRegistry, QueryOutcome,
+        InvokeOptions, InvokeOutcome, PluginBinding, PluginDisplay, PluginError, PluginRegistry,
+        PluginValueBinding, QueryOutcome,
     },
 };
 use std::{
@@ -32,6 +36,9 @@ use std::{
 pub(crate) const QUEUE_CAPACITY: usize = 8;
 /// Distinct display queries waiting behind the one that is running.
 pub(crate) const QUERY_CAPACITY: usize = 64;
+/// A periodic query is admitted only while fewer than this many queries wait: the other half of
+/// the queue stays free for the queries a page change or a finished action asks for.
+pub(crate) const PERIODIC_LIMIT: usize = QUERY_CAPACITY / 2;
 /// The host kills a plugin's process group at this deadline.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Shutdown waits for a running request at most this long: its deadline plus a margin.
@@ -192,17 +199,30 @@ pub(crate) fn spawn(
     Ok((sender, worker))
 }
 
-/// Runs one display query; the real worker opens the registry fresh so enablement is read
-/// from disk.
+/// Runs one display query of an action's value; the real worker opens the registry fresh so
+/// enablement is read from disk.
 pub(crate) type Query =
     Box<dyn FnMut(&PluginBinding, &InvokeOptions) -> Result<QueryOutcome, PluginError> + Send>;
+
+/// Runs one query of a standalone value, the same way.
+pub(crate) type ValueQuery =
+    Box<dyn FnMut(&PluginValueBinding, &InvokeOptions) -> Result<QueryOutcome, PluginError> + Send>;
 
 /// What one control asks of a plugin; the answer carries it back so stale replies are dropped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct QueryRequest {
     pub(crate) layer: String,
     pub(crate) target: ArtworkTarget,
-    pub(crate) binding: PluginBinding,
+    pub(crate) binding: PluginDisplay,
+}
+
+/// What [`QuerySender::submit`] did with an admitted request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admitted {
+    /// It waits in the queue and will be answered once.
+    Queued,
+    /// An identical request is already waiting, which covers this one: it adds no answer.
+    Covered,
 }
 
 struct QueryShared {
@@ -221,8 +241,34 @@ pub(crate) struct QuerySender {
 impl QuerySender {
     /// Queues `request` without waiting. An identical request that is still pending already
     /// covers it, so it is not queued twice.
-    pub(crate) fn submit(&self, request: QueryRequest) -> Result<(), Rejected> {
-        if self.stop.load(Ordering::Acquire) {
+    pub(crate) fn submit(&self, request: QueryRequest) -> Result<Admitted, Rejected> {
+        self.admit(request, QUERY_CAPACITY)
+    }
+
+    /// [`Self::submit`] for a query the app repeats on a timer: refused with
+    /// [`Rejected::Busy`] while [`PERIODIC_LIMIT`] queries already wait, so a slow plugin makes
+    /// the ticks skip instead of filling the queue.
+    pub(crate) fn submit_periodic(&self, request: QueryRequest) -> Result<Admitted, Rejected> {
+        self.admit(request, PERIODIC_LIMIT)
+    }
+
+    /// How many queries wait behind the running one.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.shared
+            .queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+
+    /// Whether the worker was asked to stop: nothing is admitted any more.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn admit(&self, request: QueryRequest, limit: usize) -> Result<Admitted, Rejected> {
+        if self.is_stopped() {
             return Err(Rejected::Stopped);
         }
         let mut queue = self
@@ -231,14 +277,14 @@ impl QuerySender {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if queue.contains(&request) {
-            return Ok(());
+            return Ok(Admitted::Covered);
         }
-        if queue.len() >= QUERY_CAPACITY {
+        if queue.len() >= limit {
             return Err(Rejected::Busy);
         }
         queue.push_back(request);
         self.shared.wake.notify_one();
-        Ok(())
+        Ok(Admitted::Queued)
     }
 }
 
@@ -247,14 +293,38 @@ pub(crate) fn spawn_queries_for_root(
     root: PathBuf,
     results: mpsc::Sender<MonitorEvent>,
 ) -> io::Result<(QuerySender, PluginWorker)> {
-    spawn_queries(
-        Box::new(move |binding, options| PluginRegistry::open(&root).query(binding, options)),
+    let (actions, values) = (root.clone(), root);
+    spawn_queries_with(
+        Box::new(move |binding, options| PluginRegistry::open(&actions).query(binding, options)),
+        Box::new(move |binding, options| {
+            PluginRegistry::open(&values).query_value(binding, options)
+        }),
         results,
     )
 }
 
+/// [`spawn_queries_with`] for a worker that only answers an action's value; a standalone value
+/// is answered with an error, as when its plugin does not declare it.
+#[cfg(test)]
 pub(crate) fn spawn_queries(
+    query: Query,
+    results: mpsc::Sender<MonitorEvent>,
+) -> io::Result<(QuerySender, PluginWorker)> {
+    spawn_queries_with(
+        query,
+        Box::new(|binding, _| {
+            Err(PluginError::UnknownValue {
+                plugin: binding.plugin_id.clone(),
+                value: binding.value_id.clone(),
+            })
+        }),
+        results,
+    )
+}
+
+pub(crate) fn spawn_queries_with(
     mut query: Query,
+    mut value_query: ValueQuery,
     results: mpsc::Sender<MonitorEvent>,
 ) -> io::Result<(QuerySender, PluginWorker)> {
     let shared = Arc::new(QueryShared {
@@ -291,7 +361,11 @@ pub(crate) fn spawn_queries(
                     worker_shared.next.fetch_add(1, Ordering::Relaxed) + 1
                 );
                 let options = InvokeOptions::new(&id).timeout(REQUEST_TIMEOUT);
-                let result = query(&request.binding, &options).map_err(|error| error.to_string());
+                let result = match &request.binding {
+                    PluginDisplay::Action(binding) => query(binding, &options),
+                    PluginDisplay::Value(binding) => value_query(binding, &options),
+                }
+                .map_err(|error| error.to_string());
                 let event = MonitorEvent::PluginValue {
                     layer: request.layer,
                     target: request.target,
@@ -502,7 +576,7 @@ mod tests {
         QueryRequest {
             layer: layer.into(),
             target: ArtworkTarget::Keypad(key),
-            binding: binding(action),
+            binding: binding(action).into(),
         }
     }
 
@@ -556,7 +630,7 @@ mod tests {
         };
         assert_eq!(
             (layer.as_str(), target, answered),
-            ("Base", ArtworkTarget::Keypad(3), binding("show"))
+            ("Base", ArtworkTarget::Keypad(3), binding("show").into())
         );
         assert_eq!(result, answer("40%").map_err(|e| e.to_string()));
         assert!(worker.shutdown());
@@ -589,6 +663,9 @@ mod tests {
             } = events.recv_timeout(BOUND).unwrap()
             else {
                 panic!("only answers are expected");
+            };
+            let PluginDisplay::Action(binding) = binding else {
+                panic!("these queries are for actions");
             };
             answered.push((layer, target, binding.action_id));
         }

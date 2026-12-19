@@ -1125,16 +1125,24 @@ impl FeatureRuntime {
         let images = self
             .artwork
             .set_plugin_images(self.ui.plugins.action_images());
-        if displays || images {
+        let values = self
+            .artwork
+            .set_plugin_values(self.ui.plugins.value_catalog());
+        if displays || images || values {
             self.artwork.refresh(true);
         }
+        self.artwork.sync_plugin_refresh_timer();
         let artwork = self.artwork.clone();
-        self.ui.plugins.on_artwork(move |displays, images| {
-            artwork.set_plugin_displays(displays);
-            artwork.set_plugin_images(images);
-            artwork.refresh(true);
-            true
-        });
+        self.ui
+            .plugins
+            .on_artwork(move |displays, images, catalog| {
+                artwork.set_plugin_displays(displays);
+                artwork.set_plugin_images(images);
+                artwork.set_plugin_values(catalog);
+                artwork.sync_plugin_refresh_timer();
+                artwork.refresh(true);
+                true
+            });
         Ok(Some(worker))
     }
 

@@ -1,12 +1,13 @@
 //! Native GTK pieces for external plugins: the shared registry view, the generic settings form
 //! and the per-plugin sidebar controls. Browsing and saving only read manifests and the
 //! enabled state; a plugin runs solely through the plugin worker (`plugin_runtime`).
+use crate::feature_runtime::plugin_values::ValueCatalog;
 use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Image, Label, Orientation};
 use sdeck_plus::binding_editor::{ControlKind, EventKind};
 use sdeck_plus::plugins::{missing_commands, Requirement, StageOptions};
 use sdeck_plus::plugins::{
-    PluginAction, PluginBinding, PluginControl, PluginManifest, PluginRegistry, SettingField,
-    Settings,
+    PluginAction, PluginBinding, PluginControl, PluginDisplay, PluginManifest, PluginRegistry,
+    PluginValue, PluginValueBinding, SettingField, Settings,
 };
 use serde_json::Value;
 use std::{
@@ -74,6 +75,8 @@ pub(crate) enum BindingState {
     Disabled,
     Missing,
     UnknownAction,
+    /// The plugin no longer declares the standalone value.
+    UnknownValue,
     Invalid(String),
 }
 
@@ -85,7 +88,7 @@ impl BindingState {
             Self::Missing => format!(
                 "Plugin \"{plugin}\" is not installed. The saved action \"{action}\" and its settings are kept; install the plugin and rescan, or choose another action."
             ),
-            Self::UnknownAction => format!(
+            Self::UnknownAction | Self::UnknownValue => format!(
                 "Plugin \"{plugin}\" no longer offers \"{action}\". The saved settings are kept until you choose another action."
             ),
             Self::Invalid(error) => format!(
@@ -399,6 +402,32 @@ impl PluginHub {
         }
     }
 
+    /// Where a saved standalone value stands against the installed plugins.
+    pub(crate) fn value_state(&self, binding: &PluginValueBinding) -> BindingState {
+        let Some((manifest, enabled)) = self.manifest(&binding.plugin_id) else {
+            return BindingState::Missing;
+        };
+        let Some(value) = manifest
+            .value(&binding.value_id)
+            .filter(|value| value.standalone())
+        else {
+            return BindingState::UnknownValue;
+        };
+        match value.validate_settings(&binding.settings) {
+            Err(error) => BindingState::Invalid(error.to_string()),
+            Ok(_) if enabled => BindingState::Available,
+            Ok(_) => BindingState::Disabled,
+        }
+    }
+
+    /// [`Self::binding_state`] or [`Self::value_state`], as `display` says.
+    pub(crate) fn display_state(&self, display: &PluginDisplay) -> BindingState {
+        match display {
+            PluginDisplay::Action(binding) => self.binding_state(binding),
+            PluginDisplay::Value(binding) => self.value_state(binding),
+        }
+    }
+
     /// Whether the installed plugin offers `action` for `control`.
     pub(crate) fn supports(&self, plugin: &str, action: &str, control: PluginControl) -> bool {
         self.manifest(plugin)
@@ -438,6 +467,36 @@ impl PluginHub {
             .collect()
     }
 
+    /// What the enabled plugins declare about standalone and refreshing values. Reads the cached
+    /// manifests only.
+    pub(crate) fn value_catalog(&self) -> ValueCatalog {
+        let mut catalog = ValueCatalog::default();
+        for (manifest, _) in self.plugins().into_iter().filter(|(_, enabled)| *enabled) {
+            for value in &manifest.values {
+                let key = (manifest.id.clone(), value.id.clone());
+                if value.standalone() {
+                    catalog.standalone.insert(key.clone());
+                }
+                let Some(seconds) = value.refresh_seconds else {
+                    continue;
+                };
+                if value.standalone() {
+                    catalog.value_refresh.insert(key, seconds);
+                }
+                for action in manifest
+                    .actions
+                    .iter()
+                    .filter(|action| action.display.as_deref() == Some(value.id.as_str()))
+                {
+                    catalog
+                        .action_refresh
+                        .insert((manifest.id.clone(), action.id.clone()), seconds);
+                }
+            }
+        }
+        catalog
+    }
+
     /// The default image of every enabled plugin action that declares one (its own, else its
     /// plugin's), as an absolute path by `(plugin id, action id)`. Checks each file once here,
     /// so drawing never touches the plugin folder.
@@ -461,19 +520,27 @@ impl PluginHub {
             .collect()
     }
 
-    /// Calls `listener` with the display actions and the action images after the plugin list
-    /// changes, until the hub is gone. It holds the hub weakly, so it never keeps the session
-    /// alive.
+    /// Calls `listener` with the display actions, the action images and the value catalog after
+    /// the plugin list changes, until the hub is gone. It holds the hub weakly, so it never keeps
+    /// the session alive.
     pub(crate) fn on_artwork(
         &self,
-        listener: impl Fn(BTreeSet<(String, String)>, BTreeMap<(String, String), PathBuf>) -> bool
+        listener: impl Fn(
+                BTreeSet<(String, String)>,
+                BTreeMap<(String, String), PathBuf>,
+                ValueCatalog,
+            ) -> bool
             + 'static,
     ) {
         let state = Rc::downgrade(&self.0);
         self.on_change(move || {
             state.upgrade().is_some_and(|state| {
                 let hub = PluginHub(state);
-                listener(hub.display_actions(), hub.action_images())
+                listener(
+                    hub.display_actions(),
+                    hub.action_images(),
+                    hub.value_catalog(),
+                )
             })
         });
     }
@@ -988,14 +1055,73 @@ struct EditorState {
     form: GtkBox,
     fields: RefCell<Vec<FieldWidget>>,
     plugin_ids: RefCell<Vec<String>>,
-    actions: RefCell<Vec<PluginAction>>,
+    /// What the second list offers for the selected plugin, in list order.
+    offers: RefCell<Vec<Offer>>,
     /// A saved binding the installed plugins cannot show; kept verbatim until another action is chosen.
-    preserved: RefCell<Option<PluginBinding>>,
+    preserved: RefCell<Option<PluginDisplay>>,
     /// The saved binding `populate` showed and the user has not replaced; a rescan that makes it
     /// unavailable must keep it instead of falling back to the first plugin and action.
-    saved: RefCell<Option<PluginBinding>>,
+    saved: RefCell<Option<PluginDisplay>>,
     quiet: Cell<bool>,
     changed: RefCell<Vec<Callback>>,
+}
+
+/// One entry of the editor's second list: a plugin action, or (information mode only) a
+/// standalone value, which is reached without an action.
+#[derive(Clone)]
+enum Offer {
+    Action(PluginAction),
+    Value(PluginValue),
+}
+
+/// Which entry of the second list is meant. Action and value ids live apart, so the same id may
+/// name one of each.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Choice {
+    Action(String),
+    Value(String),
+}
+
+impl Offer {
+    fn choice(&self) -> Choice {
+        match self {
+            Self::Action(action) => Choice::Action(action.id.clone()),
+            Self::Value(value) => Choice::Value(value.id.clone()),
+        }
+    }
+
+    fn fields(&self) -> &[SettingField] {
+        match self {
+            Self::Action(action) => &action.settings,
+            Self::Value(value) => value.settings.as_deref().unwrap_or(&[]),
+        }
+    }
+
+    fn description(&self) -> Option<&str> {
+        match self {
+            Self::Action(action) => action.description.as_deref(),
+            Self::Value(_) => None,
+        }
+    }
+
+    /// The list entry's text.
+    fn label(&self, values: &[PluginValue], display_only: bool) -> String {
+        match self {
+            Self::Value(value) => value.label.clone(),
+            Self::Action(action) if display_only => {
+                let label = action
+                    .display
+                    .as_deref()
+                    .and_then(|id| values.iter().find(|value| value.id == id))
+                    .map(|value| value.label.as_str());
+                match label {
+                    Some(label) => format!("{label} \u{b7} {}", action.name),
+                    None => action.name.clone(),
+                }
+            }
+            Self::Action(action) => action.name.clone(),
+        }
+    }
 }
 
 /// Generic form for plugin actions: a plugin and action choice plus one native widget per
@@ -1064,7 +1190,7 @@ impl PluginEditor {
             form,
             fields: RefCell::default(),
             plugin_ids: RefCell::default(),
-            actions: RefCell::default(),
+            offers: RefCell::default(),
             preserved: RefCell::default(),
             saved: RefCell::default(),
             quiet: Cell::new(false),
@@ -1121,12 +1247,12 @@ impl PluginEditor {
         self.0.preserved.borrow_mut().take();
         self.0.saved.borrow_mut().take();
         let plugin = self.selected_plugin();
-        let action = if plugin_changed {
+        let choice = if plugin_changed {
             None
         } else {
-            self.selected_action_id()
+            self.selected_choice()
         };
-        self.show(plugin.as_deref(), action.as_deref(), None);
+        self.show(plugin.as_deref(), choice.as_ref(), None);
         self.emit();
     }
 
@@ -1135,13 +1261,13 @@ impl PluginEditor {
         self.0.plugin_ids.borrow().get(index).cloned()
     }
 
-    fn selected_action(&self) -> Option<PluginAction> {
+    fn selected_offer(&self) -> Option<Offer> {
         let index = usize::try_from(self.0.action.selected()).ok()?;
-        self.0.actions.borrow().get(index).cloned()
+        self.0.offers.borrow().get(index).cloned()
     }
 
-    fn selected_action_id(&self) -> Option<String> {
-        self.selected_action().map(|action| action.id)
+    fn selected_choice(&self) -> Option<Choice> {
+        self.selected_offer().map(|offer| offer.choice())
     }
 
     /// Re-reads the hub (after a rescan, an enable change or another control) and keeps what
@@ -1149,20 +1275,20 @@ impl PluginEditor {
     fn refresh(&self) {
         let kept = self.0.preserved.borrow().clone();
         match kept {
-            Some(binding) => self.populate(&binding),
+            Some(display) => self.populate_display(&display),
             None => {
                 let saved = self.0.saved.borrow().clone();
                 if let Some(saved) = saved.filter(|saved| {
-                    let state = self.0.hub.binding_state(saved);
+                    let state = self.0.hub.display_state(saved);
                     !matches!(state, BindingState::Available)
                         && !(state == BindingState::Disabled && !self.0.display_only)
                 }) {
-                    self.populate(&saved);
+                    self.populate_display(&saved);
                     return;
                 }
-                let (plugin, action) = (self.selected_plugin(), self.selected_action_id());
+                let (plugin, choice) = (self.selected_plugin(), self.selected_choice());
                 let settings = self.current_settings();
-                self.show(plugin.as_deref(), action.as_deref(), Some(&settings));
+                self.show(plugin.as_deref(), choice.as_ref(), Some(&settings));
             }
         }
     }
@@ -1172,7 +1298,7 @@ impl PluginEditor {
     fn show(
         &self,
         plugin: Option<&str>,
-        action: Option<&str>,
+        choice: Option<&Choice>,
         settings: Option<&Settings>,
     ) -> bool {
         let state = &self.0;
@@ -1211,10 +1337,10 @@ impl PluginEditor {
             plugin_index as u32
         });
         let control = state.hub.control();
-        let offered: Vec<PluginAction> = plugins
+        let offered: Vec<Offer> = plugins
             .get(plugin_index)
             .map(|(manifest, _)| {
-                manifest
+                let actions = manifest
                     .actions
                     .iter()
                     .filter(|candidate| {
@@ -1224,49 +1350,43 @@ impl PluginEditor {
                                     .is_none_or(|control| candidate.controls.contains(&control)))
                     })
                     .cloned()
-                    .collect()
+                    .map(Offer::Action);
+                // Values that stand alone come after the actions' displays, so what the list
+                // offered before keeps its place.
+                let values = manifest
+                    .values
+                    .iter()
+                    .filter(|value| state.display_only && value.standalone())
+                    .cloned()
+                    .map(Offer::Value);
+                actions.chain(values).collect()
             })
             .unwrap_or_default();
+        let value_labels: &[PluginValue] = plugins
+            .get(plugin_index)
+            .map_or(&[], |(manifest, _)| manifest.values.as_slice());
         let labels: Vec<String> = offered
             .iter()
-            .map(|candidate| {
-                if state.display_only {
-                    let label = candidate
-                        .display
-                        .as_deref()
-                        .and_then(|id| {
-                            plugins
-                                .get(plugin_index)?
-                                .0
-                                .values
-                                .iter()
-                                .find(|value| value.id == id)
-                        })
-                        .map(|value| value.label.as_str());
-                    match label {
-                        Some(label) => format!("{label} · {}", candidate.name),
-                        None => candidate.name.clone(),
-                    }
-                } else {
-                    candidate.name.clone()
-                }
-            })
+            .map(|offer| offer.label(value_labels, state.display_only))
             .collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         state
             .action_model
             .splice(0, state.action_model.n_items(), &labels);
-        let action_index =
-            action.and_then(|id| offered.iter().position(|candidate| candidate.id == id));
-        let found = action_index.is_some() || action.is_none();
-        let index = action_index.unwrap_or(0);
+        let offer_index = choice.and_then(|wanted| {
+            offered
+                .iter()
+                .position(|candidate| candidate.choice() == *wanted)
+        });
+        let found = offer_index.is_some() || choice.is_none();
+        let index = offer_index.unwrap_or(0);
         state.action.set_selected(if offered.is_empty() {
             gtk::INVALID_LIST_POSITION
         } else {
             index as u32
         });
         let chosen = offered.get(index).cloned();
-        *state.actions.borrow_mut() = offered;
+        *state.offers.borrow_mut() = offered;
         self.build_form(chosen.as_ref(), settings);
         let disabled = plugins
             .get(plugin_index)
@@ -1303,22 +1423,20 @@ impl PluginEditor {
         self.0.notice.add_css_class("feedback-warning");
     }
 
-    fn build_form(&self, action: Option<&PluginAction>, settings: Option<&Settings>) {
+    fn build_form(&self, offer: Option<&Offer>, settings: Option<&Settings>) {
         let state = &self.0;
         while let Some(child) = state.form.first_child() {
             state.form.remove(&child);
         }
         state.fields.borrow_mut().clear();
-        state.description.set_text(
-            action
-                .and_then(|action| action.description.as_deref())
-                .unwrap_or(""),
-        );
+        state
+            .description
+            .set_text(offer.and_then(Offer::description).unwrap_or(""));
         state
             .description
             .set_visible(!state.description.text().is_empty());
-        let Some(action) = action else { return };
-        for field in &action.settings {
+        let Some(offer) = offer else { return };
+        for field in offer.fields() {
             let saved = settings.and_then(|settings| settings.get(field.id()));
             let input = match field {
                 SettingField::Text {
@@ -1400,25 +1518,41 @@ impl PluginEditor {
 
     /// Shows a saved binding. One the installed plugins cannot show is kept verbatim.
     pub(crate) fn populate(&self, binding: &PluginBinding) {
-        let state = self.0.hub.binding_state(binding);
+        self.populate_display(&PluginDisplay::Action(binding.clone()));
+    }
+
+    /// [`Self::populate`] for a saved action binding or a saved standalone value.
+    pub(crate) fn populate_display(&self, display: &PluginDisplay) {
+        let state = self.0.hub.display_state(display);
+        let (plugin, choice, settings) = match display {
+            PluginDisplay::Action(binding) => (
+                binding.plugin_id.as_str(),
+                Choice::Action(binding.action_id.clone()),
+                &binding.settings,
+            ),
+            PluginDisplay::Value(binding) => (
+                binding.plugin_id.as_str(),
+                Choice::Value(binding.value_id.clone()),
+                &binding.settings,
+            ),
+        };
         let shown = matches!(state, BindingState::Available | BindingState::Disabled)
             && (!self.0.display_only || state == BindingState::Available)
-            && self.show(
-                Some(&binding.plugin_id),
-                Some(&binding.action_id),
-                Some(&binding.settings),
-            );
+            && self.show(Some(plugin), Some(&choice), Some(settings));
         if shown {
             self.0.preserved.borrow_mut().take();
-            *self.0.saved.borrow_mut() = Some(binding.clone());
+            *self.0.saved.borrow_mut() = Some(display.clone());
             return;
         }
         let state = if matches!(state, BindingState::Available | BindingState::Disabled) {
-            BindingState::UnknownAction
+            match display {
+                PluginDisplay::Action(_) => BindingState::UnknownAction,
+                PluginDisplay::Value(_) => BindingState::UnknownValue,
+            }
         } else {
             state
         };
-        *self.0.preserved.borrow_mut() = Some(binding.clone());
+        *self.0.preserved.borrow_mut() = Some(display.clone());
         self.show(None, None, None);
         // Nothing is selected, so choosing any entry (even the first) replaces the kept binding.
         let was_quiet = self.0.quiet.replace(true);
@@ -1426,11 +1560,18 @@ impl PluginEditor {
         self.0.action.set_selected(gtk::INVALID_LIST_POSITION);
         self.build_form(None, None);
         self.0.quiet.set(was_quiet);
-        let mut text = state.describe(binding);
-        if state == BindingState::UnknownAction {
+        let (plugin_id, saved_id) = match display {
+            PluginDisplay::Action(binding) => (&binding.plugin_id, &binding.action_id),
+            PluginDisplay::Value(binding) => (&binding.plugin_id, &binding.value_id),
+        };
+        let as_binding = PluginBinding::new(plugin_id, saved_id, settings.clone());
+        let mut text = state.describe(&as_binding);
+        if matches!(
+            state,
+            BindingState::UnknownAction | BindingState::UnknownValue
+        ) {
             text = format!(
-                "\"{}/{}\" is not available for the selected control or plugin. The saved settings are kept until you choose another action.",
-                binding.plugin_id, binding.action_id
+                "\"{plugin_id}/{saved_id}\" is not available for the selected control or plugin. The saved settings are kept until you choose another action."
             );
         }
         if self.0.display_only && state == BindingState::Disabled {
@@ -1444,7 +1585,7 @@ impl PluginEditor {
     pub(crate) fn select(&self, plugin: &str, action: &str) {
         self.0.preserved.borrow_mut().take();
         self.0.saved.borrow_mut().take();
-        self.show(Some(plugin), Some(action), None);
+        self.show(Some(plugin), Some(&Choice::Action(action.to_owned())), None);
         self.emit();
     }
 
@@ -1457,11 +1598,34 @@ impl PluginEditor {
     /// The binding the form describes, validated against the installed manifest (which does
     /// not need to be enabled) or the kept saved binding.
     pub(crate) fn binding(&self) -> Result<PluginBinding, String> {
+        match self.display()? {
+            PluginDisplay::Action(binding) => Ok(binding),
+            PluginDisplay::Value(_) => {
+                Err("Select a plugin action that declares a display value.".into())
+            }
+        }
+    }
+
+    /// What the form describes: an action binding, or in information mode possibly a standalone
+    /// value with its settings; validated against the installed manifest (which does not need to
+    /// be enabled), or the kept saved binding.
+    pub(crate) fn display(&self) -> Result<PluginDisplay, String> {
         if let Some(kept) = self.0.preserved.borrow().clone() {
             return Ok(kept);
         }
-        let (Some(plugin), Some(action)) = (self.selected_plugin(), self.selected_action()) else {
+        let (Some(plugin), Some(offer)) = (self.selected_plugin(), self.selected_offer()) else {
             return Err("Select a plugin action.".into());
+        };
+        let action = match offer {
+            Offer::Value(value) => {
+                let settings = value
+                    .validate_settings(&self.current_settings())
+                    .map_err(|error| error.to_string())?;
+                let binding = PluginValueBinding::new(plugin, value.id, settings);
+                binding.validate().map_err(|error| error.to_string())?;
+                return Ok(PluginDisplay::Value(binding));
+            }
+            Offer::Action(action) => action,
         };
         if self.0.display_only && action.display.is_none() {
             return Err("Select a plugin action that declares a display value.".into());
@@ -1483,23 +1647,32 @@ impl PluginEditor {
             .map_err(|error| error.to_string())?;
         let binding = PluginBinding::new(plugin, action.id, settings);
         binding.validate().map_err(|error| error.to_string())?;
-        Ok(binding)
+        Ok(PluginDisplay::Action(binding))
     }
 
     /// Raw values, to tell whether the editor differs from a saved state.
     pub(crate) fn snapshot(&self) -> String {
-        if let Some(kept) = self.0.preserved.borrow().as_ref() {
-            return format!(
-                "kept:{}/{}:{:?}",
-                kept.plugin_id, kept.action_id, kept.settings
-            );
+        match self.0.preserved.borrow().as_ref() {
+            Some(PluginDisplay::Action(kept)) => {
+                return format!(
+                    "kept:{}/{}:{:?}",
+                    kept.plugin_id, kept.action_id, kept.settings
+                );
+            }
+            Some(PluginDisplay::Value(kept)) => {
+                return format!(
+                    "kept-value:{}/{}:{:?}",
+                    kept.plugin_id, kept.value_id, kept.settings
+                );
+            }
+            None => {}
         }
-        format!(
-            "{:?}/{:?}/{:?}",
-            self.selected_plugin(),
-            self.selected_action_id(),
-            self.current_settings()
-        )
+        let (plugin, settings) = (self.selected_plugin(), self.current_settings());
+        match self.selected_choice() {
+            Some(Choice::Value(id)) => format!("{plugin:?}/value:{id}/{settings:?}"),
+            Some(Choice::Action(id)) => format!("{plugin:?}/{:?}/{settings:?}", Some(id)),
+            None => format!("{plugin:?}/{:?}/{settings:?}", None::<String>),
+        }
     }
 
     #[cfg(test)]
@@ -1515,10 +1688,13 @@ impl PluginEditor {
     #[cfg(test)]
     pub(crate) fn action_labels(&self) -> Vec<String> {
         self.0
-            .actions
+            .offers
             .borrow()
             .iter()
-            .map(|action| action.name.clone())
+            .map(|offer| match offer {
+                Offer::Action(action) => action.name.clone(),
+                Offer::Value(value) => value.label.clone(),
+            })
             .collect()
     }
 
@@ -1527,6 +1703,25 @@ impl PluginEditor {
         for field in self.0.fields.borrow().iter() {
             if let (true, Input::Text(entry)) = (field.id == id, &field.input) {
                 entry.set_text(text);
+            }
+        }
+    }
+
+    /// Test hook: chooses the standalone value `value` of `plugin` in an information selector.
+    #[cfg(test)]
+    pub(crate) fn select_value(&self, plugin: &str, value: &str) {
+        self.0.preserved.borrow_mut().take();
+        self.0.saved.borrow_mut().take();
+        self.show(Some(plugin), Some(&Choice::Value(value.to_owned())), None);
+        self.emit();
+    }
+
+    /// Test hook: types `number` into the integer field `id`.
+    #[cfg(test)]
+    pub(crate) fn set_integer(&self, id: &str, number: i64) {
+        for field in self.0.fields.borrow().iter() {
+            if let (true, Input::Integer(spin)) = (field.id == id, &field.input) {
+                spin.set_value(number as f64);
             }
         }
     }

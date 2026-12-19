@@ -190,7 +190,7 @@ pub enum MonitorEvent {
     PluginValue {
         layer: String,
         target: ArtworkTarget,
-        binding: crate::plugins::PluginBinding,
+        binding: crate::plugins::PluginDisplay,
         result: Result<crate::plugins::QueryOutcome, String>,
     },
     /// A plugin action finished (either way), so what that plugin displays may have changed.

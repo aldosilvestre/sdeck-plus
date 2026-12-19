@@ -293,7 +293,9 @@ impl LayerStore {
                 let had_action = action.is_some();
                 let info = display.as_ref().and_then(|binding| match binding {
                     DisplayBindingKind::Source(source) => Some(*source),
-                    DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+                    DisplayBindingKind::Plugin(_)
+                    | DisplayBindingKind::PluginValue(_)
+                    | DisplayBindingKind::ObsMeter { .. } => None,
                 });
                 if had_action || page_return.is_some() || display.is_some() {
                     removed.push(RemovedBinding {

@@ -162,7 +162,7 @@
         <header>
           <p class="eyebrow">Ten minutes</p>
           <h2 id="quick-start-title">Quick start</h2>
-          <p>Start from the template in <code>examples/plugin-template</code> of an sdeck-plus checkout. It defines an <code>hello</code> plugin with one action, <code>say-hello</code>, that only returns a greeting.</p>
+          <p>Start from the template in <code>examples/plugin-template</code> of an sdeck-plus checkout. It defines an <code>hello</code> plugin with one action, <code>say-hello</code>, that only returns a greeting, and one standalone value, <code>clock</code>, that the app refreshes every 5 seconds while a key shows it.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-load)">
           <div class="cards">
@@ -272,7 +272,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th><code>name</code></th><td>string, required</td><td>1-64 printable characters, not blank. The sidebar title.</td></tr>
                   <tr><th><code>executable</code></th><td>string, required</td><td>Plain relative path, at most 128 characters, no <code>..</code>, no absolute path. It must resolve (symlinks included) to an executable regular file inside the plugin folder; this is checked at discovery and again at every run.</td></tr>
                   <tr><th><code>actions</code></th><td>array, required</td><td>1 to 32 actions, unique ids.</td></tr>
-                  <tr><th><code>values</code></th><td>array, optional</td><td>Default none; at most 16 values, each <code>{"id", "label"}</code> (id rule as above, unique; label 1-64 printable characters). See <a href="#show-value">Showing a value</a>.</td></tr>
+                  <tr><th><code>values</code></th><td>array, optional</td><td>Default none; at most 16 values, each <code>{"id", "label"}</code> (id rule as above, unique; label 1-64 printable characters) plus the optional <code>refresh_seconds</code> and <code>settings</code>. See <a href="#show-value">Showing a value</a> and <a href="#live-values">Live values</a>.</td></tr>
                   <tr><th><code>requirements</code></th><td>array, optional</td><td>Default none; at most 16. See <a href="#dependencies">Declaring dependencies</a>.</td></tr>
                   <tr><th><code>image</code></th><td>string, optional</td><td>Default background image for every action without its own <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
                   <tr><th><code>presets</code></th><td>array, optional</td><td>Default none; at most 8 presets: ready-made layouts of your own actions on keys, dials and touch sections. See <a href="#manifest-presets">Presets</a>.</td></tr>
@@ -411,6 +411,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th><code>RequestIdMismatch</code></th><td>The echoed <code>request_id</code> differs</td><td><code>plugin answered a different request</code></td></tr>
                   <tr><th><code>OutputTooLarge</code></th><td>Stdout grows beyond 16 KiB (the process is killed)</td><td><code>plugin output exceeded the size limit</code></td></tr>
                   <tr><th><code>NoDisplay</code></th><td>A query was asked of an action that declares no <code>display</code> (nothing runs)</td><td><code>action `&lt;action&gt;` of plugin `&lt;id&gt;` displays no value</code></td></tr>
+                  <tr><th><code>UnknownValue</code></th><td>A standalone query named a value the plugin does not declare with its own <code>settings</code> (nothing runs)</td><td><code>plugin `&lt;id&gt;` has no standalone value `&lt;value&gt;`</code></td></tr>
                   <tr><th><code>Timeout</code></th><td>Spawn, exchange and exit take longer than the deadline (the process group is killed)</td><td><code>plugin timed out</code></td></tr>
                 </table>
               </div>
@@ -450,6 +451,27 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
               </ul>
               <p>In the app's <strong>Binding</strong> editor, the user can choose a declared plugin display as live information without assigning its action. The selected action's manifest settings are validated and saved independently for each control, and its <code>controls</code> list restricts action assignment—not which controls may display its value. A query starts your plugin to read the value; saving or pressing an information-only key sends no <code>invoke</code> request and runs no action. A separately assigned action keeps its usual behavior. The plugin must be enabled for queries; a saved binding for a missing or disabled plugin is not queried until it is available.</p>
             </article>
+            <article class="card wide" id="live-values">
+              <h4>Live values: <code>refresh_seconds</code> and a value's own <code>settings</code></h4>
+              <p>A value that changes by itself would go stale if the app asked only when a page is shown and after one of your actions finishes. Two optional keys of a <code>values</code> entry fix that without changing the protocol: every request is still one process, one line in and one line out, with the same limits.</p>
+              <div class="code-block">
+<pre><code>"values": [{"id": "clock", "label": "Clock", "refresh_seconds": 5,
+            "settings": [{"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}]}]</code></pre>
+              </div>
+              <div class="table-scroll">
+                <table class="ref-table">
+                  <tr><th>Key</th><th>Type</th><th>Rule</th></tr>
+                  <tr><th><code>refresh_seconds</code></th><td>integer, optional</td><td>1-3600. How often the app asks again while a control that shows the value is visible. A number outside the range, a fraction, text or a negative number rejects the manifest. Absent: the app asks only when the page is shown and after one of your actions finishes, exactly as before.</td></tr>
+                  <tr><th><code>settings</code></th><td>array, optional</td><td>Fields with the same rules and limits as an action's <code>settings</code> (at most 16, unique ids, validated and defaulted by the host before your process starts). Present, even as <code>[]</code>, the value is <strong>standalone</strong>: the user can choose it under <em>Information</em> in the Binding editor with no action, and each control keeps its own settings. Absent: the value is reached only through an action's <code>display</code>.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li><strong>The query does not change.</strong> A standalone value is asked for with <code>{"type":"query","value":"clock","settings":{"utc":false}}</code>: a value id, the value's validated settings, no <code>action</code>, and the answer is the same <code>value</code> object. Nothing is ever invoked for it. A value that an action displays is still asked for with that action's settings, even if it also stands alone.</li>
+                <li><strong>When it is asked again.</strong> Only while a control showing the value is visible on the active page of a session whose Stream Deck is connected. Not while a query for that control is still unanswered, and not when the query queue is already half full (that tick is skipped, not made up), so a slow plugin never delays key presses. A failed query shows <code>--</code> and is tried again at the next interval. It stops when the page changes (coming back asks at once), the binding is removed or changed, the plugin is disabled or removed, the device disconnects or the app quits.</li>
+                <li><strong>Pick the longest interval that is useful.</strong> Every refresh starts your process with the 5 s deadline. Answer from state you already have, quickly (see above).</li>
+                <li><strong>Compatibility.</strong> A manifest without the two keys behaves exactly as before. Unknown fields are still rejected, so an app build that predates <code>refresh_seconds</code> and a value's <code>settings</code> rejects a manifest that uses them (the folder is listed as skipped); layouts saved with standalone values keep loading in an older build, which leaves those rows untouched and does not show them. <code>protocol_version</code> stays <code>1</code>.</li>
+              </ul>
+            </article>
           </div>
         </div>
       </section>
@@ -477,7 +499,8 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th>Request deadline</th><td>Covers spawn, exchange and exit. The host API defaults to 5 s and accepts at most 60 s (the validator's <code>--timeout</code>). <strong>The app always uses a fixed 5 s deadline today.</strong> A manifest cannot yet ask for a longer deadline, so design every action to finish well within 5 s.</td></tr>
                   <tr><th>Queue</th><td>Eight requests wait behind the one running; a ninth is refused with a status message. Requests run one at a time.</td></tr>
                   <tr><th>Shutdown</th><td>Queued requests are dropped; a running one is waited for at most 6 s.</td></tr>
-                  <tr><th>Counts</th><td>64 plugins, 32 actions per plugin, 16 fields per action, 16 requirements, 16 values, 8 presets; ids up to 48 characters</td></tr>
+                  <tr><th>Counts</th><td>64 plugins, 32 actions per plugin, 16 fields per action, 16 requirements, 16 values, 8 presets; ids up to 48 characters. A standalone value takes at most 16 fields too.</td></tr>
+                  <tr><th>Value refresh</th><td><code>refresh_seconds</code> 1-3600; display queries have their own worker and a queue of 64, and a refresh is skipped while 32 or more wait</td></tr>
                   <tr><th>Preset numbers</th><td>keys 1-36, dials 1-6, sections 1-6 (the largest model); the current model decides what can be applied</td></tr>
                 </table>
               </div>
@@ -589,7 +612,7 @@ $EDITOR ~/.config/sdeck-plus/plugins/&lt;id&gt;/token   # paste the token only</
 cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt;action&gt; \
     [--settings '&lt;json&gt;'] [--timeout &lt;seconds&gt;] [--request-id &lt;id&gt;]</code></pre>
               </div>
-              <p>For an action with a <code>display</code> value, <code>--query &lt;action&gt;</code> (same options, exclusive with <code>--invoke</code>) asks for the value instead and prints <code>PLUGIN_QUERY_OK:</code> with the headline, detail and level, or <code>PLUGIN_QUERY_ERROR:</code>. Like <code>--invoke</code> it RUNS your plugin once, after a warning.</p>
+              <p>For an action with a <code>display</code> value, <code>--query &lt;action&gt;</code> (same options, exclusive with <code>--invoke</code>) asks for the value instead and prints <code>PLUGIN_QUERY_OK:</code> with the headline, detail and level, or <code>PLUGIN_QUERY_ERROR:</code>. Like <code>--invoke</code> it RUNS your plugin once, after a warning. The summary lists each declared value with its <code>refresh: every &lt;n&gt; s while shown</code> and, for a standalone value, <code>standalone</code> and its <code>setting:</code> lines.</p>
               <ul>
                 <li><strong>Without <code>--invoke</code> nothing is run.</strong> It copies the project's regular files into a temporary plugin root (no symlinks; at most 256 files, 8 MiB per file and 32 MiB in total; <code>.git</code> and <code>__pycache__</code> are skipped), opens it with the real host code and prints <code>PLUGIN_VALIDATE_OK:</code> (id, version, protocol, actions with controls and settings, presets with their merges and bindings, requirements with a <code>PATH</code> check) or one <code>PLUGIN_VALIDATE_ERROR:</code> line per problem. The directory name need not equal the id. The temporary root is always removed.</li>
                 <li><strong><code>--invoke</code> RUNS your plugin once</strong> with your privileges, after printing a warning. It enables the plugin in the temporary root and calls the real host, so the outcome is what the app would see: <code>PLUGIN_INVOKE_OK:</code> with the message, or <code>PLUGIN_INVOKE_ERROR:</code> with the host error. <code>--timeout</code> defaults to 5 seconds (maximum 60) and <code>--request-id</code> to <code>validate-1</code>. Use it only on a plugin you trust and, if the action has side effects, with settings you accept.</li>

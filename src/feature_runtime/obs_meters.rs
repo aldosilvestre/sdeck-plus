@@ -46,7 +46,9 @@ impl ArtworkUi {
                     targets.push((ArtworkTarget::Keypad(key), input));
                     continue;
                 }
-                Some(InformationBinding::Plugin { .. }) => continue,
+                Some(
+                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                ) => continue,
                 None => {}
             }
             if let Some(Action::Feature(FeatureAction::Obs(
@@ -64,7 +66,10 @@ impl ArtworkUi {
                 Some(InformationBinding::ObsMeter { input }) => {
                     targets.push((ArtworkTarget::EncoderZone(zone), input));
                 }
-                Some(InformationBinding::Plugin { .. }) | None => {}
+                Some(
+                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                )
+                | None => {}
             }
         }
         if model.has_info_window() {
@@ -72,7 +77,10 @@ impl ArtworkUi {
                 Some(InformationBinding::ObsMeter { input }) => {
                     targets.push((ArtworkTarget::TouchStripBackground, input));
                 }
-                Some(InformationBinding::Plugin { .. }) | None => {}
+                Some(
+                    InformationBinding::Plugin { .. } | InformationBinding::PluginValue { .. },
+                )
+                | None => {}
             }
         }
         targets

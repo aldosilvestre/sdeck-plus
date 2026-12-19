@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -37,12 +38,32 @@ def request(settings=None, **overrides):
     return json.dumps(body) + "\n"
 
 
-def call(text):
+def call(text, now=None):
     """Runs main() on `text`; returns (exit code, raw stdout, parsed response)."""
     stdout = io.StringIO()
-    code = run_mod.main([], io.StringIO(text), stdout, {})
+    code = run_mod.main([], io.StringIO(text), stdout, {}, now)
     raw = stdout.getvalue()
     return code, raw, json.loads(raw)
+
+
+NOON = datetime(2024, 1, 2, 12, 30, 45, tzinfo=timezone.utc)
+
+
+def query(settings=None, **overrides):
+    body = {
+        "protocol_version": 1,
+        "type": "query",
+        "request_id": "req-2",
+        "value": "clock",
+        "settings": {} if settings is None else settings,
+    }
+    body.update(overrides)
+    return json.dumps(body) + "\n"
+
+
+def ask(settings=None, **overrides):
+    """Asks for the clock at a fixed instant; returns the parsed response."""
+    return call(query(settings, **overrides), lambda: NOON)[2]
 
 
 class FramingTests(unittest.TestCase):
@@ -104,6 +125,67 @@ class SettingsTests(unittest.TestCase):
 
     def test_settings_must_be_an_object(self):
         self.assertFalse(call(request(settings=[1]))[2]["ok"])
+
+
+class QueryTests(unittest.TestCase):
+    """The `clock` value: what the app asks for every 5 seconds while a key shows it."""
+
+    def test_a_query_answers_one_line_with_a_value_and_the_request_id(self):
+        code, raw, response = call(query({"utc": True}), lambda: NOON)
+        self.assertEqual(code, 0)
+        self.assertEqual(raw.count("\n"), 1)
+        self.assertEqual(
+            response,
+            {
+                "protocol_version": 1,
+                "request_id": "req-2",
+                "ok": True,
+                "value": {"headline": "12:30:45", "detail": "UTC", "level": 75},
+            },
+        )
+
+    def test_the_local_time_is_the_default(self):
+        value = ask()["value"]
+        self.assertEqual(value["detail"], "Local time")
+        self.assertRegex(value["headline"], r"^\d\d:\d\d:\d\d$")
+        self.assertEqual(ask({"utc": False})["value"], value)
+
+    def test_the_value_stays_inside_the_host_limits(self):
+        for second in range(60):
+            value = datetime(2024, 1, 2, 0, 0, second, tzinfo=timezone.utc)
+            answer = call(query({"utc": True}), lambda: value)[2]["value"]
+            self.assertTrue(0 <= answer["level"] <= 100)
+            self.assertTrue(1 <= len(answer["headline"]) <= 32)
+            self.assertLessEqual(len(answer["detail"]), 64)
+
+    def test_bad_settings_are_refused_like_those_of_an_action(self):
+        for settings in ({"utc": 1}, {"utc": "yes"}, {"zone": 1}, {"utc": True, "x": 1}, [True]):
+            with self.subTest(settings=settings):
+                response = ask(settings)
+                self.assertFalse(response["ok"])
+                self.assertEqual(response["request_id"], "req-2")
+                self.assertNotIn("value", response)
+
+    def test_an_unknown_value_is_refused_and_so_is_a_value_id_in_an_invoke(self):
+        self.assertFalse(ask(value="nope")["ok"])
+        self.assertFalse(call(request(action="clock"))[2]["ok"])
+
+    def test_a_query_without_settings_uses_the_defaults(self):
+        body = json.loads(query())
+        del body["settings"]
+        self.assertEqual(call(json.dumps(body) + "\n", lambda: NOON)[2]["value"]["detail"], "Local time")
+
+    def test_a_query_never_runs_an_action(self):
+        original = run_mod.ACTIONS["say-hello"]
+
+        def boom(_settings):
+            raise AssertionError("an action ran")
+
+        run_mod.ACTIONS["say-hello"] = boom
+        try:
+            self.assertTrue(ask()["ok"])
+        finally:
+            run_mod.ACTIONS["say-hello"] = original
 
 
 class ErrorTextTests(unittest.TestCase):

@@ -4,9 +4,10 @@
 //! the network.
 
 use sdeck_plus::plugins::{
-    PluginManifest, PresetBounds, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES,
-    MAX_MANIFEST_BYTES, MAX_MESSAGE_CHARS, MAX_PRESETS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES,
-    MAX_STDOUT_BYTES, MAX_TIMEOUT, PROTOCOL_VERSION,
+    InvokeOptions, PluginError, PluginManifest, PluginRegistry, PluginValueBinding, PresetBounds,
+    MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MESSAGE_CHARS,
+    MAX_PRESETS, MAX_REFRESH_SECONDS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES, MAX_STDOUT_BYTES,
+    MAX_TIMEOUT, MIN_REFRESH_SECONDS, PROTOCOL_VERSION,
 };
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
@@ -102,6 +103,78 @@ fn the_template_validates_without_running_it() {
         ),
         "{text}"
     );
+    assert!(
+        text.contains(concat!(
+            "  value: clock (Clock)\n",
+            "    refresh: every 5 s while shown\n",
+            "    standalone: can be chosen without an action\n",
+            "    setting: utc (boolean)\n"
+        )),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_template_declares_a_standalone_value_that_refreshes() {
+    let manifest = PluginManifest::parse(read("examples/plugin-template/manifest.json").as_bytes())
+        .expect("the template parses");
+    let clock = manifest
+        .value("clock")
+        .expect("the template declares `clock`");
+    assert_eq!(clock.refresh_seconds, Some(5));
+    assert!(clock.standalone());
+    assert!(
+        (MIN_REFRESH_SECONDS..=MAX_REFRESH_SECONDS).contains(&5),
+        "the interval is inside the documented range"
+    );
+    // The action keeps its own settings and no display: the value is reached on its own.
+    let action = manifest.action("say-hello").unwrap();
+    assert_eq!(action.display, None);
+    assert_eq!(action.settings.len(), 2);
+}
+
+#[test]
+fn the_template_answers_a_real_standalone_query() {
+    if !python3_exists() {
+        eprintln!("SKIPPED: python3 is not installed");
+        return;
+    }
+    let plugins = std::env::temp_dir().join(format!("sdeck-sdk-live-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&plugins);
+    let installed = plugins.join("hello");
+    std::fs::create_dir_all(&installed).unwrap();
+    for file in ["manifest.json", "run"] {
+        std::fs::copy(template().join(file), installed.join(file)).unwrap();
+    }
+    let mut registry = PluginRegistry::open(&plugins);
+    registry.set_enabled("hello", true).unwrap();
+    let options = InvokeOptions::new("q-1").timeout(Duration::from_secs(10));
+    let binding = |value: &str, settings: serde_json::Value| {
+        PluginValueBinding::new("hello", value, settings.as_object().cloned().unwrap())
+    };
+    let utc = registry
+        .query_value(
+            &binding("clock", serde_json::json!({"utc": true})),
+            &options,
+        )
+        .expect("the template answers a query");
+    assert_eq!(utc.detail.as_deref(), Some("UTC"));
+    assert_eq!(utc.headline.len(), 8, "{utc:?}");
+    assert!(utc.level.is_some_and(|level| level <= 100), "{utc:?}");
+    let local = registry
+        .query_value(&binding("clock", serde_json::json!({})), &options)
+        .unwrap();
+    assert_eq!(local.detail.as_deref(), Some("Local time"));
+    // The host refuses what does not fit before the plugin ever starts.
+    assert!(matches!(
+        registry.query_value(&binding("clock", serde_json::json!({"utc": 1})), &options),
+        Err(PluginError::InvalidSettings(_))
+    ));
+    assert!(matches!(
+        registry.query_value(&binding("nope", serde_json::json!({})), &options),
+        Err(PluginError::UnknownValue { .. })
+    ));
+    let _ = std::fs::remove_dir_all(&plugins);
 }
 
 #[test]
@@ -278,6 +351,7 @@ fn the_sdk_page_names_every_invocation_outcome() {
         "OutputTooLarge",
         "Timeout",
         "NoDisplay",
+        "UnknownValue",
     ] {
         assert!(page.contains(outcome), "the SDK page lacks `{outcome}`");
     }
@@ -316,6 +390,35 @@ fn the_sdk_page_the_contract_and_the_skill_state_the_value_limits() {
         for word in ["display", "NoDisplay"] {
             assert!(text.contains(word), "{document} lacks `{word}`");
         }
+    }
+}
+
+#[test]
+fn the_sdk_page_the_contract_and_the_skill_state_the_live_value_rules() {
+    for document in [
+        format!("docs/{SDK_PAGE}"),
+        "docs/plugins.md".to_owned(),
+        SKILL.to_owned(),
+    ] {
+        let text = read(&document);
+        for needle in [
+            "refresh_seconds".to_owned(),
+            format!("{MIN_REFRESH_SECONDS}-{MAX_REFRESH_SECONDS}"),
+            "standalone".to_owned(),
+            "UnknownValue".to_owned(),
+            "predates".to_owned(),
+        ] {
+            assert!(
+                text.contains(&needle),
+                "{document} lacks the live value rule `{needle}`"
+            );
+        }
+    }
+    for document in ["README.md", "CHANGELOG.md", "docs/docs.html"] {
+        assert!(
+            read(document).contains("refresh"),
+            "{document} does not mention values that refresh"
+        );
     }
 }
 

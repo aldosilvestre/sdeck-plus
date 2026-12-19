@@ -298,6 +298,7 @@ impl Touchscreens {
                                                 Ok(source.id().to_owned())
                                             }
                                             super::DisplayBindingKind::Plugin(_)
+                                            | super::DisplayBindingKind::PluginValue(_)
                                             | super::DisplayBindingKind::ObsMeter { .. } => {
                                                 super::encode_display_binding(binding)
                                                     .map(|encoded| format!("info2:{encoded}"))

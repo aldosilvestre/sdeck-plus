@@ -350,7 +350,11 @@ pub type DisplayBinding = DisplayBindingKind;
 pub enum DisplayBindingKind {
     Source(crate::info::InfoSource),
     Plugin(crate::plugins::PluginBinding),
-    ObsMeter { input: String },
+    /// A standalone plugin value with this control's settings.
+    PluginValue(crate::plugins::PluginValueBinding),
+    ObsMeter {
+        input: String,
+    },
 }
 
 /// A binding taken out by [`LayerStore::unbind_control`], with its metadata.
@@ -631,7 +635,9 @@ impl LayerStore {
             let had_action = action.is_some();
             let info = display.as_ref().and_then(|binding| match binding {
                 DisplayBindingKind::Source(source) => Some(*source),
-                DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+                DisplayBindingKind::Plugin(_)
+                | DisplayBindingKind::PluginValue(_)
+                | DisplayBindingKind::ObsMeter { .. } => None,
             });
             if had_action || page_return.is_some() || display.is_some() {
                 removed.push(RemovedBinding {
@@ -754,6 +760,9 @@ impl LayerStore {
                     crate::info::InformationBinding::Plugin { binding } => {
                         DisplayBindingKind::Plugin(binding)
                     }
+                    crate::info::InformationBinding::PluginValue { binding } => {
+                        DisplayBindingKind::PluginValue(binding)
+                    }
                     crate::info::InformationBinding::ObsMeter { input } => {
                         DisplayBindingKind::ObsMeter { input }
                     }
@@ -773,6 +782,9 @@ impl LayerStore {
             match binding {
                 DisplayBindingKind::Source(_) => {}
                 DisplayBindingKind::Plugin(binding) => binding
+                    .validate()
+                    .map_err(|error| invalid(&error.to_string()))?,
+                DisplayBindingKind::PluginValue(binding) => binding
                     .validate()
                     .map_err(|error| invalid(&error.to_string()))?,
                 DisplayBindingKind::ObsMeter { input } => {
@@ -823,7 +835,9 @@ impl LayerStore {
     pub fn info_source(&self, layer: &str, trigger: &Trigger) -> Option<crate::info::InfoSource> {
         match self.binding_layer(layer, trigger)?.displays.get(trigger)? {
             DisplayBindingKind::Source(source) => Some(*source),
-            DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+            DisplayBindingKind::Plugin(_)
+            | DisplayBindingKind::PluginValue(_)
+            | DisplayBindingKind::ObsMeter { .. } => None,
         }
     }
 
@@ -837,6 +851,11 @@ impl LayerStore {
             DisplayBindingKind::Plugin(binding) => Some(crate::info::InformationBinding::Plugin {
                 binding: binding.clone(),
             }),
+            DisplayBindingKind::PluginValue(binding) => {
+                Some(crate::info::InformationBinding::PluginValue {
+                    binding: binding.clone(),
+                })
+            }
             DisplayBindingKind::ObsMeter { input } => {
                 Some(crate::info::InformationBinding::ObsMeter {
                     input: input.clone(),
@@ -868,7 +887,9 @@ impl LayerStore {
             .flat_map(|layer| layer.displays.values())
             .filter_map(|binding| match binding {
                 DisplayBindingKind::Source(source) => Some(*source),
-                DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => None,
+                DisplayBindingKind::Plugin(_)
+                | DisplayBindingKind::PluginValue(_)
+                | DisplayBindingKind::ObsMeter { .. } => None,
             })
             .collect()
     }
@@ -1035,7 +1056,9 @@ impl LayerStore {
                         encode_trigger(trigger),
                         source.id()
                     )),
-                    DisplayBindingKind::Plugin(_) | DisplayBindingKind::ObsMeter { .. } => {
+                    DisplayBindingKind::Plugin(_)
+                    | DisplayBindingKind::PluginValue(_)
+                    | DisplayBindingKind::ObsMeter { .. } => {
                         text.push_str(&format!(
                             "info2\t{}\t{}\t{}\n",
                             hex(layer.name.as_bytes()),
@@ -1357,6 +1380,9 @@ fn encode_display_binding(binding: &DisplayBindingKind) -> io::Result<String> {
         DisplayBindingKind::Plugin(binding) => crate::info::InformationBinding::Plugin {
             binding: binding.clone(),
         },
+        DisplayBindingKind::PluginValue(binding) => crate::info::InformationBinding::PluginValue {
+            binding: binding.clone(),
+        },
         DisplayBindingKind::ObsMeter { input } => crate::info::InformationBinding::ObsMeter {
             input: input.clone(),
         },
@@ -1375,7 +1401,8 @@ fn unknown_display_kind(value: &str) -> Option<String> {
     let json = unhex(value).ok()?;
     let json: serde_json::Value = serde_json::from_str(&json).ok()?;
     let kind = json.get("kind")?.as_str()?;
-    (!matches!(kind, "plugin" | "obs_meter")).then(|| kind.chars().take(32).collect::<String>())
+    (!matches!(kind, "plugin" | "plugin_value" | "obs_meter"))
+        .then(|| kind.chars().take(32).collect::<String>())
 }
 
 fn decode_display_binding(value: &str) -> Result<DisplayBindingKind, String> {
@@ -1385,6 +1412,9 @@ fn decode_display_binding(value: &str) -> Result<DisplayBindingKind, String> {
     information.validate().map_err(|error| error.to_string())?;
     Ok(match information {
         crate::info::InformationBinding::Plugin { binding } => DisplayBindingKind::Plugin(binding),
+        crate::info::InformationBinding::PluginValue { binding } => {
+            DisplayBindingKind::PluginValue(binding)
+        }
         crate::info::InformationBinding::ObsMeter { input } => {
             DisplayBindingKind::ObsMeter { input }
         }

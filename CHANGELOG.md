@@ -7,6 +7,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Live plugin values:** a plugin value can now keep itself up to date and can be chosen without
+  an action. A value in a plugin's manifest may carry `refresh_seconds` (a whole number of
+  seconds, 1 to 3600): while a key, dial or touch section that shows it is visible on the active
+  page of a connected Stream Deck, the app asks the plugin again at that interval. It never asks
+  while the previous query of that control is unanswered, skips a refresh when the query queue is
+  busy so key presses are never delayed, shows `--` for a failed query and asks again at the next
+  interval, and stops when the page changes, the binding is removed, the plugin is disabled or
+  removed, the device disconnects or the app quits. A value may also carry its own `settings`
+  (the same fields and limits as an action's); it then appears directly under **Information** in
+  the Binding editor (**Plugin display value**) with no action, with its settings kept per
+  control, and is queried with the existing `query` request (no `invoke`, protocol version 1).
+  Values reached through an action's `display` and plugin manifests without the new keys behave
+  exactly as before, and saved information bindings load unchanged. An app build that predates
+  these keys rejects a manifest that uses them. The validator lists each value's refresh interval
+  and settings, and `examples/plugin-template` gains a small `clock` value that refreshes every five
+  seconds (see `docs/plugins.md` and the plugin SDK guide).
 - **Independent live-information bindings:** the Binding editor can select an enabled plugin's
   declared display value with that action's manifest-validated settings, or a read-only OBS audio
   signal meter with its own input name per control. These are stored as information, not as a

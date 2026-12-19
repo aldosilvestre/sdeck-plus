@@ -31,7 +31,8 @@ pub use manifest::{
     missing_commands, missing_commands_in, valid_id, PluginAction, PluginControl, PluginManifest,
     PluginPreset, PluginValue, PresetAction, PresetBounds, PresetDial, PresetKey, PresetSection,
     PresetSlot, PresetTouch, Requirement, RequirementKind, SettingField, Settings, MAX_IMAGE_BYTES,
-    MAX_MANIFEST_BYTES, MAX_PRESETS, MAX_SETTINGS_BYTES, PROTOCOL_VERSION,
+    MAX_MANIFEST_BYTES, MAX_PRESETS, MAX_REFRESH_SECONDS, MAX_SETTINGS_BYTES, MIN_REFRESH_SECONDS,
+    PROTOCOL_VERSION,
 };
 pub use remove::{plugin_config_folder, remove, RemoveError, Removed};
 
@@ -62,6 +63,11 @@ pub enum PluginError {
     NoDisplay {
         plugin: String,
         action: String,
+    },
+    /// A standalone query named a value the plugin does not declare with its own `settings`.
+    UnknownValue {
+        plugin: String,
+        value: String,
     },
     InvalidRequest(String),
     Spawn(String),
@@ -95,6 +101,9 @@ impl fmt::Display for PluginError {
                     f,
                     "action `{action}` of plugin `{plugin}` displays no value"
                 )
+            }
+            Self::UnknownValue { plugin, value } => {
+                write!(f, "plugin `{plugin}` has no standalone value `{value}`")
             }
             Self::InvalidRequest(m) => write!(f, "invalid plugin request: {m}"),
             Self::Spawn(m) => write!(f, "cannot start plugin: {m}"),
@@ -140,35 +149,104 @@ impl PluginBinding {
     /// missing or disabled: ids, plain setting values (text, integer, boolean) and total size.
     /// Field-level limits are checked against the manifest by [`PluginRegistry::validate_binding`].
     pub fn validate(&self) -> Result<(), PluginError> {
-        let invalid = |message: String| PluginError::InvalidSettings(message);
-        valid_id(&self.plugin_id).map_err(|m| invalid(format!("plugin id: {m}")))?;
-        valid_id(&self.action_id).map_err(|m| invalid(format!("action id: {m}")))?;
-        if self.settings.len() > MAX_BINDING_SETTINGS {
+        validate_plain(&self.plugin_id, "action", &self.action_id, &self.settings)
+    }
+}
+
+/// The shape check shared by every stored binding: ids, plain setting values and total size.
+fn validate_plain(
+    plugin_id: &str,
+    kind: &str,
+    id: &str,
+    settings: &Settings,
+) -> Result<(), PluginError> {
+    let invalid = |message: String| PluginError::InvalidSettings(message);
+    valid_id(plugin_id).map_err(|m| invalid(format!("plugin id: {m}")))?;
+    valid_id(id).map_err(|m| invalid(format!("{kind} id: {m}")))?;
+    if settings.len() > MAX_BINDING_SETTINGS {
+        return Err(invalid(format!(
+            "more than {MAX_BINDING_SETTINGS} settings"
+        )));
+    }
+    for (key, value) in settings {
+        valid_id(key).map_err(|m| invalid(format!("setting `{key}`: {m}")))?;
+        let plain = match value {
+            serde_json::Value::Bool(_) => true,
+            serde_json::Value::Number(number) => number.is_i64(),
+            serde_json::Value::String(text) => text.chars().count() <= MAX_BINDING_TEXT,
+            _ => false,
+        };
+        if !plain {
             return Err(invalid(format!(
-                "more than {MAX_BINDING_SETTINGS} settings"
+                "setting `{key}` must be text up to {MAX_BINDING_TEXT} characters, an integer or a boolean"
             )));
         }
-        for (key, value) in &self.settings {
-            valid_id(key).map_err(|m| invalid(format!("setting `{key}`: {m}")))?;
-            let plain = match value {
-                serde_json::Value::Bool(_) => true,
-                serde_json::Value::Number(number) => number.is_i64(),
-                serde_json::Value::String(text) => text.chars().count() <= MAX_BINDING_TEXT,
-                _ => false,
-            };
-            if !plain {
-                return Err(invalid(format!(
-                    "setting `{key}` must be text up to {MAX_BINDING_TEXT} characters, an integer or a boolean"
-                )));
-            }
+    }
+    let size = serde_json::to_vec(settings).map_or(usize::MAX, |bytes| bytes.len());
+    if size > MAX_SETTINGS_BYTES {
+        return Err(invalid(format!(
+            "settings exceed the {MAX_SETTINGS_BYTES}-byte limit"
+        )));
+    }
+    Ok(())
+}
+
+/// A persisted choice of a standalone plugin value plus its settings: what an information-only
+/// control stores when it shows a value without any action. Plain data like [`PluginBinding`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginValueBinding {
+    pub plugin_id: String,
+    pub value_id: String,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+impl PluginValueBinding {
+    pub fn new(
+        plugin_id: impl Into<String>,
+        value_id: impl Into<String>,
+        settings: Settings,
+    ) -> Self {
+        Self {
+            plugin_id: plugin_id.into(),
+            value_id: value_id.into(),
+            settings,
         }
-        let size = serde_json::to_vec(&self.settings).map_or(usize::MAX, |bytes| bytes.len());
-        if size > MAX_SETTINGS_BYTES {
-            return Err(invalid(format!(
-                "settings exceed the {MAX_SETTINGS_BYTES}-byte limit"
-            )));
+    }
+
+    /// The shape check of [`PluginBinding::validate`], without a manifest.
+    pub fn validate(&self) -> Result<(), PluginError> {
+        validate_plain(&self.plugin_id, "value", &self.value_id, &self.settings)
+    }
+}
+
+/// What a display query asks about: the value an action's `display` names (with the action's
+/// settings) or a standalone value (with its own).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginDisplay {
+    Action(PluginBinding),
+    Value(PluginValueBinding),
+}
+
+impl PluginDisplay {
+    pub fn plugin_id(&self) -> &str {
+        match self {
+            Self::Action(binding) => &binding.plugin_id,
+            Self::Value(binding) => &binding.plugin_id,
         }
-        Ok(())
+    }
+}
+
+impl From<PluginBinding> for PluginDisplay {
+    fn from(binding: PluginBinding) -> Self {
+        Self::Action(binding)
+    }
+}
+
+impl From<PluginValueBinding> for PluginDisplay {
+    fn from(binding: PluginValueBinding) -> Self {
+        Self::Value(binding)
     }
 }
 
@@ -387,14 +465,75 @@ impl PluginRegistry {
                 plugin: binding.plugin_id.clone(),
                 action: binding.action_id.clone(),
             })?;
+        self.ask(manifest, display, &settings, options)
+    }
+
+    /// Checks a standalone value binding against the installed manifest without running
+    /// anything, returning its settings with defaults applied: the plugin must be installed and
+    /// enabled and declare the value with its own `settings`.
+    pub fn validate_value_binding(
+        &self,
+        binding: &PluginValueBinding,
+    ) -> Result<Settings, PluginError> {
+        let manifest = self
+            .plugins
+            .get(&binding.plugin_id)
+            .ok_or_else(|| PluginError::Missing(binding.plugin_id.clone()))?;
+        if !self.is_enabled(&binding.plugin_id) {
+            return Err(PluginError::Disabled(binding.plugin_id.clone()));
+        }
+        let value = manifest
+            .value(&binding.value_id)
+            .filter(|value| value.standalone())
+            .ok_or_else(|| PluginError::UnknownValue {
+                plugin: binding.plugin_id.clone(),
+                value: binding.value_id.clone(),
+            })?;
+        value.validate_settings(&binding.settings)
+    }
+
+    /// Asks a plugin for one of its standalone values, in a fresh child process: the same
+    /// `query` request as for an action's display (the value id and the settings, no action),
+    /// with the value's own validated settings. Nothing is ever invoked.
+    pub fn query_value(
+        &self,
+        binding: &PluginValueBinding,
+        options: &InvokeOptions,
+    ) -> Result<QueryOutcome, PluginError> {
+        options.validate()?;
+        let settings = self.validate_value_binding(binding)?;
+        let manifest = &self.plugins[&binding.plugin_id];
+        self.ask(manifest, &binding.value_id, &settings, options)
+    }
+
+    /// [`Self::query`] or [`Self::query_value`], as `display` says.
+    pub fn query_display(
+        &self,
+        display: &PluginDisplay,
+        options: &InvokeOptions,
+    ) -> Result<QueryOutcome, PluginError> {
+        match display {
+            PluginDisplay::Action(binding) => self.query(binding, options),
+            PluginDisplay::Value(binding) => self.query_value(binding, options),
+        }
+    }
+
+    /// Writes one `query` for `value` with already validated `settings` and reads the answer.
+    fn ask(
+        &self,
+        manifest: &PluginManifest,
+        value: &str,
+        settings: &Settings,
+        options: &InvokeOptions,
+    ) -> Result<QueryOutcome, PluginError> {
         let dir = self.root.join(&manifest.id);
         let executable = resolve_executable(&dir, &manifest.executable)?;
         let mut request = serde_json::to_vec(&host::QueryRequest {
             protocol_version: PROTOCOL_VERSION,
             kind: "query",
             request_id: &options.request_id,
-            value: display,
-            settings: &settings,
+            value,
+            settings,
         })
         .map_err(|error| PluginError::InvalidRequest(error.to_string()))?;
         request.push(b'\n');

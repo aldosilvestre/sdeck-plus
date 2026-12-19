@@ -32,6 +32,9 @@ const MAX_TEXT_LENGTH: usize = 1024;
 const DEFAULT_TEXT_LENGTH: usize = 256;
 const MAX_REQUIREMENTS: usize = 16;
 const MAX_VALUES: usize = 16;
+/// Shortest and longest `refresh_seconds` of a value: how often the app asks again.
+pub const MIN_REFRESH_SECONDS: u32 = 1;
+pub const MAX_REFRESH_SECONDS: u32 = 3600;
 
 /// Physical control kinds an action can be bound to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -201,50 +204,97 @@ pub struct PluginAction {
     pub image: Option<String>,
 }
 
-/// A value a plugin can report (brightness, scene...), declared once and shown by actions.
+/// A value a plugin can report (brightness, scene...), declared once and shown by actions or,
+/// with its own `settings`, on its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginValue {
     pub id: String,
     pub label: String,
+    /// How often, in seconds ([`MIN_REFRESH_SECONDS`]..=[`MAX_REFRESH_SECONDS`]), the app asks
+    /// again while a control that shows this value is visible. Absent: asked only when the page
+    /// is shown and after an action of the plugin finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_seconds: Option<u32>,
+    /// The form of a value that can be shown without an action. Absent: the value is reached
+    /// only through an action's `display`; present (even empty): it can also be chosen on its
+    /// own, with these settings (the same field rules as an action's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Vec<SettingField>>,
+}
+
+impl PluginValue {
+    /// Whether the value can be chosen without an action.
+    pub fn standalone(&self) -> bool {
+        self.settings.is_some()
+    }
+
+    /// Validates `settings` against this value's own form, as
+    /// [`PluginAction::validate_settings`] does for an action's. A value that is not standalone
+    /// has no form, so it accepts no setting.
+    pub fn validate_settings(&self, settings: &Settings) -> Result<Settings, PluginError> {
+        validate_field_settings(self.settings.as_deref().unwrap_or(&[]), settings)
+    }
+}
+
+/// Rejects unknown keys, wrong types and out-of-bound values of `settings` against `fields`, and
+/// returns the payload with defaults filled in.
+fn validate_field_settings(
+    fields: &[SettingField],
+    settings: &Settings,
+) -> Result<Settings, PluginError> {
+    let invalid = |message: String| PluginError::InvalidSettings(message);
+    let field = |id: &str| fields.iter().find(|field| field.id() == id);
+    if let Some(key) = settings.keys().find(|key| field(key).is_none()) {
+        return Err(invalid(format!("unknown setting `{key}`")));
+    }
+    let mut normalized = Settings::new();
+    for field in fields {
+        match settings
+            .get(field.id())
+            .cloned()
+            .or_else(|| field.default_value())
+        {
+            Some(value) => {
+                field.check_value(&value).map_err(invalid)?;
+                normalized.insert(field.id().to_owned(), value);
+            }
+            None if field.required() => {
+                return Err(invalid(format!("field `{}` is required", field.id())));
+            }
+            None => {}
+        }
+    }
+    let size = serde_json::to_vec(&normalized).map_or(usize::MAX, |bytes| bytes.len());
+    if size > MAX_SETTINGS_BYTES {
+        return Err(invalid(format!(
+            "settings exceed the {MAX_SETTINGS_BYTES}-byte limit"
+        )));
+    }
+    Ok(normalized)
+}
+
+/// At most [`MAX_FIELDS`] fields, each well defined, with unique ids. `owner` is how the
+/// message names whose form this is (for example "action `send`").
+fn validate_fields(owner: &str, id: &str, fields: &[SettingField]) -> Result<(), String> {
+    if fields.len() > MAX_FIELDS {
+        return Err(format!("{owner} has more than {MAX_FIELDS} fields"));
+    }
+    let mut field_ids = BTreeSet::new();
+    for field in fields {
+        field.validate_definition()?;
+        if !field_ids.insert(field.id()) {
+            return Err(format!("duplicate field id `{}` in `{id}`", field.id()));
+        }
+    }
+    Ok(())
 }
 
 impl PluginAction {
     /// Validates `settings` against the form, rejecting unknown keys, wrong types and
     /// out-of-bound values, and returns the payload with defaults filled in.
     pub fn validate_settings(&self, settings: &Settings) -> Result<Settings, PluginError> {
-        let invalid = |message: String| PluginError::InvalidSettings(message);
-        if let Some(key) = settings.keys().find(|key| self.field(key).is_none()) {
-            return Err(invalid(format!("unknown setting `{key}`")));
-        }
-        let mut normalized = Settings::new();
-        for field in &self.settings {
-            match settings
-                .get(field.id())
-                .cloned()
-                .or_else(|| field.default_value())
-            {
-                Some(value) => {
-                    field.check_value(&value).map_err(invalid)?;
-                    normalized.insert(field.id().to_owned(), value);
-                }
-                None if field.required() => {
-                    return Err(invalid(format!("field `{}` is required", field.id())));
-                }
-                None => {}
-            }
-        }
-        let size = serde_json::to_vec(&normalized).map_or(usize::MAX, |bytes| bytes.len());
-        if size > MAX_SETTINGS_BYTES {
-            return Err(invalid(format!(
-                "settings exceed the {MAX_SETTINGS_BYTES}-byte limit"
-            )));
-        }
-        Ok(normalized)
-    }
-
-    fn field(&self, id: &str) -> Option<&SettingField> {
-        self.settings.iter().find(|field| field.id() == id)
+        validate_field_settings(&self.settings, settings)
     }
 }
 
@@ -409,6 +459,11 @@ impl PluginManifest {
         self.actions.iter().find(|action| action.id == id)
     }
 
+    /// Looks a declared value up by id.
+    pub fn value(&self, id: &str) -> Option<&PluginValue> {
+        self.values.iter().find(|value| value.id == id)
+    }
+
     /// Declared presets, in manifest order; empty when the manifest has none.
     pub fn presets(&self) -> &[PluginPreset] {
         &self.presets
@@ -497,17 +552,11 @@ impl PluginManifest {
             if !action_ids.insert(action.id.as_str()) {
                 return Err(format!("duplicate action id `{}`", action.id));
             }
-            let mut field_ids = BTreeSet::new();
-            for field in &action.settings {
-                field.validate_definition()?;
-                if !field_ids.insert(field.id()) {
-                    return Err(format!(
-                        "duplicate field id `{}` in `{}`",
-                        field.id(),
-                        action.id
-                    ));
-                }
-            }
+            validate_fields(
+                &format!("action `{}`", action.id),
+                &action.id,
+                &action.settings,
+            )?;
         }
         if self.values.len() > MAX_VALUES {
             return Err(format!("more than {MAX_VALUES} values"));
@@ -518,6 +567,17 @@ impl PluginManifest {
             valid_label(&value.label)?;
             if !value_ids.insert(value.id.as_str()) {
                 return Err(format!("duplicate value id `{}`", value.id));
+            }
+            if let Some(seconds) = value.refresh_seconds {
+                if !(MIN_REFRESH_SECONDS..=MAX_REFRESH_SECONDS).contains(&seconds) {
+                    return Err(format!(
+                        "value `{}` refresh_seconds must be {MIN_REFRESH_SECONDS}..={MAX_REFRESH_SECONDS}",
+                        value.id
+                    ));
+                }
+            }
+            if let Some(fields) = &value.settings {
+                validate_fields(&format!("value `{}`", value.id), &value.id, fields)?;
             }
         }
         for action in &self.actions {

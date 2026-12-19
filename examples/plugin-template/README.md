@@ -1,13 +1,23 @@
 # sdeck-plugin-hello
 
 A tiny starter plugin for [sdeck-plus](https://github.com/aldosilvestre/sdeck-plus) (protocol v1,
-Python 3 standard library only). It has one action, `say-hello`, that returns a greeting. It has
-no side effects: no network, no subprocess, no files. Copy this folder, rename it and replace the
-action with your own. The full guide is the SDK page (`docs/plugin-sdk.html` in sdeck-plus).
+Python 3 standard library only). It has one action, `say-hello`, that returns a greeting, and one
+live value, `clock`. It has no side effects: no network, no subprocess, no files. Copy this folder,
+rename it and replace the action and the value with your own. The full guide is the SDK page (`docs/plugin-sdk.html` in sdeck-plus).
 
 | Action | Controls | Settings |
 |---|---|---|
 | `say-hello` | key, dial press | `name` (text, up to 32 characters, default `world`), `shout` (boolean, default off) |
+
+| Value | Refresh | Settings |
+|---|---|---|
+| `clock` | every 5 s (`refresh_seconds`) | `utc` (boolean, default off) |
+
+`clock` is a **standalone** value: it declares its own `settings`, so in the app's Binding editor
+it can be chosen under *Information* ("Plugin display value") with no action, on any key, dial or
+touch section. The app asks again every 5 seconds while a key that shows it is visible, with the
+settings of that key (one key can show local time, another UTC). The answer is the current time as
+the headline, the zone as the detail and a bar that fills over each minute.
 
 | Preset | What it lays out |
 |---|---|
@@ -27,8 +37,8 @@ installs anything for you.
 ## Use it as a starting point
 
 1. Copy this folder to `sdeck-plugin-<your-id>` and make it its own Git repository.
-2. Edit `manifest.json`: change `id`, `name`, `version`, the actions, the `requirements` and the
-   `presets` (or delete the `presets` array).
+2. Edit `manifest.json`: change `id`, `name`, `version`, the actions, the `values`, the
+   `requirements` and the `presets` (or delete the `presets` array).
 3. Edit `run` (keep it executable) and `tests/test_run.py`; update `LICENSE` with your name.
 4. Update the Dependencies table above.
 
@@ -62,5 +72,6 @@ every binding that uses it (on every Stream Deck model), its folder and its conf
 
 ## Compatibility
 
-Plugin protocol 1. The `requirements` and `presets` lists need an sdeck-plus build that knows
-those fields (older builds reject unknown manifest fields); without them, delete the arrays.
+Plugin protocol 1. The `requirements` and `presets` lists, and the `refresh_seconds` and `settings`
+keys of a value, need an sdeck-plus build that knows those fields (older builds reject unknown
+manifest fields); without them, delete the arrays and the `values` entry.
