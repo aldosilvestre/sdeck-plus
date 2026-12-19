@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-19
+
+Version 2 gives the app a new look and rounds out plugin support.
+
+- **New look:** the icons of your bindings are realistic, shaded objects drawn on their own, with
+  no rectangle behind them, on the keys, the touch strip, live information and the preview's
+  dials. Plugin items in the Action library are laid out like the built-in categories, the window
+  opens a little wider, and the library keeps a strip for its scrollbar so the bar never covers a
+  control. It builds on the Studio editor layout introduced in 1.3.0.
+- **Plugin support:** a plugin can now be removed from the app, together with its bindings on
+  every Stream Deck, its folder and its config folder. Each plugin's item has its switch, its
+  Details and its Remove button in one row, then its actions and its ready-made bindings in two
+  groups. This completes what plugins gained in 1.3.0: presets, merged touch sections and default
+  pictures.
+
 ### Added
 
 - **Remove a plugin from the app:** every plugin's item in the Action library, enabled or not,

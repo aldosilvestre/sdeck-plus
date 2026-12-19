@@ -1,6 +1,6 @@
 pkgbase = sdeck-plus
 	pkgdesc = GTK4 control desk for Elgato Stream Deck devices on Linux
-	pkgver = 1.3.0
+	pkgver = 2.0.0
 	pkgrel = 1
 	url = https://aldosilvestre.github.io/sdeck-plus/
 	arch = x86_64
@@ -19,7 +19,7 @@ pkgbase = sdeck-plus
 	optdepends = xdg-utils: opening files and websites (xdg-open)
 	optdepends = curl: weather information
 	options = !lto
-	source = sdeck-plus-1.3.0.tar.gz::https://github.com/aldosilvestre/sdeck-plus/archive/refs/tags/v1.3.0.tar.gz
+	source = sdeck-plus-2.0.0.tar.gz::https://github.com/aldosilvestre/sdeck-plus/archive/refs/tags/v2.0.0.tar.gz
 	sha256sums = 18b4f732865d19b0bce5cff9ed497e2cb8ca6b295d39fdb216ff5de139d95246
 
 pkgname = sdeck-plus
