@@ -547,31 +547,15 @@ impl Section {
         for mark in plugin.iter().flat_map(|parts| &parts.marks) {
             line.append(mark);
         }
-        // A plugin's Remove button (S9.4) is laid over an empty gap of this line, before the
-        // count and the chevron (see `header_row`).
-        let remove = plugin.and_then(|parts| parts.remove.as_ref());
-        let gap = remove.map(|_| {
-            let gap = GtkBox::new(Orientation::Horizontal, 0);
-            gap.set_size_request(REMOVE_GAP, -1);
-            line.append(&gap);
-            gap
-        });
         let count = Label::new(Some(&entries.len().to_string()));
         count.add_css_class("catalog-count");
-        if remove.is_some() {
-            // One capsule width for "3" and "22", so the trash before it sits in one column
-            // down the plugin rows.
-            count.set_width_chars(2);
-            count.set_xalign(0.5);
-        }
         line.append(&count);
         let chevron = gtk::Image::from_icon_name("pan-end-symbolic");
         line.append(&chevron);
         header.set_child(Some(&line));
-        match remove.zip(gap) {
-            Some((remove, gap)) => container.append(&header_row(&header, remove, &gap)),
-            None => container.append(&header),
-        }
+        // The header is the item's first child, a plain row for a plugin as for a category: the
+        // plugin's Remove trash is in its opened body, beside Details (S9.4, L23).
+        container.append(&header);
         let body = GtkBox::new(Orientation::Vertical, 2);
         body.add_css_class("catalog-rows");
         if let Some(parts) = plugin {
@@ -687,38 +671,6 @@ impl Section {
         self.header.set_sensitive(query.is_empty());
         matches > 0
     }
-}
-
-/// The empty gap on a plugin header's line that the Remove button (odd/tasks/plugin-sidebar-style.md
-/// S9.4: a 28px hit box inside its 1px border) is centred over. It is narrower than the button,
-/// which reaches into the line's 8px spacing on both sides: the icon's own padding is the visible
-/// gap, and the name keeps the room.
-const REMOVE_GAP: i32 = 16;
-
-/// A plugin's header row: the header toggle with its Remove button laid over `gap`, the empty
-/// stretch of the toggle's line before the count. The button is a sibling of the toggle, not a
-/// child of it: a button inside a button is skipped by Tab and its clicks are the toggle's, so it
-/// would be neither reachable from the keyboard nor safe from opening the item.
-fn header_row(header: &Button, remove: &Button, gap: &GtkBox) -> gtk::Overlay {
-    let row = gtk::Overlay::new();
-    row.set_child(Some(header));
-    // Where the gap is not known yet, the button waits at the row's end.
-    remove.set_halign(gtk::Align::End);
-    remove.set_valign(gtk::Align::Center);
-    row.add_overlay(remove);
-    let gap = gap.downgrade();
-    row.connect_get_child_position(move |row, button| {
-        let bounds = gap.upgrade()?.compute_bounds(row)?;
-        let (size, _) = button.preferred_size();
-        let (width, height) = (size.width(), size.height());
-        Some(gtk::gdk::Rectangle::new(
-            (bounds.x() + (bounds.width() - width as f32) / 2.0).round() as i32,
-            (bounds.y() + (bounds.height() - height as f32) / 2.0).round() as i32,
-            width,
-            height,
-        ))
-    });
-    row
 }
 
 /// Rebuilds the plugin sidebar items: a "Plugins" heading, one collapsible item per plugin, then

@@ -9,8 +9,9 @@ All notable changes to this project are documented here. The format follows
 
 - **Remove a plugin from the app:** every plugin's item in the Action library, enabled or not,
   has a quiet red trash icon button (tooltip "Remove plugin…", the same icon the profile rows use)
-  on its header row, before the count and the chevron, so it is visible without opening the item.
-  It asks first, naming the plugin's folder, its config folder
+  in the row of its opened item, right beside the **Details** (ⓘ) button: switch, On/Off, ⓘ,
+  trash. It is there as soon as the app starts with plugins already installed, without pressing
+  Update plugins. It asks first, naming the plugin's folder, its config folder
   (`~/.config/sdeck-plus/plugins/<id>/`, where plugins keep settings and tokens) when there is one,
   and how many bindings will be deleted on how many pages; Cancel is the default and changes
   nothing. Remove then deletes, in this order, every binding that uses the plugin on every
@@ -27,11 +28,11 @@ All notable changes to this project are documented here. The format follows
 - **Plugin items in the Action library:** each plugin's item is laid out like the built-in
   categories and is less crowded. Its header shows the name with a muted **Off** while the plugin
   is disabled and a warning mark while a command it requires is missing (the tooltip names it),
-  instead of "(disabled)" after a cut-off name, then the red trash icon button that removes the
-  plugin, the count and the chevron (the plugin tools are 28 px quiet icon buttons; a long name
-  ellipsizes a little sooner, and its tooltip gives it whole). Inside, one row holds the
-  **On/Off** switch that replaces the "Enable <plugin> (v…)" check box and a **Details** (ⓘ)
-  button; while it is off, a single line reads "Only enable plugins you trust.".
+  instead of "(disabled)" after a cut-off name, then the count and the chevron (a long name
+  ellipsizes at the end, and its tooltip gives it whole). Inside, one row holds the **On/Off**
+  switch that replaces the "Enable <plugin> (v…)" check box, a **Details** (ⓘ) button and, right
+  after it, the red trash icon button that removes the plugin (the plugin tools are 28 px quiet
+  icon buttons); while it is off, a single line reads "Only enable plugins you trust.".
   The long legends moved into popovers beside the library: **Details** shows the safety warning,
   the full name, version, ID, folder and each requirement as Found, Missing, Optional, not found
   or Not checked (the inline **Requires** list and its "Missing:" lines are gone), a preset's name

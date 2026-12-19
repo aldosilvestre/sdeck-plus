@@ -712,8 +712,8 @@ fn visible_tabs(tabs: &gtk::Stack) -> Vec<String> {
         .collect()
 }
 
-/// The real window over scratch roots (a session of `model`, so every plugin item has its Remove
-/// trash) with the plugin fixtures of the section captures installed: an enabled plugin with
+/// The real window over scratch roots (a session of `model`, so every opened plugin item has its
+/// Remove trash beside Details) with the plugin fixtures of the section captures installed: an enabled plugin with
 /// every row kind, a disabled one, one with missing requirements, and two malformed folders. At
 /// the smallest size the window allows when `minimum`, else at the default size. `None`
 /// without a display.
@@ -888,6 +888,7 @@ fn nothing_in_the_library_sits_under_its_scrollbar() {
         let mut problems = Vec::new();
         let mut seen: Vec<&'static str> = Vec::new();
         let mut states = 0;
+        let mut paired = 0;
         for model in SURVEYED {
             for minimum in [false, true] {
                 let Some(harness) = library_window(model, minimum) else {
@@ -926,10 +927,36 @@ fn nothing_in_the_library_sits_under_its_scrollbar() {
                         &format!("{} {size_name}, {state}", model.id),
                         CLEARANCE,
                     ));
+                    // odd/tasks/plugin-sidebar-style.md S9.4 (L23): every plugin trash is right
+                    // after its item's Details (the ⓘ) on the same line, and the pair is the
+                    // row's right end, so both are held clear of the scrollbar above.
+                    for trash in survey.controls.iter().filter(|c| c.kind == "plugin trash") {
+                        paired += 1;
+                        let line = trash.bounds.y() + trash.bounds.height() / 2.0;
+                        let beside = survey.controls.iter().any(|details| {
+                            let gap = trash.bounds.x() - details.right();
+                            details.kind == "Details"
+                                && (line - (details.bounds.y() + details.bounds.height() / 2.0))
+                                    .abs()
+                                    <= 2.0
+                                && (-0.5..=8.0).contains(&gap)
+                        });
+                        if !beside {
+                            problems.push(format!(
+                                "{} {size_name}, {state}: {} is not right after a Details button on its line",
+                                model.id,
+                                trash.describe()
+                            ));
+                        }
+                    }
                 });
             }
         }
         assert!(states >= 40, "the survey visited {states} states");
+        assert!(
+            paired >= 4,
+            "the survey saw {paired} trash buttons beside Details"
+        );
         // The survey is not empty: every row kind the library has was seen.
         for kind in [
             "category header",

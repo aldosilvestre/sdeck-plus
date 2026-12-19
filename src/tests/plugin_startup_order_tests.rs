@@ -1,6 +1,6 @@
 //! The Action library's plugin items as the REAL app builds them (odd/tasks/plugin-sidebar-style.md
-//! S9.4 and odd/tasks/plugin-remove.md S3; the user's fourth report that the Remove control never
-//! shows). The plugin folders and `plugins.json` are on disk in the data root BEFORE the window
+//! S9.4 (L23, L24) and odd/tasks/plugin-remove.md S3; the user's fourth report that the Remove
+//! control never shows: opening an item must show the trash beside Details). The plugin folders and `plugins.json` are on disk in the data root BEFORE the window
 //! and its model session exist, as for a person who installed plugins and starts the app; the
 //! window reads them as it is built, and nothing here loads, rescans or presses Update plugins
 //! afterwards. Every other plugin UI test installs its plugins after the session has started,
@@ -11,8 +11,9 @@
 //! `model_session_tests::start`. Their executables would leave a marker if anything ran them.
 use super::model_session_tests::{start, wait_until, Harness};
 use super::plugin_remove_ui_tests::{
-    click_lands_on, confirmations_of, descendants, header_of, library_of, plugins_root, preface_in,
-    remove_button_in, revealer_of, session_page,
+    children_of, click_lands_on, confirmations_of, controls_of, descendants, header_of,
+    in_viewport, library_of, open_item, plugins_root, preface_in, remove_button_in, revealer_of,
+    session_page,
 };
 use super::*;
 use sdeck_plus::{
@@ -103,9 +104,9 @@ fn apply_buttons(item: &GtkBox) -> Vec<Button> {
 }
 
 /// What a person sees in `page`, `model`'s session, right after the window opened, with no
-/// Update plugins pressed: every plugin's header row has the trash button, a click on it opens
-/// the confirmation, the opened item shows its switch and Details, and presets show Apply
-/// buttons that open their confirmation.
+/// Update plugins pressed: every plugin's header row is plain, opening an item shows its switch,
+/// its state, Details and the trash right after Details (a click on it opens the confirmation),
+/// and presets show Apply buttons that open their confirmation.
 fn assert_sidebar_as_opened(harness: &Harness, page: &gtk::Widget, model: &DeviceModel) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     super::wait_for_frame(&harness.window);
@@ -118,34 +119,85 @@ fn assert_sidebar_as_opened(harness: &Harness, page: &gtk::Widget, model: &Devic
     for (_, name, enabled, presets) in PLUGINS {
         let item = preface_in(page, name)
             .unwrap_or_else(|| panic!("{}: the library lists no item for {name}", model.name));
+        // Built with the item at startup, with no Update plugins pressed; shown once it is open.
         let remove = remove_button_in(page, name).unwrap_or_else(|| {
             panic!(
-                "{}: {name}'s header row has no trash button (the Remove control)",
+                "{}: {name}'s item has no trash button (the Remove control)",
                 model.name
             )
         });
+        let header = header_of(&item);
+        assert_eq!(
+            header.parent().as_ref(),
+            Some(item.upcast_ref()),
+            "{name}: the header row is the plain header, no trash laid over it"
+        );
+        assert!(
+            remove.is_ancestor(&revealer_of(&item)) && !remove.is_ancestor(&header),
+            "{name}: the trash is in the body, not on the header row"
+        );
+        assert!(
+            !remove.is_mapped(),
+            "{}: {name}: a closed item shows no trash",
+            model.name
+        );
+
+        // Opening the item shows its switch, its state, Details and, after Details, the trash.
+        open_item(harness, &item);
+        assert!(revealer_of(&item).reveals_child(), "{name}: opened");
+        let parts = children_of(&controls_of(&item));
+        let kinds: Vec<String> = parts
+            .iter()
+            .map(|part| part.type_().name().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["GtkSwitch", "GtkLabel", "GtkMenuButton", "GtkButton"],
+            "{}: {name}'s control row",
+            model.name
+        );
+        let switch = parts[0].clone().downcast::<gtk::Switch>().unwrap();
+        assert_eq!(switch.is_active(), enabled, "{name}: its state");
+        super::accessible_name::assert_label(&switch, &format!("Enable {name}"));
+        assert_eq!(
+            parts[1].downcast_ref::<Label>().map(|label| label.text()),
+            Some(if enabled { "On" } else { "Off" }.into()),
+            "{name}: the state label"
+        );
+        assert!(
+            parts[2]
+                .tooltip_text()
+                .is_some_and(|tip| tip.lines().next() == Some("Details")),
+            "{}: {name}'s Details button",
+            model.name
+        );
+        assert_eq!(
+            parts[3],
+            remove.clone().upcast::<gtk::Widget>(),
+            "{name}: the trash right after Details"
+        );
         assert!(
             remove.is_mapped(),
-            "{}: {name}: the trash is mapped",
+            "{}: {name}: the trash is mapped once the item is open",
             model.name
         );
         assert!(
             remove.width() > 0 && remove.height() > 0,
             "{name}: it has a size"
         );
-        super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
-        assert_eq!(
-            remove.parent(),
-            header_of(&item).parent(),
-            "{name}: on the header row"
+        assert!(
+            in_viewport(window, &item, &remove),
+            "{}: {name}: the trash is in the library's viewport",
+            model.name
         );
+        super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
         assert!(
             click_lands_on(window, &remove),
             "{}: a click on {name}'s trash reaches it",
             model.name
         );
 
-        // A click opens the confirmation and changes nothing; Cancel closes it.
+        // A click opens the confirmation and changes nothing; Cancel closes it; the item stays.
         remove.emit_clicked();
         let open = confirmations_of(&harness.window);
         assert_eq!(open.len(), 1, "{name}: one confirmation");
@@ -155,25 +207,8 @@ fn assert_sidebar_as_opened(harness: &Harness, page: &gtk::Widget, model: &Devic
         );
         open[0].response(gtk::ResponseType::Cancel);
         assert!(confirmations_of(&harness.window).is_empty());
+        assert!(revealer_of(&item).reveals_child(), "{name}: still open");
 
-        // The opened item shows its switch and Details (and the presets' Apply buttons).
-        let header = header_of(&item);
-        header.emit_clicked();
-        assert!(revealer_of(&item).reveals_child(), "{name}: opened");
-        let mut switches: Vec<gtk::Switch> = Vec::new();
-        descendants(item.upcast_ref(), &mut switches);
-        assert_eq!(switches.len(), 1, "{name}: its switch");
-        assert_eq!(switches[0].is_active(), enabled, "{name}: its state");
-        super::accessible_name::assert_label(&switches[0], &format!("Enable {name}"));
-        let mut menus: Vec<gtk::MenuButton> = Vec::new();
-        descendants(item.upcast_ref(), &mut menus);
-        assert!(
-            menus.iter().any(|menu| menu
-                .tooltip_text()
-                .is_some_and(|tip| tip.lines().next() == Some("Details"))),
-            "{}: {name}'s Details button",
-            model.name
-        );
         let applies = apply_buttons(&item);
         assert_eq!(
             applies.len(),
@@ -211,6 +246,8 @@ fn assert_sidebar_as_opened(harness: &Harness, page: &gtk::Widget, model: &Devic
 /// Removes `name` (id `id`) from `page`'s sidebar through its trash button and confirmation, and
 /// waits for the removal to be reported.
 fn remove_through_the_sidebar(harness: &Harness, page: &gtk::Widget, id: &str, name: &str) {
+    let item = preface_in(page, name).unwrap_or_else(|| panic!("{name} has an item"));
+    open_item(harness, &item);
     remove_button_in(page, name)
         .unwrap_or_else(|| panic!("{name} has a trash button"))
         .emit_clicked();
@@ -392,7 +429,27 @@ fn a_removal_host_attached_after_the_items_were_built_builds_them_again_with_the
                 let remove = remove_button_in(root, name)
                     .unwrap_or_else(|| panic!("{name}: the trash appeared"));
                 super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
+                // Right after Details in the item's control row, not on its header.
+                let item = preface_in(root, name).unwrap();
+                let parts = children_of(&controls_of(&item));
+                assert_eq!(parts.len(), 4, "{name}: switch, state, Details, trash");
+                assert_eq!(
+                    parts[3],
+                    remove.clone().upcast::<gtk::Widget>(),
+                    "{name}: the trash is the control row's last control"
+                );
+                assert_eq!(
+                    parts[2].type_().name(),
+                    "GtkMenuButton",
+                    "{name}: after Details"
+                );
+                assert_eq!(header_of(&item).parent().as_ref(), Some(item.upcast_ref()));
             }
+            super::wait_for_frame(&widgets.root);
+            assert!(
+                remove_button_in(root, "Demo").unwrap().is_mapped(),
+                "Demo's trash is shown: its item is open"
+            );
             let demo = preface_in(root, "Demo").unwrap();
             assert!(
                 revealer_of(&demo).reveals_child(),

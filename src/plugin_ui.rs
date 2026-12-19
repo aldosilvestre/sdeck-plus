@@ -627,7 +627,7 @@ fn legend_popover(title: &str, parts: &[gtk::Widget]) -> gtk::Popover {
     popover
 }
 
-/// A quiet icon button of a plugin item (Remove, Details, Apply): muted until hovered,
+/// A quiet icon button of a plugin item (Details, Remove, Apply): muted until hovered,
 /// `tooltip` as its tooltip and `name` as its accessible name.
 fn tool_button(icon: &str, tooltip: &str, name: &str) -> Button {
     let button = Button::from_icon_name(icon);
@@ -668,9 +668,6 @@ pub(crate) struct ItemParts {
     pub(crate) name: String,
     /// The header's tooltip: the whole name, then what the header does.
     pub(crate) tooltip: String,
-    /// The trash icon button of the header row, always visible (`remove::button`); `None` while
-    /// no session can remove plugins. The header lays it out before the count and the chevron.
-    pub(crate) remove: Option<Button>,
     /// Before the action rows: the control row, the trust note while off, "Actions".
     pub(crate) preface: GtkBox,
     /// After the action rows: the "Bindings" group of an enabled plugin with presets.
@@ -721,16 +718,16 @@ pub(crate) fn item_parts(
         marks,
         name,
         tooltip: format!("{}\n{HEADER_HINT}", manifest.name),
-        remove: remove::button(hub, manifest),
         preface: preface(hub, manifest, enabled, &absent, fail),
         bindings: presets::section(hub, manifest, enabled),
     }
 }
 
-/// The top of one plugin's item body: a control row (the explicit enable switch with its state
-/// and the Details button; Remove is on the header row), the one-line trust note while the plugin
-/// is off, then the "Actions" group label. `absent` are the plugin's commands that no `PATH`
-/// directory provides.
+/// The top of one plugin's item body: a control row (the explicit enable switch with its state, the
+/// Details button and, right after it, the Remove trash when this session can remove plugins, as
+/// in the chosen artboard 06), the one-line trust note while the plugin is off, then the
+/// "Actions" group label. `absent` are the plugin's commands that no `PATH` directory provides.
+/// The plugin's header row carries no control: it is a plain category-style row.
 fn preface(
     hub: &PluginHub,
     manifest: &PluginManifest,
@@ -774,6 +771,9 @@ fn preface(
     }
     controls.append(&state);
     controls.append(&details_button(hub, manifest, absent));
+    if let Some(remove) = remove::button(hub, manifest) {
+        controls.append(&remove);
+    }
     preface.append(&controls);
     if !enabled {
         let note = Label::new(Some(TRUST_NOTE));

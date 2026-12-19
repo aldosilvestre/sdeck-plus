@@ -2,7 +2,7 @@
 //! `STREAMDECK_PLUGIN_SECTION_QA_DIR` names the folder; unset = nothing runs or is written.
 //!
 //! The real window over scratch roots (`model_session_tests::start`, a Stream Deck + session) at
-//! the default 1120x884 with: a disabled plugin, an enabled plugin with several actions (key,
+//! the default 1150x884 with: a disabled plugin, an enabled plugin with several actions (key,
 //! dial and touch controls), settings, descriptions, presets with descriptions (one the + cannot
 //! take), default images, requirements that are found and a long name and version, an enabled
 //! plugin whose required commands are missing, and two malformed plugin folders. The list keeps
@@ -23,13 +23,13 @@
 //! are not written. The copy is on disk before the session starts and the window reads it as it
 //! is built; nothing loads or rescans it afterwards (the order of a real start, which the earlier
 //! captures hid by loading the plugins after the window was up), and `real-info.txt` records that
-//! every plugin's header row has its trash at that moment. Nothing is bound, so nothing is queried
-//! or invoked. Captured into the same
+//! every plugin's item has its trash beside Details at that moment and that its header row holds
+//! no button besides the header. Nothing is bound, so nothing is queried or invoked. Captured into the same
 //! folder as `real-*`: the window as it opens (library not scrolled) and the library scrolled to
 //! the Plugins heading (dark and light), then, dark, every plugin's item expanded (the library
 //! scrolled to its header, the window, a tall render), each plugin's widget tree with sizes and
 //! visibility, the Details and a binding popover of each plugin, one plugin's Remove
-//! confirmation (opened from the trash button on its header row), cancelled, and a disabled plugin with presets enabled in the scratch copy (a
+//! confirmation (opened from the trash button beside Details), cancelled, and a disabled plugin with presets enabled in the scratch copy (a
 //! disabled plugin shows its Bindings group dimmed, Apply off). `real-info.txt` records where the
 //! heading, the title row's buttons and every item sit before any scrolling and where each
 //! control of an expanded item lands against the library's viewport. Its dark pass also records the
@@ -294,8 +294,7 @@ fn try_item(harness: &Harness, id: &str) -> Option<GtkBox> {
         .and_then(|header| section_of(&header))
 }
 
-/// The item (`catalog-section`) a header belongs to: the header's parent, or, for a plugin, the
-/// header row it shares with its Remove button.
+/// The item (`catalog-section`) a header belongs to: the header's parent.
 fn section_of(header: &Button) -> Option<GtkBox> {
     let mut up = header.parent();
     while let Some(widget) = up {
@@ -1062,8 +1061,9 @@ fn report_position(harness: &Harness, ids: &[String], notes: &mut Notes) {
 
 /// Where each control of the expanded `item` of plugin `id` lands against the library's
 /// viewport and the item's own body: the header, the switch, its On/Off label, Details, the
-/// Remove trash button (on the header row, so "outside the item body") and the two group labels;
-/// what the Remove and Details buttons draw.
+/// Remove trash button (right after Details, in the control row) and the two group labels; what
+/// the Remove and Details buttons draw; whether the trash is Details' next sibling and whether the
+/// header row holds a button besides the header.
 fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes) {
     let window: &gtk::Widget = harness.window.upcast_ref();
     let (scroll, _) = scroller(harness);
@@ -1145,7 +1145,29 @@ fn report_controls(harness: &Harness, id: &str, item: &GtkBox, notes: &mut Notes
             details.css_classes(),
             ink(harness, &details)
         ));
+        let beside = remove_button(item).is_some_and(|remove| {
+            details.next_sibling().as_ref() == Some(remove.upcast_ref::<gtk::Widget>())
+        });
+        notes.add(format!(
+            "{id}: the trash is Details' next sibling in the control row: {beside}"
+        ));
+        assert!(beside, "{id}: the trash is right after Details");
     }
+    notes.add(format!(
+        "{id}: buttons on the header row besides the header: {}",
+        header_row_extras(item)
+    ));
+}
+
+/// How many buttons the item holds outside its body besides its header toggle (none: the header
+/// row is a plain category row).
+fn header_row_extras(item: &GtkBox) -> usize {
+    let body = item.last_child();
+    descendants_of::<Button>(item.upcast_ref())
+        .into_iter()
+        .filter(|button| !body.as_ref().is_some_and(|body| button.is_ancestor(body)))
+        .filter(|button| !button.has_css_class("catalog-category"))
+        .count()
 }
 
 /// Waits until `widget` is mapped, for at most five seconds.
@@ -1311,30 +1333,43 @@ fn capture_real(directory: &Path, source: &Path) {
         }
     }
     notes.add(format!("items open as the window opens: {initially:?}"));
-    // Startup order: every plugin's header row has the red trash with nothing loaded or rescanned
-    // after the window was built, and each item was built once.
+    // Startup order: every plugin's item has the red trash beside Details with nothing loaded or
+    // rescanned after the window was built, its header row has no button besides the header, and
+    // each item was built once.
     notes.add(format!(
         "-- startup order: plugins read as the window was built, no load or rescan since; {} item builds for {} plugins --",
         hub(&harness).item_builds(),
         plugins.len()
     ));
     for id in &ids {
-        let trash = remove_button(&item(&harness, id));
+        let plugin_item = item(&harness, id);
+        let trash = remove_button(&plugin_item);
         notes.add(format!(
-            "plugin {id}: trash on the header row at startup: {}",
+            "plugin {id}: trash beside Details at startup: {}; header-row buttons besides the header: {}",
             trash.as_ref().map_or_else(
                 || "NONE".to_owned(),
                 |button| format!(
-                    "mapped={} {}x{}",
+                    "built, mapped={} (the item is {}) {}x{}",
                     button.is_mapped(),
+                    if is_open(&harness, id) == Some(true) {
+                        "open"
+                    } else {
+                        "closed"
+                    },
                     button.width(),
                     button.height()
                 )
-            )
+            ),
+            header_row_extras(&plugin_item)
         ));
         assert!(
-            trash.is_some_and(|button| button.is_mapped()),
-            "plugin {id}: no trash on its header row as the window opens"
+            trash.is_some(),
+            "plugin {id}: no trash beside Details as the window opens"
+        );
+        assert_eq!(
+            header_row_extras(&plugin_item),
+            0,
+            "plugin {id}: its header row holds a button besides the header"
         );
     }
     assert_eq!(

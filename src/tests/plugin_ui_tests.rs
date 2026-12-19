@@ -105,8 +105,7 @@ fn headers(widgets: &MonitorWidgets) -> Vec<String> {
         .collect()
 }
 
-/// The item (`catalog-section`) a header belongs to: the header's parent, or, for a plugin, the
-/// header row it shares with its Remove button.
+/// The item (`catalog-section`) a header belongs to: the header's parent.
 fn section_of(header: &Button) -> Option<GtkBox> {
     let mut up = header.parent();
     while let Some(widget) = up {
@@ -1548,6 +1547,14 @@ fn an_open_plugin_item_shows_its_controls_then_actions_then_bindings() {
                 Some(controls.upcast_ref())
             );
             assert!(details(&demo).is_ancestor(&controls));
+            // This window has no removal host (no session can remove plugins): no trash.
+            let mut kinds = Vec::new();
+            let mut child = controls.first_child();
+            while let Some(widget) = child {
+                kinds.push(widget.type_().name().to_owned());
+                child = widget.next_sibling();
+            }
+            assert_eq!(kinds, ["GtkSwitch", "GtkLabel", "GtkMenuButton"]);
             // Actions keep their drag source; a binding row has none and an Apply button.
             assert!(has_drag_source(row(widgets, "Send message").upcast_ref()));
             let binding = within::<GtkBox>(&demo)
@@ -1939,12 +1946,19 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
                 "{name}'s first body row"
             );
             if plugin {
-                // The switch (the start of the control row) and the Remove button (on the header
-                // row) show.
+                // The whole control row shows: the switch, Details and, right after it, the
+                // Remove trash (L23).
                 let switch = plugin_switch(&item);
                 assert!(in_view(&window, &scroll, &switch), "{name}'s switch");
+                let details = details(&item);
+                assert!(in_view(&window, &scroll, &details), "{name}'s Details");
                 let remove = titled::<Button>(&item, "Remove plugin\u{2026}").expect("Remove");
                 assert!(in_view(&window, &scroll, &remove), "{name}'s Remove");
+                assert_eq!(
+                    details.next_sibling().as_ref(),
+                    Some(remove.upcast_ref()),
+                    "{name}: the trash right after Details"
+                );
             }
             if fits {
                 assert!(in_view(&window, &scroll, &item), "{name} whole");
@@ -1974,7 +1988,8 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
 }
 
 #[test]
-fn opening_the_last_plugin_from_the_unscrolled_list_shows_its_header_switch_and_remove() {
+fn opening_the_last_plugin_from_the_unscrolled_list_shows_its_switch_details_and_remove_in_one_row()
+{
     run_gtk_test(|| {
         let Some(harness) = library_window("plugin-library-last") else {
             return;
@@ -1999,10 +2014,43 @@ fn opening_the_last_plugin_from_the_unscrolled_list_shows_its_header_switch_and_
         assert!(in_view(&window, &scroll, &header(&item)), "{name}'s header");
         let switch = plugin_switch(&item);
         assert!(in_view(&window, &scroll, &switch), "{name}'s switch");
+        let details = details(&item);
+        assert!(in_view(&window, &scroll, &details), "{name}'s Details");
         let remove = titled::<Button>(&item, "Remove plugin\u{2026}").expect("Remove");
         assert_eq!(remove.label(), None, "an icon button, not the text Remove…");
         assert_eq!(remove.icon_name().as_deref(), Some("user-trash-symbolic"));
+        assert!(remove.is_mapped(), "{name}'s Remove is shown");
         assert!(in_view(&window, &scroll, &remove), "{name}'s Remove icon");
+        // One row, in order: the switch, its state, Details, the trash right after it.
+        let controls = remove.parent().expect("the control row");
+        assert!(controls.has_css_class("plugin-controls"), "{name}");
+        assert_eq!(
+            within::<gtk::Widget>(&controls)
+                .into_iter()
+                .filter(|part| part.parent().as_ref() == Some(&controls))
+                .map(|part| part.type_().name().to_owned())
+                .collect::<Vec<_>>(),
+            ["GtkSwitch", "GtkLabel", "GtkMenuButton", "GtkButton"],
+            "{name}: the control row"
+        );
+        assert_eq!(details.next_sibling().as_ref(), Some(remove.upcast_ref()));
+        let (ours, theirs) = (
+            remove.compute_bounds(&window).unwrap(),
+            details.compute_bounds(&window).unwrap(),
+        );
+        assert!(
+            ours.x() >= theirs.x() + theirs.width() - 0.5
+                && ((ours.y() + ours.height() / 2.0) - (theirs.y() + theirs.height() / 2.0)).abs()
+                    <= 1.0,
+            "{name}: the trash right after Details on its line: {ours:?} vs {theirs:?}"
+        );
+        // Out of the scrollbar's gutter at the viewport's right edge.
+        let viewport = scroll.compute_bounds(&window).unwrap();
+        assert!(
+            ours.x() + ours.width()
+                <= viewport.x() + viewport.width() - LIBRARY_GUTTER as f32 + 0.5,
+            "{name}: clear of the scrollbar: {ours:?} in {viewport:?}"
+        );
         assert!(adjustment.value() > 0.0, "the list scrolled");
     });
 }
@@ -2073,10 +2121,11 @@ fn collapsing_an_item_never_scrolls_the_library() {
     });
 }
 
-/// odd/tasks/plugin-sidebar-style.md S9.4 (L20): while no session can remove plugins (no removal
-/// host) a plugin's header has no trash and no gap for one: icon, name, "Off", count, chevron.
+/// odd/tasks/plugin-sidebar-style.md S9.4 (L20, L23): while no session can remove plugins (no
+/// removal host) a plugin's header has no trash and no gap for one (icon, name, "Off", count,
+/// chevron) and its control row holds only the switch, its state and Details.
 #[test]
-fn without_a_removal_host_a_plugin_header_has_no_trash_and_no_gap_for_one() {
+fn without_a_removal_host_a_plugin_item_has_no_trash_on_its_header_or_in_its_control_row() {
     run_gtk_test(|| {
         catalog_fixture("plugin-header-no-host", |widgets, _layers, _requests| {
             let root = PluginRoot::new("no-host");
@@ -2113,6 +2162,21 @@ fn without_a_removal_host_a_plugin_header_has_no_trash_and_no_gap_for_one() {
                 assert!(
                     titled::<Button>(&item, "Remove plugin\u{2026}").is_none(),
                     "{name}: no Remove button"
+                );
+                let controls = within::<GtkBox>(&item)
+                    .into_iter()
+                    .find(|row| row.has_css_class("plugin-controls"))
+                    .expect("the control row");
+                let mut parts = Vec::new();
+                let mut child = controls.first_child();
+                while let Some(widget) = child {
+                    parts.push(widget.type_().name().to_owned());
+                    child = widget.next_sibling();
+                }
+                assert_eq!(
+                    parts,
+                    ["GtkSwitch", "GtkLabel", "GtkMenuButton"],
+                    "{name}: the switch, its state and Details only"
                 );
             }
         })
