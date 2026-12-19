@@ -208,7 +208,8 @@ sections. Declaring one never binds, enables or runs anything.
   already has a page by that name) in the current profile and folder and, when the preset has
   dials or touch content, a new touch page in that profile (touch pages are numbered, not named);
   both become the selected pages. A dial's `turn` action is placed on both turning directions
-  (the plugin is not told which way the dial turned). It never changes an existing page, and
+  (the plugin is told which way the dial turned: see "A dial turn" under the invocation protocol).
+  It never changes an existing page, and
   nothing is applied on install, enable or browsing. When the user confirms, the plugin (still
   installed and enabled), the preset and every binding are checked again; the pages are built on
   copies of the stores and saved with the paired layers save, so a failure applies nothing.
@@ -284,6 +285,28 @@ Stdout must be exactly one JSON line (no other output):
 
 `message`/`error` are optional, at most 512 characters. Stderr is for diagnostics only and is
 returned truncated (4096 bytes). Exit status must be 0.
+
+### A dial turn
+
+When a dial turn runs the action (bound to **Turn clockwise** or **Turn counterclockwise**), the
+request has one more, optional field, `dial`, built from `InvokeOptions::dial_turn(ticks)`:
+
+```json
+{"protocol_version":1,"type":"invoke","request_id":"req-3","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}
+```
+
+- `direction`: `clockwise` or `counterclockwise`. `ticks`: an integer from 1-10000
+  (`MAX_DIAL_TICKS`), how many ticks the dial turned; it is never negative, the direction says
+  which way. `InvokeOptions::dial_turn` takes signed ticks (positive clockwise); zero or more than
+  `MAX_DIAL_TICKS` is `InvalidRequest` and nothing runs. `InvokeOptions::dial_ticks()` reads them
+  back.
+- Only a dial turn has the field: a key press, a dial press, a touch and the editor's **Test
+  action** send the request exactly as before, without `dial`. `protocol_version` stays 1. A plugin
+  that ignores unknown request fields (a plain JSON read) keeps working untouched.
+- The app's plugin worker adds up the dial turns of one binding (same plugin, action and settings)
+  that are waiting when it reaches them, clockwise positive and counterclockwise negative, into one
+  request with the summed direction and ticks; a sum of zero runs nothing. Only consecutive turns
+  merge, so no other request changes places.
 
 | Condition | `PluginError` |
 |---|---|

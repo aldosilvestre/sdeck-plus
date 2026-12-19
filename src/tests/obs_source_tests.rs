@@ -11,21 +11,21 @@ use sdeck_plus::{
     organization::Organization,
 };
 
-const CHOOSE: &str = "Choose an audio source";
+pub(super) const CHOOSE: &str = "Choose an audio source";
 const OFFLINE: &str = "Connect OBS to list its audio sources";
 
 /// A window over a scratch root whose OBS settings point at `endpoint`, configured like a
 /// started session (so its OBS workers run). `seen` collects what is drawn on the device.
-struct Window {
-    widgets: MonitorWidgets,
-    layers: Rc<RefCell<LayerStore>>,
-    requests: mpsc::Receiver<LayerCommand>,
+pub(super) struct Window {
+    pub(super) widgets: MonitorWidgets,
+    pub(super) layers: Rc<RefCell<LayerStore>>,
+    pub(super) requests: mpsc::Receiver<LayerCommand>,
     hardware: mpsc::Receiver<ArtworkCommand>,
     seen: RefCell<Vec<(ArtworkTarget, InfoValue)>>,
 }
 
 impl Window {
-    fn ui(&self) -> &BindingUi {
+    pub(super) fn ui(&self) -> &BindingUi {
         &self.widgets.binding_ui
     }
 
@@ -67,7 +67,7 @@ impl Window {
 
     /// Runs the main loop until the newest picture of `target` satisfies `wanted`, failing
     /// after a bounded wait.
-    fn await_picture(
+    pub(super) fn await_picture(
         &self,
         target: ArtworkTarget,
         what: &str,
@@ -88,7 +88,7 @@ impl Window {
         self.latest(target).unwrap()
     }
 
-    fn await_headline(&self, target: ArtworkTarget, headline: &str) -> InfoValue {
+    pub(super) fn await_headline(&self, target: ArtworkTarget, headline: &str) -> InfoValue {
         self.await_picture(target, headline, |value| value.headline == headline)
     }
 
@@ -112,7 +112,7 @@ impl Window {
     }
 
     /// Opens the Binding tab, where the information form lives.
-    fn open_binding_tab(&self) {
+    pub(super) fn open_binding_tab(&self) {
         self.tabs().set_visible_child_name("binding");
     }
 
@@ -124,7 +124,7 @@ impl Window {
         self.ui().load_selected_binding(&self.layers);
     }
 
-    fn click(&self, caption: &str) {
+    pub(super) fn click(&self, caption: &str) {
         let mut buttons = Vec::new();
         collect_layout_buttons(self.widgets.root.upcast_ref(), &mut buttons);
         buttons
@@ -153,7 +153,7 @@ impl Window {
     }
 }
 
-fn with_obs_window(
+pub(super) fn with_obs_window(
     tag: &str,
     endpoint: &str,
     setup: impl FnOnce(&mut LayerStore),
@@ -230,7 +230,7 @@ fn volume(input: &str) -> InformationBinding {
     }
 }
 
-const THREE: &[(&str, bool)] = &[
+pub(super) const THREE: &[(&str, bool)] = &[
     ("Desktop Audio", true),
     ("Mic/Aux", true),
     ("Camera", false),

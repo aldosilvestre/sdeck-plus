@@ -19,8 +19,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use host::{
-    InvokeOutcome, QueryOutcome, MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_MESSAGE_CHARS,
-    MAX_STDERR_BYTES, MAX_STDOUT_BYTES, MAX_TIMEOUT,
+    InvokeOutcome, QueryOutcome, MAX_DETAIL_CHARS, MAX_DIAL_TICKS, MAX_HEADLINE_CHARS,
+    MAX_MESSAGE_CHARS, MAX_STDERR_BYTES, MAX_STDOUT_BYTES, MAX_TIMEOUT,
 };
 pub use install::{
     install, parse_source, parse_source_in, stage, ActionPreview, CancelToken, InstallError,
@@ -255,6 +255,7 @@ impl From<PluginValueBinding> for PluginDisplay {
 pub struct InvokeOptions {
     request_id: String,
     timeout: Duration,
+    dial_ticks: Option<i32>,
 }
 
 impl InvokeOptions {
@@ -263,6 +264,7 @@ impl InvokeOptions {
         Self {
             request_id: request_id.into(),
             timeout: DEFAULT_TIMEOUT,
+            dial_ticks: None,
         }
     }
 
@@ -270,6 +272,19 @@ impl InvokeOptions {
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    /// The request comes from a dial turn of `ticks`: positive clockwise, negative
+    /// counterclockwise, 1 to [`MAX_DIAL_TICKS`] of them. The plugin is told as an optional
+    /// `dial` field of the request; without this call the request has none.
+    pub fn dial_turn(mut self, ticks: i32) -> Self {
+        self.dial_ticks = Some(ticks);
+        self
+    }
+
+    /// The signed ticks of the dial turn this request comes from, if it does.
+    pub fn dial_ticks(&self) -> Option<i32> {
+        self.dial_ticks
     }
 
     fn validate(&self) -> Result<(), PluginError> {
@@ -288,6 +303,14 @@ impl InvokeOptions {
             return Err(PluginError::InvalidRequest(
                 "timeout must be in (0, 60s]".into(),
             ));
+        }
+        if self
+            .dial_ticks
+            .is_some_and(|ticks| ticks == 0 || ticks.unsigned_abs() > MAX_DIAL_TICKS)
+        {
+            return Err(PluginError::InvalidRequest(format!(
+                "a dial turn is 1 to {MAX_DIAL_TICKS} ticks, clockwise or counterclockwise"
+            )));
         }
         Ok(())
     }
@@ -439,6 +462,14 @@ impl PluginRegistry {
             request_id: &options.request_id,
             action: &binding.action_id,
             settings: &settings,
+            dial: options.dial_ticks.map(|ticks| host::DialTurn {
+                direction: if ticks > 0 {
+                    "clockwise"
+                } else {
+                    "counterclockwise"
+                },
+                ticks: ticks.unsigned_abs(),
+            }),
         })
         .map_err(|error| PluginError::InvalidRequest(error.to_string()))?;
         request.push(b'\n');

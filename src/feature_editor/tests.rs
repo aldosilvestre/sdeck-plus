@@ -9,6 +9,45 @@ impl FeatureEditor {
             .collect()
     }
 
+    /// The labels of the OBS category, as its Action dropdown lists them.
+    pub(crate) fn offered_in_obs(&self) -> Vec<&'static str> {
+        self.choices_in(Choice::ObsMute.category())
+            .map(Choice::label)
+            .collect()
+    }
+
+    /// Picks `label` like the user: its category in the Category dropdown, then it in Action.
+    pub(crate) fn choose_label(&self, label: &str) {
+        let choice = Choice::ALL
+            .into_iter()
+            .find(|choice| choice.label() == label)
+            .unwrap_or_else(|| panic!("no action labelled {label}"));
+        self.category.set_selected(choice.category());
+        let index = self
+            .choices()
+            .position(|offered| offered == choice)
+            .unwrap_or_else(|| panic!("{label} is not offered here"));
+        self.action.set_selected(index as u32);
+    }
+
+    /// Types `text` in the numeric field (the step of a volume action).
+    pub(crate) fn set_step(&self, text: &str) {
+        self.number.set_text(text);
+    }
+
+    pub(crate) fn step_text(&self) -> String {
+        self.number.text().to_string()
+    }
+
+    pub(crate) fn step_visible(&self) -> bool {
+        self.number_row.is_visible()
+    }
+
+    /// Whether the plain "name" entry is shown (the OBS actions pick their source instead).
+    pub(crate) fn typed_name_visible(&self) -> bool {
+        self.first_row.is_visible()
+    }
+
     /// The Type text field's buffer.
     pub(crate) fn text_buffer(&self) -> gtk::TextBuffer {
         self.text.buffer()
@@ -145,7 +184,8 @@ impl FeatureEditor {
         assert!(!self.number_row.is_visible());
     }
 
-    /// OBS input volume: input name plus a dB step (default 2), validated by the action.
+    /// OBS input volume: the audio source (chosen from OBS's, not typed) plus a dB step
+    /// (default 2), validated by the action.
     pub(crate) fn assert_obs_input_volume_step_field(&self) {
         for choice in [Choice::ObsInputVolumeUp, Choice::ObsInputVolumeDown] {
             self.reset();
@@ -153,10 +193,11 @@ impl FeatureEditor {
             self.refresh_choices();
             let index = self.choices().position(|value| value == choice).unwrap();
             self.action.set_selected(index as u32);
-            assert!(self.first_row.is_visible() && self.number_row.is_visible());
+            assert!(self.obs_source.row().is_visible() && self.number_row.is_visible());
+            assert!(!self.first_row.is_visible(), "the source is not typed");
             assert_eq!(self.number_label.text(), "Step (dB, 1–20)");
             assert_eq!(self.number.text(), "2", "{choice:?}");
-            self.first.set_text("Mic");
+            self.obs_source.choose("Mic");
             assert!(matches!(
                 self.parse().unwrap(),
                 FeatureAction::Obs(ObsAction::InputVolume { db: 2, .. })
@@ -168,13 +209,19 @@ impl FeatureEditor {
             self.number.set_text(text);
             assert!(self.parse().is_err(), "{text:?}");
         }
-        self.first.set_text("");
+        self.obs_source.choose("");
         self.number.set_text("2");
-        assert!(self.parse().is_err(), "an input name is required");
+        assert_eq!(
+            self.parse().unwrap_err(),
+            "Choose an OBS audio source.",
+            "an input is required"
+        );
         // Leaving a stepped action restores the shared entry's neutral default.
         self.populate(&FeatureAction::Obs(ObsAction::ToggleMute("Mic".into())));
         assert!(!self.number_row.is_visible());
+        assert!(self.obs_source.row().is_visible());
         self.populate(&FeatureAction::Timer { seconds: 90 });
+        assert!(!self.obs_source.row().is_visible());
         assert_eq!(self.number.text(), "90");
         self.reset();
         assert!(!self.number_row.is_visible());
@@ -369,15 +416,15 @@ impl FeatureEditor {
                 | FeatureAction::Navigation(NavigationAction::OpenFolder(_))
                 | FeatureAction::Obs(
                     ObsAction::Scene(_)
-                    | ObsAction::ToggleMute(_)
                     | ObsAction::SceneCollection(_)
                     | ObsAction::PreviewScene(_)
                     | ObsAction::Transition(_),
                 ) => {
                     vec![true, false, false, false, false, false, false]
                 }
+                // The source comes from the OBS dropdown, not a typed name.
                 FeatureAction::Obs(ObsAction::InputVolume { .. }) => {
-                    vec![true, false, false, true, false, false, false]
+                    vec![false, false, false, true, false, false, false]
                 }
                 FeatureAction::Desktop(DesktopAction::VolumeStep { .. })
                 | FeatureAction::Desktop(DesktopAction::InputVolumeStep { .. })
@@ -404,6 +451,14 @@ impl FeatureEditor {
             .map(|row| row.is_visible())
             .collect();
             assert_eq!(visible, expected, "visible fields for {action:?}");
+            assert_eq!(
+                self.obs_source.row().is_visible(),
+                matches!(
+                    action,
+                    FeatureAction::Obs(ObsAction::ToggleMute(_) | ObsAction::InputVolume { .. })
+                ),
+                "the OBS source dropdown for {action:?}"
+            );
             assert_eq!(
                 self.audio_output.root().is_visible(),
                 matches!(

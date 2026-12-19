@@ -7,6 +7,34 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **OBS volume and mute on a dial:** a dial of the Stream Deck + or + XL can drive an OBS audio
+  source. In the **Binding** tab, select the dial and bind **Action** > **More actions** >
+  category **OBS** > **OBS input volume up** to **Clockwise**, **OBS input volume down** to
+  **Counterclockwise** and **Toggle input mute** to **Press**. Those three actions now choose their
+  source from the **OBS audio source** dropdown (the one the OBS information types use) instead
+  of a typed name; a saved source OBS does not list stays chosen and marked **(not in OBS now)**,
+  and the form of a multi action step keeps the typed name. A turn moves the source's volume by the
+  step (**Step (dB, 1–20)**, 2 dB by default) **once for every tick** of the turn, so turning faster
+  moves the fader further (three ticks of 2 dB are 6 dB), never below -100 dB or above +26 dB, the
+  limits OBS accepts; a press toggles the source's mute. A fast spin is not one request per tick:
+  the turns that wait together are added up on the action worker and sent as one `GetInputVolume`
+  and `SetInputVolume` over one connection that is kept between turns (closed after ten idle
+  seconds), so OBS is neither flooded nor logging a connection per tick; a spin that comes back to
+  where it started, or a fader already at the end it is turned towards, asks OBS nothing. A touch
+  section on the same dial that shows **OBS source volume** for the source follows the change.
+  Saving the bindings never runs them. Stored actions are unchanged (`InputVolume`,
+  `ToggleMute`): a key bound to them still makes one step per press.
+- **Plugins are told which way and how far a dial turned:** an action a dial turn runs now gets
+  an optional `dial` field in its `invoke` request, `"dial":{"direction":"clockwise","ticks":3}`
+  (`counterclockwise` the other way; `ticks` is 1 to 10000), so one action can raise on
+  clockwise and lower on counterclockwise and scale its change by the ticks. A key press, a dial
+  press, a touch and **Test action** send the request exactly as before, without the field;
+  `protocol_version` stays 1, and a plugin that never reads `dial` is unaffected. The plugin worker
+  adds up the turns of one binding that wait while a plugin runs into one request with the summed
+  ticks (a sum of zero runs nothing, order is kept), so a fast spin is not one process per tick.
+  A preset's dial `turn` keeps being placed on both directions, and now receives both. Documented in
+  `docs/plugins.md`, the plugin SDK guide and `docs/SKILL.md` (`PluginRegistry::invoke` with
+  `InvokeOptions::dial_turn`, guarded by `tests/plugin_sdk.rs`).
 - **OBS source volume, and OBS sources chosen instead of typed:** in the Action library's **Binding**
   tab, **Information type** (under **Show live information on the key**) now offers **OBS source
   volume** after **OBS audio signal meter**. It shows the fader level of one OBS audio source, the

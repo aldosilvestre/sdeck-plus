@@ -5,9 +5,9 @@
 
 use sdeck_plus::plugins::{
     InvokeOptions, PluginError, PluginManifest, PluginRegistry, PluginValueBinding, PresetBounds,
-    MAX_DETAIL_CHARS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES, MAX_MANIFEST_BYTES, MAX_MESSAGE_CHARS,
-    MAX_PRESETS, MAX_REFRESH_SECONDS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES, MAX_STDOUT_BYTES,
-    MAX_TIMEOUT, MIN_REFRESH_SECONDS, PROTOCOL_VERSION,
+    MAX_DETAIL_CHARS, MAX_DIAL_TICKS, MAX_HEADLINE_CHARS, MAX_IMAGE_BYTES, MAX_MANIFEST_BYTES,
+    MAX_MESSAGE_CHARS, MAX_PRESETS, MAX_REFRESH_SECONDS, MAX_SETTINGS_BYTES, MAX_STDERR_BYTES,
+    MAX_STDOUT_BYTES, MAX_TIMEOUT, MIN_REFRESH_SECONDS, PROTOCOL_VERSION,
 };
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
@@ -457,6 +457,36 @@ fn the_sdk_page_the_contract_and_the_skill_state_the_preset_rules() {
             assert!(text.contains(word), "{document} lacks `{word}`");
         }
     }
+}
+
+#[test]
+fn the_sdk_page_the_contract_and_the_skill_state_what_a_dial_turn_tells_the_plugin() {
+    for document in [
+        format!("docs/{SDK_PAGE}"),
+        "docs/plugins.md".to_owned(),
+        SKILL.to_owned(),
+    ] {
+        let text = read(&document);
+        for needle in [
+            // The field as the host writes it, and both directions.
+            r#""dial":{"direction":"clockwise","ticks":3}"#.to_owned(),
+            "counterclockwise".to_owned(),
+            format!("1-{MAX_DIAL_TICKS}"),
+            "A dial turn".to_owned(),
+        ] {
+            assert!(
+                text.contains(&needle),
+                "{document} lacks the dial turn rule `{needle}`"
+            );
+        }
+        assert!(
+            !text.contains("not told which way"),
+            "{document} still says the plugin is not told which way the dial turned"
+        );
+    }
+    // The page the field is documented against is the one the host really writes.
+    let contract = read("docs/plugins.md");
+    assert!(contract.contains("MAX_DIAL_TICKS") && contract.contains("InvokeOptions::dial_turn"));
 }
 
 #[test]

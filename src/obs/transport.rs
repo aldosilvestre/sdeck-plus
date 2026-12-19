@@ -170,6 +170,12 @@ impl Session {
         Ok(session)
     }
 
+    /// Starts a fresh [`TIMEOUT`] for the next request. A connection that outlives one
+    /// operation (a dial's) is rearmed before each, so the deadline never runs out while it idles.
+    pub(super) fn rearm(&mut self) {
+        self.socket.get_mut().deadline = Instant::now() + TIMEOUT;
+    }
+
     pub(super) fn request<T: DeserializeOwned>(
         &mut self,
         request_type: &str,

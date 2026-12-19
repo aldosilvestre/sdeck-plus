@@ -5,10 +5,12 @@
 
 mod client;
 mod config;
+mod dial;
 mod transport;
 
 pub use client::{Client, InputMeter, InputVolume};
 pub use config::ObsConfig;
+pub use dial::VolumeDial;
 
 use crate::desktop_actions::VolumeDirection;
 use serde::{Deserialize, Serialize};
@@ -103,10 +105,45 @@ impl ObsMediaCommand {
 
 /// Largest and smallest step of [`ObsAction::InputVolume`], in decibels.
 pub const MAX_INPUT_VOLUME_STEP_DB: u8 = 20;
-/// Step offered by default in the editor, in decibels.
+/// Step offered by default in the editor, in decibels. A dial turn makes it once per tick.
 pub const DEFAULT_INPUT_VOLUME_STEP_DB: u8 = 2;
+/// Range of an OBS input volume in decibels (obs-websocket `inputVolumeDb`); the bottom is
+/// OBS's "-inf".
+pub const MIN_INPUT_VOLUME_DB: f64 = -100.0;
+pub const MAX_INPUT_VOLUME_DB: f64 = 26.0;
+
+/// The volume `current_db` becomes when it moves by `delta_db`, kept inside OBS's range.
+pub fn volume_after(current_db: f64, delta_db: f64) -> f64 {
+    (current_db + delta_db).clamp(MIN_INPUT_VOLUME_DB, MAX_INPUT_VOLUME_DB)
+}
 
 impl ObsAction {
+    /// What this action does to a volume when a dial turns by `ticks`: the input and the change
+    /// in decibels (its step once per tick, in the action's direction, whichever way the dial
+    /// went). `None` for every other action, for an invalid one (running it reports why) and
+    /// for no ticks.
+    pub fn volume_turn(&self, ticks: i8) -> Option<(&str, f64)> {
+        let Self::InputVolume {
+            input,
+            direction,
+            db,
+        } = self
+        else {
+            return None;
+        };
+        if ticks == 0 || self.validate().is_err() {
+            return None;
+        }
+        let step = f64::from(*db) * f64::from(i32::from(ticks).abs());
+        Some((
+            input,
+            match direction {
+                VolumeDirection::Up => step,
+                VolumeDirection::Down => -step,
+            },
+        ))
+    }
+
     /// Rejects empty, oversized, or control-character-containing names.
     ///
     /// # Errors

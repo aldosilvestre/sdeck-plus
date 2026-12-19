@@ -132,6 +132,13 @@ enum LayerCommand {
         action: Action,
         step: u64,
     },
+    /// A dial turned on an OBS source's volume: the change in decibels (the step once per
+    /// tick, signed). The worker adds up the turns that wait together into one change per
+    /// source before it asks OBS, so a fast spin is a few requests, not one per tick.
+    ObsVolumeTurn {
+        input: String,
+        delta_db: f64,
+    },
     ObsSave(sdeck_plus::obs::ObsConfig),
     ObsProbe(sdeck_plus::obs::ObsConfig),
     ExportConfiguration {
@@ -6246,6 +6253,7 @@ mod tests {
     mod multi_action_runtime_tests;
     mod multimedia_action_tests;
     mod neo_window_ui_tests;
+    mod obs_dial_tests;
     mod obs_fake;
     mod obs_source_tests;
     mod organize_popover_tests;

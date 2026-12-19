@@ -1,6 +1,7 @@
 //! A small obs-websocket v5 server for the editor and runtime tests: it lists inputs, answers
-//! the read-only requests the app makes, and pushes the events a real OBS sends when its
-//! inputs or faders change. It runs on loopback only and records every request it sees.
+//! the read-only requests the app makes, moves a fader (`SetInputVolume`) and toggles a mute
+//! (`ToggleInputMute`) like OBS does, and pushes the events a real OBS sends when its inputs or
+//! faders change. It runs on loopback only and records every request it sees.
 use serde_json::{json, Value};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +27,8 @@ struct State {
     /// Events in the order they happened, with the subscription bit that selects them.
     events: Vec<(u32, Value)>,
     requests: Vec<String>,
+    /// Every `SetInputVolume` that was accepted: the input and the dB it asked for.
+    volume_sets: Vec<(String, f64)>,
     connections: usize,
 }
 
@@ -45,6 +48,17 @@ fn decibels(multiplier: f64) -> f64 {
         -100.0
     } else {
         20.0 * multiplier.log10()
+    }
+}
+
+/// obs-websocket's range for a requested volume (`inputVolumeDb`).
+const DB_RANGE: std::ops::RangeInclusive<f64> = -100.0..=26.0;
+
+fn multiplier(db: f64) -> f64 {
+    if db <= -100.0 {
+        0.0
+    } else {
+        10f64.powf(db / 20.0)
     }
 }
 
@@ -181,6 +195,28 @@ impl FakeObs {
     pub(super) fn connections(&self) -> usize {
         self.shared.state.lock().unwrap().connections
     }
+
+    /// The volume changes OBS accepted, oldest first: the input and the dB it was asked for.
+    pub(super) fn volume_sets(&self) -> Vec<(String, f64)> {
+        self.shared.state.lock().unwrap().volume_sets.clone()
+    }
+
+    /// Where the fader of `name` is now, in dB.
+    pub(super) fn volume_db(&self, name: &str) -> f64 {
+        let state = self.shared.state.lock().unwrap();
+        let input = state.inputs.iter().find(|input| input.name == name);
+        decibels(
+            input
+                .unwrap_or_else(|| panic!("no input {name}"))
+                .multiplier,
+        )
+    }
+
+    pub(super) fn is_muted(&self, name: &str) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        let input = state.inputs.iter().find(|input| input.name == name);
+        input.unwrap_or_else(|| panic!("no input {name}")).muted
+    }
 }
 
 impl Drop for FakeObs {
@@ -299,7 +335,43 @@ fn connection_loop(shared: &Shared, stream: TcpStream) {
     }
 }
 
-/// Answers one request from the inputs' state; only reads are implemented.
+/// Moves one fader or toggles one mute, as OBS does, and queues the event it sends.
+fn change_input(state: &mut State, kind: &str, index: usize, data: &Value) -> (u16, Value) {
+    let name = state.inputs[index].name.clone();
+    if kind == "ToggleInputMute" {
+        let muted = !state.inputs[index].muted;
+        state.inputs[index].muted = muted;
+        state.events.push((
+            EVENTS_INPUTS,
+            json!({"eventType":"InputMuteStateChanged","eventIntent":EVENTS_INPUTS,
+                "eventData":{"inputName":name,"inputMuted":muted}}),
+        ));
+        return (100, json!({"inputMuted":muted}));
+    }
+    let db = match (
+        data["inputVolumeDb"].as_f64(),
+        data["inputVolumeMul"].as_f64(),
+    ) {
+        (Some(db), None) => db,
+        (None, Some(mul)) => decibels(mul),
+        // Exactly one of the two fields, as OBS demands.
+        _ => return (300, Value::Null),
+    };
+    if !DB_RANGE.contains(&db) {
+        return (300, Value::Null);
+    }
+    let mul = multiplier(db);
+    state.inputs[index].multiplier = mul;
+    state.volume_sets.push((name.clone(), db));
+    state.events.push((
+        EVENTS_INPUTS,
+        json!({"eventType":"InputVolumeChanged","eventIntent":EVENTS_INPUTS,
+            "eventData":{"inputName":name,"inputVolumeMul":mul,"inputVolumeDb":db}}),
+    ));
+    (100, json!({}))
+}
+
+/// Answers one request from the inputs' state.
 fn answer(shared: &Shared, socket: &mut Socket, request: &Value) -> bool {
     let kind = request["requestType"]
         .as_str()
@@ -311,6 +383,15 @@ fn answer(shared: &Shared, socket: &mut Socket, request: &Value) -> bool {
     let (code, data) = {
         let mut state = shared.state.lock().unwrap();
         state.requests.push(kind.clone());
+        if matches!(kind.as_str(), "SetInputVolume" | "ToggleInputMute") {
+            let index = state.inputs.iter().position(|input| input.name == name);
+            let (code, data) = match index {
+                None => (600, Value::Null),
+                Some(index) => change_input(&mut state, &kind, index, &request["requestData"]),
+            };
+            drop(state);
+            return respond(socket, request, code, data);
+        }
         let input = state.inputs.iter().find(|input| input.name == name);
         match kind.as_str() {
             "GetInputList" => (

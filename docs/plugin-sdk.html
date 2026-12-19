@@ -147,7 +147,7 @@
                 <li><strong>Any language.</strong> A plugin is an executable file plus a <code>manifest.json</code>. It reads one line from stdin and writes one line to stdout, so a shell script, Python, Go or Rust binary all work. The template and both reference plugins use Python 3 and its standard library only.</li>
                 <li><strong>One request per process.</strong> Each press, dial turn, dial press or touch event starts a fresh process, which exits when it has answered. Keep no state in memory; keep any state in files you own.</li>
                 <li><strong>Actions come from the manifest.</strong> The app reads <code>manifest.json</code> only, lists the actions in the <strong>Actions</strong> catalog under a <strong>Plugins</strong> heading, and builds the settings form from the field definitions. Your code never draws a window.</li>
-                <li><strong>Runs sequentially on its own worker.</strong> Plugin requests are queued (eight waiting at most) and run one at a time with a fixed 5 s deadline each, so a slow plugin cannot delay built-in actions. Every dial event starts a process, so bind a dial turn only to an action that is cheap and quick.</li>
+                <li><strong>Runs sequentially on its own worker.</strong> Plugin requests are queued (eight waiting at most) and run one at a time with a fixed 5 s deadline each, so a slow plugin cannot delay built-in actions. Every dial event starts a process, so bind a dial turn only to an action that is cheap and quick. The ticks of a dial that keeps turning while your plugin runs are added up into one request (see <a href="#protocol-dial">A dial turn</a>), so a fast spin is not one process per tick.</li>
               </ul>
             </article>
             <article class="card wide">
@@ -327,7 +327,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                 <li><strong>Settings</strong> are validated like a binding's (unknown keys, types, ranges, required fields) and saved with the defaults filled in.</li>
                 <li><strong>Merged sections:</strong> <code>merge</code> lists spans <code>[first, last]</code> with 1 &lt;= first &lt; last &lt;= 6 that do not overlap (adjacent spans are fine). A span becomes one wider section with one tap action, one press action and one picture. Bind it through its first section; an entry for another section of the span is rejected. The dials under a span keep their own turn and press.</li>
                 <li><strong>Applying</strong> is the user's explicit act: your plugin's sidebar item lists its presets in a <strong>Bindings</strong> group (dimmed, with Apply off, while the plugin is not enabled), each with its description in a popover from its name and an <strong>Apply…</strong> icon button, a confirmation shows what will be created and every binding, and only after they confirm the app creates a new keypad page named after the preset (numbered, as in “Streaming 2”, when that name is taken) in the current profile and, when the preset has dials or touch content, a new touch page there. No existing page is changed, and nothing is applied on install, enable or browsing.</li>
-                <li><strong>A dial's <code>turn</code></strong> is placed on both turning directions, and your plugin is not told which way the dial turned, so give it an action that does the same either way (such as “next scene”), or leave <code>turn</code> out and let the user bind each direction by hand.</li>
+                <li><strong>A dial's <code>turn</code></strong> is placed on both turning directions, and your plugin is told which way the dial turned and by how many ticks (the <code>dial</code> field of the request, see <a href="#protocol-dial">A dial turn</a>), so one action can raise on clockwise and lower on counterclockwise.</li>
                 <li>Anything else rejects the whole manifest (the folder is listed as skipped). <code>plugin_validate</code> lists each preset with its merges and bindings. An app build that predates <code>presets</code> rejects a manifest that has it.</li>
               </ul>
             </article>
@@ -397,6 +397,19 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                 <li><strong>Exit status 0, even for failure.</strong> Report failures as <code>ok:false</code> with a helpful <code>error</code>. A non-zero exit is treated as a crash and its stdout is not used.</li>
                 <li><strong>Always answer.</strong> Catch unexpected exceptions, answer <code>ok:false</code> with a generic message and never print a traceback to stdout. If the request cannot be parsed, answer with its <code>request_id</code> when you can still read it.</li>
                 <li><strong>Read one line, bounded.</strong> The request is a single line; read it with a size bound instead of reading until a stream you do not control ends.</li>
+              </ul>
+            </article>
+            <article class="card wide" id="protocol-dial">
+              <h4>A dial turn</h4>
+              <p>When a dial turn runs an action (an action whose <code>controls</code> include <code>dial_turn</code>, bound to <strong>Turn clockwise</strong> or <strong>Turn counterclockwise</strong>), the request has one more, optional field, <code>dial</code>:</p>
+              <div class="code-block">
+<pre><code>{"protocol_version":1,"type":"invoke","request_id":"sdeck-9","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}</code></pre>
+              </div>
+              <ul>
+                <li><strong><code>direction</code></strong> is <code>clockwise</code> or <code>counterclockwise</code>; <strong><code>ticks</code></strong> is how many ticks the dial turned, an integer from 1-10000 (the direction is separate, so <code>ticks</code> is never negative). A plugin can scale its change by it: <code>step * ticks</code>.</li>
+                <li><strong>Only a dial turn has it.</strong> A key press, a dial press, a touch and the editor's Test action send the request exactly as before, with no <code>dial</code> field, so read it as optional (<code>request.get("dial")</code>). The protocol stays version 1; a plugin that never reads <code>dial</code> keeps working, and one that rejects unknown request fields must accept this one.</li>
+                <li><strong>A spin is one request.</strong> While your plugin runs, the dial may keep turning: the turns of the same action and settings that are waiting are added up (clockwise positive, counterclockwise negative) into one request whose <code>direction</code> and <code>ticks</code> are the sum, and a spin that came back to where it started runs nothing. A turn never overtakes another request.</li>
+                <li><strong>Presets:</strong> a preset's dial <code>turn</code> is placed on both directions, so the same action receives both.</li>
               </ul>
             </article>
             <article class="card wide" id="protocol-outcomes">

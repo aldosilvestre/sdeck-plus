@@ -14,6 +14,8 @@ use sdeck_plus::{
 pub(crate) const RETURN_OPTION_LABEL: &str = "Return to the previous profile when focus leaves";
 /// Keep short profile tabs compact and long names accessible through the tooltip.
 const PROFILE_NAME_MAX_CHARS: i32 = 16;
+/// How long the connection a dial turns OBS volumes over is kept after its last turn.
+const DIAL_IDLE: Duration = Duration::from_secs(10);
 use std::{
     cell::{Cell, RefCell},
     path::{Path, PathBuf},
@@ -81,6 +83,9 @@ pub(crate) fn run_worker_at(
         sdeck_plus::keyboard::Keyboard::new(),
     );
     let mut interrupted = None;
+    // The command that ended a run of dial turns: it was read, so it runs next.
+    let mut held = None;
+    let mut dial = sdeck_plus::obs::VolumeDial::new();
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         for error in executor.poll_errors() {
             if let Err(delivery) = output.send(MonitorEvent::LayerError(format!(
@@ -89,10 +94,16 @@ pub(crate) fn run_worker_at(
                 eprintln!("Desktop result delivery failed: {delivery}");
             }
         }
-        let command = match receiver.recv_timeout(Duration::from_millis(100)) {
-            Ok(command) => command,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        let command = match held.take() {
+            Some(command) => command,
+            None => match receiver.recv_timeout(Duration::from_millis(100)) {
+                Ok(command) => command,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    dial.release_if_idle(DIAL_IDLE);
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            },
         };
         // A closing window stops admission even when commands precede Shutdown.
         if stop.load(std::sync::atomic::Ordering::Acquire) {
@@ -213,6 +224,31 @@ pub(crate) fn run_worker_at(
                 );
                 None
             }
+            LayerCommand::ObsVolumeTurn { input, delta_db } => {
+                let mut changes = std::collections::BTreeMap::from([(input, delta_db)]);
+                // The turns that already wait, up to the next command of any other kind, are
+                // one change: the dial turned further while OBS was being asked. Stopping at
+                // the other command keeps everything in the order it was given.
+                loop {
+                    match receiver.try_recv() {
+                        Ok(LayerCommand::ObsVolumeTurn { input, delta_db }) => {
+                            *changes.entry(input).or_insert(0.0) += delta_db;
+                        }
+                        Ok(other) => {
+                            held = Some(other);
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                active_root(root.as_deref())
+                    .and_then(|root| ObsConfig::load_at(&root))
+                    .and_then(|config| dial.apply(&config, &changes))
+                    .err()
+                    .map(|error| {
+                        MonitorEvent::LayerError(format!("OBS volume dial failed: {error}"))
+                    })
+            }
             LayerCommand::ObsSave(config) => Some(
                 match active_root(root.as_deref()).and_then(|root| config.save_at(&root)) {
                     Ok(()) => MonitorEvent::AppEvent {
@@ -246,7 +282,11 @@ pub(crate) fn run_worker_at(
     // Closing cancels queued effects, but a just-saved configuration must survive.
     let mut final_store = None;
     let mut final_obs = None;
-    for command in interrupted.into_iter().chain(receiver.try_iter()) {
+    for command in interrupted
+        .into_iter()
+        .chain(held)
+        .chain(receiver.try_iter())
+    {
         match command {
             // A merge saved while closing keeps the pictures it took in.
             LayerCommand::Persist(store, organization)
@@ -282,6 +322,7 @@ pub(crate) fn run_worker_at(
             }
             LayerCommand::Execute { .. }
             | LayerCommand::ExecuteStep { .. }
+            | LayerCommand::ObsVolumeTurn { .. }
             | LayerCommand::ObsProbe(_)
             | LayerCommand::ExportConfiguration { .. }
             | LayerCommand::ImportConfiguration { .. }
@@ -490,8 +531,11 @@ impl FeatureRuntime {
         let touch_buttons = Rc::new(RefCell::new(sdeck_plus::layers::TouchButtonPresses::new(
             layers.borrow().model(),
         )));
-        // The source dropdown reads this session's OBS settings.
+        // The source dropdowns read this session's OBS settings.
         ui.info_obs.set_root(layers.borrow().root().to_owned());
+        ui.feature_editor
+            .obs_source()
+            .set_root(layers.borrow().root().to_owned());
         let runtime = Self {
             layers,
             organization: Rc::new(RefCell::new(Some(organization))),
@@ -1155,13 +1199,21 @@ impl FeatureRuntime {
 
     /// Hands a snapshot of the binding to the plugin worker without waiting for it.
     fn submit_plugin(&self, binding: &sdeck_plus::plugins::PluginBinding) {
+        self.submit_plugin_turned(binding, None);
+    }
+
+    /// [`Self::submit_plugin`] for a dial turn: with the signed ticks the plugin is told.
+    fn submit_plugin_turned(
+        &self,
+        binding: &sdeck_plus::plugins::PluginBinding,
+        ticks: Option<i8>,
+    ) {
         use crate::plugin_runtime::Rejected;
         let name = format!("{}/{}", binding.plugin_id, binding.action_id);
-        let result = self
-            .plugins
-            .borrow()
-            .as_ref()
-            .map(|sender| sender.submit(binding));
+        let result = self.plugins.borrow().as_ref().map(|sender| match ticks {
+            Some(ticks) => sender.submit_turn(binding, ticks),
+            None => sender.submit(binding),
+        });
         match result {
             Some(Ok(id)) => self
                 .status
@@ -1462,8 +1514,59 @@ impl FeatureRuntime {
         }
         if let Some((identity, action, page_return)) = crate::matching_binding(&self.layers, event)
         {
-            self.execute_with_return(identity, action, page_return);
+            match *event {
+                sdeck_plus::protocol::Event::Rotation { ticks, .. } => {
+                    self.execute_turn(identity, action, page_return, ticks);
+                }
+                _ => self.execute_with_return(identity, action, page_return),
+            }
         }
+    }
+
+    /// Runs the binding of a dial turn of `ticks` (negative: counterclockwise). The actions
+    /// that care how far the dial went are told: an OBS volume step moves by its step once per
+    /// tick, a plugin receives the direction and the ticks. Every other action runs once, as
+    /// it always did.
+    fn execute_turn(
+        &self,
+        identity: String,
+        action: Action,
+        page_return: Option<PageReturn>,
+        ticks: i8,
+    ) {
+        let told = match &action {
+            Action::Feature(FeatureAction::Obs(obs)) => {
+                obs.volume_turn(ticks).map(|(input, delta)| {
+                    self.turn_obs_volume(input, delta);
+                })
+            }
+            Action::Feature(FeatureAction::Plugin(binding)) => {
+                self.submit_plugin_turned(binding, Some(ticks));
+                Some(())
+            }
+            _ => None,
+        };
+        match told {
+            Some(()) => {
+                if let Some(value) = page_return {
+                    self.schedule_page_return(value);
+                }
+            }
+            None => self.execute_with_return(identity, action, page_return),
+        }
+    }
+
+    /// Queues a change of an OBS source's volume for the action worker, which adds up the turns
+    /// that arrive together. Nothing is reported per tick; a failure is.
+    fn turn_obs_volume(&self, input: &str, delta_db: f64) {
+        if !self.obs_valid.get() {
+            self.report("OBS settings are unavailable.", true);
+            return;
+        }
+        self.submit(LayerCommand::ObsVolumeTurn {
+            input: input.to_owned(),
+            delta_db,
+        });
     }
 
     pub(crate) fn execute(&self, binding_id: String, action: Action) {
@@ -1713,6 +1816,7 @@ impl FeatureRuntime {
             && (message.starts_with("OBS settings saved") || message.starts_with("OBS connected"))
         {
             self.ui.info_obs.refresh();
+            self.ui.feature_editor.obs_source().refresh();
         }
     }
 }

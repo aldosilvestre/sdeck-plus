@@ -41,7 +41,7 @@ Ask the user ONLY what is missing; decide the rest and say which defaults you ch
 | Target desktop / OS (the app is Linux; Hyprland, GNOME...) | the user's current desktop |
 | Repository name and location | `sdeck-plugin-<id>`, a new local folder the user names |
 
-Dial turns start a process per event: bind `dial_turn` only to cheap, quick actions.
+Dial turns start a process per event (the ticks of a dial that keeps turning while the plugin runs are added up into one request): bind `dial_turn` only to cheap, quick actions. A dial turn tells the plugin its direction and ticks (see "A dial turn" in Step 3).
 
 ## Step 1 - create the project
 
@@ -179,8 +179,8 @@ the preset (numbered, as in "Streaming 2", when that name is taken) and, when th
 touch content, a new touch page, and changes no existing page. A preset that uses a key, dial or
 section the user's model lacks cannot be applied on that model, so keep presets small and say in the
 README which model each one targets. A dial's `turn` goes on BOTH turning directions and the plugin
-is not told which way the dial turned: use an action that does the same either way, or leave `turn`
-out.
+is told which way the dial turned (the `dial` field, see "A dial turn" in Step 3): one action can
+raise on clockwise and lower on counterclockwise.
 `plugin_validate` lists each preset with its merges and bindings.
 
 ## Step 3 - protocol v1
@@ -203,6 +203,19 @@ The plugin writes exactly ONE line on stdout and exits with status 0:
 - Failure is `ok:false` with exit 0. A non-zero exit, a traceback or a crash is reported by the app as a failure.
 - stderr is for diagnostics only; the app keeps 4096 bytes of it. Never put secrets there.
 - A hand-edited binding can hold settings of any JSON type: validate every setting (type, range, length, unknown keys) before acting.
+
+### A dial turn
+
+When a dial turn runs an action (`controls` includes `dial_turn`, bound to Turn clockwise or Turn
+counterclockwise) the request has one more, optional field:
+
+```json
+{"protocol_version":1,"type":"invoke","request_id":"sdeck-9","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}
+```
+
+- `direction` is `clockwise` or `counterclockwise`; `ticks` is an integer from 1-10000 (never negative: the direction says which way). Scale the change by it (`step * ticks`).
+- A key press, a dial press, a touch and the editor's Test action send NO `dial` field: read it as optional (`request.get("dial")`) and never reject a request for having it. `protocol_version` stays 1.
+- While the plugin runs, the dial may keep turning: the waiting turns of the same action and settings are added up into ONE request (clockwise positive, counterclockwise negative), and a spin that came back to where it started runs nothing.
 
 | Outcome (`PluginError`) | Cause |
 |---|---|

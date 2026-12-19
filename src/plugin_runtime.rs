@@ -6,6 +6,11 @@
 //! per-request deadline ([`REQUEST_TIMEOUT`]); nothing is retried. Results travel on the
 //! existing monitor-event channel. Shutdown drops queued requests rather than draining them.
 //!
+//! A dial turn ([`PluginSender::submit_turn`]) carries its signed ticks, which the plugin is
+//! told. The turns of one binding that wait together (the dial went on turning while a plugin
+//! ran) become one request with the summed ticks, and a spin that came back to where it started
+//! runs nothing, so a fast turn never costs one process per tick.
+//!
 //! Display `query` requests (the value a plugin shows on a control) have a worker of their own
 //! with their own bounded queue, so a burst of refreshes never makes a key press fail with
 //! [`Rejected::Busy`]. Identical pending queries are coalesced. A query the app repeats on a
@@ -17,7 +22,7 @@ use sdeck_plus::{
     local_artwork::ArtworkTarget,
     plugins::{
         InvokeOptions, InvokeOutcome, PluginBinding, PluginDisplay, PluginError, PluginRegistry,
-        PluginValueBinding, QueryOutcome,
+        PluginValueBinding, QueryOutcome, MAX_DIAL_TICKS,
     },
 };
 use std::{
@@ -54,6 +59,9 @@ struct Job {
     binding: PluginBinding,
     /// The multi action step this request runs, reported back when it ends.
     step: Option<u64>,
+    /// Signed ticks of the dial turn that runs it (positive clockwise); `None` for any other
+    /// request, which the plugin gets exactly as before.
+    ticks: Option<i32>,
 }
 
 /// Why a request was not admitted.
@@ -74,7 +82,17 @@ pub(crate) struct PluginSender {
 impl PluginSender {
     /// Queues a snapshot of `binding` without waiting and returns its request id.
     pub(crate) fn submit(&self, binding: &PluginBinding) -> Result<String, Rejected> {
-        self.enqueue(binding, None)
+        self.enqueue(binding, None, None)
+    }
+
+    /// [`Self::submit`] for a dial turn of `ticks` (negative: counterclockwise), which the
+    /// plugin is told. No ticks is no turn: the request is a plain one.
+    pub(crate) fn submit_turn(
+        &self,
+        binding: &PluginBinding,
+        ticks: i8,
+    ) -> Result<String, Rejected> {
+        self.enqueue(binding, None, (ticks != 0).then_some(i32::from(ticks)))
     }
 
     /// [`Self::submit`] for step `step` of a multi action: its end is reported as
@@ -84,10 +102,15 @@ impl PluginSender {
         binding: &PluginBinding,
         step: u64,
     ) -> Result<String, Rejected> {
-        self.enqueue(binding, Some(step))
+        self.enqueue(binding, Some(step), None)
     }
 
-    fn enqueue(&self, binding: &PluginBinding, step: Option<u64>) -> Result<String, Rejected> {
+    fn enqueue(
+        &self,
+        binding: &PluginBinding,
+        step: Option<u64>,
+        ticks: Option<i32>,
+    ) -> Result<String, Rejected> {
         if self.stop.load(Ordering::Acquire) {
             return Err(Rejected::Stopped);
         }
@@ -96,6 +119,7 @@ impl PluginSender {
             request_id: request_id.clone(),
             binding: binding.clone(),
             step,
+            ticks,
         };
         self.jobs.try_send(job).map_err(|error| match error {
             mpsc::TrySendError::Full(_) => Rejected::Busy,
@@ -165,13 +189,30 @@ pub(crate) fn spawn(
     let handle = thread::Builder::new()
         .name("plugin-worker".into())
         .spawn(move || {
+            // The request that ended a run of dial turns: it was read, so it runs next.
+            let mut held = None;
             while !worker_stop.load(Ordering::Acquire) {
-                let job = match receiver.recv_timeout(POLL) {
-                    Ok(job) => job,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                let mut job = match held.take() {
+                    Some(job) => job,
+                    None => match receiver.recv_timeout(POLL) {
+                        Ok(job) => job,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
                 };
-                let options = InvokeOptions::new(&job.request_id).timeout(REQUEST_TIMEOUT);
+                if let Some(ticks) = job.ticks {
+                    let (sum, next) = merge_turns(&receiver, &job, ticks);
+                    held = next;
+                    // The dial came back to where it started: nothing for the plugin to do.
+                    if sum == 0 {
+                        continue;
+                    }
+                    job.ticks = Some(sum);
+                }
+                let mut options = InvokeOptions::new(&job.request_id).timeout(REQUEST_TIMEOUT);
+                if let Some(ticks) = job.ticks {
+                    options = options.dial_turn(ticks);
+                }
                 let event = report(&job, invoke(&job.binding, &options));
                 // The plugin may have changed what it displays, whether or not it succeeded.
                 let finished = MonitorEvent::PluginFinished {
@@ -197,6 +238,24 @@ pub(crate) fn spawn(
         handle: Some(handle),
     };
     Ok((sender, worker))
+}
+
+/// Adds to `ticks` the ticks of the turns that wait right behind `job` and are the same
+/// binding's, and returns the sum (kept within what a request can carry) with the request that
+/// ended the run, if one was read. Only consecutive turns merge, so nothing changes places.
+fn merge_turns(receiver: &mpsc::Receiver<Job>, job: &Job, ticks: i32) -> (i32, Option<Job>) {
+    let limit = i32::try_from(MAX_DIAL_TICKS).unwrap_or(i32::MAX);
+    let mut sum = ticks;
+    loop {
+        match receiver.try_recv() {
+            Ok(next) if next.step.is_none() && next.binding == job.binding => match next.ticks {
+                Some(more) => sum = (sum + more).clamp(-limit, limit),
+                None => return (sum, Some(next)),
+            },
+            Ok(next) => return (sum, Some(next)),
+            Err(_) => return (sum, None),
+        }
+    }
 }
 
 /// Runs one display query of an action's value; the real worker opens the registry fresh so
@@ -568,6 +627,130 @@ mod tests {
         };
         assert!(message.contains("not installed"), "{message}");
         assert!(worker.shutdown());
+    }
+
+    // ---- dial turns ---------------------------------------------------------------------
+
+    /// The action and the signed ticks of every run, in order.
+    type RunLog = Arc<Mutex<Vec<(String, Option<i32>)>>>;
+
+    /// An invoker that records each run's action and the ticks it was told. The first run
+    /// waits for `gate`, so the requests submitted meanwhile queue up behind it.
+    fn recording(log: RunLog, started: mpsc::Sender<()>, gate: mpsc::Receiver<()>) -> Invoke {
+        let mut first = true;
+        Box::new(move |binding, options| {
+            log.lock()
+                .unwrap()
+                .push((binding.action_id.clone(), options.dial_ticks()));
+            if std::mem::take(&mut first) {
+                started.send(()).unwrap();
+                let _ = gate.recv_timeout(BOUND);
+            }
+            ok()
+        })
+    }
+
+    /// Waits until `count` requests have finished (each announces its plugin).
+    fn await_finished(events: &mpsc::Receiver<MonitorEvent>, count: usize) {
+        let mut finished = 0;
+        while finished < count {
+            if matches!(
+                events.recv_timeout(BOUND).unwrap(),
+                MonitorEvent::PluginFinished { .. }
+            ) {
+                finished += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn a_dial_turn_reaches_the_plugin_with_its_ticks_and_every_other_request_without() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("press")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        sender.submit_turn(&binding("volume"), 3).unwrap();
+        sender.submit_turn(&binding("volume"), -2).unwrap();
+        // Gone like a request that was never made: no tick is no turn.
+        sender.submit_turn(&binding("zero"), 0).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 3);
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("press".to_owned(), None),
+                // Three clockwise and two counterclockwise ticks waited together: one tick.
+                ("volume".to_owned(), Some(1)),
+                ("zero".to_owned(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn dial_turns_that_wait_together_run_once_with_their_sum_and_keep_their_place() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("running")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        for _ in 0..3 {
+            sender.submit_turn(&binding("volume"), 1).unwrap();
+        }
+        // Another kind of request ends the run: it keeps its place, nothing jumps it.
+        sender.submit(&binding("mute")).unwrap();
+        // A spin that came back to where it started asks the plugin nothing.
+        sender.submit_turn(&binding("volume"), 2).unwrap();
+        sender.submit_turn(&binding("volume"), -2).unwrap();
+        // Another action is not the same dial's turn.
+        sender.submit_turn(&binding("other"), -1).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 4);
+        assert!(
+            events.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the turn that cancelled out did not run"
+        );
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("running".to_owned(), None),
+                ("volume".to_owned(), Some(3)),
+                ("mute".to_owned(), None),
+                ("other".to_owned(), Some(-1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn turns_of_different_settings_are_not_merged() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("running")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        let mut other = binding("volume");
+        other.settings.insert("zone".into(), serde_json::json!(2));
+        sender.submit_turn(&binding("volume"), 1).unwrap();
+        sender.submit_turn(&other, 1).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 3);
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("running".to_owned(), None),
+                ("volume".to_owned(), Some(1)),
+                ("volume".to_owned(), Some(1)),
+            ]
+        );
     }
 
     // ---- display queries ----------------------------------------------------------------

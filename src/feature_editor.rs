@@ -19,6 +19,7 @@ use std::{
 
 mod audio_output;
 pub(crate) mod choice;
+use crate::feature_runtime::obs_sources::ObsSourcePicker;
 use choice::Choice;
 #[cfg(test)]
 mod tests;
@@ -47,6 +48,9 @@ pub(crate) struct EditorWidgets {
     direction: gtk::DropDown,
     /// OBS media command, in `ObsMediaCommand::ALL` order.
     media: gtk::DropDown,
+    /// The OBS audio source of the mute and volume actions, chosen from what OBS lists. A
+    /// multi action step has no OBS settings to ask, so its form keeps the typed name.
+    obs_source: ObsSourcePicker,
     flag: CheckButton,
     first_row: GtkBox,
     second_row: GtkBox,
@@ -270,6 +274,7 @@ impl FeatureEditor {
         let (direction_row, _) = field("Direction", &direction);
         let (media_row, _) = field("Playback", &media);
         let (flag_row, _) = field("Options", &flag);
+        let obs_source = ObsSourcePicker::new();
         let audio_output = audio_output::OutputPicker::new(audio_output::Kind::Output);
         let audio_input = audio_output::OutputPicker::new(audio_output::Kind::Input);
         for row in [
@@ -283,6 +288,7 @@ impl FeatureEditor {
         ] {
             root.append(row);
         }
+        root.append(obs_source.row());
         root.append(audio_output.root());
         root.append(audio_input.root());
         let editor = Self(Rc::new(EditorWidgets {
@@ -300,6 +306,7 @@ impl FeatureEditor {
             volume_mode: Cell::new(None),
             direction,
             media,
+            obs_source,
             flag,
             first_row,
             second_row,
@@ -402,6 +409,33 @@ impl FeatureEditor {
             .set_tooltip_text((!preview.is_empty()).then_some(preview.as_str()));
         self.text_preview.set_text(&preview);
         self.text_preview.set_visible(!preview.is_empty());
+    }
+
+    /// The OBS audio source dropdown of the mute and volume actions; the editor of a multi
+    /// action step never shows it.
+    pub(crate) fn obs_source(&self) -> &ObsSourcePicker {
+        &self.obs_source
+    }
+
+    /// Whether `choice` takes its OBS source from the dropdown rather than a typed name.
+    fn picks_obs_source(&self, choice: Choice) -> bool {
+        !self.step_form
+            && matches!(
+                choice,
+                Choice::ObsMute | Choice::ObsInputVolumeUp | Choice::ObsInputVolumeDown
+            )
+    }
+
+    /// The OBS input a mute or volume action names: the dropdown's source, or the typed name
+    /// where the form has no dropdown.
+    fn obs_input(&self, typed: String) -> Result<String, String> {
+        if self.step_form {
+            return Ok(typed);
+        }
+        match self.obs_source.chosen() {
+            input if input.is_empty() => Err("Choose an OBS audio source.".into()),
+            input => Ok(input),
+        }
     }
 
     fn choices(&self) -> impl Iterator<Item = Choice> {
@@ -571,7 +605,14 @@ impl FeatureEditor {
         if let Some(steps) = &self.steps {
             steps.root().set_visible(false);
         }
-        let Ok(choice) = self.choice() else { return };
+        let Ok(choice) = self.choice() else {
+            self.obs_source.row().set_visible(false);
+            return;
+        };
+        // Shown or hidden once, so the dropdown's OBS worker is not restarted by every refresh.
+        self.obs_source
+            .row()
+            .set_visible(self.picks_obs_source(choice));
         if let Some(steps) = &self.steps {
             // The step list replaces the fields.
             steps.root().set_visible(choice == Choice::Multi);
@@ -629,7 +670,9 @@ impl FeatureEditor {
             Choice::PlayAudio => Some("Audio file path"),
             Choice::OpenFolder => Some("Folder name"),
             Choice::Scene | Choice::Visibility => Some("Scene name"),
-            Choice::ObsMute | Choice::ObsInputVolumeUp | Choice::ObsInputVolumeDown => {
+            Choice::ObsMute | Choice::ObsInputVolumeUp | Choice::ObsInputVolumeDown
+                if !self.picks_obs_source(choice) =>
+            {
                 Some("Input name")
             }
             Choice::SceneCollection => Some("Scene collection name"),
@@ -727,6 +770,7 @@ impl FeatureEditor {
         if let Some(steps) = &self.steps {
             steps.connect_changed(notify.clone());
         }
+        self.obs_source.connect_changed(notify.clone());
         self.flag.connect_toggled(move |_| notify());
     }
 
@@ -745,6 +789,7 @@ impl FeatureEditor {
             self.direction.selected().to_string(),
             self.media.selected().to_string(),
             self.flag.is_active().to_string(),
+            self.obs_source.chosen(),
             self.steps
                 .as_ref()
                 .map(crate::multi_editor::StepList::snapshot)
@@ -786,6 +831,7 @@ impl FeatureEditor {
         self.volume_mode.set(None);
         self.direction.set_selected(0);
         self.media.set_selected(0);
+        self.obs_source.choose("");
         self.flag.set_active(false);
         if let Some(steps) = &self.steps {
             steps.clear();
@@ -917,14 +963,14 @@ impl FeatureEditor {
             Choice::ResumeRecording => FeatureAction::Obs(ObsAction::ResumeRecording),
             Choice::StartStreaming => FeatureAction::Obs(ObsAction::StartStreaming),
             Choice::StopStreaming => FeatureAction::Obs(ObsAction::StopStreaming),
-            Choice::ObsMute => FeatureAction::Obs(ObsAction::ToggleMute(first)),
+            Choice::ObsMute => FeatureAction::Obs(ObsAction::ToggleMute(self.obs_input(first)?)),
             Choice::ObsInputVolumeUp => FeatureAction::Obs(ObsAction::InputVolume {
-                input: first,
+                input: self.obs_input(first)?,
                 direction: VolumeDirection::Up,
                 db: numeric.parse().map_err(|error| invalid_number(&error))?,
             }),
             Choice::ObsInputVolumeDown => FeatureAction::Obs(ObsAction::InputVolume {
-                input: first,
+                input: self.obs_input(first)?,
                 direction: VolumeDirection::Down,
                 db: numeric.parse().map_err(|error| invalid_number(&error))?,
             }),
@@ -1093,6 +1139,7 @@ impl FeatureEditor {
                 ObsAction::StopStreaming => Choice::StopStreaming,
                 ObsAction::ToggleMute(input) => {
                     self.first.set_text(input);
+                    self.obs_source.choose(input);
                     Choice::ObsMute
                 }
                 ObsAction::InputVolume {
@@ -1101,6 +1148,7 @@ impl FeatureEditor {
                     db,
                 } => {
                     self.first.set_text(input);
+                    self.obs_source.choose(input);
                     volume_step = Some(*db);
                     match direction {
                         VolumeDirection::Up => Choice::ObsInputVolumeUp,

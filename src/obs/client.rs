@@ -1,14 +1,10 @@
 use super::transport::{rejection, Session};
-use super::{ObsAction, ObsConfig, ObsMediaCommand, ObsStatus};
+use super::{volume_after, ObsAction, ObsConfig, ObsMediaCommand, ObsStatus};
 use crate::desktop_actions::VolumeDirection;
 use serde::{de::IgnoredAny, Deserialize};
 use serde_json::json;
 use std::io;
 use std::time::Duration;
-
-/// Range of an OBS input volume in decibels (obs-websocket `inputVolumeDb`).
-const MIN_INPUT_VOLUME_DB: f64 = -100.0;
-const MAX_INPUT_VOLUME_DB: f64 = 26.0;
 
 /// A blocking OBS client. New connections are made for each operation.
 #[derive(Debug)]
@@ -86,11 +82,13 @@ impl Client {
                 }
                 let level: Level = session.query("GetInputVolume", json!({"inputName":input}))?;
                 let step = f64::from(*db);
-                let target = match direction {
-                    VolumeDirection::Up => level.input_volume_db + step,
-                    VolumeDirection::Down => level.input_volume_db - step,
-                }
-                .clamp(MIN_INPUT_VOLUME_DB, MAX_INPUT_VOLUME_DB);
+                let target = volume_after(
+                    level.input_volume_db,
+                    match direction {
+                        VolumeDirection::Up => step,
+                        VolumeDirection::Down => -step,
+                    },
+                );
                 session.request::<IgnoredAny>(
                     "SetInputVolume",
                     json!({"inputName":input,"inputVolumeDb":target}),

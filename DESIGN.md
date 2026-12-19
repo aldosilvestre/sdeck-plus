@@ -1188,6 +1188,24 @@ contain secondary content. No field ever scrolls a panel sideways.
   newest reading only). Keys, dial sections and the Neo window draw either type through the same
   slot as other live information; both are stored as information rows (`obs_meter`, `obs_volume`),
   never as actions, and saving or pressing a key bound to one runs nothing.
+- **OBS volume and mute on a dial:** a dial's three events (Press, Clockwise, Counterclockwise)
+  take the OBS actions under More actions > category "OBS" like any control: "OBS input volume
+  up" and "OBS input volume down" (the step field "Step (dB, 1–20)", default 2) and "Toggle input
+  mute" (no step). The form's source is the same labelled "OBS audio source" dropdown as the OBS
+  information types (its own instance in the More actions form, with the same rows, helper
+  lines, "(not in OBS now)" marker and on-screen-only worker), shown instead of the typed "Input
+  name" field; nothing chosen reads "Choose an OBS audio source." when saving or testing. The
+  form of a multi action step keeps the typed name (it has no OBS settings to list from). A turn
+  makes the step once per tick (the event's signed ticks, so 3 ticks of 2 dB are 6 dB, never
+  below -100 dB or above +26 dB): `FeatureRuntime::execute_turn` queues a
+  `LayerCommand::ObsVolumeTurn` for the action worker, which adds the turns that wait together (up to the next
+  command of another kind, so order is kept) into one change per source and applies it over a
+  kept connection (`obs::VolumeDial`: `GetInputVolume` then `SetInputVolume`, closed after ten idle
+  seconds, replaced once when OBS dropped it before anything was written). A press is the
+  ordinary `ToggleInputMute` action. Nothing is reported per tick, a failure is, and saving a
+  binding never runs it. A dial's touch section showing "OBS source volume" for the same source
+  follows the change through `InputVolumeChanged`. The binding icons are the existing ones
+  (speaker up and down, the OBS mute icon).
 - **Action guidance:** explain the selected action and expected values beside
   its fields. Native file/folder/audio pickers populate absolute paths. A
   stale picker result must not write into another editor context.
