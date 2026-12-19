@@ -1,5 +1,5 @@
 use super::transport::Session;
-use super::{ObsAction, ObsConfig, ObsStatus};
+use super::{ObsAction, ObsConfig, ObsMediaCommand, ObsStatus};
 use crate::desktop_actions::VolumeDirection;
 use serde::{de::IgnoredAny, Deserialize};
 use serde_json::json;
@@ -15,6 +15,46 @@ pub struct Client {
     config: ObsConfig,
 }
 
+/// The request of an action that needs exactly one obs-websocket request.
+fn single_request(action: &ObsAction) -> Option<(&'static str, serde_json::Value)> {
+    let empty = || json!({});
+    Some(match action {
+        ObsAction::Scene(scene) => ("SetCurrentProgramScene", json!({"sceneName":scene})),
+        ObsAction::ToggleRecording => ("ToggleRecord", empty()),
+        ObsAction::ToggleStreaming => ("ToggleStream", empty()),
+        ObsAction::StartRecording => ("StartRecord", empty()),
+        ObsAction::StopRecording => ("StopRecord", empty()),
+        ObsAction::PauseRecording => ("PauseRecord", empty()),
+        ObsAction::ResumeRecording => ("ResumeRecord", empty()),
+        ObsAction::StartStreaming => ("StartStream", empty()),
+        ObsAction::StopStreaming => ("StopStream", empty()),
+        ObsAction::ToggleMute(input) => ("ToggleInputMute", json!({"inputName":input})),
+        ObsAction::ToggleReplayBuffer => ("ToggleReplayBuffer", empty()),
+        ObsAction::StartReplayBuffer => ("StartReplayBuffer", empty()),
+        ObsAction::StopReplayBuffer => ("StopReplayBuffer", empty()),
+        ObsAction::SaveReplayBuffer => ("SaveReplayBuffer", empty()),
+        ObsAction::SceneCollection(name) => (
+            "SetCurrentSceneCollection",
+            json!({"sceneCollectionName":name}),
+        ),
+        ObsAction::PreviewScene(scene) => ("SetCurrentPreviewScene", json!({"sceneName":scene})),
+        ObsAction::TransitionToProgram => ("TriggerStudioModeTransition", empty()),
+        ObsAction::Transition(name) => {
+            ("SetCurrentSceneTransition", json!({"transitionName":name}))
+        }
+        ObsAction::Screenshot => (
+            "TriggerHotkeyByName",
+            json!({"hotkeyName":"OBSBasic.Screenshot"}),
+        ),
+        ObsAction::ChapterMarker => ("CreateRecordChapter", empty()),
+        ObsAction::InputVolume { .. }
+        | ObsAction::SourceVisibility { .. }
+        | ObsAction::Media { .. }
+        | ObsAction::ToggleStudioMode
+        | ObsAction::ToggleFilter { .. } => return None,
+    })
+}
+
 impl Client {
     /// Stores settings without connecting. Invalid settings fail on operation.
     pub fn new(config: ObsConfig) -> Self {
@@ -28,38 +68,11 @@ impl Client {
     pub fn execute(&mut self, action: &ObsAction) -> io::Result<()> {
         action.validate()?;
         let mut session = Session::connect(&self.config)?;
+        if let Some((kind, data)) = single_request(action) {
+            session.request::<IgnoredAny>(kind, data)?;
+            return Ok(());
+        }
         match action {
-            ObsAction::Scene(scene) => {
-                session
-                    .request::<IgnoredAny>("SetCurrentProgramScene", json!({"sceneName":scene}))?;
-            }
-            ObsAction::ToggleRecording => {
-                session.request::<IgnoredAny>("ToggleRecord", json!({}))?;
-            }
-            ObsAction::ToggleStreaming => {
-                session.request::<IgnoredAny>("ToggleStream", json!({}))?;
-            }
-            ObsAction::StartRecording => {
-                session.request::<IgnoredAny>("StartRecord", json!({}))?;
-            }
-            ObsAction::StopRecording => {
-                session.request::<IgnoredAny>("StopRecord", json!({}))?;
-            }
-            ObsAction::PauseRecording => {
-                session.request::<IgnoredAny>("PauseRecord", json!({}))?;
-            }
-            ObsAction::ResumeRecording => {
-                session.request::<IgnoredAny>("ResumeRecord", json!({}))?;
-            }
-            ObsAction::StartStreaming => {
-                session.request::<IgnoredAny>("StartStream", json!({}))?;
-            }
-            ObsAction::StopStreaming => {
-                session.request::<IgnoredAny>("StopStream", json!({}))?;
-            }
-            ObsAction::ToggleMute(input) => {
-                session.request::<IgnoredAny>("ToggleInputMute", json!({"inputName":input}))?;
-            }
             ObsAction::InputVolume {
                 input,
                 direction,
@@ -104,6 +117,80 @@ impl Client {
                 session.request::<IgnoredAny>("SetSceneItemEnabled",
                     json!({"sceneName":scene,"sceneItemId":item.scene_item_id,"sceneItemEnabled":visible}))?;
             }
+            ObsAction::Media { input, command } => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct MediaStatus {
+                    media_state: String,
+                }
+                let media_action = match command {
+                    ObsMediaCommand::PlayPause => {
+                        let status: MediaStatus =
+                            session.query("GetMediaInputStatus", json!({"inputName":input}))?;
+                        if status.media_state == "OBS_MEDIA_STATE_PLAYING" {
+                            "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PAUSE"
+                        } else {
+                            "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PLAY"
+                        }
+                    }
+                    ObsMediaCommand::Restart => "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART",
+                    ObsMediaCommand::Stop => "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_STOP",
+                    ObsMediaCommand::Next => "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_NEXT",
+                    ObsMediaCommand::Previous => "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PREVIOUS",
+                };
+                session.request::<IgnoredAny>(
+                    "TriggerMediaInputAction",
+                    json!({"inputName":input,"mediaAction":media_action}),
+                )?;
+            }
+            ObsAction::ToggleStudioMode => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct StudioMode {
+                    studio_mode_enabled: bool,
+                }
+                let mode: StudioMode = session.query("GetStudioModeEnabled", json!({}))?;
+                session.request::<IgnoredAny>(
+                    "SetStudioModeEnabled",
+                    json!({"studioModeEnabled":!mode.studio_mode_enabled}),
+                )?;
+            }
+            ObsAction::ToggleFilter { source, filter } => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Filter {
+                    filter_enabled: bool,
+                }
+                let current: Filter = session.query(
+                    "GetSourceFilter",
+                    json!({"sourceName":source,"filterName":filter}),
+                )?;
+                session.request::<IgnoredAny>(
+                    "SetSourceFilterEnabled",
+                    json!({"sourceName":source,"filterName":filter,"filterEnabled":!current.filter_enabled}),
+                )?;
+            }
+            // Answered by `single_request` above.
+            ObsAction::Scene(_)
+            | ObsAction::ToggleRecording
+            | ObsAction::ToggleStreaming
+            | ObsAction::StartRecording
+            | ObsAction::StopRecording
+            | ObsAction::PauseRecording
+            | ObsAction::ResumeRecording
+            | ObsAction::StartStreaming
+            | ObsAction::StopStreaming
+            | ObsAction::ToggleMute(_)
+            | ObsAction::ToggleReplayBuffer
+            | ObsAction::StartReplayBuffer
+            | ObsAction::StopReplayBuffer
+            | ObsAction::SaveReplayBuffer
+            | ObsAction::SceneCollection(_)
+            | ObsAction::PreviewScene(_)
+            | ObsAction::TransitionToProgram
+            | ObsAction::Transition(_)
+            | ObsAction::Screenshot
+            | ObsAction::ChapterMarker => {}
         }
         Ok(())
     }

@@ -3,7 +3,7 @@ use crate::desktop_actions::{DesktopAction, MediaCommand, ScrollDirection};
 use crate::device_control::DeviceAction;
 use crate::features::{FeatureAction, TouchscreenAction};
 use crate::layers::SectionSpan;
-use crate::obs::ObsAction;
+use crate::obs::{ObsAction, ObsMediaCommand};
 use crate::organization::NavigationAction;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -227,6 +227,94 @@ fn every_action_family_maps_to_a_named_icon() {
                 visible: true,
             })),
             "visibility",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::ToggleReplayBuffer)),
+            "record",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::StartReplayBuffer)),
+            "record",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::StopReplayBuffer)),
+            "stop",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::SaveReplayBuffer)),
+            "open-file",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::SceneCollection(
+                "Game".into(),
+            ))),
+            "folder",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Media {
+                input: "Intro".into(),
+                command: ObsMediaCommand::PlayPause,
+            })),
+            "play-pause",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Media {
+                input: "Intro".into(),
+                command: ObsMediaCommand::Restart,
+            })),
+            "play",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Media {
+                input: "Intro".into(),
+                command: ObsMediaCommand::Stop,
+            })),
+            "stop",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Media {
+                input: "Intro".into(),
+                command: ObsMediaCommand::Next,
+            })),
+            "next-track",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Media {
+                input: "Intro".into(),
+                command: ObsMediaCommand::Previous,
+            })),
+            "previous-track",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::ToggleStudioMode)),
+            "toggle",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::PreviewScene("Cam".into()))),
+            "obs-scene",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::TransitionToProgram)),
+            "next-page",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::ToggleFilter {
+                source: "a".into(),
+                filter: "b".into(),
+            })),
+            "visibility",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Screenshot)),
+            "generic",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::Transition("Fade".into()))),
+            "obs-scene",
+        ),
+        (
+            feature(FeatureAction::Obs(ObsAction::ChapterMarker)),
+            "named-event",
         ),
     ];
     for (action, id) in cases {
