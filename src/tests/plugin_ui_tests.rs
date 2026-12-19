@@ -914,6 +914,32 @@ fn an_invalid_enabled_state_is_reported_accessibly_and_blocks_enabling() {
 }
 
 #[test]
+fn loading_or_enabling_a_plugin_leaves_an_idle_editor_clean_but_a_chosen_plugin_value_counts() {
+    run_gtk_test(|| {
+        catalog_fixture("plugin-idle-clean", |widgets, _layers, _requests| {
+            let ui = &widgets.binding_ui;
+            ui.mark_clean();
+            let root = PluginRoot::new("idle-clean");
+            ui.plugins.load(root.0.clone());
+            enable(widgets, "Demo");
+            // The information selector now lists the enabled plugin, but nobody chose it.
+            assert!(
+                !ui.is_dirty(),
+                "a plugin list change is not an unsaved edit while no information is shown"
+            );
+            // Choosing plugin information is an edit.
+            ui.info_toggle.set_active(true);
+            ui.mark_clean();
+            ui.info_kind.set_selected(1);
+            assert!(ui.is_dirty(), "choosing plugin information is an edit");
+            ui.mark_clean();
+            ui.info_kind.set_selected(0);
+            assert!(ui.is_dirty(), "leaving plugin information is an edit");
+        })
+    });
+}
+
+#[test]
 fn assigning_a_plugin_action_shows_a_generic_form_and_saving_never_runs_it() {
     run_gtk_test(|| {
         catalog_fixture("plugin-assign", |widgets, layers, requests| {
@@ -1904,7 +1930,9 @@ fn opening_an_item_scrolls_the_library_so_its_header_and_the_start_of_its_body_s
             ("IntelliJ IDEA", true, true),
             ("MeRGBW Hexagon Light", true, true),
             ("Discord", false, true),
-            ("OBS", false, false),
+            // OBS grew with the production actions (S2) and no longer fits; System still does.
+            ("OBS", true, false),
+            ("System", false, false),
             ("Multimedia", true, false),
         ] {
             adjustment.set_value(0.0);

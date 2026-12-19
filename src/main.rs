@@ -3528,7 +3528,13 @@ impl BindingUi {
             self.info_source.selected().to_string(),
             self.info_location.text().to_string(),
             self.info_obs_input.text().to_string(),
-            self.info_plugin_editor.snapshot(),
+            // Like the plugin action below: the plugin list can change under an idle editor, so
+            // only a plugin value the user is choosing counts.
+            if self.info_toggle.is_active() && self.info_kind.selected() == 1 {
+                self.info_plugin_editor.snapshot()
+            } else {
+                String::new()
+            },
             self.feature_editor.snapshot(),
             // The plugin list can change under an idle editor; only a plugin draft counts.
             if self.action_kind() == ActionKind::Plugin {
