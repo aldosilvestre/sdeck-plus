@@ -18,7 +18,7 @@ optdepends=('mpv: sound playback'
             'xdg-utils: opening files and websites (xdg-open)'
             'curl: weather information')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/aldosilvestre/sdeck-plus/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('922f0e5cdd069b8d33a6d7876b20c6b72f371d7650ae3ddda3995522192cb08b')
+sha256sums=('38e3cc5f8fb7144bf25de3665322709b72aa1b57d1542ba9e29902be37eb9fa6')
 
 prepare() {
   cd "$pkgname-$pkgver"
