@@ -12,7 +12,7 @@ The work lands on `main` through one PR from `feat/obs-elgato-parity`; the relea
 
 ## Tasks
 
-- T1 [S1] diagnose the GTK failures, full verification of feat/obs-elgato-parity, one PR, merge — parent — commit: pending
+- T1 [S1] diagnose the GTK failures, full verification of feat/obs-elgato-parity, one PR, merge — parent — commit: bbbec7f
 - T2 [S2 S3] release commit, tarball + pacman package, tag, GitHub release, AUR checksum pin — parent — commit: pending
 - T3 [S4] install with `./install.sh`, restart the app, confirm the running build — parent — commit: pending
 
@@ -21,3 +21,7 @@ The work lands on `main` through one PR from `feat/obs-elgato-parity`; the relea
 - L1 (user, verbatim): "ok, mergemos esta correccion y generemos la version"
 - L2 (user, decisions chosen from options): version "2.1.0"; "Un solo PR con todo"; GTK failures "Diagnosticar y arreglar antes".
 - L3 (evidence): the touchscreen fix is commit 45991f2. The full GTK suite at 45991f2 under plain `xvfb-run -a` gave 659 passed, 10 failed. The failing assertions show windows 480 px tall (e.g. left (935, 480), right (1150, 884), "run under a screen of at least 1920x1080"), consistent with xvfb-run's default 640x480 screen. The documented GTK commands (AGENTS.md, src/tests/AGENTS.md, docs/docs.html) now pass `-s "-screen 0 1920x1080x24"`. The re-run at 1920x1080 is still pending.
+- L4 (evidence): the re-run at 1920x1080 (`xvfb-run -a -s "-screen 0 1920x1080x24"`) passes all 10 tests that failed at the default 640x480 screen; the cause was the screen size of xvfb-run, with no code change.
+- L5 (evidence): full checks on `feat/obs-elgato-parity`: `cargo fmt --all -- --check` and `cargo clippy --offline --all-targets --all-features -- -D warnings` clean; headless suite 1945 passed, 0 failed; GTK suite on the 1920x1080 off-screen display 669 passed, 0 failed, 2 ignored; release build `--locked` OK.
+- L6 (evidence): origin/main's README edits (#48, #49) were merged into the branch (8146fdf); `tests/plugin_sdk.rs` then ran 29 passed. PR #50 was merged as bbbec7f and the branch was deleted. T1 is done at bbbec7f.
+- L7 (evidence): T2 release commit prepared, not committed: version 2.1.0 in `Cargo.toml` and the `sdeck-plus` entry of `Cargo.lock`, `docs/index.html` softwareVersion, `packaging/aur` (PKGBUILD and .SRCINFO of both packages, README), and CHANGELOG `## [2.1.0] - 2026-12-22` with the former `[Unreleased]` entries unchanged under a short summary and an empty `## [Unreleased]` above it. As in 2d3e3d1 (v2.0.0), `docs/sitemap.xml` is not touched (neither 2d3e3d1 nor 5bb5156 changed it) and the stable PKGBUILD/.SRCINFO keep their previous `sha256sums` until the tarball checksum pin that follows the tag (as d19ccb5 did for 2.0.0); no checksum was invented.

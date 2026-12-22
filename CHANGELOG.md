@@ -5,6 +5,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-22
+
+Version 2.1 brings the OBS actions in step with Elgato's own OBS Studio plugin and lets plugins
+and live information do more.
+
+- **OBS:** thirteen new actions complete the actions of Elgato's OBS Studio plugin, two live
+  information types, the **OBS audio signal meter** and **OBS source volume**, show an audio
+  source's level, a dial of the Stream Deck + or + XL can raise and lower an OBS source's volume
+  and toggle its mute, and an OBS audio source is now chosen from a list of the sources OBS
+  reports instead of typed.
+- **Plugins and live information:** a plugin value can keep itself up to date and be chosen
+  without an action, live-information bindings can be independent of any action, and a plugin
+  is told which way and how far a dial turned.
+- **`touchscreen.json` fix:** a `touchscreen.json` that holds information-only bindings on a touch
+  section or a dial is now stored as format version 4, and the start-up message for a file that
+  cannot be opened names `touchscreen.json` instead of `layers.conf`. 2.0.0 cannot open a
+  `touchscreen.json` that holds information-only touch bindings; use 2.1.0 or later once you have
+  them.
+
 ### Added
 
 - **OBS volume and mute on a dial:** a dial of the Stream Deck + or + XL can drive an OBS audio
@@ -112,8 +131,9 @@ All notable changes to this project are documented here. The format follows
   know; the file is left untouched and saving stays disabled. The start-up message for a
   touchscreen failure now says to check `touchscreen.json` (and to update sdeck-plus when it was
   written by a newer version) instead of `layers.conf`; a `layers.conf` failure keeps its wording,
-  and when both fail it names both. If you used a build from this branch that wrote version 2
-  files with information-only bindings, 2.0.0 still cannot read them: update to this version.
+  and when both fail it names both. If you used a development build from before 2.1.0 that wrote
+  version 2 files with information-only bindings, 2.0.0 still cannot read them: update to this
+  version.
 
 ## [2.0.0] - 2026-12-19
 
