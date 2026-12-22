@@ -1048,15 +1048,21 @@ sudo udevadm control --reload-rules</code></pre>
                  The dials under a merged section keep their own turn and press bindings, but their live information is not drawn on it.</p>
               <p>In the window and on the device the merged section is one cell: a tap or hold anywhere on it runs its binding, and its picture spans its whole width.
                  The Appearance picker lists it once, as "Touch zones 2&ndash;3". While any touch page has merged sections <code>touchscreen.json</code> is written as
-                 version 3, which earlier versions of sdeck-plus cannot read; without merges it stays version 2. Exported configurations carry the merges unchanged,
+                 version 3, which earlier versions of sdeck-plus cannot read; without merges it stays version 2 (see <a href="#touchscreen-data">Touchscreen data and upgrades</a> for version 4). Exported configurations carry the merges unchanged,
                  so importing one with merges needs this version or later.</p>
             </article>
-            <article class="card wide">
+            <article class="card wide" id="touchscreen-data">
               <h4>Touchscreen data and upgrades</h4>
               <p>Existing configurations migrate automatically: each distinct touch and dial configuration in a profile becomes a touchscreen page, equal ones share a page,
                  and actions, None bindings, delayed returns, information and image references are preserved. Upgraded version-1 touch pages keep their edits and receive a copy
                  of the dials from their profile's main keypad page; legacy records are retained and migration is not repeated. The upgraded <code>touchscreen.json</code>
-                 is version 2, which older app versions cannot read; it becomes version 3 while a touch page has <a href="#merged-sections">merged sections</a>.</p>
+                 is version 2, which older app versions cannot read; it becomes version 3 while a touch page has <a href="#merged-sections">merged sections</a>,
+                 and version 4 while a dial or touch section has live information or a delayed return but no action of its own (information only; version 4 also covers merged sections).
+                 A file without such a control keeps version 2 or 3, byte for byte, so earlier versions go on reading it. An existing version 2 or 3 file that already has
+                 such controls is still read as it is, never rewritten just by opening it, and written as version 4 the next time it is saved.</p>
+              <p>A <code>touchscreen.json</code> whose version is higher than this version of sdeck-plus knows was written by a newer sdeck-plus. It is refused by name:
+                 the startup message says <code>touchscreen.json was written by a newer sdeck-plus (format version N, this build reads up to 4); update sdeck-plus to open it</code>,
+                 the file is left untouched and saving stays disabled. Update sdeck-plus, then start it again.</p>
               <p>Invalid touchscreen configuration blocks saving instead of replacing the file. <code>layers.conf</code> and <code>touchscreen.json</code> are staged together;
                  if the final replacement fails the previous layer file is restored, and a synced recovery journal lets startup restore or keep the pair after an interrupted save.
                  Unreadable recovery state is reported, never silently replaced.</p>
@@ -1327,6 +1333,7 @@ sudo udevadm control --reload-rules</code></pre>
                  A record this version does not know is not removed: an action of an unknown kind (for example one written by a newer version) and a row for an unknown control kind are kept unchanged, not run and not shown, written back on every
                  save and logged once as <code>kept=</code>. An unknown action is dropped only when you set that control again or delete its layer; a row of an unknown control kind goes only with its layer.
                  A <code>touchscreen.json</code> holding an unknown action or control kind is left untouched and saving stays disabled until it is readable.
+                 When <code>touchscreen.json</code> is the file that cannot be used (damaged, or written by a newer sdeck-plus), the startup message says so and names <code>touchscreen.json</code> instead of <code>layers.conf</code>; if both fail it names both.
                  sdeck-plus 1.0.0 and older remove rows of control kinds they do not know, but they do not drive a Neo, so they never open its folder.</p>
             </article>
             <article class="card">

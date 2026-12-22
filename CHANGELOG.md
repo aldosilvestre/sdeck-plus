@@ -94,6 +94,27 @@ All notable changes to this project are documented here. The format follows
   chapters (Hybrid MP4). Names must match OBS exactly. Actions saved by earlier versions are
   stored exactly as before.
 
+### Fixed
+
+- **A clear message when `touchscreen.json` cannot be opened, and the right file named:** an older
+  sdeck-plus (2.0.0) that opened a `touchscreen.json` saved after information-only bindings
+  (live information on a touch section or dial with no action) stopped at start-up with "Could not
+  open layer configuration: Invalid touchscreen configuration: missing field `action` at line 201
+  column 13. Check permissions and repair layers.conf ...", although `layers.conf` was fine and
+  there was nothing to repair. The file is now written as **version 4** while any control in it has
+  information or a delayed return but no action (merged sections are covered by 4 too), so an
+  older build refuses it by version instead of failing inside its reader; a file without such a
+  control keeps version 2 or 3, byte for byte. A version 2 or 3 file that already has such
+  controls is still read as it is, is not rewritten just by opening it, and is saved as version 4
+  the next time it is written. A `touchscreen.json` with a version higher than this build knows is
+  refused with "touchscreen.json was written by a newer sdeck-plus (format version N, this build
+  reads up to 4); update sdeck-plus to open it", even when it also has fields this build does not
+  know; the file is left untouched and saving stays disabled. The start-up message for a
+  touchscreen failure now says to check `touchscreen.json` (and to update sdeck-plus when it was
+  written by a newer version) instead of `layers.conf`; a `layers.conf` failure keeps its wording,
+  and when both fail it names both. If you used a build from this branch that wrote version 2
+  files with information-only bindings, 2.0.0 still cannot read them: update to this version.
+
 ## [2.0.0] - 2026-12-19
 
 Version 2 gives the app a new look and rounds out plugin support.

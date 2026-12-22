@@ -1007,7 +1007,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   if what the merge removes changed while the question was open, Merge refuses and says
   so. Split separates the sections again: the first keeps the tap, hold and picture, the
   others start empty; it never asks. Both are saved with the paired layers save
-  (`touchscreen.json` is version 3 while a page has a merge, version 2 again without one),
+  (`touchscreen.json` is version 3 while a page has a merge, version 4 while a control has information or a return but no action, version 2 again without either),
   the absorbed sections' pictures are removed only once that save is confirmed, the whole
   strip is sent to the device again and the toast says "Sections 2–3 merged." or
   "Sections 2–3 split.". If the merge's save fails, the pictures are kept and an error

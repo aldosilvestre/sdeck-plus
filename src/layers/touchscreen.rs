@@ -15,6 +15,12 @@ const JOURNAL: &str = "touchscreen.save-journal";
 const BACKUP: &str = "layers.conf.rollback";
 const MAX_PAGES: usize = 64;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// The newest format version this build reads and writes. Version 1 is a file whose dial
+/// migration is pending, 2 the base format, 3 adds merged sections, and 4 is written only while
+/// some stored binding has no `action` (an information-only control): a build before that
+/// existed needs an `action` on every binding and cannot read such a file, so it must see a
+/// version it refuses by name instead of failing inside its parser.
+const NEWEST_VERSION: u8 = 4;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Touchscreens {
@@ -45,8 +51,8 @@ struct StoredProfile {
 #[serde(deny_unknown_fields)]
 struct StoredPage {
     owner: String,
-    /// Merged sections as `[first, last]` pairs; only in version 3, which is
-    /// written only while some page has a merge.
+    /// Merged sections as `[first, last]` pairs; only in versions 3 and 4, which are
+    /// written only while some page has a merge or a binding without an action.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     merged: Vec<(u8, u8)>,
     bindings: Vec<StoredBinding>,
@@ -61,6 +67,55 @@ struct StoredBinding {
     page_return: Option<(String, u32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     information: Option<String>,
+}
+
+/// `touchscreen.json` written by an sdeck-plus newer than this build.
+#[derive(Debug)]
+struct NewerVersion(u64);
+
+impl std::fmt::Display for NewerVersion {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{FILE} was written by a newer sdeck-plus (format version {}, this build reads up to \
+             {NEWEST_VERSION}); update sdeck-plus to open it. The file is left untouched and \
+             saving is disabled",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NewerVersion {}
+
+/// Refuse a document whose version is above [`NEWEST_VERSION`], before strict reading can fail
+/// on a field only the newer build knows. Anything else is left to the strict reader.
+fn refuse_newer(bytes: &[u8]) -> io::Result<()> {
+    #[derive(Deserialize)]
+    struct Probe {
+        version: serde_json::Value,
+    }
+    let Ok(Probe { version }) = serde_json::from_slice(bytes) else {
+        return Ok(());
+    };
+    match version.as_u64() {
+        Some(found) if found > u64::from(NEWEST_VERSION) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            NewerVersion(found),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The diagnostic [`LayerStore`] records when [`Touchscreens::load`] failed with `error`.
+pub(super) fn diagnostic(error: &io::Error) -> String {
+    if error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<NewerVersion>())
+    {
+        error.to_string()
+    } else {
+        format!("Invalid touchscreen configuration: {error}")
+    }
 }
 
 impl Touchscreens {
@@ -78,9 +133,12 @@ impl Touchscreens {
         if metadata.len() > MAX_BYTES {
             return Err(invalid("touchscreen configuration is too large"));
         }
-        let document: Document =
-            serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)?;
-        if !matches!(document.version, 1..=3) || document.profiles.len() > MAX_LAYERS {
+        let bytes = fs::read(path)?;
+        // A newer build may write fields this one does not know, so read the version first.
+        refuse_newer(&bytes)?;
+        let document: Document = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if !(1..=NEWEST_VERSION).contains(&document.version) || document.profiles.len() > MAX_LAYERS
+        {
             return Err(invalid(
                 "unsupported or oversized touchscreen configuration",
             ));
@@ -334,12 +392,22 @@ impl Touchscreens {
                 "touch pages must finish their migration before sections can be merged",
             ));
         }
-        // Version 3 only while a page has a merge: older builds then refuse
-        // the file instead of dropping the merges.
-        let version = match (self.needs_dial_migration, merged) {
-            (true, _) => 1,
-            (false, true) => 3,
-            (false, false) => 2,
+        // A binding without an action is information (or a page return) alone; builds from
+        // before those existed cannot read it.
+        let information_only = profiles
+            .iter()
+            .flat_map(|profile| &profile.pages)
+            .flat_map(|page| &page.bindings)
+            .any(|binding| binding.action.is_none());
+        // Version 4 only while a binding has no action, 3 only while a page has a merge: older
+        // builds then refuse the file by version instead of failing to read it or dropping the
+        // merges. A pending dial migration stays version 1, which is what marks it as pending
+        // (start-up finishes it and saves version 2 before any control can be edited).
+        let version = match (self.needs_dial_migration, information_only, merged) {
+            (true, _, _) => 1,
+            (false, true, _) => 4,
+            (false, false, true) => 3,
+            (false, false, false) => 2,
         };
         let bytes =
             serde_json::to_vec_pretty(&Document { version, profiles }).map_err(io::Error::other)?;

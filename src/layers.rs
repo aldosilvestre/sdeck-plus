@@ -448,9 +448,7 @@ impl LayerStore {
         match touchscreen::Touchscreens::load(&store.root, &store.layers, model) {
             Ok(touchscreens) => store.touchscreens = touchscreens,
             Err(error) => {
-                store
-                    .diagnostics
-                    .push(format!("Invalid touchscreen configuration: {error}"));
+                store.diagnostics.push(touchscreen::diagnostic(&error));
                 store.touchscreens.invalid = true;
             }
         }
@@ -477,6 +475,11 @@ impl LayerStore {
     }
     pub fn diagnostics(&self) -> &[String] {
         &self.diagnostics
+    }
+    /// Whether `touchscreen.json` could not be used (one of the [`Self::diagnostics`] says why):
+    /// it is left as it is and nothing can be saved until it is readable.
+    pub fn touchscreen_invalid(&self) -> bool {
+        self.touchscreens.invalid
     }
     /// Button settings removed while loading; also written to the conflict log.
     pub fn conflicts(&self) -> &[ConfigConflict] {

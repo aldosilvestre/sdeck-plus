@@ -153,13 +153,77 @@ enum LayerCommand {
     Shutdown,
 }
 
+/// The window text and the dialog message when a model's stores could not be opened at startup.
+/// Nothing is saved over what is on disk, so the message names the file to look at: a damaged
+/// or newer `touchscreen.json` is not a `layers.conf` problem.
+fn open_failure_dialog(error: &feature_runtime::OpenError) -> (&'static str, String) {
+    use feature_runtime::OpenError;
+    let (error, layers, touchscreen) = match error {
+        OpenError::Layers(error) => {
+            // Anything that did not come from the store's diagnostics (an unreadable data
+            // directory, a failed read) is the layer configuration, as it always was.
+            let found = error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<StoreDiagnostics>());
+            let (layers, touchscreen) =
+                found.map_or((true, false), |found| (found.layers, found.touchscreen));
+            (error, layers, touchscreen)
+        }
+        OpenError::Touchscreens(error) => {
+            return (
+                "Touchscreen configuration unavailable. Writes are disabled.",
+                format!("Could not initialize touchscreen pages: {error}. Original configurations have been retained; repair the app data directory and restart."),
+            );
+        }
+    };
+    match (layers, touchscreen) {
+        (false, true) => (
+            "Touchscreen configuration unavailable. Writes are disabled.",
+            format!("Could not open the touchscreen configuration: {error}. Check permissions and repair touchscreen.json in the app data directory (or update sdeck-plus if it was written by a newer version), then restart. No fallback will be saved."),
+        ),
+        (true, true) => (
+            "Configuration unavailable. Writes are disabled.",
+            format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf and touchscreen.json in the app data directory (or update sdeck-plus if touchscreen.json was written by a newer version), then restart. No fallback will be saved."),
+        ),
+        (_, false) => (
+            "Configuration unavailable. Writes are disabled.",
+            format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf in the app data directory, then restart. No fallback will be saved."),
+        ),
+    }
+}
+
+/// What `checked_layer_store` found wrong, kept inside its `io::Error` (whose text is unchanged)
+/// so the start-up dialog can tell which file to name.
+#[derive(Debug)]
+struct StoreDiagnostics {
+    text: String,
+    /// `layers.conf` has a diagnostic.
+    layers: bool,
+    /// `touchscreen.json` could not be used.
+    touchscreen: bool,
+}
+
+impl std::fmt::Display for StoreDiagnostics {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for StoreDiagnostics {}
+
 fn checked_layer_store(store: LayerStore) -> std::io::Result<LayerStore> {
     if store.diagnostics().is_empty() {
         Ok(store)
     } else {
+        let touchscreen = store.touchscreen_invalid();
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            store.diagnostics().join("; "),
+            StoreDiagnostics {
+                text: store.diagnostics().join("; "),
+                // The touchscreen failure is one of the diagnostics; any other is layers.conf's.
+                layers: store.diagnostics().len() > usize::from(touchscreen),
+                touchscreen,
+            },
         ))
     }
 }
@@ -511,17 +575,16 @@ fn build_ui_in(
             sdeck_plus::window_float::spawn(APP_ID, APP_NAME, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
         });
     }
-    let unavailable = |error: &dyn std::fmt::Display| {
-        window.set_child(Some(&Label::new(Some(
-            "Configuration unavailable. Writes are disabled.",
-        ))));
+    let unavailable = |label: &str, message: &str| {
+        window.set_child(Some(&Label::new(Some(label))));
         window.present();
-        show_artwork_error(&window, &format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf in the app data directory, then restart. No fallback will be saved."));
+        show_artwork_error(&window, message);
     };
     let roots = match roots {
         Ok(roots) => roots,
         Err(error) => {
-            unavailable(&error);
+            let (label, message) = open_failure_dialog(&feature_runtime::OpenError::Layers(error));
+            unavailable(label, &message);
             return None;
         }
     };
@@ -537,16 +600,9 @@ fn build_ui_in(
     // Validate before starting either worker: failure cannot leave an orphan.
     let opened = match feature_runtime::open_session(model, &roots) {
         Ok(opened) => opened,
-        Err(feature_runtime::OpenError::Layers(error)) => {
-            unavailable(&error);
-            return None;
-        }
-        Err(feature_runtime::OpenError::Touchscreens(error)) => {
-            window.set_child(Some(&Label::new(Some(
-                "Touchscreen configuration unavailable. Writes are disabled.",
-            ))));
-            window.present();
-            show_artwork_error(&window, &format!("Could not initialize touchscreen pages: {error}. Original configurations have been retained; repair the app data directory and restart."));
+        Err(error) => {
+            let (label, message) = open_failure_dialog(&error);
+            unavailable(label, &message);
             return None;
         }
     };
@@ -6256,6 +6312,7 @@ mod tests {
     mod obs_dial_tests;
     mod obs_fake;
     mod obs_source_tests;
+    mod open_failure_message_tests;
     mod organize_popover_tests;
     mod page_return_tests;
     mod page_ui_tests;
