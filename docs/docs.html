@@ -1483,14 +1483,14 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
             <article class="card wide" id="dev-virtual-deck">
               <h4>Virtual Deck checks</h4>
               <p>The <a href="#virtual-deck">Virtual Deck</a> is covered by the five integration targets under <a href="#dev-checks">Checks</a>, its library unit tests and the GTK tests of the menu section. Every test server listens on <code>127.0.0.1</code> only, on a free port, and the test binary records the page address instead of opening a browser.
-                 Run the GTK tests on a private off-screen display, never on your desktop:</p>
+                 Run the GTK tests on a private off-screen display of at least 1920 × 1080 (the window-size tests need it; <code>xvfb-run</code> alone gives 640 × 480), never on your desktop:</p>
               <div class="code-block">
 <pre><code>cargo test --offline --lib virtual
-xvfb-run -a env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus virtual_deck</code></pre>
+xvfb-run -a -s "-screen 0 1920x1080x24" env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus virtual_deck</code></pre>
               </div>
               <p>The menu can be captured, off, first time and running with two viewers, in both themes, plus the window header while on (<code>virtual-deck-menu-off-dark.png</code>, <code>virtual-deck-menu-first-time-light.png</code>, <code>virtual-deck-window-dark.png</code>, ...), into a folder you choose:</p>
               <div class="code-block">
-<pre><code>STREAMDECK_VIRTUAL_QA_DIR=&lt;dir&gt; xvfb-run -a env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>STREAMDECK_VIRTUAL_QA_DIR=&lt;dir&gt; xvfb-run -a -s "-screen 0 1920x1080x24" env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::virtual_deck_ui_tests::virtual_deck_menu_capture \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
