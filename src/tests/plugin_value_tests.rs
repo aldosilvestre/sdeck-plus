@@ -5,7 +5,7 @@ use crate::feature_runtime::plugin_values::Shown;
 use sdeck_plus::organization::Organization;
 use sdeck_plus::{
     features::FeatureAction,
-    info::{Glyph, InfoSource, InfoValue},
+    info::{Glyph, InfoSource, InfoValue, InformationBinding},
     plugins::{PluginBinding, PluginRegistry, QueryOutcome},
 };
 use std::collections::BTreeSet;
@@ -14,10 +14,10 @@ use std::os::unix::fs::PermissionsExt;
 /// A temporary plugins folder holding one `demo` plugin: `show` has a display, `plain` has not.
 /// The script answers queries from `value.json` (or fails while `fail` exists) and logs every
 /// request kind to `calls.log`.
-struct ValuePlugin(std::path::PathBuf);
+pub(super) struct ValuePlugin(pub(super) std::path::PathBuf);
 
 impl ValuePlugin {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let root =
             std::env::temp_dir().join(format!("sdeck-plugin-value-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -26,10 +26,19 @@ impl ValuePlugin {
         std::fs::write(
             dir.join("manifest.json"),
             r#"{"id":"demo","version":"1.0.0","protocol_version":1,"name":"Demo","executable":"run",
-                "values":[{"id":"level","label":"Level"}],
+                "values":[{"id":"level","label":"Level"},{"id":"status","label":"Status"},
+                  {"id":"gauge","label":"Gauge","refresh_seconds":2,
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"steady","label":"Steady",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"ticker","label":"Ticker","refresh_seconds":1}],
                 "actions":[
                   {"id":"show","name":"Show level","controls":["key","dial_press","dial_turn","touch"],
                    "display":"level",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"status","name":"Show status","controls":["touch"],"display":"status",
+                   "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
+                  {"id":"tick","name":"Show ticker","controls":["key","touch"],"display":"ticker",
                    "settings":[{"type":"integer","id":"zone","label":"Zone","min":0,"max":9,"default":1}]},
                   {"id":"plain","name":"Plain","controls":["key","dial_press","dial_turn","touch"],"settings":[]}]}"#,
         )
@@ -38,6 +47,7 @@ impl ValuePlugin {
             dir.join("run"),
             r#"#!/bin/sh
 read line
+printf '%s\n' "$line" >> requests.log
 id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
 case "$line" in *'"type":"query"'*) kind=query ;; *) kind=invoke ;; esac
 echo "$kind" >> calls.log
@@ -46,7 +56,18 @@ if [ "$kind" = invoke ]; then
 elif [ -f fail ]; then
   printf '{"protocol_version":1,"request_id":"%s","ok":false,"error":"broken"}\n' "$id"
 else
-  printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":%s}\n' "$id" "$(cat value.json)"
+  case "$line" in
+    *'"value":"gauge"'*|*'"value":"steady"'*|*'"value":"ticker"'*)
+      zone=$(printf '%s' "$line" | sed -n 's/.*"zone":\([0-9]*\).*/\1/p')
+      value=$(printf '%s' "$line" | sed 's/.*"value":"\([a-z]*\)".*/\1/')
+      printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":{"headline":"%s %s","level":%s}}\n' "$id" "$value" "${zone:-0}" "${zone:-0}"
+      ;;
+    *'"value":"status"'*)
+      case "$line" in *'"zone":7'*) headline='Status 7' ;; *) headline='Status 1' ;; esac
+      printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":{"headline":"%s","detail":"Independent value","level":7}}\n' "$id" "$headline"
+      ;;
+    *) printf '{"protocol_version":1,"request_id":"%s","ok":true,"value":%s}\n' "$id" "$(cat value.json)" ;;
+  esac
 fi
 "#,
         )
@@ -57,7 +78,7 @@ fi
         plugin
     }
 
-    fn enable(&self) {
+    pub(super) fn enable(&self) {
         PluginRegistry::open(&self.0)
             .set_enabled("demo", true)
             .unwrap();
@@ -71,7 +92,16 @@ fi
         std::fs::write(self.0.join("demo/fail"), "").unwrap();
     }
 
-    fn calls(&self, kind: &str) -> usize {
+    /// Every request line the plugin received so far, oldest first.
+    pub(super) fn requests(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.0.join("demo/requests.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    pub(super) fn calls(&self, kind: &str) -> usize {
         std::fs::read_to_string(self.0.join("demo/calls.log"))
             .unwrap_or_default()
             .lines()
@@ -90,6 +120,17 @@ fn show(zone: u64) -> PluginBinding {
     PluginBinding::new(
         "demo",
         "show",
+        serde_json::json!({ "zone": zone })
+            .as_object()
+            .cloned()
+            .unwrap(),
+    )
+}
+
+fn show_status(zone: u64) -> PluginBinding {
+    PluginBinding::new(
+        "demo",
+        "status",
         serde_json::json!({ "zone": zone })
             .as_object()
             .cloned()
@@ -118,7 +159,9 @@ fn outcome(headline: &str) -> QueryOutcome {
 }
 
 /// Every information picture queued for the device, flattened, in order.
-fn composed(commands: &mpsc::Receiver<ArtworkCommand>) -> Vec<(ArtworkTarget, InfoValue)> {
+pub(super) fn composed(
+    commands: &mpsc::Receiver<ArtworkCommand>,
+) -> Vec<(ArtworkTarget, InfoValue)> {
     let mut found = Vec::new();
     for command in commands.try_iter() {
         let list = match command {
@@ -140,7 +183,7 @@ fn composed(commands: &mpsc::Receiver<ArtworkCommand>) -> Vec<(ArtworkTarget, In
     found
 }
 
-fn bare_ui(
+pub(super) fn bare_ui(
     tag: &str,
 ) -> (
     std::path::PathBuf,
@@ -462,12 +505,13 @@ fn controls_without_plugin_values_are_unchanged() {
 
 // ---- live: queries on the plugin query worker -------------------------------------------------
 
-struct Session {
-    plugin: ValuePlugin,
-    runtime: feature_runtime::FeatureRuntime,
-    hub: plugin_ui::PluginHub,
-    artwork: ArtworkUi,
-    layers: Rc<RefCell<LayerStore>>,
+pub(super) struct Session {
+    pub(super) plugin: ValuePlugin,
+    pub(super) runtime: feature_runtime::FeatureRuntime,
+    pub(super) binding_ui: BindingUi,
+    pub(super) hub: plugin_ui::PluginHub,
+    pub(super) artwork: ArtworkUi,
+    pub(super) layers: Rc<RefCell<LayerStore>>,
     seen: RefCell<Vec<(ArtworkTarget, InfoValue)>>,
     icons: RefCell<Vec<ArtworkTarget>>,
     hardware: mpsc::Receiver<ArtworkCommand>,
@@ -503,7 +547,7 @@ impl Session {
         }
     }
 
-    fn latest(&self, target: ArtworkTarget) -> Option<InfoValue> {
+    pub(super) fn latest(&self, target: ArtworkTarget) -> Option<InfoValue> {
         self.drain();
         self.seen
             .borrow()
@@ -514,7 +558,7 @@ impl Session {
     }
 
     /// Runs the main loop until `target` shows `headline`, failing after a bounded wait.
-    fn await_headline(&self, target: ArtworkTarget, headline: &str) {
+    pub(super) fn await_headline(&self, target: ArtworkTarget, headline: &str) {
         let wake =
             glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
         let started = std::time::Instant::now();
@@ -534,7 +578,7 @@ impl Session {
 }
 
 /// A full window over a temporary plugins folder; `setup` binds controls before it opens.
-fn with_session(
+pub(super) fn with_session(
     tag: &str,
     enabled: bool,
     setup: impl FnOnce(&mut LayerStore),
@@ -572,9 +616,10 @@ fn with_session(
     window.set_child(Some(&widgets.root));
     window.present();
     wait_for_frame(&window);
-    let (runtime, hub) = (
+    let (runtime, hub, binding_ui) = (
         widgets.feature_runtime.clone(),
         widgets.binding_ui.plugins.clone(),
+        widgets.binding_ui.clone(),
     );
     hub.load(plugin.0.clone());
     // What the window drew while it was built is not what a started session shows.
@@ -596,6 +641,7 @@ fn with_session(
     let session = Session {
         plugin,
         runtime,
+        binding_ui,
         hub,
         artwork,
         layers,
@@ -669,6 +715,148 @@ fn a_touch_zone_bound_to_a_display_action_shows_the_plugins_value() {
             |session| {
                 session.await_headline(ArtworkTarget::EncoderZone(2), "70%");
                 assert!(picture_size(&session.artwork, ArtworkTarget::EncoderZone(2)).is_some());
+            },
+        )
+    });
+}
+
+#[test]
+fn information_only_keys_query_two_independent_plugin_values_without_invoking_actions() {
+    run_gtk_test(|| {
+        with_session(
+            "independent-info",
+            true,
+            |layers| {
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(1),
+                        Some(InformationBinding::Plugin { binding: show(1) }),
+                    )
+                    .unwrap();
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(2),
+                        Some(InformationBinding::Plugin {
+                            binding: show_status(7),
+                        }),
+                    )
+                    .unwrap();
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(3),
+                        Some(InformationBinding::ObsMeter {
+                            input: "Microphone".into(),
+                        }),
+                    )
+                    .unwrap();
+            },
+            |session| {
+                let first = ArtworkTarget::Keypad(1);
+                let second = ArtworkTarget::Keypad(2);
+                session.await_headline(first, "70%");
+                session.await_headline(second, "Status 7");
+                assert_eq!(session.latest(first).unwrap().detail, "Brightness");
+                assert_eq!(session.latest(second).unwrap().detail, "Independent value");
+                assert_eq!(session.plugin.calls("query"), 2);
+
+                session
+                    .binding_ui
+                    .select_control(ControlKind::Button, Some(2), true)
+                    .unwrap();
+                session.binding_ui.load_selected_binding(&session.layers);
+                assert_eq!(session.binding_ui.info_kind.selected(), 1);
+                assert_eq!(
+                    session.binding_ui.info_plugin_editor.binding().unwrap(),
+                    show_status(7),
+                    "the editor reads back the independent value and its setting"
+                );
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .binding("Base", &Trigger::KeyPress(2)),
+                    None,
+                    "information-only keys have no action binding"
+                );
+                session
+                    .binding_ui
+                    .select_control(ControlKind::Button, Some(3), true)
+                    .unwrap();
+                session.binding_ui.load_selected_binding(&session.layers);
+                assert_eq!(session.binding_ui.info_kind.selected(), 2);
+                assert_eq!(session.binding_ui.info_obs.chosen(), "Microphone");
+                assert_eq!(
+                    session.binding_ui.info_from_widgets().unwrap(),
+                    Some(sdeck_plus::layers::DisplayBinding::ObsMeter {
+                        input: "Microphone".into(),
+                    }),
+                    "the editor reads back the meter's per-control input name"
+                );
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .binding("Base", &Trigger::KeyPress(3)),
+                    None
+                );
+
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 0,
+                        pressed: true,
+                    });
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 1,
+                        pressed: true,
+                    });
+                session
+                    .runtime
+                    .execute_input(&sdeck_plus::protocol::Event::Key {
+                        index: 2,
+                        pressed: true,
+                    });
+                assert_eq!(session.plugin.calls("invoke"), 0);
+                assert_eq!(session.plugin.calls("query"), 2);
+            },
+        )
+    });
+}
+
+#[test]
+fn a_disabled_information_plugin_is_retained_and_never_queried_until_enabled() {
+    run_gtk_test(|| {
+        with_session(
+            "disabled-independent-info",
+            false,
+            |layers| {
+                layers
+                    .set_information(
+                        "Base",
+                        &Trigger::KeyPress(1),
+                        Some(InformationBinding::Plugin { binding: show(1) }),
+                    )
+                    .unwrap();
+            },
+            |session| {
+                assert_eq!(session.plugin.calls("query"), 0);
+                assert_eq!(
+                    session
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(InformationBinding::Plugin { binding: show(1) })
+                );
+                assert!(session.artwork.shown_targets("Base").is_empty());
+                session.hub.set_enabled("demo", true).unwrap();
+                session.await_headline(ArtworkTarget::Keypad(1), "70%");
+                assert_eq!(session.plugin.calls("query"), 1);
+                assert_eq!(session.plugin.calls("invoke"), 0);
             },
         )
     });
@@ -844,4 +1032,123 @@ fn a_failing_plugin_shows_two_dashes() {
             },
         )
     });
+}
+
+#[test]
+fn information_only_obs_meters_keep_distinct_inputs_and_render_to_their_keys() {
+    let (root, artwork, hardware) = bare_ui("obs-information-only");
+    for (key, input, level) in [(1, "Desktop Audio", 90), (2, "Music", 45)] {
+        artwork
+            .layers
+            .borrow_mut()
+            .set_information(
+                "Base",
+                &Trigger::KeyPress(key),
+                Some(InformationBinding::ObsMeter {
+                    input: input.into(),
+                }),
+            )
+            .unwrap();
+        artwork.info.borrow_mut().obs_meters.insert(
+            input.into(),
+            InfoValue::gauge(Glyph::Microphone, level, format!("{level} dB")),
+        );
+        assert_eq!(
+            artwork
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(key)),
+            None
+        );
+    }
+    artwork
+        .layers
+        .borrow_mut()
+        .set_information(
+            "Base",
+            &Trigger::EncoderPress(1),
+            Some(InformationBinding::ObsMeter {
+                input: "Microphone".into(),
+            }),
+        )
+        .unwrap();
+    artwork.info.borrow_mut().obs_meters.insert(
+        "Microphone".into(),
+        InfoValue::gauge(Glyph::Microphone, 62, "62 dB".into()),
+    );
+    assert_eq!(
+        artwork
+            .layers
+            .borrow()
+            .binding("Base", &Trigger::EncoderPress(1)),
+        None
+    );
+    assert_eq!(
+        artwork.shown_targets("Base"),
+        vec![
+            (
+                ArtworkTarget::Keypad(1),
+                Shown::ObsMeter("Desktop Audio".into()),
+            ),
+            (ArtworkTarget::Keypad(2), Shown::ObsMeter("Music".into())),
+            (
+                ArtworkTarget::EncoderZone(1),
+                Shown::ObsMeter("Microphone".into()),
+            ),
+        ]
+    );
+    for (target, shown) in artwork.shown_targets("Base") {
+        artwork.send_merged("Base", artwork.shown_command("Base", target, &shown));
+    }
+    let actual: Vec<_> = composed(&hardware)
+        .into_iter()
+        .map(|(target, value)| (target, value.headline, value.level))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (ArtworkTarget::Keypad(1), "90 dB".into(), Some(90)),
+            (ArtworkTarget::Keypad(2), "45 dB".into(), Some(45)),
+            // The touch section's information-only meter reaches the device like a key's.
+            (ArtworkTarget::EncoderZone(1), "62 dB".into(), Some(62)),
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn named_obs_mixer_keys_route_each_value_to_its_own_device_picture() {
+    use sdeck_plus::obs::ObsAction;
+    let (root, artwork, hardware) = bare_ui("obs-mixer-pictures");
+    for (key, name, level) in [(1, "Desktop", 90), (2, "Music", 50), (3, "Mic", 0)] {
+        artwork
+            .layers
+            .borrow_mut()
+            .bind(
+                "Base",
+                Trigger::KeyPress(key),
+                Action::Feature(FeatureAction::Obs(ObsAction::ToggleMute(name.into()))),
+            )
+            .unwrap();
+        artwork.info.borrow_mut().obs_meters.insert(
+            name.into(),
+            InfoValue::gauge(Glyph::Microphone, level, name.into()),
+        );
+    }
+    for (target, shown) in artwork.shown_targets("Base") {
+        artwork.send_merged("Base", artwork.shown_command("Base", target, &shown));
+    }
+    let actual: Vec<_> = composed(&hardware)
+        .into_iter()
+        .map(|(target, value)| (target, value.headline, value.level))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![
+            (ArtworkTarget::Keypad(1), "Desktop".into(), Some(90)),
+            (ArtworkTarget::Keypad(2), "Music".into(), Some(50)),
+            (ArtworkTarget::Keypad(3), "Mic".into(), Some(0))
+        ]
+    );
+    std::fs::remove_dir_all(root).unwrap();
 }

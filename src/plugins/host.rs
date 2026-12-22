@@ -18,6 +18,18 @@ pub const MAX_STDERR_BYTES: usize = 4096;
 pub const MAX_MESSAGE_CHARS: usize = 512;
 /// Longest total time a caller may grant one invocation.
 pub const MAX_TIMEOUT: Duration = Duration::from_secs(60);
+/// Most ticks of one dial turn an invocation can carry; the host adds up the turns of a spin
+/// that wait together, and none comes near this.
+pub const MAX_DIAL_TICKS: u32 = 10_000;
+
+/// How far and which way the dial turned, for an action a dial turn runs.
+#[derive(Debug, Serialize)]
+pub(super) struct DialTurn {
+    /// `clockwise` or `counterclockwise`.
+    pub direction: &'static str,
+    /// How many ticks, at least 1.
+    pub ticks: u32,
+}
 
 /// Request written as one JSON line on the child's stdin.
 #[derive(Debug, Serialize)]
@@ -28,6 +40,9 @@ pub(super) struct Request<'a> {
     pub request_id: &'a str,
     pub action: &'a str,
     pub settings: &'a Settings,
+    /// Present only when a dial turn runs the action, so every other request is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dial: Option<DialTurn>,
 }
 
 /// Query written as one JSON line on the child's stdin. It names a value, not an action.

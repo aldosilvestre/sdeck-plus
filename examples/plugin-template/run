@@ -2,12 +2,13 @@
 """Starter plugin for sdeck-plus (protocol v1, standard library only).
 
 Reads one JSON request line on stdin and writes exactly one JSON response line on stdout.
-Diagnostics, if any, go to stderr. It only builds a greeting: no side effects.
+Diagnostics, if any, go to stderr. It only builds a greeting and reads the clock: no side effects.
 """
 
 import json
 import re
 import sys
+from datetime import datetime, timezone
 
 PROTOCOL_VERSION = 1
 MAX_REQUEST_BYTES = 64 * 1024
@@ -44,29 +45,49 @@ def say_hello(settings):
     return greeting.upper() if shout else greeting
 
 
+def clock(settings, now):
+    """The `clock` value (the app asks every 5 s while a key shows it): the time, and a bar that
+    fills over each minute. It only reads the clock."""
+    if not isinstance(settings, dict) or set(settings) - {"utc"}:
+        raise PluginFailure("settings must hold at most `utc`")
+    utc = settings.get("utc", False)
+    if not isinstance(utc, bool):
+        raise PluginFailure("utc must be true or false")
+    moment = now.astimezone(timezone.utc) if utc else now.astimezone()
+    return {"headline": moment.strftime("%H:%M:%S"), "detail": "UTC" if utc else "Local time",
+            "level": moment.second * 100 // 60}
+
+
 ACTIONS = {"say-hello": say_hello}
+VALUES = {"clock": clock}
 
 
-def handle(request):
+def handle(request, now):
+    """Returns what to add to the reply: a `message` for an invoke, a `value` for a query."""
+    if request.get("type") == "query":
+        value = VALUES.get(request.get("value"))
+        if value is None:
+            raise PluginFailure("unknown value")
+        return {"value": value(request.get("settings", {}), now())}
     if request.get("type") != "invoke":
         raise PluginFailure("unsupported request type")
     action = ACTIONS.get(request.get("action"))
     if action is None:
         raise PluginFailure("unknown action")
-    return action(request.get("settings", {}))
+    return {"message": action(request.get("settings", {}))[:MAX_MESSAGE]}
 
 
-def reply(stdout, request_id, ok, text):
-    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok}
-    body["message" if ok else "error"] = text[:MAX_MESSAGE]
+def reply(stdout, request_id, ok, body):
+    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok, **body}
     stdout.write(json.dumps(body) + "\n")
     stdout.flush()
 
 
-def main(argv=None, stdin=None, stdout=None, environ=None):
+def main(argv=None, stdin=None, stdout=None, environ=None, now=None):
     """Always returns 0: failures are answered with ok:false, never with a traceback."""
     stdin = sys.stdin if stdin is None else stdin
     stdout = sys.stdout if stdout is None else stdout
+    now = (lambda: datetime.now(timezone.utc)) if now is None else now
     request_id = "unknown"
     try:
         try:
@@ -80,12 +101,12 @@ def main(argv=None, stdin=None, stdout=None, environ=None):
             request_id = candidate
         if type(request.get("protocol_version")) is not int or request["protocol_version"] != 1:
             raise PluginFailure("unsupported protocol_version")
-        reply(stdout, request_id, True, handle(request))
+        reply(stdout, request_id, True, handle(request, now))
     except PluginFailure as failure:
-        reply(stdout, request_id, False, str(failure))
+        reply(stdout, request_id, False, {"error": str(failure)[:MAX_MESSAGE]})
     except Exception as error:  # last resort: no traceback, no error text
         print(f"internal error: {type(error).__name__}", file=sys.stderr)
-        reply(stdout, request_id, False, "internal error in the plugin")
+        reply(stdout, request_id, False, {"error": "internal error in the plugin"})
     return 0
 
 

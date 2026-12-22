@@ -11,6 +11,25 @@ use tungstenite::{
 
 pub(super) const TIMEOUT: Duration = Duration::from_secs(3);
 
+/// OBS answered a request with a failure status. Never carries the server's comment, which may
+/// echo credentials.
+#[derive(Debug)]
+pub(super) struct Rejected(pub(super) u16);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OBS rejected request (code {})", self.0)
+    }
+}
+
+impl std::error::Error for Rejected {}
+
+/// The failure code OBS gave, when `error` is a rejected request rather than a network or
+/// protocol failure.
+pub(super) fn rejection(error: &io::Error) -> Option<u16> {
+    error.get_ref()?.downcast_ref::<Rejected>().map(|r| r.0)
+}
+
 /// The deadline is checked before every underlying I/O, including partial frames.
 pub(super) struct DeadlineStream {
     stream: TcpStream,
@@ -151,6 +170,12 @@ impl Session {
         Ok(session)
     }
 
+    /// Starts a fresh [`TIMEOUT`] for the next request. A connection that outlives one
+    /// operation (a dial's) is rearmed before each, so the deadline never runs out while it idles.
+    pub(super) fn rearm(&mut self) {
+        self.socket.get_mut().deadline = Instant::now() + TIMEOUT;
+    }
+
     pub(super) fn request<T: DeserializeOwned>(
         &mut self,
         request_type: &str,
@@ -186,10 +211,14 @@ impl Session {
         }
         if !status.result {
             // Never expose untrusted server comments, which may echo credentials.
-            return Err(io::Error::other(format!(
-                "OBS rejected request (code {})",
-                status.code
-            )));
+            return Err(io::Error::new(
+                if status.code == 600 {
+                    io::ErrorKind::NotFound
+                } else {
+                    io::ErrorKind::Other
+                },
+                Rejected(status.code),
+            ));
         }
         Ok(response.response_data)
     }
@@ -201,6 +230,34 @@ impl Session {
     ) -> io::Result<T> {
         self.request(request_type, data)?
             .ok_or_else(|| protocol_error("OBS response data is missing"))
+    }
+
+    pub(super) fn subscribe_mixer(&mut self) -> io::Result<()> {
+        self.send(
+            3,
+            serde_json::json!({"eventSubscriptions": (1 << 16) | (1 << 3)}),
+        )?;
+        let _: Identified = self.receive(2)?;
+        Ok(())
+    }
+
+    /// Input events only (created, removed, renamed, fader and mute changes); none of the
+    /// high-volume ones such as the mixer's peak meters.
+    pub(super) fn subscribe_inputs(&mut self) -> io::Result<()> {
+        self.send(3, serde_json::json!({"eventSubscriptions": 1 << 3}))?;
+        let _: Identified = self.receive(2)?;
+        Ok(())
+    }
+
+    pub(super) fn next_event(&mut self) -> io::Result<serde_json::Value> {
+        self.next_event_within(TIMEOUT)
+    }
+
+    /// The next event, or `TimedOut` when none arrived within `wait` (a quiet connection is
+    /// not a failure; the caller decides).
+    pub(super) fn next_event_within(&mut self, wait: Duration) -> io::Result<serde_json::Value> {
+        self.socket.get_mut().deadline = Instant::now() + wait;
+        self.receive(5)
     }
 
     fn send(&mut self, op: u8, d: impl Serialize) -> io::Result<()> {

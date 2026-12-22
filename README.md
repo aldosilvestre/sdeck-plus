@@ -64,7 +64,8 @@ permissions on its own.
 - **Live information:** volume, audio output, microphone volume and input
   device (with a microphone icon), time, weather, CPU, memory,
   temperature, device brightness, OBS state and now playing, updated on the
-  device.
+  device; choose plugin display values (which a plugin can have refreshed every few seconds) or
+  OBS signal meters as information-only bindings, with per-control settings or mixer input names.
 - **Actions:** commands, applications, keyboard shortcuts, media and volume
   control (configurable volume step, default 5%), audio-output switching, the same
   for the microphone (input volume, mute, rotate input devices, a dial preset), sounds, closing an application, brightness, timers, page
@@ -72,9 +73,14 @@ permissions on its own.
   16 steps and waits in order from one key.
 - **OBS Studio:** switch scenes, toggle or explicitly start, stop, pause and resume
   recording and streaming, mute inputs, raise or lower an input's volume in dB
-  and show or hide sources over the local WebSocket server.
+  and show or hide sources over the local WebSocket server. It also toggles, starts, stops and
+  saves the replay buffer, switches scene collections, controls a media source (play / pause,
+  restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
+  to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
+  sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
+  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and choose its source from the same **OBS audio source** dropdown. For a read-only information-only display, open the **Binding** tab, tick **Show live information on the key** and choose **OBS audio signal meter** (the source's live signal peak and mute state) or **OBS source volume** (the level of its fader as a percentage with a bar, grey with a cross while muted, following every move in OBS); pick the source from the **OBS audio source** dropdown, which lists the audio inputs OBS reports (no typing; it stays disabled with "Connect OBS to list its audio sources" until OBS is connected, and a saved source OBS does not list stays selected, marked "(not in OBS now)"). Use a separate key per source, e.g. Desktop Audio, Music and Mic, or both types for the same source; pressing it changes no OBS state. A dial (Stream Deck + and + XL) can drive an OBS source: in the **Binding** tab bind **OBS input volume up** to the dial's **Clockwise** event, **OBS input volume down** to **Counterclockwise** and **Toggle input mute** to **Press** (**Action** > **More actions** > category **OBS**), choosing the same source in each. Every tick of the turn moves the source's volume by the step (**Step (dB, 1–20)**, 2 dB by default), never below -100 dB or above +26 dB, and a fast spin reaches OBS as a few requests over one connection, not one per tick; a touch section on that dial can show the same source with **OBS source volume**, which follows the fader live.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
-  app by folder path or public HTTPS repository address, checked before anything is installed; plugin actions can show a live value on keys,
+  app by folder path or public HTTPS repository address, checked before anything is installed; declared plugin values can be selected as live information independently of actions, with validated settings per control, and a value that asks for it (`refresh_seconds`) is refreshed while it is visible; plugin actions can also show their live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,
   and a plugin can offer presets (layouts of its own actions) that you apply
   to a new page after confirming (see

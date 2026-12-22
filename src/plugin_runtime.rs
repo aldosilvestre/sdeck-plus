@@ -6,14 +6,23 @@
 //! per-request deadline ([`REQUEST_TIMEOUT`]); nothing is retried. Results travel on the
 //! existing monitor-event channel. Shutdown drops queued requests rather than draining them.
 //!
+//! A dial turn ([`PluginSender::submit_turn`]) carries its signed ticks, which the plugin is
+//! told. The turns of one binding that wait together (the dial went on turning while a plugin
+//! ran) become one request with the summed ticks, and a spin that came back to where it started
+//! runs nothing, so a fast turn never costs one process per tick.
+//!
 //! Display `query` requests (the value a plugin shows on a control) have a worker of their own
 //! with their own bounded queue, so a burst of refreshes never makes a key press fail with
-//! [`Rejected::Busy`]. Identical pending queries are coalesced.
+//! [`Rejected::Busy`]. Identical pending queries are coalesced. A query the app repeats on a
+//! timer (a value with `refresh_seconds`) is admitted only while fewer than [`PERIODIC_LIMIT`]
+//! (half the queue) wait ([`QuerySender::submit_periodic`]), so it never takes the room the
+//! on-demand queries need.
 use sdeck_plus::{
     event_api::MonitorEvent,
     local_artwork::ArtworkTarget,
     plugins::{
-        InvokeOptions, InvokeOutcome, PluginBinding, PluginError, PluginRegistry, QueryOutcome,
+        InvokeOptions, InvokeOutcome, PluginBinding, PluginDisplay, PluginError, PluginRegistry,
+        PluginValueBinding, QueryOutcome, MAX_DIAL_TICKS,
     },
 };
 use std::{
@@ -32,6 +41,9 @@ use std::{
 pub(crate) const QUEUE_CAPACITY: usize = 8;
 /// Distinct display queries waiting behind the one that is running.
 pub(crate) const QUERY_CAPACITY: usize = 64;
+/// A periodic query is admitted only while fewer than this many queries wait: the other half of
+/// the queue stays free for the queries a page change or a finished action asks for.
+pub(crate) const PERIODIC_LIMIT: usize = QUERY_CAPACITY / 2;
 /// The host kills a plugin's process group at this deadline.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Shutdown waits for a running request at most this long: its deadline plus a margin.
@@ -47,6 +59,9 @@ struct Job {
     binding: PluginBinding,
     /// The multi action step this request runs, reported back when it ends.
     step: Option<u64>,
+    /// Signed ticks of the dial turn that runs it (positive clockwise); `None` for any other
+    /// request, which the plugin gets exactly as before.
+    ticks: Option<i32>,
 }
 
 /// Why a request was not admitted.
@@ -67,7 +82,17 @@ pub(crate) struct PluginSender {
 impl PluginSender {
     /// Queues a snapshot of `binding` without waiting and returns its request id.
     pub(crate) fn submit(&self, binding: &PluginBinding) -> Result<String, Rejected> {
-        self.enqueue(binding, None)
+        self.enqueue(binding, None, None)
+    }
+
+    /// [`Self::submit`] for a dial turn of `ticks` (negative: counterclockwise), which the
+    /// plugin is told. No ticks is no turn: the request is a plain one.
+    pub(crate) fn submit_turn(
+        &self,
+        binding: &PluginBinding,
+        ticks: i8,
+    ) -> Result<String, Rejected> {
+        self.enqueue(binding, None, (ticks != 0).then_some(i32::from(ticks)))
     }
 
     /// [`Self::submit`] for step `step` of a multi action: its end is reported as
@@ -77,10 +102,15 @@ impl PluginSender {
         binding: &PluginBinding,
         step: u64,
     ) -> Result<String, Rejected> {
-        self.enqueue(binding, Some(step))
+        self.enqueue(binding, Some(step), None)
     }
 
-    fn enqueue(&self, binding: &PluginBinding, step: Option<u64>) -> Result<String, Rejected> {
+    fn enqueue(
+        &self,
+        binding: &PluginBinding,
+        step: Option<u64>,
+        ticks: Option<i32>,
+    ) -> Result<String, Rejected> {
         if self.stop.load(Ordering::Acquire) {
             return Err(Rejected::Stopped);
         }
@@ -89,6 +119,7 @@ impl PluginSender {
             request_id: request_id.clone(),
             binding: binding.clone(),
             step,
+            ticks,
         };
         self.jobs.try_send(job).map_err(|error| match error {
             mpsc::TrySendError::Full(_) => Rejected::Busy,
@@ -158,13 +189,30 @@ pub(crate) fn spawn(
     let handle = thread::Builder::new()
         .name("plugin-worker".into())
         .spawn(move || {
+            // The request that ended a run of dial turns: it was read, so it runs next.
+            let mut held = None;
             while !worker_stop.load(Ordering::Acquire) {
-                let job = match receiver.recv_timeout(POLL) {
-                    Ok(job) => job,
-                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                let mut job = match held.take() {
+                    Some(job) => job,
+                    None => match receiver.recv_timeout(POLL) {
+                        Ok(job) => job,
+                        Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    },
                 };
-                let options = InvokeOptions::new(&job.request_id).timeout(REQUEST_TIMEOUT);
+                if let Some(ticks) = job.ticks {
+                    let (sum, next) = merge_turns(&receiver, &job, ticks);
+                    held = next;
+                    // The dial came back to where it started: nothing for the plugin to do.
+                    if sum == 0 {
+                        continue;
+                    }
+                    job.ticks = Some(sum);
+                }
+                let mut options = InvokeOptions::new(&job.request_id).timeout(REQUEST_TIMEOUT);
+                if let Some(ticks) = job.ticks {
+                    options = options.dial_turn(ticks);
+                }
                 let event = report(&job, invoke(&job.binding, &options));
                 // The plugin may have changed what it displays, whether or not it succeeded.
                 let finished = MonitorEvent::PluginFinished {
@@ -192,17 +240,48 @@ pub(crate) fn spawn(
     Ok((sender, worker))
 }
 
-/// Runs one display query; the real worker opens the registry fresh so enablement is read
-/// from disk.
+/// Adds to `ticks` the ticks of the turns that wait right behind `job` and are the same
+/// binding's, and returns the sum (kept within what a request can carry) with the request that
+/// ended the run, if one was read. Only consecutive turns merge, so nothing changes places.
+fn merge_turns(receiver: &mpsc::Receiver<Job>, job: &Job, ticks: i32) -> (i32, Option<Job>) {
+    let limit = i32::try_from(MAX_DIAL_TICKS).unwrap_or(i32::MAX);
+    let mut sum = ticks;
+    loop {
+        match receiver.try_recv() {
+            Ok(next) if next.step.is_none() && next.binding == job.binding => match next.ticks {
+                Some(more) => sum = (sum + more).clamp(-limit, limit),
+                None => return (sum, Some(next)),
+            },
+            Ok(next) => return (sum, Some(next)),
+            Err(_) => return (sum, None),
+        }
+    }
+}
+
+/// Runs one display query of an action's value; the real worker opens the registry fresh so
+/// enablement is read from disk.
 pub(crate) type Query =
     Box<dyn FnMut(&PluginBinding, &InvokeOptions) -> Result<QueryOutcome, PluginError> + Send>;
+
+/// Runs one query of a standalone value, the same way.
+pub(crate) type ValueQuery =
+    Box<dyn FnMut(&PluginValueBinding, &InvokeOptions) -> Result<QueryOutcome, PluginError> + Send>;
 
 /// What one control asks of a plugin; the answer carries it back so stale replies are dropped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct QueryRequest {
     pub(crate) layer: String,
     pub(crate) target: ArtworkTarget,
-    pub(crate) binding: PluginBinding,
+    pub(crate) binding: PluginDisplay,
+}
+
+/// What [`QuerySender::submit`] did with an admitted request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admitted {
+    /// It waits in the queue and will be answered once.
+    Queued,
+    /// An identical request is already waiting, which covers this one: it adds no answer.
+    Covered,
 }
 
 struct QueryShared {
@@ -221,8 +300,34 @@ pub(crate) struct QuerySender {
 impl QuerySender {
     /// Queues `request` without waiting. An identical request that is still pending already
     /// covers it, so it is not queued twice.
-    pub(crate) fn submit(&self, request: QueryRequest) -> Result<(), Rejected> {
-        if self.stop.load(Ordering::Acquire) {
+    pub(crate) fn submit(&self, request: QueryRequest) -> Result<Admitted, Rejected> {
+        self.admit(request, QUERY_CAPACITY)
+    }
+
+    /// [`Self::submit`] for a query the app repeats on a timer: refused with
+    /// [`Rejected::Busy`] while [`PERIODIC_LIMIT`] queries already wait, so a slow plugin makes
+    /// the ticks skip instead of filling the queue.
+    pub(crate) fn submit_periodic(&self, request: QueryRequest) -> Result<Admitted, Rejected> {
+        self.admit(request, PERIODIC_LIMIT)
+    }
+
+    /// How many queries wait behind the running one.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> usize {
+        self.shared
+            .queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
+    }
+
+    /// Whether the worker was asked to stop: nothing is admitted any more.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn admit(&self, request: QueryRequest, limit: usize) -> Result<Admitted, Rejected> {
+        if self.is_stopped() {
             return Err(Rejected::Stopped);
         }
         let mut queue = self
@@ -231,14 +336,14 @@ impl QuerySender {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if queue.contains(&request) {
-            return Ok(());
+            return Ok(Admitted::Covered);
         }
-        if queue.len() >= QUERY_CAPACITY {
+        if queue.len() >= limit {
             return Err(Rejected::Busy);
         }
         queue.push_back(request);
         self.shared.wake.notify_one();
-        Ok(())
+        Ok(Admitted::Queued)
     }
 }
 
@@ -247,14 +352,38 @@ pub(crate) fn spawn_queries_for_root(
     root: PathBuf,
     results: mpsc::Sender<MonitorEvent>,
 ) -> io::Result<(QuerySender, PluginWorker)> {
-    spawn_queries(
-        Box::new(move |binding, options| PluginRegistry::open(&root).query(binding, options)),
+    let (actions, values) = (root.clone(), root);
+    spawn_queries_with(
+        Box::new(move |binding, options| PluginRegistry::open(&actions).query(binding, options)),
+        Box::new(move |binding, options| {
+            PluginRegistry::open(&values).query_value(binding, options)
+        }),
         results,
     )
 }
 
+/// [`spawn_queries_with`] for a worker that only answers an action's value; a standalone value
+/// is answered with an error, as when its plugin does not declare it.
+#[cfg(test)]
 pub(crate) fn spawn_queries(
+    query: Query,
+    results: mpsc::Sender<MonitorEvent>,
+) -> io::Result<(QuerySender, PluginWorker)> {
+    spawn_queries_with(
+        query,
+        Box::new(|binding, _| {
+            Err(PluginError::UnknownValue {
+                plugin: binding.plugin_id.clone(),
+                value: binding.value_id.clone(),
+            })
+        }),
+        results,
+    )
+}
+
+pub(crate) fn spawn_queries_with(
     mut query: Query,
+    mut value_query: ValueQuery,
     results: mpsc::Sender<MonitorEvent>,
 ) -> io::Result<(QuerySender, PluginWorker)> {
     let shared = Arc::new(QueryShared {
@@ -291,7 +420,11 @@ pub(crate) fn spawn_queries(
                     worker_shared.next.fetch_add(1, Ordering::Relaxed) + 1
                 );
                 let options = InvokeOptions::new(&id).timeout(REQUEST_TIMEOUT);
-                let result = query(&request.binding, &options).map_err(|error| error.to_string());
+                let result = match &request.binding {
+                    PluginDisplay::Action(binding) => query(binding, &options),
+                    PluginDisplay::Value(binding) => value_query(binding, &options),
+                }
+                .map_err(|error| error.to_string());
                 let event = MonitorEvent::PluginValue {
                     layer: request.layer,
                     target: request.target,
@@ -496,13 +629,137 @@ mod tests {
         assert!(worker.shutdown());
     }
 
+    // ---- dial turns ---------------------------------------------------------------------
+
+    /// The action and the signed ticks of every run, in order.
+    type RunLog = Arc<Mutex<Vec<(String, Option<i32>)>>>;
+
+    /// An invoker that records each run's action and the ticks it was told. The first run
+    /// waits for `gate`, so the requests submitted meanwhile queue up behind it.
+    fn recording(log: RunLog, started: mpsc::Sender<()>, gate: mpsc::Receiver<()>) -> Invoke {
+        let mut first = true;
+        Box::new(move |binding, options| {
+            log.lock()
+                .unwrap()
+                .push((binding.action_id.clone(), options.dial_ticks()));
+            if std::mem::take(&mut first) {
+                started.send(()).unwrap();
+                let _ = gate.recv_timeout(BOUND);
+            }
+            ok()
+        })
+    }
+
+    /// Waits until `count` requests have finished (each announces its plugin).
+    fn await_finished(events: &mpsc::Receiver<MonitorEvent>, count: usize) {
+        let mut finished = 0;
+        while finished < count {
+            if matches!(
+                events.recv_timeout(BOUND).unwrap(),
+                MonitorEvent::PluginFinished { .. }
+            ) {
+                finished += 1;
+            }
+        }
+    }
+
+    #[test]
+    fn a_dial_turn_reaches_the_plugin_with_its_ticks_and_every_other_request_without() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("press")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        sender.submit_turn(&binding("volume"), 3).unwrap();
+        sender.submit_turn(&binding("volume"), -2).unwrap();
+        // Gone like a request that was never made: no tick is no turn.
+        sender.submit_turn(&binding("zero"), 0).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 3);
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("press".to_owned(), None),
+                // Three clockwise and two counterclockwise ticks waited together: one tick.
+                ("volume".to_owned(), Some(1)),
+                ("zero".to_owned(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn dial_turns_that_wait_together_run_once_with_their_sum_and_keep_their_place() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("running")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        for _ in 0..3 {
+            sender.submit_turn(&binding("volume"), 1).unwrap();
+        }
+        // Another kind of request ends the run: it keeps its place, nothing jumps it.
+        sender.submit(&binding("mute")).unwrap();
+        // A spin that came back to where it started asks the plugin nothing.
+        sender.submit_turn(&binding("volume"), 2).unwrap();
+        sender.submit_turn(&binding("volume"), -2).unwrap();
+        // Another action is not the same dial's turn.
+        sender.submit_turn(&binding("other"), -1).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 4);
+        assert!(
+            events.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the turn that cancelled out did not run"
+        );
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("running".to_owned(), None),
+                ("volume".to_owned(), Some(3)),
+                ("mute".to_owned(), None),
+                ("other".to_owned(), Some(-1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn turns_of_different_settings_are_not_merged() {
+        let (results, events) = mpsc::channel();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (started, runs) = mpsc::channel();
+        let (open, gate) = mpsc::channel();
+        let (sender, mut worker) = spawn(recording(log.clone(), started, gate), results).unwrap();
+        sender.submit(&binding("running")).unwrap();
+        runs.recv_timeout(BOUND).unwrap();
+        let mut other = binding("volume");
+        other.settings.insert("zone".into(), serde_json::json!(2));
+        sender.submit_turn(&binding("volume"), 1).unwrap();
+        sender.submit_turn(&other, 1).unwrap();
+        open.send(()).unwrap();
+        await_finished(&events, 3);
+        assert!(worker.shutdown());
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                ("running".to_owned(), None),
+                ("volume".to_owned(), Some(1)),
+                ("volume".to_owned(), Some(1)),
+            ]
+        );
+    }
+
     // ---- display queries ----------------------------------------------------------------
 
     fn request(layer: &str, key: u8, action: &str) -> QueryRequest {
         QueryRequest {
             layer: layer.into(),
             target: ArtworkTarget::Keypad(key),
-            binding: binding(action),
+            binding: binding(action).into(),
         }
     }
 
@@ -556,7 +813,7 @@ mod tests {
         };
         assert_eq!(
             (layer.as_str(), target, answered),
-            ("Base", ArtworkTarget::Keypad(3), binding("show"))
+            ("Base", ArtworkTarget::Keypad(3), binding("show").into())
         );
         assert_eq!(result, answer("40%").map_err(|e| e.to_string()));
         assert!(worker.shutdown());
@@ -589,6 +846,9 @@ mod tests {
             } = events.recv_timeout(BOUND).unwrap()
             else {
                 panic!("only answers are expected");
+            };
+            let PluginDisplay::Action(binding) = binding else {
+                panic!("these queries are for actions");
             };
             answered.push((layer, target, binding.action_id));
         }

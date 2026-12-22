@@ -132,6 +132,13 @@ enum LayerCommand {
         action: Action,
         step: u64,
     },
+    /// A dial turned on an OBS source's volume: the change in decibels (the step once per
+    /// tick, signed). The worker adds up the turns that wait together into one change per
+    /// source before it asks OBS, so a fast spin is a few requests, not one per tick.
+    ObsVolumeTurn {
+        input: String,
+        delta_db: f64,
+    },
     ObsSave(sdeck_plus::obs::ObsConfig),
     ObsProbe(sdeck_plus::obs::ObsConfig),
     ExportConfiguration {
@@ -146,13 +153,77 @@ enum LayerCommand {
     Shutdown,
 }
 
+/// The window text and the dialog message when a model's stores could not be opened at startup.
+/// Nothing is saved over what is on disk, so the message names the file to look at: a damaged
+/// or newer `touchscreen.json` is not a `layers.conf` problem.
+fn open_failure_dialog(error: &feature_runtime::OpenError) -> (&'static str, String) {
+    use feature_runtime::OpenError;
+    let (error, layers, touchscreen) = match error {
+        OpenError::Layers(error) => {
+            // Anything that did not come from the store's diagnostics (an unreadable data
+            // directory, a failed read) is the layer configuration, as it always was.
+            let found = error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<StoreDiagnostics>());
+            let (layers, touchscreen) =
+                found.map_or((true, false), |found| (found.layers, found.touchscreen));
+            (error, layers, touchscreen)
+        }
+        OpenError::Touchscreens(error) => {
+            return (
+                "Touchscreen configuration unavailable. Writes are disabled.",
+                format!("Could not initialize touchscreen pages: {error}. Original configurations have been retained; repair the app data directory and restart."),
+            );
+        }
+    };
+    match (layers, touchscreen) {
+        (false, true) => (
+            "Touchscreen configuration unavailable. Writes are disabled.",
+            format!("Could not open the touchscreen configuration: {error}. Check permissions and repair touchscreen.json in the app data directory (or update sdeck-plus if it was written by a newer version), then restart. No fallback will be saved."),
+        ),
+        (true, true) => (
+            "Configuration unavailable. Writes are disabled.",
+            format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf and touchscreen.json in the app data directory (or update sdeck-plus if touchscreen.json was written by a newer version), then restart. No fallback will be saved."),
+        ),
+        (_, false) => (
+            "Configuration unavailable. Writes are disabled.",
+            format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf in the app data directory, then restart. No fallback will be saved."),
+        ),
+    }
+}
+
+/// What `checked_layer_store` found wrong, kept inside its `io::Error` (whose text is unchanged)
+/// so the start-up dialog can tell which file to name.
+#[derive(Debug)]
+struct StoreDiagnostics {
+    text: String,
+    /// `layers.conf` has a diagnostic.
+    layers: bool,
+    /// `touchscreen.json` could not be used.
+    touchscreen: bool,
+}
+
+impl std::fmt::Display for StoreDiagnostics {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for StoreDiagnostics {}
+
 fn checked_layer_store(store: LayerStore) -> std::io::Result<LayerStore> {
     if store.diagnostics().is_empty() {
         Ok(store)
     } else {
+        let touchscreen = store.touchscreen_invalid();
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            store.diagnostics().join("; "),
+            StoreDiagnostics {
+                text: store.diagnostics().join("; "),
+                // The touchscreen failure is one of the diagnostics; any other is layers.conf's.
+                layers: store.diagnostics().len() > usize::from(touchscreen),
+                touchscreen,
+            },
         ))
     }
 }
@@ -504,17 +575,16 @@ fn build_ui_in(
             sdeck_plus::window_float::spawn(APP_ID, APP_NAME, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
         });
     }
-    let unavailable = |error: &dyn std::fmt::Display| {
-        window.set_child(Some(&Label::new(Some(
-            "Configuration unavailable. Writes are disabled.",
-        ))));
+    let unavailable = |label: &str, message: &str| {
+        window.set_child(Some(&Label::new(Some(label))));
         window.present();
-        show_artwork_error(&window, &format!("Could not open layer configuration: {error}. Check permissions and repair layers.conf in the app data directory, then restart. No fallback will be saved."));
+        show_artwork_error(&window, message);
     };
     let roots = match roots {
         Ok(roots) => roots,
         Err(error) => {
-            unavailable(&error);
+            let (label, message) = open_failure_dialog(&feature_runtime::OpenError::Layers(error));
+            unavailable(label, &message);
             return None;
         }
     };
@@ -530,16 +600,9 @@ fn build_ui_in(
     // Validate before starting either worker: failure cannot leave an orphan.
     let opened = match feature_runtime::open_session(model, &roots) {
         Ok(opened) => opened,
-        Err(feature_runtime::OpenError::Layers(error)) => {
-            unavailable(&error);
-            return None;
-        }
-        Err(feature_runtime::OpenError::Touchscreens(error)) => {
-            window.set_child(Some(&Label::new(Some(
-                "Touchscreen configuration unavailable. Writes are disabled.",
-            ))));
-            window.present();
-            show_artwork_error(&window, &format!("Could not initialize touchscreen pages: {error}. Original configurations have been retained; repair the app data directory and restart."));
+        Err(error) => {
+            let (label, message) = open_failure_dialog(&error);
+            unavailable(label, &message);
             return None;
         }
     };
@@ -1824,10 +1887,16 @@ fn build_body(
             match ui
                 .binding_from_widgets(&layers)
                 .and_then(|binding| ui.page_return_from_widgets().map(|page| (binding, page)))
-            {
-                Ok(((layer, trigger, action), page_return)) => {
-                    let info = ui.info_from_widgets();
-                    if info == Some(sdeck_plus::info::InfoSource::Weather) {
+                .and_then(|(binding, page)| {
+                    ui.info_from_widgets().map(|info| (binding, page, info))
+                }) {
+                Ok(((layer, trigger, action), page_return, info)) => {
+                    if matches!(
+                        &info,
+                        Some(sdeck_plus::layers::DisplayBinding::Source(
+                            sdeck_plus::info::InfoSource::Weather
+                        ))
+                    ) {
                         let saved = sdeck_plus::info::save_location(
                             layers.borrow().root(),
                             &ui.info_location.text(),
@@ -1841,11 +1910,21 @@ fn build_body(
                         let mut store = layers.borrow_mut();
                         // Sounds and files are kept as app-owned links, never as the real path.
                         let root = store.root().to_path_buf();
+                        // The information window runs nothing but keeps its own entry; a key or dial that
+                        // only shows information has no action.
+                        let no_action =
+                            action == Action::None && info.is_some() && trigger != Trigger::Window;
                         let action = sdeck_plus::asset_links::link_action(&root, action);
                         action
-                            .and_then(|action| store.bind(&layer, trigger.clone(), action))
+                            .and_then(|action| {
+                                if no_action {
+                                    store.unbind_action(&layer, &trigger).map(|_| ())
+                                } else {
+                                    store.bind(&layer, trigger.clone(), action).map(|_| ())
+                                }
+                            })
                             .and_then(|_| store.set_return(&layer, &trigger, page_return))
-                            .and_then(|_| store.set_info(&layer, &trigger, info))
+                            .and_then(|_| store.set_display(&layer, &trigger, info))
                             .map(|_| store.clone())
                     };
                     match snapshot {
@@ -2585,10 +2664,15 @@ struct BindingUi {
     return_seconds: Entry,
     return_row: GtkBox,
     info_toggle: CheckButton,
+    info_kind: gtk::DropDown,
     info_source: gtk::DropDown,
+    info_source_row: GtkBox,
     info_location: Entry,
     info_row: GtkBox,
     info_location_row: GtkBox,
+    info_plugin_editor: plugin_ui::PluginEditor,
+    /// The OBS audio source both OBS information types choose from (never typed).
+    info_obs: feature_runtime::obs_sources::ObsSourcePicker,
     /// The model the preview shows; the slots below follow it.
     model: Rc<Cell<&'static sdeck_plus::device_model::DeviceModel>>,
     // The keys, then the touch strip, then the dials (`summary` finds one by control).
@@ -2676,6 +2760,7 @@ impl BindingUi {
         return_row.set_visible(false);
         let row = return_row.clone();
         return_toggle.connect_toggled(move |toggle| row.set_visible(toggle.is_active()));
+        let plugins = plugin_ui::PluginHub::default();
         let info_toggle = CheckButton::with_label("Show live information on the key");
         // The caption wraps so the narrow catalog column is not pinned by its width.
         if let Some(label) = descendant_label(info_toggle.upcast_ref()) {
@@ -2688,7 +2773,14 @@ impl BindingUi {
             .iter()
             .map(|source| source.label())
             .collect();
+        let info_kind = gtk::DropDown::from_strings(&[
+            "Built-in information",
+            "Plugin display value",
+            "OBS audio signal meter",
+            "OBS source volume",
+        ]);
         let info_source = gtk::DropDown::from_strings(&labels);
+        let info_source_row = labeled("Information to show", &info_source);
         let info_location = Entry::builder()
             .placeholder_text("Madrid or 40.4,-3.7")
             .hexpand(true)
@@ -2698,33 +2790,49 @@ impl BindingUi {
             &info_location,
         );
         info_location_row.set_visible(false);
+        let info_plugin_editor = plugin_ui::PluginEditor::new_information(&plugins);
+        let info_obs = feature_runtime::obs_sources::ObsSourcePicker::new();
         let info_row = GtkBox::new(Orientation::Vertical, 12);
-        info_row.append(&labeled("Information to show", &info_source));
+        info_row.append(&labeled("Information type", &info_kind));
+        info_row.append(&info_source_row);
         info_row.append(&info_location_row);
+        info_row.append(&*info_plugin_editor);
+        info_row.append(info_obs.row());
         info_row.set_visible(false);
         let refresh_info = {
             let toggle = info_toggle.clone();
+            let kind = info_kind.clone();
             let source = info_source.clone();
+            let source_row = info_source_row.clone();
             let row = info_row.clone();
             let location = info_location_row.clone();
+            let plugin = info_plugin_editor.clone();
+            let obs = info_obs.row().clone();
             move || {
                 let on = toggle.is_active() && toggle.get_visible();
                 row.set_visible(on);
+                let selected = kind.selected();
+                source_row.set_visible(on && selected == 0);
                 location.set_visible(
-                    on && sdeck_plus::info::InfoSource::ALL.get(source.selected() as usize)
-                        == Some(&sdeck_plus::info::InfoSource::Weather),
+                    on && selected == 0
+                        && sdeck_plus::info::InfoSource::ALL.get(source.selected() as usize)
+                            == Some(&sdeck_plus::info::InfoSource::Weather),
                 );
+                plugin.set_visible(on && selected == 1);
+                // The meter and the volume choose their source from the same dropdown.
+                obs.set_visible(on && matches!(selected, 2 | 3));
             }
         };
         let refresh = refresh_info.clone();
         info_toggle.connect_toggled(move |_| refresh());
-        info_source.connect_selected_notify(move |_| refresh_info());
+        let refresh = refresh_info.clone();
+        info_source.connect_selected_notify(move |_| refresh());
+        info_kind.connect_selected_notify(move |_| refresh_info());
         let shortcut_preview = Label::new(None);
         shortcut_preview.add_css_class("muted");
         shortcut_preview.set_xalign(0.0);
         shortcut_preview.set_visible(false);
         modifier_row.append(&shortcut_preview);
-        let plugins = plugin_ui::PluginHub::default();
         let ui = Self {
             layer_picker,
             layer_model,
@@ -2762,10 +2870,14 @@ impl BindingUi {
             return_seconds,
             return_row,
             info_toggle,
+            info_kind,
             info_source,
+            info_source_row,
             info_location,
             info_row,
             info_location_row,
+            info_plugin_editor,
+            info_obs,
             model: Rc::new(Cell::new(&sdeck_plus::device_model::PLUS)),
             summaries: preview::ModelSlots::new(
                 (0..preview::widest(|model| {
@@ -3015,31 +3127,105 @@ impl BindingUi {
         self.info_toggle.set_visible(supported);
         let on = supported && self.info_toggle.is_active();
         self.info_row.set_visible(on);
+        let kind = self.info_kind.selected();
+        self.info_source_row.set_visible(on && kind == 0);
         self.info_location_row.set_visible(
-            on && self.info_from_widgets() == Some(sdeck_plus::info::InfoSource::Weather),
+            on && kind == 0
+                && sdeck_plus::info::InfoSource::ALL.get(self.info_source.selected() as usize)
+                    == Some(&sdeck_plus::info::InfoSource::Weather),
         );
+        self.info_plugin_editor.set_visible(on && kind == 1);
+        self.info_obs.row().set_visible(on && matches!(kind, 2 | 3));
     }
 
-    fn info_from_widgets(&self) -> Option<sdeck_plus::info::InfoSource> {
+    fn info_from_widgets(&self) -> Result<Option<sdeck_plus::layers::DisplayBinding>, String> {
         if !self.info_supported() || !self.info_toggle.is_active() {
-            return None;
+            return Ok(None);
         }
-        let index = usize::try_from(self.info_source.selected()).ok()?;
-        sdeck_plus::info::InfoSource::ALL.get(index).copied()
+        match self.info_kind.selected() {
+            0 => {
+                let index = usize::try_from(self.info_source.selected())
+                    .map_err(|_| "Select information to show.")?;
+                let source = sdeck_plus::info::InfoSource::ALL
+                    .get(index)
+                    .copied()
+                    .ok_or("Select information to show.")?;
+                Ok(Some(sdeck_plus::layers::DisplayBinding::Source(source)))
+            }
+            1 => self
+                .info_plugin_editor
+                .display()
+                .map(|display| match display {
+                    sdeck_plus::plugins::PluginDisplay::Action(binding) => {
+                        sdeck_plus::layers::DisplayBinding::Plugin(binding)
+                    }
+                    sdeck_plus::plugins::PluginDisplay::Value(binding) => {
+                        sdeck_plus::layers::DisplayBinding::PluginValue(binding)
+                    }
+                })
+                .map(Some),
+            kind @ (2 | 3) => {
+                let input = self.info_obs.chosen();
+                if input.is_empty() {
+                    return Err("Choose an OBS audio source.".into());
+                }
+                sdeck_plus::obs::ObsAction::ToggleMute(input.clone())
+                    .validate()
+                    .map_err(|error| error.to_string())?;
+                Ok(Some(if kind == 2 {
+                    sdeck_plus::layers::DisplayBinding::ObsMeter { input }
+                } else {
+                    sdeck_plus::layers::DisplayBinding::ObsVolume { input }
+                }))
+            }
+            _ => Err("Select a valid information type.".into()),
+        }
     }
 
-    fn populate_info(&self, value: Option<sdeck_plus::info::InfoSource>, location: &str) {
-        let index = value
-            .and_then(|source| {
-                sdeck_plus::info::InfoSource::ALL
+    fn populate_info(&self, value: Option<sdeck_plus::layers::DisplayBinding>, location: &str) {
+        let selected = value.is_some();
+        match value {
+            Some(sdeck_plus::layers::DisplayBinding::Source(source)) => {
+                self.info_kind.set_selected(0);
+                let index = sdeck_plus::info::InfoSource::ALL
                     .iter()
-                    .position(|s| *s == source)
-            })
-            .and_then(|index| u32::try_from(index).ok())
-            .unwrap_or(0);
-        self.info_source.set_selected(index);
+                    .position(|candidate| *candidate == source)
+                    .and_then(|index| u32::try_from(index).ok())
+                    .unwrap_or(0);
+                self.info_source.set_selected(index);
+                self.info_plugin_editor.reset();
+                self.info_obs.choose("");
+            }
+            Some(sdeck_plus::layers::DisplayBinding::Plugin(binding)) => {
+                self.info_kind.set_selected(1);
+                self.info_plugin_editor.populate(&binding);
+                self.info_obs.choose("");
+            }
+            Some(sdeck_plus::layers::DisplayBinding::PluginValue(binding)) => {
+                self.info_kind.set_selected(1);
+                self.info_plugin_editor
+                    .populate_display(&sdeck_plus::plugins::PluginDisplay::Value(binding));
+                self.info_obs.choose("");
+            }
+            Some(sdeck_plus::layers::DisplayBinding::ObsMeter { input }) => {
+                self.info_kind.set_selected(2);
+                self.info_plugin_editor.reset();
+                self.info_obs.choose(&input);
+            }
+            Some(sdeck_plus::layers::DisplayBinding::ObsVolume { input }) => {
+                self.info_kind.set_selected(3);
+                self.info_plugin_editor.reset();
+                self.info_obs.choose(&input);
+            }
+            None => {
+                self.info_kind.set_selected(0);
+                self.info_source.set_selected(0);
+                self.info_plugin_editor.reset();
+                self.info_obs.choose("");
+            }
+        }
         self.info_location.set_text(location);
-        self.info_toggle.set_active(value.is_some());
+        self.info_toggle.set_active(selected);
         self.update_info_visibility();
     }
 
@@ -3358,10 +3544,18 @@ impl BindingUi {
                 return;
             }
         };
-        let action = {
+        let (action, information) = {
             let store = layers.borrow();
-            existing_action(&store, &layer, &trigger)
+            (
+                existing_action(&store, &layer, &trigger),
+                store.display_binding(&layer, &trigger),
+            )
         };
+        let has_information = information.is_some();
+        self.populate_info(
+            information,
+            &sdeck_plus::info::load_location(layers.borrow().root()).unwrap_or_default(),
+        );
         match action {
             Some(action) => {
                 // The editor names the real file, not our link to it.
@@ -3369,17 +3563,16 @@ impl BindingUi {
                     sdeck_plus::asset_links::unlink_action(layers.borrow().root(), &action);
                 self.populate_action(&action);
                 self.populate_return(layers.borrow().page_return(&layer, &trigger));
-                let store = layers.borrow();
-                self.populate_info(
-                    store.info_source(&layer, &trigger),
-                    &sdeck_plus::info::load_location(store.root()).unwrap_or_default(),
-                );
                 self.status.set_text("Binding loaded for editing.");
             }
             None => {
                 self.populate_action(&Action::None);
-                self.status
-                    .set_text("No binding exists for that control event.");
+                self.populate_return(None);
+                self.status.set_text(if has_information {
+                    "Information binding loaded for editing."
+                } else {
+                    "No binding exists for that control event."
+                });
             }
         }
         self.update_action_visibility();
@@ -3403,8 +3596,17 @@ impl BindingUi {
             self.return_target.selected().to_string(),
             self.return_seconds.text().to_string(),
             self.info_toggle.is_active().to_string(),
+            self.info_kind.selected().to_string(),
             self.info_source.selected().to_string(),
             self.info_location.text().to_string(),
+            self.info_obs.chosen(),
+            // Like the plugin action below: the plugin list can change under an idle editor, so
+            // only a plugin value the user is choosing counts.
+            if self.info_toggle.is_active() && self.info_kind.selected() == 1 {
+                self.info_plugin_editor.snapshot()
+            } else {
+                String::new()
+            },
             self.feature_editor.snapshot(),
             // The plugin list can change under an idle editor; only a plugin draft counts.
             if self.action_kind() == ActionKind::Plugin {
@@ -3467,6 +3669,7 @@ impl BindingUi {
             &self.layer_target_picker,
             &self.return_target,
             &self.info_source,
+            &self.info_kind,
         ] {
             let notify = notify.clone();
             picker.connect_selected_notify(move |_| notify());
@@ -3484,6 +3687,8 @@ impl BindingUi {
             let notify = notify.clone();
             check.connect_toggled(move |_| notify());
         }
+        self.info_plugin_editor.connect_changed(notify.clone());
+        self.info_obs.connect_changed(notify.clone());
         let args_notify = notify.clone();
         self.args_view
             .buffer()
@@ -4034,6 +4239,9 @@ struct ArtworkUi {
 #[derive(Default)]
 struct InfoState {
     values: std::collections::BTreeMap<sdeck_plus::info::InfoSource, sdeck_plus::info::InfoValue>,
+    obs_meters: std::collections::BTreeMap<String, sdeck_plus::info::InfoValue>,
+    /// Latest fader reading of every OBS source a key, section or window shows the volume of.
+    obs_volumes: std::collections::BTreeMap<String, sdeck_plus::info::InfoValue>,
     marquee: PreviewMarquee,
     countdown: Option<timer_artwork::CountdownArtwork>,
     plugin: feature_runtime::plugin_values::PluginValues,
@@ -6101,11 +6309,16 @@ mod tests {
     mod multi_action_runtime_tests;
     mod multimedia_action_tests;
     mod neo_window_ui_tests;
+    mod obs_dial_tests;
+    mod obs_fake;
+    mod obs_source_tests;
+    mod open_failure_message_tests;
     mod organize_popover_tests;
     mod page_return_tests;
     mod page_ui_tests;
     mod plugin_add_ui_tests;
     mod plugin_image_tests;
+    mod plugin_live_value_tests;
     mod plugin_remove_ui_tests;
     mod plugin_section_capture_tests;
     mod plugin_startup_order_tests;

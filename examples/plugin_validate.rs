@@ -15,8 +15,9 @@
 //! `PLUGIN_INVOKE_OK:` / `PLUGIN_INVOKE_ERROR:`, and only with `--query`, `PLUGIN_QUERY_OK:` /
 //! `PLUGIN_QUERY_ERROR:` (asks the action's plugin for the value it displays). Exit status: 0 ok,
 //! 1 problems or a failed request, 2 usage. `--invoke` and `--query` RUN the plugin with your
-//! privileges; nothing else here ever does. The summary lists declared presets (merges and
-//! bindings); a preset is never applied here.
+//! privileges; nothing else here ever does. The summary lists declared values (with the refresh
+//! interval and the settings of one that stands alone) and presets (merges and bindings); a
+//! preset is never applied here.
 
 use sdeck_plus::plugins::{
     install, stage, CancelToken, InstallMode, InvokeOptions, PluginBinding, PluginManifest,
@@ -172,6 +173,22 @@ fn summarize(preview: &PluginPreview, manifest: &PluginManifest) {
     }
     for value in &preview.values {
         println!("  value: {} ({})", value.id, value.label);
+        if let Some(seconds) = value.refresh_seconds {
+            println!("    refresh: every {seconds} s while shown");
+        }
+        if let Some(fields) = &value.settings {
+            println!("    standalone: can be chosen without an action");
+            for field in fields {
+                let described = serde_json::to_value(field).unwrap_or_default();
+                let kind = described["type"].as_str().unwrap_or("?");
+                let suffix = if described["required"].as_bool().unwrap_or(false) {
+                    ", required"
+                } else {
+                    ""
+                };
+                println!("    setting: {} ({kind}{suffix})", field.id());
+            }
+        }
     }
     for preset in manifest.presets() {
         println!("  preset: {} ({})", preset.id, preset.name);

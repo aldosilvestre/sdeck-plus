@@ -41,7 +41,7 @@ Ask the user ONLY what is missing; decide the rest and say which defaults you ch
 | Target desktop / OS (the app is Linux; Hyprland, GNOME...) | the user's current desktop |
 | Repository name and location | `sdeck-plugin-<id>`, a new local folder the user names |
 
-Dial turns start a process per event: bind `dial_turn` only to cheap, quick actions.
+Dial turns start a process per event (the ticks of a dial that keeps turning while the plugin runs are added up into one request): bind `dial_turn` only to cheap, quick actions. A dial turn tells the plugin its direction and ticks (see "A dial turn" in Step 3).
 
 ## Step 1 - create the project
 
@@ -75,6 +75,16 @@ Unknown fields are rejected at every level. At most 64 KiB. Example (identical t
   "executable": "run",
   "requirements": [
     {"kind": "command", "name": "python3", "version": ">= 3.8", "description": "Runs the plugin; standard library only, no pip packages"}
+  ],
+  "values": [
+    {
+      "id": "clock",
+      "label": "Clock",
+      "refresh_seconds": 5,
+      "settings": [
+        {"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}
+      ]
+    }
   ],
   "actions": [
     {
@@ -169,8 +179,8 @@ the preset (numbered, as in "Streaming 2", when that name is taken) and, when th
 touch content, a new touch page, and changes no existing page. A preset that uses a key, dial or
 section the user's model lacks cannot be applied on that model, so keep presets small and say in the
 README which model each one targets. A dial's `turn` goes on BOTH turning directions and the plugin
-is not told which way the dial turned: use an action that does the same either way, or leave `turn`
-out.
+is told which way the dial turned (the `dial` field, see "A dial turn" in Step 3): one action can
+raise on clockwise and lower on counterclockwise.
 `plugin_validate` lists each preset with its merges and bindings.
 
 ## Step 3 - protocol v1
@@ -194,6 +204,19 @@ The plugin writes exactly ONE line on stdout and exits with status 0:
 - stderr is for diagnostics only; the app keeps 4096 bytes of it. Never put secrets there.
 - A hand-edited binding can hold settings of any JSON type: validate every setting (type, range, length, unknown keys) before acting.
 
+### A dial turn
+
+When a dial turn runs an action (`controls` includes `dial_turn`, bound to Turn clockwise or Turn
+counterclockwise) the request has one more, optional field:
+
+```json
+{"protocol_version":1,"type":"invoke","request_id":"sdeck-9","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}
+```
+
+- `direction` is `clockwise` or `counterclockwise`; `ticks` is an integer from 1-10000 (never negative: the direction says which way). Scale the change by it (`step * ticks`).
+- A key press, a dial press, a touch and the editor's Test action send NO `dial` field: read it as optional (`request.get("dial")`) and never reject a request for having it. `protocol_version` stays 1.
+- While the plugin runs, the dial may keep turning: the waiting turns of the same action and settings are added up into ONE request (clockwise positive, counterclockwise negative), and a spin that came back to where it started runs nothing.
+
 | Outcome (`PluginError`) | Cause |
 |---|---|
 | `Reported(error)` | `ok:false` |
@@ -203,9 +226,10 @@ The plugin writes exactly ONE line on stdout and exits with status 0:
 | `OutputTooLarge` | stdout over 16 KiB; the process is killed |
 | `Timeout` | the 5 s deadline passed |
 | `NoDisplay` | a query on an action that declares no `display` (nothing runs) |
+| `UnknownValue` | a standalone query of a value the plugin does not declare with its own `settings` (nothing runs) |
 
 Complete minimal plugin, standard library only (identical to `examples/plugin-template/run`). It is
-importable (`main(argv, stdin, stdout, environ)`), always returns 0, validates before acting and never
+importable (`main(argv, stdin, stdout, environ, now)`), always returns 0, validates before acting and never
 prints a traceback. Replace `say_hello` and its settings check with your action:
 
 ```python run
@@ -213,12 +237,13 @@ prints a traceback. Replace `say_hello` and its settings check with your action:
 """Starter plugin for sdeck-plus (protocol v1, standard library only).
 
 Reads one JSON request line on stdin and writes exactly one JSON response line on stdout.
-Diagnostics, if any, go to stderr. It only builds a greeting: no side effects.
+Diagnostics, if any, go to stderr. It only builds a greeting and reads the clock: no side effects.
 """
 
 import json
 import re
 import sys
+from datetime import datetime, timezone
 
 PROTOCOL_VERSION = 1
 MAX_REQUEST_BYTES = 64 * 1024
@@ -255,29 +280,49 @@ def say_hello(settings):
     return greeting.upper() if shout else greeting
 
 
+def clock(settings, now):
+    """The `clock` value (the app asks every 5 s while a key shows it): the time, and a bar that
+    fills over each minute. It only reads the clock."""
+    if not isinstance(settings, dict) or set(settings) - {"utc"}:
+        raise PluginFailure("settings must hold at most `utc`")
+    utc = settings.get("utc", False)
+    if not isinstance(utc, bool):
+        raise PluginFailure("utc must be true or false")
+    moment = now.astimezone(timezone.utc) if utc else now.astimezone()
+    return {"headline": moment.strftime("%H:%M:%S"), "detail": "UTC" if utc else "Local time",
+            "level": moment.second * 100 // 60}
+
+
 ACTIONS = {"say-hello": say_hello}
+VALUES = {"clock": clock}
 
 
-def handle(request):
+def handle(request, now):
+    """Returns what to add to the reply: a `message` for an invoke, a `value` for a query."""
+    if request.get("type") == "query":
+        value = VALUES.get(request.get("value"))
+        if value is None:
+            raise PluginFailure("unknown value")
+        return {"value": value(request.get("settings", {}), now())}
     if request.get("type") != "invoke":
         raise PluginFailure("unsupported request type")
     action = ACTIONS.get(request.get("action"))
     if action is None:
         raise PluginFailure("unknown action")
-    return action(request.get("settings", {}))
+    return {"message": action(request.get("settings", {}))[:MAX_MESSAGE]}
 
 
-def reply(stdout, request_id, ok, text):
-    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok}
-    body["message" if ok else "error"] = text[:MAX_MESSAGE]
+def reply(stdout, request_id, ok, body):
+    body = {"protocol_version": PROTOCOL_VERSION, "request_id": request_id, "ok": ok, **body}
     stdout.write(json.dumps(body) + "\n")
     stdout.flush()
 
 
-def main(argv=None, stdin=None, stdout=None, environ=None):
+def main(argv=None, stdin=None, stdout=None, environ=None, now=None):
     """Always returns 0: failures are answered with ok:false, never with a traceback."""
     stdin = sys.stdin if stdin is None else stdin
     stdout = sys.stdout if stdout is None else stdout
+    now = (lambda: datetime.now(timezone.utc)) if now is None else now
     request_id = "unknown"
     try:
         try:
@@ -291,12 +336,12 @@ def main(argv=None, stdin=None, stdout=None, environ=None):
             request_id = candidate
         if type(request.get("protocol_version")) is not int or request["protocol_version"] != 1:
             raise PluginFailure("unsupported protocol_version")
-        reply(stdout, request_id, True, handle(request))
+        reply(stdout, request_id, True, handle(request, now))
     except PluginFailure as failure:
-        reply(stdout, request_id, False, str(failure))
+        reply(stdout, request_id, False, {"error": str(failure)[:MAX_MESSAGE]})
     except Exception as error:  # last resort: no traceback, no error text
         print(f"internal error: {type(error).__name__}", file=sys.stderr)
-        reply(stdout, request_id, False, "internal error in the plugin")
+        reply(stdout, request_id, False, {"error": "internal error in the plugin"})
     return 0
 
 
@@ -331,6 +376,14 @@ Answer with one line and exit 0:
 ```
 
 `headline` is required (1-32 printable characters), `detail` optional (at most 64 printable characters), `level` an optional integer 0-100; unknown fields are rejected. Failure is `ok:false` with `error`, as for an invocation. Same limits as an invocation (5 s, 16 KiB). Answer from your own remembered state, quickly, and never block or contact the device. A query on an action without `display` fails with `NoDisplay` before anything runs. Check it with `plugin_validate <dir> --query <action>` (it RUNS the plugin).
+
+#### Live values: `refresh_seconds` and a value's own `settings` (optional)
+
+A value may add two optional keys: `{"id": "clock", "label": "Clock", "refresh_seconds": 5, "settings": [{"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}]}`.
+
+- `refresh_seconds`: an integer 1-3600 (anything else, even `0`, `3601`, `1.5` or `"5"`, rejects the manifest). While a control showing the value is visible on the active page of a session with a connected Stream Deck, the app asks again every that many seconds. Without it, the app asks only when a page is shown and after one of the plugin's actions finishes. Every refresh starts your process (5 s deadline), so choose the longest interval that is useful and answer quickly from state you have. The app never asks while the previous query of that control is unanswered, skips a tick when the query queue is already half full, shows `--` for a failed query and asks again only at the next interval, and stops when the page changes, the binding is removed, the plugin is disabled or removed, or the device disconnects.
+- `settings`: a list of fields with the same rules and limits as an action's `settings` (at most 16, unique ids). Present, even as `[]`, the value is **standalone**: the user can choose it under Information in the Binding editor with no action, with settings kept per control. The query is the one above: `"value"` is the value id and `"settings"` the value's own validated settings, no `action`; nothing is invoked. A value displayed by an action is still asked for with that action's settings. A query for a value that is not declared with `settings` never runs your plugin (`UnknownValue`).
+- Compatibility: a manifest without these keys is unchanged. Unknown fields are still rejected, so an sdeck-plus build that predates them rejects a manifest that uses them; say so in your README and keep the keys out if you must support such builds.
 
 ## Step 4 - runtime constraints to design for
 

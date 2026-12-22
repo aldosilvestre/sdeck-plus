@@ -1007,7 +1007,7 @@ contain secondary content. No field ever scrolls a panel sideways.
   if what the merge removes changed while the question was open, Merge refuses and says
   so. Split separates the sections again: the first keeps the tap, hold and picture, the
   others start empty; it never asks. Both are saved with the paired layers save
-  (`touchscreen.json` is version 3 while a page has a merge, version 2 again without one),
+  (`touchscreen.json` is version 3 while a page has a merge, version 4 while a control has information or a return but no action, version 2 again without either),
   the absorbed sections' pictures are removed only once that save is confirmed, the whole
   strip is sent to the device again and the toast says "Sections 2–3 merged." or
   "Sections 2–3 split.". If the merge's save fails, the pictures are kept and an error
@@ -1162,6 +1162,50 @@ contain secondary content. No field ever scrolls a panel sideways.
   70 and red at 85, media violet while playing, grey when inactive, paused or
   idle, red for the muted cross and recording.
   Readings come from a worker thread, never the GTK thread.
+- **OBS information types:** the live-information form's **Information type** selector lists
+  "Built-in information", "Plugin display value", "OBS audio signal meter" and "OBS source
+  volume", in that order. The two OBS types share one labelled "OBS audio source" dropdown below
+  it (the source is chosen, never typed): its first row, "Choose an audio source", stands for
+  nothing chosen (saving then says "Choose an OBS audio source."), the next rows are the audio
+  inputs OBS reports in OBS's order (an input that answers `GetInputAudioTracks`; a camera is not
+  listed), and a chosen name OBS does not list is appended as "<name> (not in OBS now)" and stays
+  selected. While OBS is not connected the dropdown is insensitive and a muted helper line (the
+  `helper` style) under it reads "Connect OBS to list its audio sources" (its tooltip holds the
+  reason); with OBS connected but no audio inputs it reads "OBS reports no audio sources". The
+  list is read on an owned worker thread that keeps one events connection to OBS and lists again on
+  `InputCreated`, `InputRemoved` and `InputNameChanged`; GTK only receives the lists, rebuilds the
+  rows under a guard and never marks the editor dirty for them (the fingerprint holds the chosen
+  name, not the rows, so an idle editor stays clean when a list arrives, like a plugin list).
+  The worker runs only while the dropdown is mapped (the Binding tab open with an OBS type
+  chosen) and is asked again when the OBS settings are saved or tested. The signal meter draws the
+  source's live peak (microphone object, dB, level bar, "Muted", "Silent", `--`). The source volume
+  draws the fader like the built-in "Volume and mute": the realistic speaker object (grey with the
+  red cross while muted, level kept) in the cyan audio accent, the percentage `inputVolumeMul` x
+  100 rounded as the headline (a boosted fader shows its real percentage, the bar stops at full),
+  the bar and the source's name as the detail; `--` greyed when OBS is offline or the source is
+  missing. It reads `GetInputVolume` and `GetInputMute` once and follows `InputVolumeChanged` and
+  `InputMuteStateChanged` (an `obs-volume` worker with one connection for every visible source,
+  newest reading only). Keys, dial sections and the Neo window draw either type through the same
+  slot as other live information; both are stored as information rows (`obs_meter`, `obs_volume`),
+  never as actions, and saving or pressing a key bound to one runs nothing.
+- **OBS volume and mute on a dial:** a dial's three events (Press, Clockwise, Counterclockwise)
+  take the OBS actions under More actions > category "OBS" like any control: "OBS input volume
+  up" and "OBS input volume down" (the step field "Step (dB, 1–20)", default 2) and "Toggle input
+  mute" (no step). The form's source is the same labelled "OBS audio source" dropdown as the OBS
+  information types (its own instance in the More actions form, with the same rows, helper
+  lines, "(not in OBS now)" marker and on-screen-only worker), shown instead of the typed "Input
+  name" field; nothing chosen reads "Choose an OBS audio source." when saving or testing. The
+  form of a multi action step keeps the typed name (it has no OBS settings to list from). A turn
+  makes the step once per tick (the event's signed ticks, so 3 ticks of 2 dB are 6 dB, never
+  below -100 dB or above +26 dB): `FeatureRuntime::execute_turn` queues a
+  `LayerCommand::ObsVolumeTurn` for the action worker, which adds the turns that wait together (up to the next
+  command of another kind, so order is kept) into one change per source and applies it over a
+  kept connection (`obs::VolumeDial`: `GetInputVolume` then `SetInputVolume`, closed after ten idle
+  seconds, replaced once when OBS dropped it before anything was written). A press is the
+  ordinary `ToggleInputMute` action. Nothing is reported per tick, a failure is, and saving a
+  binding never runs it. A dial's touch section showing "OBS source volume" for the same source
+  follows the change through `InputVolumeChanged`. The binding icons are the existing ones
+  (speaker up and down, the OBS mute icon).
 - **Action guidance:** explain the selected action and expected values beside
   its fields. Native file/folder/audio pickers populate absolute paths. A
   stale picker result must not write into another editor context.
@@ -1343,6 +1387,8 @@ contain secondary content. No field ever scrolls a panel sideways.
   Action choices include existing toggles plus explicit start/stop recording,
   pause/resume recording, and start/stop streaming. Choosing or saving an
   action never executes it.
+  The OBS audio source dropdown of the OBS information types uses these same
+  settings and lists the sources only while OBS is connected.
 - **Device model:** every model has a complete session of its own: its
   widget tree (built once, the model-driven preview and the editor), runtime,
   stores, action worker, information reader and event channel. A session is

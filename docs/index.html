@@ -433,7 +433,7 @@
         <article class="tile tile-2 reveal">
           <span class="tile-icon" style="--c: var(--fam-obs)"><svg aria-hidden="true"><use href="#i-camera"/></svg></span>
           <h3>OBS Studio</h3>
-          <p>Switch scenes, toggle recording and streaming, mute inputs and show or hide sources over the local WebSocket server.</p>
+          <p>Switch scenes, toggle recording and streaming, mute inputs, show or hide sources, save replays, control media and use Studio Mode over the local WebSocket server.</p>
         </article>
         <article class="tile tile-2 reveal reveal-delay-1">
           <span class="tile-icon" style="--c: var(--fam-media)"><svg aria-hidden="true"><use href="#i-palette"/></svg></span>
@@ -894,7 +894,8 @@
             <p class="feature-num">13 · OBS</p>
             <h3>OBS Studio</h3>
             <p>Connect to OBS's built-in WebSocket server on a local endpoint. Switch scenes, toggle recording or streaming,
-               mute inputs and show or hide sources. The connection test only queries state; it never starts an output.</p>
+               mute inputs, show or hide sources, save the replay buffer, control media sources, use Studio Mode, toggle filters,
+               take screenshots and add chapter markers. The connection test only queries state; it never starts an output.</p>
           </div>
           <div class="stage">
             <a class="zoom small-shot" href="screenshots/obs-settings.png" data-caption="OBS settings with endpoint, masked password and connection test">
@@ -1010,7 +1011,7 @@
           <button class="tab" type="button" role="tab" id="tab-multimedia" aria-controls="panel-multimedia" aria-selected="false" tabindex="-1" style="--c: var(--fam-audio)"><span class="tab-dot" aria-hidden="true"></span>Multimedia<span class="tab-count">8</span></button>
           <button class="tab" type="button" role="tab" id="tab-organization" aria-controls="panel-organization" aria-selected="false" tabindex="-1" style="--c: var(--fam-org)"><span class="tab-dot" aria-hidden="true"></span>Organization<span class="tab-count">6</span></button>
           <button class="tab" type="button" role="tab" id="tab-device" aria-controls="panel-device" aria-selected="false" tabindex="-1" style="--c: var(--fam-load)"><span class="tab-dot" aria-hidden="true"></span>Device<span class="tab-count">4</span></button>
-          <button class="tab" type="button" role="tab" id="tab-obs" aria-controls="panel-obs" aria-selected="false" tabindex="-1" style="--c: var(--fam-obs)"><span class="tab-dot" aria-hidden="true"></span>OBS<span class="tab-count">5</span></button>
+          <button class="tab" type="button" role="tab" id="tab-obs" aria-controls="panel-obs" aria-selected="false" tabindex="-1" style="--c: var(--fam-obs)"><span class="tab-dot" aria-hidden="true"></span>OBS<span class="tab-count">18</span></button>
         </div>
       </div>
 
@@ -1081,7 +1082,9 @@
         </section>
         <section class="panel reveal" id="panel-obs" role="tabpanel" aria-labelledby="tab-obs" style="--c: var(--fam-obs)">
           <h3><span class="tile-icon" style="--c: var(--fam-obs)"><svg aria-hidden="true"><use href="#i-camera"/></svg></span>OBS</h3>
-          <p>Select a scene, toggle or explicitly start, stop, pause and resume recording and streaming, toggle input mute, raise or lower an input volume, show/hide a source.</p>
+          <p>Select a scene, toggle or explicitly start, stop, pause and resume recording and streaming, toggle input mute, raise or lower an input volume, show/hide a source,
+             drive the replay buffer, switch scene collection, control a media source, use Studio Mode, toggle a source filter, take a screenshot (saved where OBS saves screenshots),
+             set the scene transition and add a chapter marker (OBS 30.2 or later).</p>
           <ul class="action-grid">
             <li><svg aria-hidden="true"><use href="#i-scene"/></svg>Select a scene</li>
             <li><svg aria-hidden="true"><use href="#i-record"/></svg>Toggle recording</li>
@@ -1091,6 +1094,16 @@
             <li><svg aria-hidden="true"><use href="#i-mic-off"/></svg>Toggle input mute</li>
             <li><svg aria-hidden="true"><use href="#i-eye"/></svg>Show/hide a source</li>
             <li><svg aria-hidden="true"><use href="#i-mic-off"/></svg>Input volume up/down (dB)</li>
+            <li><svg aria-hidden="true"><use href="#i-record"/></svg>Toggle, start, stop replay buffer</li>
+            <li><svg aria-hidden="true"><use href="#i-save"/></svg>Save replay</li>
+            <li><svg aria-hidden="true"><use href="#i-layers"/></svg>Switch scene collection</li>
+            <li><svg aria-hidden="true"><use href="#i-play"/></svg>Control a media source: play/pause, restart, stop, next, previous</li>
+            <li><svg aria-hidden="true"><use href="#i-swap"/></svg>Toggle Studio Mode</li>
+            <li><svg aria-hidden="true"><use href="#i-scene"/></svg>Set preview scene, transition to program</li>
+            <li><svg aria-hidden="true"><use href="#i-spark"/></svg>Toggle a source filter</li>
+            <li><svg aria-hidden="true"><use href="#i-image"/></svg>Take screenshot</li>
+            <li><svg aria-hidden="true"><use href="#i-arrow"/></svg>Set scene transition</li>
+            <li><svg aria-hidden="true"><use href="#i-clock"/></svg>Add chapter marker</li>
           </ul>
         </section>
       </div>

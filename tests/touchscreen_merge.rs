@@ -693,7 +693,7 @@ fn bundles_carry_merged_sections_unchanged() {
 #[test]
 fn merge_documents_at_the_edges_load_or_are_refused() {
     let plus = &PLUS;
-    let cases: [(&str, &'static DeviceModel, String, bool); 14] = [
+    let cases: [(&str, &'static DeviceModel, String, bool); 16] = [
         ("+ XL, all six", &PLUS_XL, document(3, "[[1,6]]", ""), true),
         (
             "+ XL, past six",
@@ -720,7 +720,14 @@ fn merge_documents_at_the_edges_load_or_are_refused() {
         ),
         ("version 1, none", plus, document(1, "[]", ""), true),
         ("version 2, none", plus, document(2, "[]", ""), true),
-        ("version 4", plus, document(4, "[]", ""), false),
+        ("version 4, none", plus, document(4, "[]", ""), true),
+        (
+            "version 4 with a merge",
+            plus,
+            document(4, "[[1,2]]", ""),
+            true,
+        ),
+        ("version 5", plus, document(5, "[]", ""), false),
         (
             "a dial under a merge",
             plus,

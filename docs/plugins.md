@@ -72,13 +72,60 @@ A plugin may declare values it can report, and an action may name the one it dis
 ```
 
 - `values`: at most 16 values (default none); `id` follows the id rule above, `label` is 1-64
-  printable characters, ids are unique.
+  printable characters, ids are unique. A value may also carry `refresh_seconds` and `settings`
+  (see "Live values" below).
 - `display` (per action, optional) must name a declared value, otherwise the manifest is rejected.
   An action without `display` has nothing to query. Both keys are omitted when unused, so a manifest
   without them behaves exactly as before; an app build that predates them rejects a manifest that
   has them (unknown fields are rejected).
-- `PluginRegistry::query` asks for the value (see "Query protocol" below); the saved
-  `PluginBinding` is unchanged, it is still just plugin, action and settings.
+- `PluginRegistry::query` asks for the value (see "Query protocol" below). In addition to the
+  existing action-bound display, the app's **Binding** editor can select a declared display as an
+  independent live-information binding. It stores the plugin, display action and that action's
+  manifest-validated settings for that control; the action itself need not list that control in
+  `controls`. The display binding is separate from the action binding, so saving it or pressing an
+  information-only key never sends an `invoke` request. The plugin must be enabled to query it; a
+  missing or disabled plugin's saved binding is retained without querying until available.
+- Existing built-in information rows and action bindings keep their format. Independent plugin
+  displays use a separate information record rather than a `Choice` or a no-op action.
+
+### Live values (optional)
+
+A value can be kept up to date on its own and can be chosen without any action:
+
+```json
+"values": [{"id": "clock", "label": "Clock", "refresh_seconds": 5,
+            "settings": [{"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}]}]
+```
+
+| Key | Rule |
+|---|---|
+| `refresh_seconds` | optional integer 1-3600 (`MIN_REFRESH_SECONDS`-`MAX_REFRESH_SECONDS`): how often the app asks again while a control that shows the value is visible. Another number, a fraction, text or a negative number rejects the manifest. Absent: exactly the behaviour described above (asked when the page is shown and after one of the plugin's actions finishes). |
+| `settings` | optional list of fields, with the field rules and limits of an action's `settings` (at most 16, unique ids, `PluginAction::validate_settings` rules via `PluginValue::validate_settings`). Present, even as `[]`: the value is **standalone**, selectable under Information in the Binding editor with no action. Absent: it is reached only through an action's `display`. |
+
+- **Standalone values.** A standalone value is stored per control as `PluginValueBinding
+  { plugin_id, value_id, settings }` (an `info2` row of kind `plugin_value`; the binding of an
+  action's display keeps its `plugin` row). Its query is the existing one: `{"type":"query",
+  "value":"clock","settings":{...}}` with the value's own validated settings and no `action`, so
+  `PluginRegistry::query_value` never invokes anything. `PluginRegistry::validate_value_binding`
+  checks it (missing, disabled, `UnknownValue`, settings). A value that an action displays keeps
+  being queried with that action's settings, whether or not it also stands alone.
+  `PluginRegistry::query_display(&PluginDisplay, ..)` asks for either form.
+- **Refresh.** While a control that shows the value is visible on the active page of a session
+  with a connected device, the app asks again every `refresh_seconds` (its timer looks at the
+  controls every half second, and it exists only while some enabled plugin declares a
+  `refresh_seconds`). The interval counts from the last time the control was asked, however that
+  happened. It never starves a key press: display queries have their own worker and queue
+  (64 waiting at most), a control is never asked while its previous query is unanswered, and a tick
+  that finds 32 or more queries (half of the 64) already waiting is skipped, not made up. A failed query shows `--` and
+  is tried again at the next interval only. It stops when the page changes (coming back asks at
+  once), the binding is removed or changed, the plugin is disabled or removed, the last device
+  disconnects or the app quits. Every refresh starts your process (one per request, 5 s deadline),
+  so choose the longest interval that is still useful and answer quickly.
+- **Compatibility.** Manifests without the two keys behave exactly as before and serialize
+  without them. Unknown fields are still rejected everywhere, which also means an app build that
+  predates `refresh_seconds` and a value's `settings` rejects a manifest that uses them (the
+  folder is listed as skipped); a layout saved with standalone values keeps loading in an older
+  build, which keeps those rows untouched (an unknown information kind) and does not show them.
 
 ### Default images (optional)
 
@@ -161,7 +208,8 @@ sections. Declaring one never binds, enables or runs anything.
   already has a page by that name) in the current profile and folder and, when the preset has
   dials or touch content, a new touch page in that profile (touch pages are numbered, not named);
   both become the selected pages. A dial's `turn` action is placed on both turning directions
-  (the plugin is not told which way the dial turned). It never changes an existing page, and
+  (the plugin is told which way the dial turned: see "A dial turn" under the invocation protocol).
+  It never changes an existing page, and
   nothing is applied on install, enable or browsing. When the user confirms, the plugin (still
   installed and enabled), the preset and every binding are checked again; the pages are built on
   copies of the stores and saved with the paired layers save, so a failure applies nothing.
@@ -238,10 +286,33 @@ Stdout must be exactly one JSON line (no other output):
 `message`/`error` are optional, at most 512 characters. Stderr is for diagnostics only and is
 returned truncated (4096 bytes). Exit status must be 0.
 
+### A dial turn
+
+When a dial turn runs the action (bound to **Turn clockwise** or **Turn counterclockwise**), the
+request has one more, optional field, `dial`, built from `InvokeOptions::dial_turn(ticks)`:
+
+```json
+{"protocol_version":1,"type":"invoke","request_id":"req-3","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}
+```
+
+- `direction`: `clockwise` or `counterclockwise`. `ticks`: an integer from 1-10000
+  (`MAX_DIAL_TICKS`), how many ticks the dial turned; it is never negative, the direction says
+  which way. `InvokeOptions::dial_turn` takes signed ticks (positive clockwise); zero or more than
+  `MAX_DIAL_TICKS` is `InvalidRequest` and nothing runs. `InvokeOptions::dial_ticks()` reads them
+  back.
+- Only a dial turn has the field: a key press, a dial press, a touch and the editor's **Test
+  action** send the request exactly as before, without `dial`. `protocol_version` stays 1. A plugin
+  that ignores unknown request fields (a plain JSON read) keeps working untouched.
+- The app's plugin worker adds up the dial turns of one binding (same plugin, action and settings)
+  that are waiting when it reaches them, clockwise positive and counterclockwise negative, into one
+  request with the summed direction and ticks; a sum of zero runs nothing. Only consecutive turns
+  merge, so no other request changes places.
+
 | Condition | `PluginError` |
 |---|---|
 | `ok:false` | `Reported(error)` |
 | query on an action without `display` (nothing runs) | `NoDisplay { plugin, action }` |
+| standalone query of an undeclared value, or one without `settings` (nothing runs) | `UnknownValue { plugin, value }` |
 | non-zero exit | `NonZeroExit { code, diagnostics }` |
 | bad/extra stdout, unknown or missing fields, wrong version, text over 512 characters | `MalformedResponse` |
 | different `request_id` | `RequestIdMismatch` |
@@ -251,7 +322,9 @@ returned truncated (4096 bytes). Exit status must be 0.
 ## Query protocol (display values)
 
 `PluginRegistry::query(&binding, &InvokeOptions) -> Result<QueryOutcome, PluginError>` asks the
-plugin for the value the binding's action displays (its `display` value id). Same rules as
+plugin for the value the binding's action displays (its `display` value id);
+`PluginRegistry::query_value(&PluginValueBinding, &InvokeOptions)` asks for a standalone value
+the same way, with the value's own settings. Same rules as
 `invoke`: installed, enabled, validated and defaulted settings, one cleared-environment child in its
 own process group, 5 s default deadline (at most 60 s), stdout at most 16 KiB, never retried, call it
 from a worker thread. Stdin receives one line, with a `value` and no `action`:
@@ -272,7 +345,8 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
 - Unknown fields in the response or in `value` are rejected; `ok:true` without `value` is
   `MalformedResponse`. A malformed body, a bad envelope, a non-zero exit, a timeout or too much
   output use the same `PluginError` values as an invocation. An action without `display` is refused
-  before anything runs with `NoDisplay { plugin, action }`.
+  before anything runs with `NoDisplay { plugin, action }`; a standalone query of a value the plugin
+  does not declare with `settings` is refused with `UnknownValue { plugin, value }`.
 - The plugin should answer from its own remembered state, quickly, and never block (the light
   cannot always be read): the host waits at most the deadline.
 
@@ -329,7 +403,10 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   Each request carries an immutable copy of the binding and an id `sdeck-N`, uses the fixed 5
   second deadline (a manifest cannot ask for a longer one yet), and is never retried. The worker rereads manifests and `plugins.json` per request.
   At shutdown queued requests are dropped and a running one is waited for at most 6 seconds.
-  Results and errors arrive on the same status line as other actions.
+  Results and errors arrive on the same status line as other actions. Display `query` requests
+  (what a key or touch section shows, see "Display values" and "Live values") run on a second
+  worker of their own with their own queue, so neither a burst of them nor a periodic refresh can
+  make a key press fail with a full queue.
 - Windows with several device models each keep their own view of the folder; enabling in one
   becomes visible in another after "Update plugins", although runs always use the file on disk.
 - **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
@@ -406,7 +483,9 @@ warning that this **runs the plugin with your privileges**; it prints `PLUGIN_IN
 touched. The staging and temp folders are always removed. `--query <action>` (exclusive with
 `--invoke`, same options and the same warning) does the same with ONE real `PluginRegistry::query`
 and prints `PLUGIN_QUERY_OK:` (headline, detail, level) or `PLUGIN_QUERY_ERROR:`; the summary also
-lists the declared `value:` lines and each action's `display:`.
+lists the declared `value:` lines and each action's `display:`. A value that refreshes adds
+`refresh: every <n> s while shown`, and one that stands alone adds `standalone: can be chosen
+without an action` and one `setting:` line per field, under its `value:` line.
 
 ## Adding a plugin from the app (library)
 
@@ -532,7 +611,8 @@ is the red trash icon button beside Details in the plugin's opened sidebar item 
 ## Tests
 
 `cargo test --offline --test plugin_host`, `--test plugin_bindings`, `--test plugin_requirements`,
-`--test plugin_remove_tests` (scratch roots only), `--test plugin_validate` and
+`--test plugin_remove_tests` (scratch roots only), `--test plugin_live_values`,
+`--test plugin_standalone_values`, `--test layers_legacy_compat`, `--test plugin_validate` and
 `--test plugin_install` (fake git scripts and a local `file://`
 repository only; no network) run generated `/bin/sh`
 fixtures only; `--test plugin_sdk` runs the harmless `examples/plugin-template` through the

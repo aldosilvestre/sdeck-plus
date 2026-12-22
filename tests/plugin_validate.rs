@@ -467,6 +467,62 @@ fn validation_prints_declared_values_and_displays_without_running_anything() {
     nothing_left(&scratch);
 }
 
+fn with_live_values(mut manifest: Value) -> Value {
+    manifest["values"] = json!([
+        {"id": "brightness", "label": "Brightness"},
+        {"id": "clock", "label": "Clock", "refresh_seconds": 5,
+         "settings": [
+            {"type": "integer", "id": "zone", "label": "Zone", "min": 0, "max": 9},
+            {"type": "text", "id": "name", "label": "Name", "required": true}
+         ]},
+        {"id": "plain", "label": "Plain", "settings": []}
+    ]);
+    manifest["actions"][0]["display"] = json!("brightness");
+    manifest
+}
+
+#[test]
+fn validation_shows_the_refresh_interval_and_the_settings_of_a_standalone_value() {
+    let binary = binary!();
+    let scratch = Scratch::new();
+    let project = scratch.project(
+        "p",
+        &with_live_values(manifest("fixture")),
+        &query_script(&scratch.marker()),
+    );
+    let output = run(&binary, &scratch, &[project.to_str().unwrap()]);
+    let text = out(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains(
+            "  value: brightness (Brightness)\n  value: clock (Clock)\n    refresh: every 5 s while shown\n    standalone: can be chosen without an action\n    setting: zone (integer)\n    setting: name (text, required)\n  value: plain (Plain)\n    standalone: can be chosen without an action\n"
+        ),
+        "{text}"
+    );
+    assert!(!scratch.marker().exists(), "validation runs nothing");
+    nothing_left(&scratch);
+}
+
+#[test]
+fn validation_rejects_a_refresh_interval_outside_1_to_3600() {
+    let binary = binary!();
+    let scratch = Scratch::new();
+    for seconds in [0, 3601] {
+        let mut manifest = with_live_values(manifest("fixture"));
+        manifest["values"][1]["refresh_seconds"] = json!(seconds);
+        let project = scratch.project("p", &manifest, "#!/bin/sh\n");
+        let output = run(&binary, &scratch, &[project.to_str().unwrap()]);
+        let text = out(&output);
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        assert!(
+            text.contains("PLUGIN_VALIDATE_ERROR:") && text.contains("refresh_seconds"),
+            "{text}"
+        );
+        assert!(!text.contains("PLUGIN_VALIDATE_OK"), "{text}");
+    }
+    nothing_left(&scratch);
+}
+
 fn with_preset(mut manifest: Value) -> Value {
     manifest["actions"][0]["controls"] = json!(["key", "dial_press", "touch"]);
     manifest["presets"] = json!([{

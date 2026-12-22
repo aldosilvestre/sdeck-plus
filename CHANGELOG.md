@@ -5,6 +5,116 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **OBS volume and mute on a dial:** a dial of the Stream Deck + or + XL can drive an OBS audio
+  source. In the **Binding** tab, select the dial and bind **Action** > **More actions** >
+  category **OBS** > **OBS input volume up** to **Clockwise**, **OBS input volume down** to
+  **Counterclockwise** and **Toggle input mute** to **Press**. Those three actions now choose their
+  source from the **OBS audio source** dropdown (the one the OBS information types use) instead
+  of a typed name; a saved source OBS does not list stays chosen and marked **(not in OBS now)**,
+  and the form of a multi action step keeps the typed name. A turn moves the source's volume by the
+  step (**Step (dB, 1–20)**, 2 dB by default) **once for every tick** of the turn, so turning faster
+  moves the fader further (three ticks of 2 dB are 6 dB), never below -100 dB or above +26 dB, the
+  limits OBS accepts; a press toggles the source's mute. A fast spin is not one request per tick:
+  the turns that wait together are added up on the action worker and sent as one `GetInputVolume`
+  and `SetInputVolume` over one connection that is kept between turns (closed after ten idle
+  seconds), so OBS is neither flooded nor logging a connection per tick; a spin that comes back to
+  where it started, or a fader already at the end it is turned towards, asks OBS nothing. A touch
+  section on the same dial that shows **OBS source volume** for the source follows the change.
+  Saving the bindings never runs them. Stored actions are unchanged (`InputVolume`,
+  `ToggleMute`): a key bound to them still makes one step per press.
+- **Plugins are told which way and how far a dial turned:** an action a dial turn runs now gets
+  an optional `dial` field in its `invoke` request, `"dial":{"direction":"clockwise","ticks":3}`
+  (`counterclockwise` the other way; `ticks` is 1 to 10000), so one action can raise on
+  clockwise and lower on counterclockwise and scale its change by the ticks. A key press, a dial
+  press, a touch and **Test action** send the request exactly as before, without the field;
+  `protocol_version` stays 1, and a plugin that never reads `dial` is unaffected. The plugin worker
+  adds up the turns of one binding that wait while a plugin runs into one request with the summed
+  ticks (a sum of zero runs nothing, order is kept), so a fast spin is not one process per tick.
+  A preset's dial `turn` keeps being placed on both directions, and now receives both. Documented in
+  `docs/plugins.md`, the plugin SDK guide and `docs/SKILL.md` (`PluginRegistry::invoke` with
+  `InvokeOptions::dial_turn`, guarded by `tests/plugin_sdk.rs`).
+- **OBS source volume, and OBS sources chosen instead of typed:** in the Action library's **Binding**
+  tab, **Information type** (under **Show live information on the key**) now offers **OBS source
+  volume** after **OBS audio signal meter**. It shows the fader level of one OBS audio source, the
+  slider position of its mixer, not the signal: the realistic speaker object, the volume as a
+  percentage (OBS's volume multiplier times 100, rounded; a boosted fader shows its real percentage
+  with the bar stopping at full), a bar of that level and the source's name, drawn like the built-in
+  **Volume and mute** and on keys, touch sections and the Neo's information window alike. A muted
+  source shows the grey speaker with the red cross; a source OBS is not reporting (OBS not running,
+  or no such source) shows `--`. It reads the level with `GetInputVolume` and `GetInputMute` and
+  follows the `InputVolumeChanged` and `InputMuteStateChanged` events, so moving the fader in OBS
+  updates the picture. Both OBS types, the volume and the existing signal meter, which is unchanged,
+  now choose their source from a new **OBS audio source** dropdown instead of a typed name. It lists
+  the audio inputs OBS reports (`GetInputList`, keeping the inputs that answer
+  `GetInputAudioTracks`, so a camera is left out), read on a worker and refreshed when OBS creates,
+  removes or renames an input. A source a binding already names stays selected, marked **(not in OBS
+  now)**, even while OBS is offline or does not list it, and is never dropped. While OBS is not
+  connected the dropdown is disabled with the line **Connect OBS to list its audio sources**. The
+  app asks OBS only while the dropdown is on screen. The volume is stored as its own information
+  kind (`obs_volume`); the signal meter's stored rows (`obs_meter`) are unchanged, and a
+  `layers.conf` that holds a volume still loads in an earlier build as an unknown information
+  binding kept verbatim. Saving or pressing an information-only binding runs nothing and changes
+  nothing in OBS.
+- **Live plugin values:** a plugin value can now keep itself up to date and can be chosen without
+  an action. A value in a plugin's manifest may carry `refresh_seconds` (a whole number of
+  seconds, 1 to 3600): while a key, dial or touch section that shows it is visible on the active
+  page of a connected Stream Deck, the app asks the plugin again at that interval. It never asks
+  while the previous query of that control is unanswered, skips a refresh when the query queue is
+  busy so key presses are never delayed, shows `--` for a failed query and asks again at the next
+  interval, and stops when the page changes, the binding is removed, the plugin is disabled or
+  removed, the device disconnects or the app quits. A value may also carry its own `settings`
+  (the same fields and limits as an action's); it then appears directly under **Information** in
+  the Binding editor (**Plugin display value**) with no action, with its settings kept per
+  control, and is queried with the existing `query` request (no `invoke`, protocol version 1).
+  Values reached through an action's `display` and plugin manifests without the new keys behave
+  exactly as before, and saved information bindings load unchanged. An app build that predates
+  these keys rejects a manifest that uses them. The validator lists each value's refresh interval
+  and settings, and `examples/plugin-template` gains a small `clock` value that refreshes every five
+  seconds (see `docs/plugins.md` and the plugin SDK guide).
+- **Independent live-information bindings:** the Binding editor can select an enabled plugin's
+  declared display value with that action's manifest-validated settings, or a read-only OBS audio
+  signal meter of a source chosen from OBS's own list (see below). These are stored as information, not as a
+  `Choice` or a no-op action; an information-only key press invokes no plugin action and changes no
+  OBS mute or volume. Missing or disabled plugins' saved display bindings remain intact and are not
+  queried until enabled. Existing action bindings, plugin manifests and built-in `info` rows keep
+  their format and behavior.
+- **OBS actions in step with Elgato's OBS Studio plugin:** thirteen new actions under
+  **More actions > OBS** complete the list of Elgato's plugin; record, record pause, stream,
+  scene, source and mute were already there. **Toggle replay buffer**, **Start replay buffer**,
+  **Stop replay buffer** and **Save replay** (the replay buffer must be enabled in OBS);
+  **Switch scene collection**; **Control media source** (a media source name and a **Playback**
+  command: **Play / pause**, **Restart**, **Stop**, **Next** or **Previous**; **Play / pause**
+  pauses a source that is playing and plays it in any other state); **Toggle studio mode**,
+  **Set preview scene** and **Transition to program** (the last two need Studio Mode on);
+  **Toggle source filter** (a source and a filter name); **Take screenshot** (OBS's own screenshot
+  of its output, saved where OBS saves its screenshots); **Set scene transition**; and
+  **Add chapter marker**, which needs OBS 30.2 or later and a recording format that supports
+  chapters (Hybrid MP4). Names must match OBS exactly. Actions saved by earlier versions are
+  stored exactly as before.
+
+### Fixed
+
+- **A clear message when `touchscreen.json` cannot be opened, and the right file named:** an older
+  sdeck-plus (2.0.0) that opened a `touchscreen.json` saved after information-only bindings
+  (live information on a touch section or dial with no action) stopped at start-up with "Could not
+  open layer configuration: Invalid touchscreen configuration: missing field `action` at line 201
+  column 13. Check permissions and repair layers.conf ...", although `layers.conf` was fine and
+  there was nothing to repair. The file is now written as **version 4** while any control in it has
+  information or a delayed return but no action (merged sections are covered by 4 too), so an
+  older build refuses it by version instead of failing inside its reader; a file without such a
+  control keeps version 2 or 3, byte for byte. A version 2 or 3 file that already has such
+  controls is still read as it is, is not rewritten just by opening it, and is saved as version 4
+  the next time it is written. A `touchscreen.json` with a version higher than this build knows is
+  refused with "touchscreen.json was written by a newer sdeck-plus (format version N, this build
+  reads up to 4); update sdeck-plus to open it", even when it also has fields this build does not
+  know; the file is left untouched and saving stays disabled. The start-up message for a
+  touchscreen failure now says to check `touchscreen.json` (and to update sdeck-plus when it was
+  written by a newer version) instead of `layers.conf`; a `layers.conf` failure keeps its wording,
+  and when both fail it names both. If you used a build from this branch that wrote version 2
+  files with information-only bindings, 2.0.0 still cannot read them: update to this version.
+
 ## [2.0.0] - 2026-12-19
 
 Version 2 gives the app a new look and rounds out plugin support.

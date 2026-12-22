@@ -15,6 +15,12 @@ const JOURNAL: &str = "touchscreen.save-journal";
 const BACKUP: &str = "layers.conf.rollback";
 const MAX_PAGES: usize = 64;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// The newest format version this build reads and writes. Version 1 is a file whose dial
+/// migration is pending, 2 the base format, 3 adds merged sections, and 4 is written only while
+/// some stored binding has no `action` (an information-only control): a build before that
+/// existed needs an `action` on every binding and cannot read such a file, so it must see a
+/// version it refuses by name instead of failing inside its parser.
+const NEWEST_VERSION: u8 = 4;
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Touchscreens {
@@ -45,8 +51,8 @@ struct StoredProfile {
 #[serde(deny_unknown_fields)]
 struct StoredPage {
     owner: String,
-    /// Merged sections as `[first, last]` pairs; only in version 3, which is
-    /// written only while some page has a merge.
+    /// Merged sections as `[first, last]` pairs; only in versions 3 and 4, which are
+    /// written only while some page has a merge or a binding without an action.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     merged: Vec<(u8, u8)>,
     bindings: Vec<StoredBinding>,
@@ -55,11 +61,61 @@ struct StoredPage {
 #[serde(deny_unknown_fields)]
 struct StoredBinding {
     trigger: String,
-    action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     page_return: Option<(String, u32)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     information: Option<String>,
+}
+
+/// `touchscreen.json` written by an sdeck-plus newer than this build.
+#[derive(Debug)]
+struct NewerVersion(u64);
+
+impl std::fmt::Display for NewerVersion {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{FILE} was written by a newer sdeck-plus (format version {}, this build reads up to \
+             {NEWEST_VERSION}); update sdeck-plus to open it. The file is left untouched and \
+             saving is disabled",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NewerVersion {}
+
+/// Refuse a document whose version is above [`NEWEST_VERSION`], before strict reading can fail
+/// on a field only the newer build knows. Anything else is left to the strict reader.
+fn refuse_newer(bytes: &[u8]) -> io::Result<()> {
+    #[derive(Deserialize)]
+    struct Probe {
+        version: serde_json::Value,
+    }
+    let Ok(Probe { version }) = serde_json::from_slice(bytes) else {
+        return Ok(());
+    };
+    match version.as_u64() {
+        Some(found) if found > u64::from(NEWEST_VERSION) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            NewerVersion(found),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The diagnostic [`LayerStore`] records when [`Touchscreens::load`] failed with `error`.
+pub(super) fn diagnostic(error: &io::Error) -> String {
+    if error
+        .get_ref()
+        .is_some_and(|inner| inner.is::<NewerVersion>())
+    {
+        error.to_string()
+    } else {
+        format!("Invalid touchscreen configuration: {error}")
+    }
 }
 
 impl Touchscreens {
@@ -77,9 +133,12 @@ impl Touchscreens {
         if metadata.len() > MAX_BYTES {
             return Err(invalid("touchscreen configuration is too large"));
         }
-        let document: Document =
-            serde_json::from_slice(&fs::read(path)?).map_err(io::Error::other)?;
-        if !matches!(document.version, 1..=3) || document.profiles.len() > MAX_LAYERS {
+        let bytes = fs::read(path)?;
+        // A newer build may write fields this one does not know, so read the version first.
+        refuse_newer(&bytes)?;
+        let document: Document = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+        if !(1..=NEWEST_VERSION).contains(&document.version) || document.profiles.len() > MAX_LAYERS
+        {
             return Err(invalid(
                 "unsupported or oversized touchscreen configuration",
             ));
@@ -113,6 +172,7 @@ impl Touchscreens {
                     ));
                 }
                 data.merged = merge::checked_spans(model, page.merged)?;
+                let mut seen_triggers = BTreeSet::new();
                 for binding in page.bindings {
                     if let Some(reason) = unknown_trigger_kind(&binding.trigger) {
                         // As with an unknown action: leave the file and disable writes.
@@ -124,31 +184,39 @@ impl Touchscreens {
                     }
                     let trigger =
                         decode_trigger(model, &binding.trigger).map_err(|error| invalid(&error))?;
-                    if let Some(reason) = unknown_action_kind(&binding.action) {
-                        // Not rewritten without it, not read without it: leave
-                        // the file as it is and disable writes.
-                        return Err(invalid(&format!(
-                            "binding {} uses an action this build cannot read ({reason}); \
-                             the file is left untouched and saving is disabled",
-                            binding.trigger
-                        )));
-                    }
-                    let action = decode_action(&binding.action).map_err(|error| invalid(&error))?;
-                    validate_binding_action(&trigger, &action)?;
+                    let action = if let Some(encoded) = &binding.action {
+                        if let Some(reason) = unknown_action_kind(encoded) {
+                            // Not rewritten without it, not read without it: leave
+                            // the file as it is and disable writes.
+                            return Err(invalid(&format!(
+                                "binding {} uses an action this build cannot read ({reason}); \
+                                 the file is left untouched and saving is disabled",
+                                binding.trigger
+                            )));
+                        }
+                        let action = decode_action(encoded).map_err(|error| invalid(&error))?;
+                        validate_binding_action(&trigger, &action)?;
+                        Some(action)
+                    } else {
+                        None
+                    };
                     data.check_not_merged_away(&trigger)?;
                     if !(trigger.is_touchscreen()
                         || document.version >= 2 && trigger.belongs_to_touchscreen_page())
-                        || data
-                            .bindings
-                            .insert(trigger.clone(), action.clone())
-                            .is_some()
+                        || !seen_triggers.insert(trigger.clone())
+                        || (action.is_none()
+                            && binding.page_return.is_none()
+                            && binding.information.is_none())
                     {
                         return Err(invalid("invalid or duplicate touchscreen binding"));
                     }
-                    if let Action::SwitchLayer(target) = action {
-                        if !layers.contains_key(&target) {
+                    if let Some(Action::SwitchLayer(target)) = &action {
+                        if !layers.contains_key(target) {
                             return Err(invalid("unknown touchscreen target layer"));
                         }
+                    }
+                    if let Some(action) = action {
+                        data.bindings.insert(trigger.clone(), action);
                     }
                     if let Some((layer, seconds)) = binding.page_return {
                         let value = PageReturn { layer, seconds };
@@ -162,9 +230,23 @@ impl Touchscreens {
                         if !shows_information(&trigger) {
                             return Err(invalid("invalid touchscreen information trigger"));
                         }
-                        let source = crate::info::InfoSource::from_id(&source)
-                            .ok_or_else(|| invalid("unknown touchscreen information source"))?;
-                        data.displays.insert(trigger, source);
+                        let binding = if let Some(value) = source.strip_prefix("info2:") {
+                            super::decode_display_binding(value).map_err(|error| invalid(&error))?
+                        } else {
+                            super::DisplayBindingKind::Source(
+                                crate::info::InfoSource::from_id(&source).ok_or_else(|| {
+                                    invalid("unknown touchscreen information source")
+                                })?,
+                            )
+                        };
+                        if let super::DisplayBindingKind::Plugin(binding) = &binding {
+                            crate::info::InformationBinding::Plugin {
+                                binding: binding.clone(),
+                            }
+                            .validate()
+                            .map_err(|error| invalid(&error.to_string()))?;
+                        }
+                        data.displays.insert(trigger, binding);
                     }
                 }
                 pages.push(data);
@@ -245,21 +327,43 @@ impl Touchscreens {
                     .pages
                     .iter()
                     .map(|page| {
-                        let bindings = page
+                        let triggers: BTreeSet<_> = page
                             .bindings
-                            .iter()
-                            .map(|(trigger, action)| {
+                            .keys()
+                            .chain(page.returns.keys())
+                            .chain(page.displays.keys())
+                            .cloned()
+                            .collect();
+                        let bindings = triggers
+                            .into_iter()
+                            .map(|trigger| {
                                 Ok(StoredBinding {
-                                    trigger: encode_trigger(trigger),
-                                    action: encode_action(action)?,
+                                    trigger: encode_trigger(&trigger),
+                                    action: page
+                                        .bindings
+                                        .get(&trigger)
+                                        .map(encode_action)
+                                        .transpose()?,
                                     page_return: page
                                         .returns
-                                        .get(trigger)
+                                        .get(&trigger)
                                         .map(|value| (value.layer.clone(), value.seconds)),
                                     information: page
                                         .displays
-                                        .get(trigger)
-                                        .map(|source| source.id().to_owned()),
+                                        .get(&trigger)
+                                        .map(|binding| match binding {
+                                            super::DisplayBindingKind::Source(source) => {
+                                                Ok(source.id().to_owned())
+                                            }
+                                            super::DisplayBindingKind::Plugin(_)
+                                            | super::DisplayBindingKind::PluginValue(_)
+                                            | super::DisplayBindingKind::ObsMeter { .. }
+                                            | super::DisplayBindingKind::ObsVolume { .. } => {
+                                                super::encode_display_binding(binding)
+                                                    .map(|encoded| format!("info2:{encoded}"))
+                                            }
+                                        })
+                                        .transpose()?,
                                 })
                             })
                             .collect::<io::Result<Vec<_>>>()?;
@@ -288,12 +392,22 @@ impl Touchscreens {
                 "touch pages must finish their migration before sections can be merged",
             ));
         }
-        // Version 3 only while a page has a merge: older builds then refuse
-        // the file instead of dropping the merges.
-        let version = match (self.needs_dial_migration, merged) {
-            (true, _) => 1,
-            (false, true) => 3,
-            (false, false) => 2,
+        // A binding without an action is information (or a page return) alone; builds from
+        // before those existed cannot read it.
+        let information_only = profiles
+            .iter()
+            .flat_map(|profile| &profile.pages)
+            .flat_map(|page| &page.bindings)
+            .any(|binding| binding.action.is_none());
+        // Version 4 only while a binding has no action, 3 only while a page has a merge: older
+        // builds then refuse the file by version instead of failing to read it or dropping the
+        // merges. A pending dial migration stays version 1, which is what marks it as pending
+        // (start-up finishes it and saves version 2 before any control can be edited).
+        let version = match (self.needs_dial_migration, information_only, merged) {
+            (true, _, _) => 1,
+            (false, true, _) => 4,
+            (false, false, true) => 3,
+            (false, false, false) => 2,
         };
         let bytes =
             serde_json::to_vec_pretty(&Document { version, profiles }).map_err(io::Error::other)?;
@@ -345,8 +459,7 @@ impl Touchscreens {
             page.returns.retain(|trigger, value| {
                 value.layer != name && page.bindings.contains_key(trigger)
             });
-            page.displays
-                .retain(|trigger, _| page.bindings.contains_key(trigger));
+            // Information-only controls do not need an action row to stay addressable.
         }
         self.layer_profiles.remove(name);
     }
@@ -481,7 +594,7 @@ impl LayerStore {
                                 page.returns.insert(trigger.clone(), value.clone());
                             }
                             if let Some(source) = root.displays.get(trigger) {
-                                page.displays.insert(trigger.clone(), *source);
+                                page.displays.insert(trigger.clone(), source.clone());
                             }
                         }
                     }
@@ -524,7 +637,7 @@ impl LayerStore {
                     .displays
                     .iter()
                     .filter(|(trigger, _)| trigger.belongs_to_touchscreen_page())
-                    .map(|(trigger, source)| (trigger.clone(), *source))
+                    .map(|(trigger, source)| (trigger.clone(), source.clone()))
                     .collect();
                 let mut page = Layer {
                     name: String::new(),

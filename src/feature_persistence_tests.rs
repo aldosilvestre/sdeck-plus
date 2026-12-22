@@ -359,6 +359,176 @@ fn numeric_page_return_rows_from_earlier_builds_do_not_discard_the_configuration
 }
 
 #[test]
+fn information_only_key_persists_without_an_action_and_does_not_dispatch_one() {
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let key = Trigger::KeyPress(1);
+    store
+        .set_info("Base", &key, Some(InfoSource::Clock))
+        .unwrap();
+    store.persist().unwrap();
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(reloaded.conflicts().is_empty());
+    assert_eq!(reloaded.binding("Base", &key), None);
+    assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Clock));
+    assert_eq!(
+        reloaded.matching_action(&crate::protocol::Event::Key {
+            index: 0,
+            pressed: true,
+        }),
+        None
+    );
+}
+
+#[test]
+fn independent_information_bindings_roundtrip_on_touchscreen_pages_without_actions() {
+    use crate::{
+        info::InformationBinding,
+        plugins::{PluginBinding, Settings},
+    };
+    use crate::{local_artwork::ArtworkStore, organization::Organization};
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let mut organization = Organization::open_at(&fixture.0, &store).unwrap();
+    let page = organization.create_page(&mut store).unwrap();
+    organization.sync(&store);
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(store.active())).unwrap();
+    store
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = store.touchscreen_owner(&page).unwrap().to_owned();
+    let mut settings = Settings::new();
+    settings.insert("zone".into(), serde_json::Value::from(4));
+    let plugin = InformationBinding::Plugin {
+        binding: PluginBinding::new("demo", "display", settings),
+    };
+    let meter = InformationBinding::ObsMeter {
+        input: "Microphone".into(),
+    };
+    store
+        .set_information(&owner, &Trigger::ZoneTap(1), Some(plugin.clone()))
+        .unwrap();
+    store
+        .set_information(&owner, &Trigger::ZonePress(2), Some(meter.clone()))
+        .unwrap();
+    store.persist().unwrap();
+    organization.persist().unwrap();
+
+    let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    let organization = Organization::open_at(&fixture.0, &reloaded).unwrap();
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(reloaded.active())).unwrap();
+    reloaded
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = reloaded.touchscreen_owner(&page).unwrap();
+    for (trigger, expected) in [
+        (Trigger::ZoneTap(1), plugin),
+        (Trigger::ZonePress(2), meter),
+    ] {
+        assert_eq!(reloaded.binding(owner, &trigger), None);
+        assert_eq!(reloaded.information(owner, &trigger), Some(expected));
+    }
+}
+
+#[test]
+fn independent_plugin_values_and_named_obs_meters_persist_per_key_without_actions() {
+    use crate::info::InformationBinding;
+    use crate::plugins::{PluginBinding, Settings};
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let settings = |zone| {
+        let mut settings = Settings::new();
+        settings.insert("zone".into(), serde_json::Value::from(zone));
+        settings
+    };
+    let first = Trigger::KeyPress(1);
+    let second = Trigger::KeyPress(2);
+    let third = Trigger::KeyPress(3);
+    let fourth = Trigger::KeyPress(4);
+    for (trigger, value) in [
+        (
+            &first,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "level", settings(1)),
+            },
+        ),
+        (
+            &second,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "status", settings(7)),
+            },
+        ),
+        (
+            &third,
+            InformationBinding::ObsMeter {
+                input: "Desktop Audio".into(),
+            },
+        ),
+        (
+            &fourth,
+            InformationBinding::ObsMeter {
+                input: "Music".into(),
+            },
+        ),
+    ] {
+        store.set_information("Base", trigger, Some(value)).unwrap();
+    }
+    assert!(store
+        .set_information(
+            "Base",
+            &Trigger::KeyPress(5),
+            Some(InformationBinding::ObsMeter { input: "  ".into() }),
+        )
+        .is_err());
+    store.persist().unwrap();
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(reloaded.conflicts().is_empty());
+    for (trigger, value) in [
+        (
+            &first,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "level", settings(1)),
+            },
+        ),
+        (
+            &second,
+            InformationBinding::Plugin {
+                binding: PluginBinding::new("demo", "status", settings(7)),
+            },
+        ),
+        (
+            &third,
+            InformationBinding::ObsMeter {
+                input: "Desktop Audio".into(),
+            },
+        ),
+        (
+            &fourth,
+            InformationBinding::ObsMeter {
+                input: "Music".into(),
+            },
+        ),
+    ] {
+        assert_eq!(reloaded.binding("Base", trigger), None);
+        assert_eq!(reloaded.information("Base", trigger), Some(value));
+    }
+    assert!(reloaded.info_sources().is_empty());
+    for index in 0..4 {
+        assert_eq!(
+            reloaded.matching_action(&crate::protocol::Event::Key {
+                index,
+                pressed: true,
+            }),
+            None
+        );
+    }
+}
+
+#[test]
 fn live_information_survives_reload_and_follows_its_control() {
     let fixture = Fixture::new();
     let mut store = LayerStore::open_at(&fixture.0).unwrap();
@@ -369,9 +539,10 @@ fn live_information_survives_reload_and_follows_its_control() {
     store
         .set_info("Base", &key, Some(InfoSource::Volume))
         .unwrap();
-    assert!(store
+    store
         .set_info("Base", &Trigger::KeyPress(2), Some(InfoSource::Clock))
-        .is_err());
+        .unwrap();
+    assert_eq!(store.binding("Base", &Trigger::KeyPress(2)), None);
     store
         .bind(
             "Base",
@@ -413,13 +584,17 @@ fn live_information_survives_reload_and_follows_its_control() {
     let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
     assert!(reloaded.conflicts().is_empty());
     assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Volume));
+    assert_eq!(
+        reloaded.info_source("Base", &Trigger::KeyPress(2)),
+        Some(InfoSource::Clock)
+    );
     assert_eq!(reloaded.zone_info_source("Base", 2), Some(InfoSource::Cpu));
     assert_eq!(
         reloaded.info_sources().into_iter().collect::<Vec<_>>(),
         [InfoSource::Volume, InfoSource::Clock, InfoSource::Cpu]
     );
     reloaded.swap_keys("Base", 1, 2).unwrap();
-    assert_eq!(reloaded.info_source("Base", &key), None);
+    assert_eq!(reloaded.info_source("Base", &key), Some(InfoSource::Clock));
     assert_eq!(
         reloaded.info_source("Base", &Trigger::KeyPress(2)),
         Some(InfoSource::Volume)
@@ -431,6 +606,7 @@ fn live_information_survives_reload_and_follows_its_control() {
         Some(InfoSource::Clock)
     );
     reloaded.unbind("Base", &Trigger::ZoneTap(4)).unwrap();
+    reloaded.set_info("Base", &key, None).unwrap();
     assert!(reloaded.info_sources().is_empty());
 }
 
@@ -502,6 +678,184 @@ fn unknown_information_rows_are_kept_as_conflicts() {
     assert_eq!(store.layers()["Base"].bindings.len(), 1);
 }
 
+fn hex_of(text: &str) -> String {
+    text.bytes().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn obs_volume_and_obs_meter_are_stored_as_separate_kinds_on_the_same_source() {
+    use crate::info::InformationBinding;
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let meter = |input: &str| InformationBinding::ObsMeter {
+        input: input.into(),
+    };
+    let volume = |input: &str| InformationBinding::ObsVolume {
+        input: input.into(),
+    };
+    // Two keys on the same source, one of each, and a third source's volume.
+    for (key, value) in [
+        (1, meter("Music")),
+        (2, volume("Music")),
+        (3, volume("Desktop Audio")),
+    ] {
+        store
+            .set_information("Base", &Trigger::KeyPress(key), Some(value))
+            .unwrap();
+    }
+    // An unusable name is refused for the volume as it is for the meter, and stores nothing.
+    for name in ["", "  ", "Mi\nc", &"x".repeat(513)] {
+        assert!(store
+            .set_information("Base", &Trigger::KeyPress(4), Some(volume(name)))
+            .is_err());
+    }
+    assert_eq!(store.information("Base", &Trigger::KeyPress(4)), None);
+    store.persist().unwrap();
+
+    // The meter's row is what earlier builds wrote; the volume has its own kind.
+    let text = fs::read_to_string(fixture.0.join("layers.conf")).unwrap();
+    let row = |trigger: &str, json: &str| format!("info2\t42617365\t{trigger}\t{}\n", hex_of(json));
+    assert!(text.contains(&row("k:1", r#"{"kind":"obs_meter","input":"Music"}"#)));
+    assert!(text.contains(&row("k:2", r#"{"kind":"obs_volume","input":"Music"}"#)));
+    assert!(text.contains(&row(
+        "k:3",
+        r#"{"kind":"obs_volume","input":"Desktop Audio"}"#
+    )));
+
+    let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    assert!(
+        reloaded.conflicts().is_empty(),
+        "{:?}",
+        reloaded.conflicts()
+    );
+    for (key, value) in [
+        (1, meter("Music")),
+        (2, volume("Music")),
+        (3, volume("Desktop Audio")),
+    ] {
+        let trigger = Trigger::KeyPress(key);
+        assert_eq!(reloaded.binding("Base", &trigger), None);
+        assert_eq!(reloaded.information("Base", &trigger), Some(value));
+        assert_eq!(reloaded.info_source("Base", &trigger), None);
+    }
+    assert!(reloaded.info_sources().is_empty());
+    for index in 0..3 {
+        assert_eq!(
+            reloaded.matching_action(&crate::protocol::Event::Key {
+                index,
+                pressed: true,
+            }),
+            None,
+            "an information-only volume runs nothing"
+        );
+    }
+}
+
+#[test]
+fn obs_volume_survives_touchscreen_pages_and_the_neo_window_beside_a_meter() {
+    use crate::{
+        info::InformationBinding, local_artwork::ArtworkStore, organization::Organization,
+    };
+
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let mut organization = Organization::open_at(&fixture.0, &store).unwrap();
+    let page = organization.create_page(&mut store).unwrap();
+    organization.sync(&store);
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(store.active())).unwrap();
+    store
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = store.touchscreen_owner(&page).unwrap().to_owned();
+    let volume = InformationBinding::ObsVolume {
+        input: "Microphone".into(),
+    };
+    let meter = InformationBinding::ObsMeter {
+        input: "Microphone".into(),
+    };
+    store
+        .set_information(&owner, &Trigger::ZoneTap(1), Some(volume.clone()))
+        .unwrap();
+    store
+        .set_information(&owner, &Trigger::ZonePress(2), Some(meter.clone()))
+        .unwrap();
+    store.persist().unwrap();
+    organization.persist().unwrap();
+
+    let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
+    let organization = Organization::open_at(&fixture.0, &reloaded).unwrap();
+    let mut artwork = ArtworkStore::open_at_for_layer(&fixture.0, Some(reloaded.active())).unwrap();
+    reloaded
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    let owner = reloaded.touchscreen_owner(&page).unwrap();
+    for (trigger, expected) in [
+        (Trigger::ZoneTap(1), volume.clone()),
+        (Trigger::ZonePress(2), meter),
+    ] {
+        assert_eq!(reloaded.binding(owner, &trigger), None);
+        assert_eq!(reloaded.information(owner, &trigger), Some(expected));
+    }
+
+    // The Neo's information window needs its own entry, as for every other kind.
+    let neo = crate::device_model::DeviceModel::by_id("neo").unwrap();
+    let neo_root = fixture.0.join("neo");
+    let mut neo_store = LayerStore::open_at_model(&neo_root, neo).unwrap();
+    assert!(neo_store
+        .set_information("Base", &Trigger::Window, Some(volume.clone()))
+        .is_err());
+    neo_store
+        .bind("Base", Trigger::Window, Action::None)
+        .and_then(|_| neo_store.set_information("Base", &Trigger::Window, Some(volume.clone())))
+        .unwrap();
+    neo_store.persist().unwrap();
+    let reopened = LayerStore::open_at_model(&neo_root, neo).unwrap();
+    assert_eq!(reopened.information("Base", &Trigger::Window), Some(volume));
+}
+
+#[test]
+fn obs_volume_is_a_known_kind_while_an_unknown_information_kind_is_still_kept_verbatim() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(&fixture.0).unwrap();
+    let known = hex_of(r#"{"kind":"obs_volume","input":"Music"}"#);
+    let unknown = hex_of(r#"{"kind":"obs_level","input":"Music"}"#);
+    fs::write(
+        fixture.0.join("layers.conf"),
+        format!(
+            "streamdeck-layers-v1\nlayer\t42617365\ninfo2\t42617365\tk:1\t{known}\ninfo2\t42617365\tk:2\t{unknown}\n"
+        ),
+    )
+    .unwrap();
+
+    let store = LayerStore::open_at(&fixture.0).unwrap();
+
+    // The volume is loaded; only the genuinely unknown kind is a (kept) conflict.
+    assert_eq!(
+        store.information("Base", &Trigger::KeyPress(1)),
+        Some(crate::info::InformationBinding::ObsVolume {
+            input: "Music".into()
+        })
+    );
+    assert_eq!(store.conflicts().len(), 1);
+    assert!(store.conflicts()[0].kept);
+    assert!(
+        store.conflicts()[0].reason.contains("obs_level"),
+        "{}",
+        store.conflicts()[0].reason
+    );
+    store.persist().unwrap();
+    let text = fs::read_to_string(fixture.0.join("layers.conf")).unwrap();
+    assert!(
+        text.contains(&format!("info2\t42617365\tk:1\t{known}\n")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("info2\t42617365\tk:2\t{unknown}\n")),
+        "the unknown kind is written back unchanged: {text}"
+    );
+}
+
 #[test]
 fn explicit_obs_controls_survive_layer_storage_and_reload() {
     let fixture = Fixture::new();
@@ -532,6 +886,95 @@ fn explicit_obs_controls_survive_layer_storage_and_reload() {
                 [&Trigger::KeyPress(u8::try_from(index + 1).unwrap())],
             Action::Feature(FeatureAction::Obs(action))
         );
+    }
+}
+
+#[test]
+fn obs_parity_actions_survive_layer_storage_and_reload() {
+    use crate::obs::ObsMediaCommand;
+    // Given every action added for parity with Elgato's OBS plugin, with each media command.
+    let mut actions = vec![
+        ObsAction::ToggleReplayBuffer,
+        ObsAction::StartReplayBuffer,
+        ObsAction::StopReplayBuffer,
+        ObsAction::SaveReplayBuffer,
+        ObsAction::SceneCollection("Gaming / 2".into()),
+        ObsAction::ToggleStudioMode,
+        ObsAction::PreviewScene("BRB".into()),
+        ObsAction::TransitionToProgram,
+        ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: "Color correction".into(),
+        },
+        ObsAction::Screenshot,
+        ObsAction::Transition("Fade".into()),
+        ObsAction::ChapterMarker,
+    ];
+    actions.extend(ObsMediaCommand::ALL.map(|command| ObsAction::Media {
+        input: "Intro video".into(),
+        command,
+    }));
+    // A Stream Deck + has eight keys, so bind them eight at a time in fresh stores.
+    for chunk in actions.chunks(8) {
+        let fixture = Fixture::new();
+        let mut store = LayerStore::open_at(&fixture.0).unwrap();
+        for (index, action) in chunk.iter().enumerate() {
+            store
+                .bind(
+                    "Base",
+                    Trigger::KeyPress(u8::try_from(index + 1).unwrap()),
+                    Action::Feature(FeatureAction::Obs(action.clone())),
+                )
+                .unwrap();
+        }
+        // When they are stored and the store is opened again.
+        store.persist().unwrap();
+        let reloaded = LayerStore::open_at(&fixture.0).unwrap();
+        // Then nothing is reported and every key holds the same action.
+        assert!(reloaded.diagnostics().is_empty());
+        assert!(reloaded.conflicts().is_empty());
+        for (index, action) in chunk.iter().enumerate() {
+            assert_eq!(
+                reloaded.layers()["Base"].bindings
+                    [&Trigger::KeyPress(u8::try_from(index + 1).unwrap())],
+                Action::Feature(FeatureAction::Obs(action.clone())),
+                "{action:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_invalid_obs_parity_name_is_not_stored() {
+    use crate::obs::ObsMediaCommand;
+    // Given a new action with an empty name.
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    for action in [
+        ObsAction::SceneCollection(String::new()),
+        ObsAction::PreviewScene(" ".into()),
+        ObsAction::Transition("a\nb".into()),
+        ObsAction::Media {
+            input: String::new(),
+            command: ObsMediaCommand::Stop,
+        },
+        ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: String::new(),
+        },
+    ] {
+        // When it is bound, then it is refused and the key stays unbound.
+        let error = store
+            .bind(
+                "Base",
+                Trigger::KeyPress(1),
+                Action::Feature(FeatureAction::Obs(action.clone())),
+            )
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{action:?}");
+        assert!(!store.layers()["Base"]
+            .bindings
+            .contains_key(&Trigger::KeyPress(1)));
     }
 }
 

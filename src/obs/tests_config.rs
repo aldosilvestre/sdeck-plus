@@ -1,4 +1,5 @@
 use super::*;
+use crate::obs::ObsMediaCommand;
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::PathBuf;
@@ -39,11 +40,82 @@ fn actions_round_trip_when_serialized() {
             source: "Camera".into(),
             visible: true,
         },
+        ObsAction::ToggleReplayBuffer,
+        ObsAction::StartReplayBuffer,
+        ObsAction::StopReplayBuffer,
+        ObsAction::SaveReplayBuffer,
+        ObsAction::SceneCollection("Gaming".into()),
+        ObsAction::Media {
+            input: "Intro".into(),
+            command: ObsMediaCommand::PlayPause,
+        },
+        ObsAction::Media {
+            input: "Intro".into(),
+            command: ObsMediaCommand::Previous,
+        },
+        ObsAction::ToggleStudioMode,
+        ObsAction::PreviewScene("BRB".into()),
+        ObsAction::TransitionToProgram,
+        ObsAction::ToggleFilter {
+            source: "Camera".into(),
+            filter: "Blur".into(),
+        },
+        ObsAction::Screenshot,
+        ObsAction::Transition("Fade".into()),
+        ObsAction::ChapterMarker,
     ] {
         // When persisted as JSON.
         let saved = serde_json::to_string(&action).unwrap();
         // Then deserialization preserves the contract.
         assert_eq!(serde_json::from_str::<ObsAction>(&saved).unwrap(), action);
+    }
+}
+
+#[test]
+fn actions_stored_before_the_parity_variants_keep_their_json() {
+    use crate::desktop_actions::VolumeDirection;
+    use crate::features::FeatureAction;
+    // Given actions saved by earlier versions, as the literal JSON they were saved as.
+    let saved = [
+        (ObsAction::ToggleRecording, r#""ToggleRecording""#),
+        (ObsAction::StopStreaming, r#""StopStreaming""#),
+        (ObsAction::Scene("Main".into()), r#"{"Scene":"Main"}"#),
+        (
+            ObsAction::ToggleMute("Mic".into()),
+            r#"{"ToggleMute":"Mic"}"#,
+        ),
+        (
+            ObsAction::SourceVisibility {
+                scene: "Main".into(),
+                source: "Camera".into(),
+                visible: false,
+            },
+            r#"{"SourceVisibility":{"scene":"Main","source":"Camera","visible":false}}"#,
+        ),
+        (
+            ObsAction::InputVolume {
+                input: "Mic".into(),
+                direction: VolumeDirection::Down,
+                db: 3,
+            },
+            r#"{"InputVolume":{"input":"Mic","direction":"Down","db":3}}"#,
+        ),
+    ];
+    for (action, json) in saved {
+        // When serialized, then the text is byte-for-byte what it was.
+        assert_eq!(serde_json::to_string(&action).unwrap(), json, "{action:?}");
+        // And a file written earlier still opens as the same action.
+        assert_eq!(serde_json::from_str::<ObsAction>(json).unwrap(), action);
+        let stored = format!(r#"{{"Obs":{json}}}"#);
+        assert_eq!(
+            FeatureAction::Obs(action.clone()).encode().unwrap(),
+            stored,
+            "{action:?}"
+        );
+        assert_eq!(
+            FeatureAction::decode(&stored).unwrap(),
+            FeatureAction::Obs(action)
+        );
     }
 }
 

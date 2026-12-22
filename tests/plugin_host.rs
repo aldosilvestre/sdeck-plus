@@ -3,6 +3,7 @@
 
 use sdeck_plus::plugins::{
     InvokeOptions, InvokeOutcome, PluginBinding, PluginError, PluginRegistry, Settings,
+    MAX_DIAL_TICKS,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -342,6 +343,77 @@ fn invalid_request_id_and_timeout_are_rejected_before_execution() {
         );
     }
     assert!(!root.marker("demo").exists());
+}
+
+#[test]
+fn a_dial_turn_tells_the_plugin_which_way_and_how_far_and_a_plain_request_is_unchanged() {
+    let root = Root::new();
+    install(&root, "demo", ECHO_OK);
+    let registry = enabled(&root, "demo");
+    let request = |options: InvokeOptions| -> Value {
+        invoke(&registry, &binding("demo"), &options).unwrap();
+        serde_json::from_str(
+            &fs::read_to_string(root.plugin_dir("demo").join("request.json")).unwrap(),
+        )
+        .unwrap()
+    };
+    let plain = json!({"protocol_version": 1, "type": "invoke", "request_id": "req-1",
+        "action": "send", "settings": {"channel": "general", "level": 10}});
+    let turned = |direction: &str, ticks: u32| {
+        let mut expected = plain.clone();
+        expected["dial"] = json!({"direction": direction, "ticks": ticks});
+        expected
+    };
+    // Positive ticks are clockwise, negative ones counterclockwise; `ticks` counts them.
+    assert_eq!(request(options().dial_turn(3)), turned("clockwise", 3));
+    assert_eq!(
+        request(options().dial_turn(-2)),
+        turned("counterclockwise", 2)
+    );
+    assert_eq!(request(options().dial_turn(1)), turned("clockwise", 1));
+    let most = MAX_DIAL_TICKS as i32;
+    assert_eq!(
+        request(options().dial_turn(-most)),
+        turned("counterclockwise", MAX_DIAL_TICKS)
+    );
+    // Everything else (a key, a press, Test action) sends the request it always sent, with
+    // no `dial` field at all.
+    assert_eq!(request(options()), plain);
+    assert!(request(options()).get("dial").is_none());
+    // Byte for byte: the plain line is the one earlier builds wrote, and a turn only appends.
+    let line = || fs::read_to_string(root.plugin_dir("demo").join("request.json")).unwrap();
+    request(options());
+    let plain_line = r#"{"protocol_version":1,"type":"invoke","request_id":"req-1","action":"send","settings":{"channel":"general","level":10}}"#;
+    assert_eq!(line(), format!("{plain_line}\n"));
+    request(options().dial_turn(3));
+    assert_eq!(
+        line(),
+        format!(
+            "{},\"dial\":{{\"direction\":\"clockwise\",\"ticks\":3}}}}\n",
+            &plain_line[..plain_line.len() - 1]
+        )
+    );
+}
+
+#[test]
+fn a_dial_turn_of_no_ticks_or_too_many_is_rejected_before_execution() {
+    let root = Root::new();
+    install(&root, "demo", ECHO_OK);
+    let registry = enabled(&root, "demo");
+    let most = MAX_DIAL_TICKS as i32;
+    for ticks in [0, most + 1, -most - 1, i32::MAX, i32::MIN] {
+        let result = invoke(&registry, &binding("demo"), &options().dial_turn(ticks));
+        assert!(
+            matches!(result, Err(PluginError::InvalidRequest(_))),
+            "{ticks}: {result:?}"
+        );
+    }
+    assert!(
+        !root.marker("demo").exists(),
+        "the plugin was never started"
+    );
+    assert_eq!(options().dial_turn(5).dial_ticks(), Some(5));
+    assert_eq!(options().dial_ticks(), None);
 }
 
 #[test]

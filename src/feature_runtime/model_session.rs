@@ -153,6 +153,8 @@ impl FeatureRuntime {
 
     /// Stop the information reader; it ends once its sender is gone.
     pub(crate) fn stop_info_worker(&self) {
+        self.stop_meter_worker();
+        self.stop_volume_worker();
         self.info_watch.borrow_mut().take();
     }
 }
@@ -542,6 +544,7 @@ impl ModelSession {
         if known != Some(model) {
             self.devices.borrow_mut().push((device, model));
             session.live.set(session.live.get() + 1);
+            session.runtime.artwork.set_plugin_refresh_live(true);
         }
         self.refresh_header();
         self.reevaluate(false);
@@ -612,6 +615,8 @@ impl ModelSession {
             session.live.set(session.live.get().saturating_sub(1));
             if session.live.get() == 0 {
                 session.runtime.cancel_key_holds();
+                // Nothing watches the page any more: its values stop being refreshed.
+                session.runtime.artwork.set_plugin_refresh_live(false);
             }
         }
     }

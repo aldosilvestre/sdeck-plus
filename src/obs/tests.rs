@@ -7,8 +7,14 @@ use tungstenite::{Message, WebSocket};
 
 #[path = "tests_config.rs"]
 mod config;
+#[path = "tests_dial.rs"]
+mod dial;
 #[path = "tests_errors.rs"]
 mod errors;
+#[path = "tests_parity.rs"]
+mod parity;
+#[path = "tests_sources.rs"]
+mod sources;
 #[path = "tests_volume.rs"]
 mod volume;
 
@@ -36,32 +42,37 @@ fn raw_server(
     )
 }
 
+/// The server side of the opening exchange: Hello, Identify (checked), Identified.
+fn handshake(socket: &mut WebSocket<TcpStream>, authenticated: bool) {
+    let mut hello = json!({"op":0,"d":{"rpcVersion":1}});
+    if authenticated {
+        hello["d"]["authentication"] = json!({
+            "salt":"lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=",
+            "challenge":"+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="
+        });
+    }
+    send(socket, hello);
+    let identify = read(socket);
+    assert_eq!(identify["op"], 1);
+    assert_eq!(identify["d"]["rpcVersion"], 1);
+    assert_eq!(identify["d"]["eventSubscriptions"], 0);
+    if authenticated {
+        assert_eq!(
+            identify["d"]["authentication"],
+            "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
+        );
+    } else {
+        assert!(identify["d"].get("authentication").is_none());
+    }
+    send(socket, json!({"op":2,"d":{"negotiatedRpcVersion":1}}));
+}
+
 fn server(
     authenticated: bool,
     handler: impl FnOnce(WebSocket<TcpStream>) + Send + 'static,
 ) -> (ObsConfig, JoinHandle<()>) {
     raw_server(move |mut socket| {
-        let mut hello = json!({"op":0,"d":{"rpcVersion":1}});
-        if authenticated {
-            hello["d"]["authentication"] = json!({
-                "salt":"lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=",
-                "challenge":"+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY="
-            });
-        }
-        send(&mut socket, hello);
-        let identify = read(&mut socket);
-        assert_eq!(identify["op"], 1);
-        assert_eq!(identify["d"]["rpcVersion"], 1);
-        assert_eq!(identify["d"]["eventSubscriptions"], 0);
-        if authenticated {
-            assert_eq!(
-                identify["d"]["authentication"],
-                "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
-            );
-        } else {
-            assert!(identify["d"].get("authentication").is_none());
-        }
-        send(&mut socket, json!({"op":2,"d":{"negotiatedRpcVersion":1}}));
+        handshake(&mut socket, authenticated);
         handler(socket);
     })
 }
