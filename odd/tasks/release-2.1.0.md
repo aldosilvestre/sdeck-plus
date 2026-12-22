@@ -13,8 +13,8 @@ The work lands on `main` through one PR from `feat/obs-elgato-parity`; the relea
 ## Tasks
 
 - T1 [S1] diagnose the GTK failures, full verification of feat/obs-elgato-parity, one PR, merge — parent — commit: bbbec7f
-- T2 [S2 S3] release commit, tarball + pacman package, tag, GitHub release, AUR checksum pin — parent — commit: pending
-- T3 [S4] install with `./install.sh`, restart the app, confirm the running build — parent — commit: pending
+- T2 [S2 S3] release commit, tarball + pacman package, tag, GitHub release, AUR checksum pin — parent — commit: 1952c2c (release) + 3973007 (AUR pin)
+- T3 [S4] install with `./install.sh`, restart the app, confirm the running build — parent — commit: n/a
 
 ## Log
 
@@ -25,3 +25,4 @@ The work lands on `main` through one PR from `feat/obs-elgato-parity`; the relea
 - L5 (evidence): full checks on `feat/obs-elgato-parity`: `cargo fmt --all -- --check` and `cargo clippy --offline --all-targets --all-features -- -D warnings` clean; headless suite 1945 passed, 0 failed; GTK suite on the 1920x1080 off-screen display 669 passed, 0 failed, 2 ignored; release build `--locked` OK.
 - L6 (evidence): origin/main's README edits (#48, #49) were merged into the branch (8146fdf); `tests/plugin_sdk.rs` then ran 29 passed. PR #50 was merged as bbbec7f and the branch was deleted. T1 is done at bbbec7f.
 - L7 (evidence): T2 release commit prepared, not committed: version 2.1.0 in `Cargo.toml` and the `sdeck-plus` entry of `Cargo.lock`, `docs/index.html` softwareVersion, `packaging/aur` (PKGBUILD and .SRCINFO of both packages, README), and CHANGELOG `## [2.1.0] - 2026-12-22` with the former `[Unreleased]` entries unchanged under a short summary and an empty `## [Unreleased]` above it. As in 2d3e3d1 (v2.0.0), `docs/sitemap.xml` is not touched (neither 2d3e3d1 nor 5bb5156 changed it) and the stable PKGBUILD/.SRCINFO keep their previous `sha256sums` until the tarball checksum pin that follows the tag (as d19ccb5 did for 2.0.0); no checksum was invented.
+- L8 (evidence): T2 is done at 1952c2c (release commit) + 3973007 (AUR checksum pin); T3 is done, it changes no tracked file (commit n/a). Tag v2.1.0 (annotated) is on 1952c2c. Tarball sha256 10898d6a…; tag archive sha256 38e3cc5f8fb7144bf25de3665322709b72aa1b57d1542ba9e29902be37eb9fa6, pinned in `packaging/aur/sdeck-plus` (PKGBUILD and .SRCINFO) by 3973007. `makepkg` `check()` ran 769 lib tests, all passed. GitHub release v2.1.0 is marked Latest with the 4 assets and their digests match. The site `softwareVersion` is 2.1.0. `./install.sh` was run from the tag's tree and the app restarted: the process runs the new `~/.local/bin/sdeck-plus` with the Stream Deck + open, no error window appeared, and the data directory is identical before and after. Not checked: the OBS features against a real OBS.
