@@ -3,10 +3,9 @@
 ![Platform: Linux](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> [!NOTE]
-> New features will be released over time.
+sdeck-plus is an open-source Linux alternative to the official Elgato Stream Deck software: a native GTK4 control desk for six Elgato Stream Deck models (VID `0x0FD9`) on Linux, developed on Arch Linux with Hyprland. It configures the keys, dials, touch strip, touch buttons and displays each model has, shows live information on them and runs desktop, media, audio and OBS Studio actions.
 
-sdeck-plus is a native GTK4 control desk for six Elgato Stream Deck models
+It's a native GTK4 control desk for six Elgato Stream Deck models
 (VID `0x0FD9`) on Linux, developed on Arch Linux with Hyprland. It configures the
 keys, dials, touch strip, touch buttons and displays each model has, shows live
 information on them and runs desktop, media, audio and OBS Studio actions.
