@@ -81,10 +81,7 @@ impl NodeData {
     /// The line under the title; empty for the "New page" row.
     pub(super) fn detail(&self) -> String {
         match self {
-            Self::Profile { rule: None, .. } => "Manual".into(),
-            Self::Profile {
-                rule: Some(rule), ..
-            } => format!("Auto · {}", rule.application),
+            Self::Profile { rule, .. } => rule_words(rule.as_ref()),
             Self::Page { mini, .. } => match mini.used() {
                 0 => "Empty page".into(),
                 1 => "1 key".into(),
@@ -151,6 +148,14 @@ impl NodeData {
         };
         format!("{kind} {}", self.title())
     }
+}
+
+/// A profile's automatic switching in a few words: "Auto · kitty", or "Manual" without a rule.
+pub(crate) fn rule_words(rule: Option<&FocusRule>) -> String {
+    rule.map_or_else(
+        || "Manual".into(),
+        |rule| format!("Auto · {}", rule.application),
+    )
 }
 
 /// The rows to open so the page `active` shows: its profile, its pages and its folders.

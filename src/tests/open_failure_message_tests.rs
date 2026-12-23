@@ -172,6 +172,37 @@ fn an_unreadable_data_directory_is_still_reported_as_the_layer_configuration() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_store_another_process_is_saving_is_said_to_be_saving_not_broken() {
+    use std::os::fd::AsRawFd;
+    let scratch = Scratch::new("saving");
+    drop(open_session(&PLUS, &scratch.roots()).expect("a first start"));
+    // Another writer holds the root, as a save of another copy of the app does.
+    let held = std::fs::File::open(scratch.root()).unwrap();
+    // SAFETY: `held` owns an open descriptor for the whole call; closing it releases the lock.
+    assert_eq!(
+        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let error = failure(&scratch);
+    assert!(matches!(error, OpenError::Layers(_)), "{error:?}");
+    let detail = error.to_string();
+    let (label, message) = open_failure_dialog(&error);
+    assert_eq!(label, LAYERS_LABEL);
+    assert_eq!(
+        message,
+        format!("Another process is saving the configuration, so it could not be opened: {detail}. Nothing needs repair: wait for it to finish or close the other copy of sdeck-plus, then restart. No fallback will be saved.")
+    );
+    assert!(!message.contains("layers.conf"), "{message}");
+    // The same while the touch pages are being initialized.
+    let error = OpenError::Touchscreens(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        detail.clone(),
+    ));
+    assert_eq!(open_failure_dialog(&error), (LAYERS_LABEL, message));
+}
+
 #[test]
 fn a_touchscreen_file_with_information_only_bindings_from_this_build_opens() {
     // The file this build wrote while it still called itself version 2: it must open, and the

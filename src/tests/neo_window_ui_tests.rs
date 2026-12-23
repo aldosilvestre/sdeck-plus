@@ -1,6 +1,6 @@
 //! The Stream Deck Neo's information window in the window: the preview draws
 //! it as a named, selectable control between the keys and the touch buttons;
-//! selecting it shows its Appearance (the page's picture) and the live
+//! selecting it shows its picture controls (the page's picture) and the live
 //! information option, saved per keypad page; the preview and the device show
 //! the page's picture with its reading, follow page changes and a running
 //! timer. No device is involved: the window runs over scratch stores, and
@@ -164,8 +164,8 @@ fn the_neo_window_is_selected_like_a_control_and_saves_its_information_per_page(
             ui.selected_layer_and_trigger(&f.layers).unwrap(),
             ("Base".to_owned(), Trigger::Window)
         );
-        // It runs nothing: no event, action or hold; its picture is in
-        // Appearance and its reading in the Binding tab.
+        // It runs nothing: no event, action or hold; its picture and its reading
+        // are in step 2.
         assert!(!ui.event_picker.is_mapped() && !ui.action_picker.is_mapped());
         assert!(!ui.hold_toggle.is_visible());
         assert!(class_of(&root, "appearance-section").is_visible());
@@ -237,7 +237,7 @@ fn the_neo_window_is_selected_like_a_control_and_saves_its_information_per_page(
             Some(InfoSource::Clock)
         );
 
-        // A key keeps its own wording and no Appearance section.
+        // A key keeps its own wording and no window picture controls.
         control(&f, ControlRef::Key(1)).emit_clicked();
         assert_eq!(heading(&f), "Configuring: Key 1");
         assert!(!class_of(&root, "appearance-section").is_visible());

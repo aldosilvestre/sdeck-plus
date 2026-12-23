@@ -20,6 +20,7 @@ pub(crate) use footer::{Footer, ObsState};
 pub(crate) use intent::SidebarIntent;
 pub(crate) use menu::LinkTarget;
 pub(crate) use mini::{MiniKey, PageMini, Rgb};
+pub(crate) use model::rule_words;
 
 use crate::stable_width;
 use gtk::{gdk, glib, prelude::*, Box as GtkBox, Label, Orientation};

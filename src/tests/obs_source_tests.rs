@@ -254,7 +254,7 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                 );
                 ui.info_kind.set_selected(2);
                 assert!(ui.info_obs.row().is_visible());
-                // The form is on the Binding tab: with the Actions tab open nobody looks at it,
+                // The form is in step 2: while that step is closed nobody looks at it,
                 // and OBS is not asked.
                 assert!(!ui.info_obs.row().is_mapped());
                 assert_eq!(obs.connections(), 0);

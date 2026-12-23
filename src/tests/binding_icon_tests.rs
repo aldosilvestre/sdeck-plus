@@ -29,7 +29,7 @@ fn icon_ids(widget: &gtk::Widget) -> Vec<String> {
 
 /// Open the dropdown's native popup and wait until it is mapped and painted.
 fn open_popup(picker: &gtk::DropDown, panel: &gtk::Popover) {
-    // Catalog layout places the inspector below the preview. Popups need their
+    // The form scrolls inside its panel. Popups need their
     // anchor visible so GTK allocates and paints the native list rows.
     let mut ancestor = picker.parent();
     while let Some(widget) = ancestor {
@@ -1046,7 +1046,7 @@ fn assert_icon_action_consistency() {
             let name = image.icon_name().unwrap_or_default();
             assert!(name.ends_with("-symbolic"), "{caption}: {name}");
         }
-        // Removing a binding has its own red circled X, set by the toolbar.
+        // Removing a binding has its own red circled X, set by the footer button.
         if caption.starts_with("Delete") {
             deletes.push((caption, image_names(button.upcast_ref())));
         }
@@ -1371,7 +1371,7 @@ fn assert_target_menu_icons() {
         return;
     };
     let widgets = &fixture.widgets;
-    // The Appearance section is for touch sections; keys use their right-click menu.
+    // Step 2's picture controls are for touch sections; keys have their own.
     widgets.zone_widgets[0]
         .clone()
         .downcast::<Button>()

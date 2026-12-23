@@ -86,8 +86,9 @@ pub(crate) fn menu(
     popover
 }
 
-/// Up and Down go round the rows that can be used; Home and End jump to the ends.
-fn move_with_arrows(body: &GtkBox) {
+/// Up and Down go round the rows that can be used; Home and End jump to the ends. The keys of
+/// another control of `body` are left to it.
+pub(crate) fn move_with_arrows(body: &GtkBox) {
     let keys = gtk::EventControllerKey::new();
     let weak = body.downgrade();
     keys.connect_key_pressed(move |_, key, _, _| {
@@ -103,6 +104,9 @@ fn move_with_arrows(body: &GtkBox) {
             }
         }
         let at = rows.iter().position(|row| row.has_focus());
+        if at.is_none() && body.focus_child().is_some() {
+            return glib::Propagation::Proceed;
+        }
         let last = rows.len().saturating_sub(1);
         let to = match key {
             gtk::gdk::Key::Down => at.map_or(0, |at| if at >= last { 0 } else { at + 1 }),

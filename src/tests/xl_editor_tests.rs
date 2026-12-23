@@ -304,11 +304,11 @@ fn the_control_picker_lists_the_numbers_of_the_model_and_names_its_range() {
             assert_eq!(numbers(&ui.control_number_model), touch);
             assert_eq!(
                 ui.select_control(ControlKind::Button, Some(keys + 1), true),
-                Err(format!("button number must be 1 through {keys}"))
+                Err(format!("key number must be 1 through {keys}"))
             );
             assert_eq!(
                 ui.select_control(ControlKind::Encoder, Some(dials + 1), true),
-                Err(format!("encoder number must be 1 through {dials}"))
+                Err(format!("dial number must be 1 through {dials}"))
             );
             assert_eq!(
                 ui.select_control(ControlKind::Touch, Some(dials + 1), true),
@@ -324,11 +324,11 @@ fn the_control_picker_lists_the_numbers_of_the_model_and_names_its_range() {
 fn a_control_the_model_lacks_is_named_clearly_instead_of_out_of_range() {
     assert_eq!(
         control_number_error(&PLUS, ControlKind::Button, 9).unwrap(),
-        "Button 9 does not exist on the Stream Deck +; its buttons are 1..=8."
+        "Key 9 does not exist on the Stream Deck +; its keys are 1..=8."
     );
     assert_eq!(
         control_number_error(&PLUS_XL, ControlKind::Encoder, 7).unwrap(),
-        "Encoder 7 does not exist on the Stream Deck + XL; its encoders are 1..=6."
+        "Dial 7 does not exist on the Stream Deck + XL; its dials are 1..=6."
     );
     assert!(control_number_error(&PLUS_XL, ControlKind::Button, 36).is_none());
     assert!(control_number_error(&PLUS_XL, ControlKind::Touch, 0).is_none());
@@ -343,7 +343,7 @@ fn a_control_the_model_lacks_is_named_clearly_instead_of_out_of_range() {
         ui.load_selected_binding(&f.layers);
         assert_eq!(
             ui.status.text(),
-            "Button 36 does not exist on the Stream Deck +; its buttons are 1..=8."
+            "Key 36 does not exist on the Stream Deck +; its keys are 1..=8."
         );
         assert!(ui.selected_layer_and_trigger(&f.layers).is_err());
     });

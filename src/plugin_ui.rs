@@ -75,7 +75,7 @@ impl BindingState {
         match self {
             Self::Available | Self::Disabled => String::new(),
             Self::Missing => format!(
-                "Plugin \"{plugin}\" is not installed. The saved action \"{action}\" and its settings are kept; install the plugin and rescan, or choose another action."
+                "Plugin \"{plugin}\" is not installed. The saved action \"{action}\" and its settings are kept; install the plugin and use Update plugins, or choose another action."
             ),
             Self::UnknownAction | Self::UnknownValue => format!(
                 "Plugin \"{plugin}\" no longer offers \"{action}\". The saved settings are kept until you choose another action."
@@ -936,7 +936,7 @@ impl PluginEditor {
             if state.display_only {
                 "No enabled plugin display values are available. Enable a plugin with a declared display value."
             } else {
-                "No plugins are installed. Add one to the plugin folder and rescan."
+                "No plugins are installed. Use Add plugin, or copy one into the plugin folder and use Update plugins."
             }
         } else if chosen.is_none() {
             if state.display_only {
@@ -948,7 +948,7 @@ impl PluginEditor {
             if state.display_only {
                 "This plugin is disabled. Its saved information stays selected, but no query runs until it is enabled."
             } else {
-                "This plugin is disabled. The binding can be saved; enable the plugin in the sidebar to run it."
+                "This plugin is disabled. The binding can be saved; turn the plugin on under Plugins to run it."
             }
         } else {
             ""

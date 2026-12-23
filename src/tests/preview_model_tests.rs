@@ -452,7 +452,7 @@ fn plus_preview_retains_the_shipped_geometry_and_renders_the_studio_theme() {
         for (index, zone) in buttons[9..13].iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         assert!(buttons[0].has_css_class("control-selected"));
@@ -507,7 +507,7 @@ fn xl_preview_has_36_keys_six_dials_and_six_aligned_sections() {
         for (index, zone) in zones.iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         // Each section is centred over its dial.
@@ -997,10 +997,10 @@ fn dial_6_shows_its_action_caption_and_hover_summary_on_the_xl() {
         // The hover text names the control on the model's own numbering.
         assert_eq!(
             dial.tooltip_text().unwrap(),
-            format!("Encoder 6 · {}", summary.text().replace('\n', " · ")),
+            format!("Dial 6 · {}", summary.text().replace('\n', " · ")),
         );
         let key = f.widgets.preview.control(ControlRef::Key(30)).unwrap();
-        assert!(key.tooltip_text().unwrap().starts_with("Button 30 · "));
+        assert!(key.tooltip_text().unwrap().starts_with("Key 30 · "));
         assert!(key.tooltip_text().unwrap().contains("echo thirty"));
         // Unbinding clears the caption on the next refresh.
         f.layers
@@ -1159,7 +1159,7 @@ fn the_artwork_target_picker_and_clicks_follow_the_models_sections() {
         let artwork = h.session.runtime().artwork_ui().clone();
         let listed = names(&picker);
         assert_eq!(listed.len(), 7, "the strip and six sections");
-        assert_eq!(listed[6], "Touch zone 6");
+        assert_eq!(listed[6], "Touch section 6");
         // Clicking section 6 points the picker and the artwork target at it.
         preview
             .control(ControlRef::Zone(6))
