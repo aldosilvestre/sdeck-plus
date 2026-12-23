@@ -305,15 +305,24 @@ impl Touchscreens {
             fs::File::open(root)?.sync_all()?;
             #[cfg(test)]
             interrupt_save(2);
+            #[cfg(test)]
+            refuse_cleanup(root);
             Ok(())
         })();
-        recover(root).map_err(|error| {
-            io::Error::other(format!(
+        match (publication, recover(root)) {
+            (publication, Ok(())) => publication,
+            // Both files are in place and synced, so the pair is saved: the journal left behind
+            // says so to whoever reads next (consumed touch means commit). A failure here would
+            // have the caller act as if the files held what they held before.
+            (Ok(()), Err(error)) => {
+                eprintln!("The journal of a saved configuration stays for now: {error}");
+                Ok(())
+            }
+            (Err(_), Err(error)) => Err(io::Error::other(format!(
                 "paired save recovery pending at {}: {error}",
                 root.join(JOURNAL).display()
-            ))
-        })?;
-        publication
+            ))),
+        }
     }
 
     fn stage(&self, root: &Path) -> io::Result<Option<PathBuf>> {
@@ -554,6 +563,19 @@ fn interrupt_save(step: u8) {
         if flag.get() == step {
             flag.set(0);
             panic!("interrupted paired save");
+        }
+    });
+}
+
+/// Step 3 of the test hook: the folder stops taking changes once both files are in place.
+#[cfg(test)]
+fn refuse_cleanup(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    super::INTERRUPT_TOUCH_SAVE.with(|flag| {
+        if flag.get() == 3 {
+            flag.set(0);
+            fs::set_permissions(root, fs::Permissions::from_mode(0o500))
+                .expect("the folder of a test");
         }
     });
 }

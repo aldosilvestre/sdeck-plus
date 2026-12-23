@@ -2,11 +2,16 @@
 //! holds what the edit left (odd/tasks/guided-workspace.md T2: S5, S8), through the public API.
 
 use sdeck_plus::{
-    binding_editor::ControlKind,
+    binding_editor::{
+        control_has_event, control_triggers, events_for_control, trigger_from_selection_for,
+        ControlKind,
+    },
     device_model::{DeviceModel, CLASSIC, NEO, PLUS},
     features::FeatureAction,
     info::InfoSource,
-    layers::{Action, DisplayBinding, LayerStore, PageReturn, RestoreError, Trigger},
+    layers::{
+        Action, DisplayBinding, LayerStore, PageReturn, RestoreError, SwipeDirection, Trigger,
+    },
     local_artwork::ArtworkStore,
     organization::Organization,
     plugins::PluginBinding,
@@ -1234,4 +1239,212 @@ fn a_bulk_change_is_taken_back_on_every_row_it_touched() {
     removed.persist().unwrap();
     assert_eq!(files(), before, "byte for byte");
     assert!(store.changed_controls(&store.clone()).is_empty());
+}
+
+// --- Every trigger a control edits is in what that control snapshots ----------------------------
+
+/// Every control of `model`, the window and the keypad background included.
+fn controls_of(model: &'static DeviceModel) -> Vec<(ControlKind, u8)> {
+    let mut controls: Vec<(ControlKind, u8)> = model
+        .key_numbers()
+        .map(|number| (ControlKind::Button, number))
+        .collect();
+    controls.extend(
+        model
+            .dial_numbers()
+            .map(|number| (ControlKind::Encoder, number)),
+    );
+    if model.has_touch() {
+        // Number 0 is the whole strip.
+        controls.push((ControlKind::Touch, 0));
+        controls.extend(
+            model
+                .zone_numbers()
+                .map(|number| (ControlKind::Touch, number)),
+        );
+    }
+    controls.extend(
+        model
+            .touch_button_numbers()
+            .map(|number| (ControlKind::TouchButton, number)),
+    );
+    if model.has_info_window() {
+        controls.push((ControlKind::Window, 1));
+    }
+    if model.has_keypad_background() {
+        controls.push((ControlKind::Background, 1));
+    }
+    controls
+}
+
+/// The triggers the window edits on one control: every event it offers for it, and a key's hold.
+fn edited_triggers(model: &'static DeviceModel, control: ControlKind, number: u8) -> Vec<Trigger> {
+    let mut triggers: Vec<Trigger> = events_for_control(control)
+        .into_iter()
+        .filter(|event| control_has_event(control, number, *event))
+        .filter(|_| control != ControlKind::Background)
+        .map(|event| trigger_from_selection_for(model, control, number, event).unwrap())
+        .collect();
+    if control == ControlKind::Button {
+        triggers.push(Trigger::KeyHold(number));
+    }
+    triggers
+}
+
+/// Store something on `trigger`, as saving the editor's form does.
+fn set_something(store: &mut LayerStore, trigger: &Trigger) -> std::io::Result<()> {
+    if *trigger == Trigger::Window {
+        let clock = Some(DisplayBinding::Source(InfoSource::Clock));
+        return store.set_binding("Base", trigger, Action::None, None, clock);
+    }
+    store.set_binding("Base", trigger, emit("edited"), None, None)
+}
+
+/// Every trigger a model accepts.
+fn every_trigger(model: &'static DeviceModel) -> Vec<Trigger> {
+    let mut triggers = Vec::new();
+    for key in model.key_numbers() {
+        triggers.extend([Trigger::KeyPress(key), Trigger::KeyHold(key)]);
+    }
+    for dial in model.dial_numbers() {
+        triggers.extend([
+            Trigger::EncoderPress(dial),
+            Trigger::EncoderClockwise(dial),
+            Trigger::EncoderCounterClockwise(dial),
+            Trigger::Rotation(dial, 2),
+            Trigger::Rotation(dial, -3),
+        ]);
+    }
+    if model.has_touch() {
+        triggers.extend([
+            Trigger::TouchTap,
+            Trigger::TouchPress,
+            Trigger::TouchFlick,
+            Trigger::TouchSwipe(SwipeDirection::Left),
+            Trigger::TouchSwipe(SwipeDirection::Right),
+            Trigger::TouchSwipe(SwipeDirection::Up),
+            Trigger::TouchSwipe(SwipeDirection::Down),
+        ]);
+    }
+    for zone in model.zone_numbers().filter(|_| model.has_touch()) {
+        triggers.extend([Trigger::ZoneTap(zone), Trigger::ZonePress(zone)]);
+    }
+    triggers.extend(model.touch_button_numbers().map(Trigger::TouchButton));
+    if model.has_info_window() {
+        triggers.push(Trigger::Window);
+    }
+    triggers
+}
+
+fn store_of(fixture: &Fixture, model: &'static DeviceModel) -> LayerStore {
+    if model.has_touch() || model.dials > 0 {
+        with_touch_pages(&fixture.0, model)
+    } else {
+        LayerStore::open_at_model(&fixture.0, model).unwrap()
+    }
+}
+
+#[test]
+fn every_event_a_control_offers_is_in_its_snapshot_on_every_model() {
+    for model in DeviceModel::connectable() {
+        let fixture = Fixture::new();
+        let store = store_of(&fixture, model);
+        for (control, number) in controls_of(model) {
+            let snapshot = control_triggers(&store, "Base", control, number).unwrap();
+            for trigger in edited_triggers(model, control, number) {
+                assert!(
+                    snapshot.contains(&trigger),
+                    "{}: {control:?} {number} edits {trigger:?}, not in {snapshot:?}",
+                    model.id
+                );
+                let mut edited = store.clone();
+                let before = state(&edited);
+                let ((), edit) = edited
+                    .edit_control("Base", control, number, |store| {
+                        set_something(store, &trigger)
+                    })
+                    .unwrap_or_else(|error| {
+                        panic!("{}: {control:?} {number} {trigger:?}: {error}", model.id)
+                    });
+                assert!(edit.changed(), "{}: {trigger:?}", model.id);
+                edited.restore_control(&edit.before, &edit.after).unwrap();
+                assert_eq!(state(&edited), before, "{}: {trigger:?}", model.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_trigger_belongs_to_exactly_one_control_on_every_model() {
+    for model in DeviceModel::connectable() {
+        let fixture = Fixture::new();
+        let store = store_of(&fixture, model);
+        for trigger in every_trigger(model) {
+            let owners: Vec<_> = controls_of(model)
+                .into_iter()
+                .filter(|(control, number)| {
+                    store
+                        .clone()
+                        .edit_control("Base", *control, *number, |store| {
+                            set_something(store, &trigger)
+                        })
+                        .is_ok()
+                })
+                .collect();
+            assert_eq!(owners.len(), 1, "{}: {trigger:?} -> {owners:?}", model.id);
+        }
+    }
+}
+
+/// An edit that reaches past the control it is for is refused and changes nothing: it could
+/// never be taken back, and a failed write of it could not be told.
+#[test]
+fn an_edit_that_changes_more_than_its_control_is_refused_and_changes_nothing() {
+    let fixture = Fixture::new();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    store.create("Studio").unwrap();
+    store
+        .bind("Base", Trigger::ZoneTap(2), emit("tap"))
+        .unwrap();
+    let before = state(&store);
+    type Edit = fn(&mut LayerStore) -> std::io::Result<()>;
+    let outside: [(&str, ControlKind, u8, Edit); 7] = [
+        ("a swipe from a section", ControlKind::Touch, 2, |store| {
+            store.bind(
+                "Base",
+                Trigger::TouchSwipe(SwipeDirection::Up),
+                emit("swipe"),
+            )
+        }),
+        ("another section", ControlKind::Touch, 1, |store| {
+            store.bind("Base", Trigger::ZoneTap(2), emit("other"))
+        }),
+        ("a section from the strip", ControlKind::Touch, 0, |store| {
+            store.unbind("Base", &Trigger::ZoneTap(2)).map(|_| ())
+        }),
+        ("another key", ControlKind::Button, 1, |store| {
+            store.bind("Base", Trigger::KeyPress(1), emit("own"))?;
+            store.bind("Base", Trigger::KeyPress(2), emit("other"))
+        }),
+        ("the key of another page", ControlKind::Button, 1, |store| {
+            store.bind("Studio", Trigger::KeyPress(1), emit("elsewhere"))
+        }),
+        ("a key from a dial", ControlKind::Encoder, 1, |store| {
+            store.bind("Base", Trigger::KeyPress(1), emit("key"))
+        }),
+        ("a new page", ControlKind::Button, 1, |store| {
+            store.create("Extra")
+        }),
+    ];
+    for (what, control, number, edit) in outside {
+        let error = store
+            .edit_control("Base", control, number, edit)
+            .expect_err(what);
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{what}");
+        assert!(
+            error.to_string().contains("outside the selected control"),
+            "{what}: {error}"
+        );
+        assert_eq!(state(&store), before, "{what}");
+    }
 }

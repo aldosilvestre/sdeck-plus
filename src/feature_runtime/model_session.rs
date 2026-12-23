@@ -107,7 +107,6 @@ impl FeatureRuntime {
     }
 
     /// The model whose stores this session holds.
-    #[cfg(test)]
     pub(crate) fn session_model(&self) -> &'static DeviceModel {
         self.layers.borrow().model()
     }

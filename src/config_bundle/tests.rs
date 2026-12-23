@@ -1583,3 +1583,47 @@ fn a_devices_symlink_in_the_plus_root_stops_the_import_without_changes() {
         .file_type()
         .is_symlink());
 }
+
+// An earlier build left `{}` in info.json when the weather location was cleared: it says that no
+// location is set, and the app must take what it wrote itself.
+#[test]
+fn an_information_file_without_a_location_is_no_location_for_export_and_import() {
+    let f = Fixture::new();
+    let root = f.root("source");
+    write_private(&root.join("info.json"), b"{}").unwrap();
+    let bundle = f.0.join("cleared.json");
+
+    export(&root, &bundle).unwrap();
+
+    assert!(
+        !contents(&bundle).contains_key("info.json"),
+        "a bundle older versions can read says nothing"
+    );
+    assert_eq!(fs::read(root.join("info.json")).unwrap(), b"{}", "kept");
+    // A bundle that carries it imports, over a folder that holds it too, and the backup keeps
+    // what the folder held.
+    let carried = f.bundle(&[("layers.conf", LAYERS), ("info.json", b"{}")]);
+    let destination = f.root("destination");
+    write_private(&destination.join("info.json"), b"{}").unwrap();
+    let backup = import(&carried, &destination).unwrap().unwrap();
+    assert_eq!(crate::info::load_location(&destination), None);
+    assert_eq!(fs::read(backup.join("info.json")).unwrap(), b"{}");
+    export(&destination, &f.0.join("again.json")).unwrap();
+}
+
+#[test]
+fn an_information_file_with_anything_else_is_still_refused() {
+    let f = Fixture::new();
+    for (name, text) in [
+        ("empty", r#"{"location":" "}"#),
+        ("unknown", r#"{"place":"London"}"#),
+        ("number", r#"{"location":1}"#),
+    ] {
+        let root = f.root(name);
+        write_private(&root.join("info.json"), text.as_bytes()).unwrap();
+        assert!(
+            export(&root, &f.0.join(format!("{name}.json"))).is_err(),
+            "{text}"
+        );
+    }
+}

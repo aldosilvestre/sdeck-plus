@@ -678,21 +678,21 @@ pub fn check_location(location: &str) -> io::Result<()> {
 /// Rejects empty, oversized or control-character locations and write failures.
 pub fn save_location(root: &Path, location: &str) -> io::Result<()> {
     check_location(location)?;
-    write_settings(root, &serde_json::json!({ "location": location.trim() }))
-}
-
-/// Save that no weather location is set.
-///
-/// # Errors
-/// Write failures.
-pub fn clear_location(root: &Path) -> io::Result<()> {
-    write_settings(root, &serde_json::json!({}))
-}
-
-fn write_settings(root: &Path, settings: &Value) -> io::Result<()> {
     let temporary = root.join("info.json.tmp");
+    let settings = serde_json::json!({ "location": location.trim() });
     fs::write(&temporary, settings.to_string())?;
     fs::rename(temporary, root.join(SETTINGS))
+}
+
+/// Save that no weather location is set: there is no file then, as before the first one.
+///
+/// # Errors
+/// Removal failures.
+pub fn clear_location(root: &Path) -> io::Result<()> {
+    match fs::remove_file(root.join(SETTINGS)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
@@ -1299,6 +1299,11 @@ mod tests {
         assert!(save_location(&root, "  ").is_err());
         save_location(&root, " Madrid ").unwrap();
         assert_eq!(load_location(&root).as_deref(), Some("Madrid"));
+        // Clearing leaves no file, as before the first location; twice is harmless.
+        clear_location(&root).unwrap();
+        assert_eq!(load_location(&root), None);
+        assert!(!root.join("info.json").exists());
+        clear_location(&root).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

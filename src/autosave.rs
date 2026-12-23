@@ -52,8 +52,8 @@
 //! it carries it and follows the same rule: it is put back only while it is still the one the
 //! step left. The Inspector's button and Ctrl+Z
 //! outside a text field take back the latest step; the toast's button takes back the step it
-//! announced. A refused Undo (an import or a key swap is running) stays on offer. Saving and
-//! undoing never run an action.
+//! announced. A refused Undo (an import or a key swap is running) stays on offer, as does one
+//! that could not write the weather location back. Saving and undoing never run an action.
 //!
 //! A removed page's name can be used again: removing pages or profiles drops their steps, and an
 //! import drops the whole history.
@@ -747,6 +747,25 @@ impl Autosave {
         self.0.draft.borrow().is_none()
             && self.0.text.borrow().is_none()
             && self.0.held.borrow().is_empty()
+    }
+
+    /// What closing now would lose, in words: an edit or a text whose write failed, and the
+    /// edits an import or a key swap still holds back. An unfinished form is not among them:
+    /// it says itself that it is not saved.
+    pub(crate) fn unsaved_work(&self) -> Vec<String> {
+        let mut lost = Vec::new();
+        if let Some(Draft::Retry { form, .. }) = self.0.draft.borrow().as_ref() {
+            lost.push(format!("your change of {}", form.subject.label()));
+        }
+        if let Some(typed) = self.0.text.borrow().as_ref() {
+            if typed.failed.is_some() {
+                lost.push(format!("the button text of {}", typed.draft.label()));
+            }
+        }
+        for held in self.0.held.borrow().iter() {
+            lost.push(format!("your change of {}", held.label()));
+        }
+        lost
     }
 
     /// Whether an edit waits to be saved (its pause, Enter, an import) or cannot be saved.
@@ -2004,6 +2023,7 @@ impl Autosave {
         let _quiet = self.quiet();
         let location = change.location_change();
         let moved = Cell::new(false);
+        let unwritten = Cell::new(false);
         let committed = runtime.commit_recorded_edit(&page, control, number, |store| {
             let root = store.root().to_path_buf();
             if let Some((_, left)) = &location {
@@ -2028,6 +2048,7 @@ impl Autosave {
                 None => sdeck_plus::info::clear_location(&root),
             }
             .map_err(|error| {
+                unwritten.set(true);
                 io::Error::new(
                     error.kind(),
                     format!("the weather location was not put back: {error}"),
@@ -2058,6 +2079,12 @@ impl Autosave {
                 );
             }
             Err(CommitError::Refused(refusal)) => self.undo_refused(&ui, refusal, step, index),
+            // Writing failed; the step stays on offer.
+            Err(CommitError::Invalid(error)) if unwritten.get() => {
+                self.0.steps.borrow_mut().insert(index, step);
+                self.update_undo();
+                self.fail(&format!("Could not undo: {error}"));
+            }
             Err(CommitError::Invalid(error)) => {
                 let conflict = error.kind() == io::ErrorKind::AlreadyExists;
                 let message = match (conflict, step.removal) {

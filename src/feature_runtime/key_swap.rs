@@ -132,7 +132,10 @@ impl FeatureRuntime {
         });
         match result {
             Ok(()) => self.report(&format!("Keys {first} and {second} swapped."), false),
-            Err(error) => self.report(&format!("Could not swap keys: {error}"), true),
+            Err(error) => {
+                self.note_lost(format!("the swap of keys {first} and {second}"));
+                self.report(&format!("Could not swap keys: {error}"), true);
+            }
         }
         self.reconcile_focus();
         if self.key_swap_deferred_persist.replace(false) {

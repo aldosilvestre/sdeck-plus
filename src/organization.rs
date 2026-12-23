@@ -135,6 +135,13 @@ impl Organization {
         Ok(organization)
     }
 
+    /// Whether `other` holds the same profiles, folders and application rules.
+    pub fn holds_the_same(&self, other: &Self) -> bool {
+        self.views == other.views
+            && self.profile_applications == other.profile_applications
+            && self.profile_returns == other.profile_returns
+    }
+
     /// Initialize flat root profiles with no disk persistence.
     pub fn in_memory(layers: &LayerStore) -> Self {
         let mut organization = Self {

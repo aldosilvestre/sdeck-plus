@@ -145,7 +145,7 @@ pub fn install(app: &Application) -> Result<(), Box<dyn std::error::Error>> {
     quit.connect_activate(glib::clone!(
         #[weak]
         app,
-        move |_, _| app.quit()
+        move |_, _| crate::close_guard::quit(&app)
     ));
     app.add_action(&quit);
     // Until registration succeeds, closing configuration must remain an exit.

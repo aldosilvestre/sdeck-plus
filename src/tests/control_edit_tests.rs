@@ -503,7 +503,7 @@ fn assert_each_answer_is_matched_to_its_edit() {
         closing.binding("Base", &Trigger::KeyPress(2)),
         Some(emit("two"))
     );
-    let report = runtime.closing_save_answered(Ok(()), Vec::new());
+    let report = runtime.closing_save_answered(Ok(()), Vec::new(), None);
     assert_eq!(report.outcome, SaveOutcome::Settled);
     assert_eq!(
         report.message(),
@@ -532,7 +532,7 @@ fn assert_each_answer_is_matched_to_its_edit() {
         Some(fourth),
         "answers come in the order the writes were queued"
     );
-    runtime.closing_save_answered(Ok(()), Vec::new());
+    runtime.closing_save_answered(Ok(()), Vec::new(), None);
     // An answer nobody queued through the runtime still reports, without a control.
     let report = runtime.finish_binding_save(Err("disk full".into()));
     assert_eq!(report.id, None);

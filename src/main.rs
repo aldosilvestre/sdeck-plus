@@ -32,6 +32,7 @@ mod autosave;
 mod autostart;
 mod button_swap;
 mod button_text_editor;
+mod close_guard;
 mod configuration_menu;
 mod device_preference;
 mod dial_presets;
@@ -373,10 +374,15 @@ fn main() -> glib::ExitCode {
         app,
         move |_, _| {
             requested.set(true);
-            app.quit();
+            close_guard::quit(&app);
         }
     ));
     app.add_action(&action);
+    // A quit the user called off must not leave the next one restarting.
+    let called_off = gtk::gio::SimpleAction::new(close_guard::CANCELLED_ACTION, None);
+    let requested = restart.clone();
+    called_off.connect_activate(move |_, _| requested.set(false));
+    app.add_action(&called_off);
     let executable = std::env::current_exe();
     update_install::after_run(
         &restart,
@@ -607,6 +613,8 @@ fn build_ui_in(
             glib::Propagation::Proceed
         });
     }
+    // Then asks before closing loses what the disk has not taken.
+    close_guard::install(app, &window, flushers.clone());
     configure_window_close(&window, app);
     if float_window {
         // Once per map: first show and every show again from the tray; never
@@ -1618,8 +1626,12 @@ impl EventSurface {
                 // success never replaces the "Saved" that offers Undo.
                 feature_runtime.binding_save_answered(result);
             }
-            MonitorEvent::Reconciled { result, on_disk } => {
-                feature_runtime.closing_save_answered(result, on_disk);
+            MonitorEvent::Reconciled {
+                result,
+                on_disk,
+                unwritten,
+            } => {
+                feature_runtime.closing_save_answered(result, on_disk, unwritten);
             }
             MonitorEvent::LayerSaveFailed(error) => {
                 // In the toast, where the outcome of the write that closes it shows too.
@@ -1628,16 +1640,17 @@ impl EventSurface {
                 feature_runtime.layer_save_failed(&error);
             }
             MonitorEvent::ProfileSaveResult(result) => {
-                let (message, failed) = match result {
+                let (message, failed) = match &result {
                     Ok(()) => ("Profile saved successfully.".to_owned(), false),
-                    Err(error) => {
-                        feature_runtime.profile_save_failed();
-                        (format!("Could not save profile: {error}"), true)
-                    }
+                    Err(error) => (format!("Could not save profile: {error}"), true),
                 };
                 feature_runtime.report_profile_save(&message, failed);
                 // A success never replaces the "Saved" that offers Undo.
                 toast.show_background(&message, failed);
+                // Closed like any write outside an edit: written again, or named as at risk.
+                if let Err(error) = result {
+                    feature_runtime.layer_save_failed(&error);
+                }
             }
             MonitorEvent::LayerError(error) => self.alert(&error),
         }
@@ -2705,6 +2718,15 @@ impl BindingUi {
     }
 
     fn fill_from_selection(&self, layers: &RefCell<LayerStore>) {
+        // A section has no gesture of the whole strip: the form of one would edit what the
+        // section does not own, unseen under Tap and Hold. Choosing Tap loads it again.
+        if self.control_kind() == ControlKind::Touch
+            && self.control_number().is_some_and(|number| {
+                !control_has_event(ControlKind::Touch, number, self.event_kind())
+            })
+        {
+            self.event_picker.set_selected(0);
+        }
         // What was typed for the control the form shows now is saved to it before the form
         // shows another; a draft that cannot be saved is dropped, and the status says so.
         self.autosave.leave();
@@ -5514,6 +5536,7 @@ mod tests {
     mod catalog_beside_preview_tests;
     mod catalog_overwrite_tests;
     mod classic_background_ui_tests;
+    mod close_guard_tests;
     mod configuration_transfer_tests;
     mod confirm_menu_tests;
     mod control_edit_tests;
