@@ -2216,3 +2216,236 @@ fn text_typed_while_an_import_runs_is_saved_after_it_or_reported() {
         assert!(status(&f).contains("was not applied"), "{}", status(&f));
     });
 }
+
+// ---------------------------------------------------------------------------------------------
+// The large preview stays in view while the steps scroll, in windows at least 640 px tall
+// (`design/ui-refresh-2026/03-guided-workspace.html`, `@media (min-height: 640px)`).
+
+use super::studio_sidebar_tests::{studio_window, StudioWindow};
+
+/// The window's preview card and the scroller of the panel.
+fn preview_and_scroller(f: &StudioWindow) -> (gtk::Widget, gtk::ScrolledWindow) {
+    let window: gtk::Widget = f.window.clone().upcast();
+    let preview = with_class(&window, "step-preview").remove(0);
+    let scroller = with_class(&window, "step-scroll")
+        .remove(0)
+        .downcast::<gtk::ScrolledWindow>()
+        .expect("the panel's scroller");
+    (preview, scroller)
+}
+
+/// Key 1 of `f` with its long step 2 open, so the steps need scrolling.
+fn key_with_text_options(f: &StudioWindow) {
+    f.widgets
+        .preview
+        .control(ControlRef::Key(1))
+        .expect("key 1")
+        .downcast::<Button>()
+        .unwrap()
+        .emit_clicked();
+    assert!(super::studio_sidebar_tests::open_step(f, "How it looks"));
+    for _ in 0..4 {
+        wait_for_frame(&f.window);
+    }
+}
+
+fn pinned(f: &StudioWindow) -> bool {
+    let (preview, scroller) = preview_and_scroller(f);
+    !preview.is_ancestor(&scroller)
+}
+
+fn bounds_in_window(f: &StudioWindow, widget: &gtk::Widget) -> gtk::graphene::Rect {
+    widget.compute_bounds(&f.window).expect("bounds")
+}
+
+fn scroll_to(f: &StudioWindow, scroller: &gtk::ScrolledWindow, fraction: f64) {
+    let adjustment = scroller.vadjustment();
+    adjustment.set_value((adjustment.upper() - adjustment.page_size()).max(0.0) * fraction);
+    wait_for_frame(&f.window);
+}
+
+/// Opt-in picture (STREAMDECK_STEP_PANEL_QA_DIR) of the window as a check sees it.
+fn keep(f: &StudioWindow, name: &str) {
+    let Some(directory) = std::env::var_os("STREAMDECK_STEP_PANEL_QA_DIR") else {
+        return;
+    };
+    let directory = PathBuf::from(directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    for _ in 0..3 {
+        wait_for_frame(&f.window);
+    }
+    rendered_texture(&f.window, &f.window)
+        .save_to_png(directory.join(format!("{name}.png")))
+        .unwrap();
+}
+
+#[test]
+fn the_preview_stays_in_view_while_the_steps_scroll_in_windows_at_least_640_tall() {
+    run_gtk_test(|| {
+        let _look = std::env::var_os("STREAMDECK_STEP_PANEL_QA_DIR")
+            .map(|_| super::preview_model_tests::ExplicitLook::apply_with(true));
+        for (model, height) in [
+            (&PLUS, DEFAULT_HEIGHT),
+            (&PLUS, 640),
+            (&PLUS_XL, DEFAULT_HEIGHT),
+            (&NEO, 640),
+        ] {
+            let what = format!("{} at {height}", model.id);
+            let Some(f) = studio_window(model, Some((DEFAULT_WIDTH, height))) else {
+                return;
+            };
+            key_with_text_options(&f);
+            run_until(&format!("{what}: the preview is pinned"), || pinned(&f));
+            wait_for_frame(&f.window);
+            assert_eq!(f.window.height(), height, "{what}");
+            let (preview, scroller) = preview_and_scroller(&f);
+            let adjustment = scroller.vadjustment();
+            assert!(
+                adjustment.upper() > adjustment.page_size() + 1.0,
+                "{what}: the steps need scrolling"
+            );
+            scroll_to(&f, &scroller, 0.0);
+            keep(&f, &format!("{}-{height}-top", model.id));
+            let top = bounds_in_window(&f, &preview);
+            let area = bounds_in_window(&f, scroller.upcast_ref());
+            assert!(
+                top.y() >= 0.0 && top.y() + top.height() <= area.y() + 0.5,
+                "{what}: the preview {top:?} is not above the steps {area:?}"
+            );
+            // Whole: a click near its top and near its bottom edge both land in the preview.
+            for y in [top.y() + 6.0, top.y() + top.height() - 6.0] {
+                let x = top.x() + top.width() / 2.0;
+                let hit = f
+                    .window
+                    .pick(f64::from(x), f64::from(y), gtk::PickFlags::DEFAULT)
+                    .expect("something is there");
+                assert!(
+                    hit == preview || hit.is_ancestor(&preview),
+                    "{what}: the preview is cut at y {y}"
+                );
+            }
+            scroll_to(&f, &scroller, 1.0);
+            assert!(adjustment.value() > 0.0, "{what}");
+            assert_eq!(
+                bounds_in_window(&f, &preview),
+                top,
+                "{what}: the preview moved with the steps"
+            );
+            assert!(preview.is_mapped(), "{what}");
+            keep(&f, &format!("{}-{height}-scrolled", model.id));
+        }
+    });
+}
+
+#[test]
+fn the_preview_scrolls_with_the_steps_below_640() {
+    run_gtk_test(|| {
+        let _look = std::env::var_os("STREAMDECK_STEP_PANEL_QA_DIR")
+            .map(|_| super::preview_model_tests::ExplicitLook::apply_with(true));
+        for (model, size) in [
+            (&PLUS, Some((DEFAULT_WIDTH, 639))),
+            (&PLUS, None),
+            (&NEO, None),
+        ] {
+            let what = format!("{} at {size:?}", model.id);
+            let Some(f) = studio_window(model, size) else {
+                return;
+            };
+            key_with_text_options(&f);
+            assert!(f.window.height() < 640, "{what}: {}", f.window.height());
+            assert!(!pinned(&f), "{what}: the preview is pinned");
+            let (preview, scroller) = preview_and_scroller(&f);
+            scroll_to(&f, &scroller, 0.0);
+            let top = bounds_in_window(&f, &preview).y();
+            keep(&f, &format!("{}-{}-top", model.id, f.window.height()));
+            scroll_to(&f, &scroller, 1.0);
+            keep(&f, &format!("{}-{}-scrolled", model.id, f.window.height()));
+            let moved = top - bounds_in_window(&f, &preview).y();
+            assert!(
+                (f64::from(moved) - scroller.vadjustment().value()).abs() <= 1.0,
+                "{what}: the preview moved {moved} of {}",
+                scroller.vadjustment().value()
+            );
+        }
+    });
+}
+
+#[test]
+fn resizing_across_640_moves_the_preview_and_keeps_the_keyboard_on_it() {
+    run_gtk_test(|| {
+        let Some(f) = studio_window(&PLUS, Some((DEFAULT_WIDTH, DEFAULT_HEIGHT))) else {
+            return;
+        };
+        key_with_text_options(&f);
+        run_until("the preview is pinned", || pinned(&f));
+        let (preview, _) = preview_and_scroller(&f);
+        // The chosen segment, which is the one the keyboard reaches.
+        let segment = with_class(&preview, "event-segment").remove(0);
+        assert!(segment.grab_focus());
+        for (height, stays) in [(600, false), (DEFAULT_HEIGHT, true), (600, false)] {
+            f.window.set_default_size(DEFAULT_WIDTH, height);
+            run_until(&format!("the window is {height} tall"), || {
+                f.window.height() == height && pinned(&f) == stays
+            });
+            wait_for_frame(&f.window);
+            assert_eq!(
+                gtk::prelude::GtkWindowExt::focus(&f.window),
+                Some(segment.clone()),
+                "at {height}"
+            );
+            assert!(preview.is_mapped(), "at {height}");
+        }
+    });
+}
+
+/// The steps keep a usable height, and an opened step shows its header and the start of its
+/// content, at the default window and at the smallest window of every model.
+#[test]
+fn the_steps_keep_a_usable_height_at_the_default_and_smallest_window_of_every_model() {
+    run_gtk_test(|| {
+        let mut short = Vec::new();
+        for model in DeviceModel::connectable() {
+            // The smallest window is as tall as the deck needs, about 300 px on the Mini.
+            for (size, least) in [(Some((DEFAULT_WIDTH, DEFAULT_HEIGHT)), 400), (None, 120)] {
+                let Some(f) = studio_window(model, size) else {
+                    return;
+                };
+                key_with_text_options(&f);
+                if size.is_some() {
+                    run_until("the preview is pinned", || pinned(&f));
+                    wait_for_frame(&f.window);
+                }
+                let (preview, scroller) = preview_and_scroller(&f);
+                let height = scroller.height();
+                eprintln!(
+                    "{} {}x{}: steps {height} px, preview {} px",
+                    model.id,
+                    f.window.width(),
+                    f.window.height(),
+                    preview.height()
+                );
+                if height < least {
+                    short.push(format!(
+                        "{} at {}: {height} < {least}",
+                        model.id,
+                        f.window.height()
+                    ));
+                }
+                for title in ["What it does", "How it looks", "When it runs"] {
+                    assert!(super::studio_sidebar_tests::open_step(&f, title));
+                    let window: gtk::Widget = f.window.clone().upcast();
+                    let step = with_class(&window, "step-open").remove(0);
+                    let what = format!("{} at {}: {title}", model.id, f.window.height());
+                    // The opened step is scrolled to: its header and 60 px of content show.
+                    run_until(&what, || {
+                        let step = bounds_in_window(&f, &step);
+                        let area = bounds_in_window(&f, scroller.upcast_ref());
+                        step.y() >= area.y() - 1.0
+                            && step.y() + step.height().min(108.0) <= area.y() + area.height() + 1.0
+                    });
+                }
+            }
+        }
+        assert!(short.is_empty(), "{short:#?}");
+    });
+}

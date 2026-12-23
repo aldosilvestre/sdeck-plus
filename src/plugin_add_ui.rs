@@ -1160,13 +1160,13 @@ fn success_message(staged: &StagedPlugin, done: &Installed) -> String {
     let (name, version) = (clean(&preview.name), clean(&done.version));
     match (done.replaced, done.disabled) {
         (true, true) => format!(
-            "Installed {name} {version}, replacing the previous version. The plugin was disabled: enable it again in the Plugins section."
+            "Installed {name} {version}, replacing the previous version. The plugin was disabled: enable it again under Plugins."
         ),
         (true, false) => format!(
-            "Installed {name} {version}, replacing the previous version. It is disabled: enable it in the Plugins section."
+            "Installed {name} {version}, replacing the previous version. It is disabled: enable it under Plugins."
         ),
         (false, _) => format!(
-            "Installed {name} {version}. It is disabled: enable it in the Plugins section."
+            "Installed {name} {version}. It is disabled: enable it under Plugins."
         ),
     }
 }
@@ -1187,7 +1187,7 @@ fn notices(installed: Option<&Option<String>>, short: bool) -> Vec<GtkBox> {
             Tone::Info,
             "Replacing disables the plugin",
             &format!(
-                "This plugin is already installed{current}. Replacing it swaps in the files above and disables it until you enable it again in the Plugins section."
+                "This plugin is already installed{current}. Replacing it swaps in the files above and disables it until you enable it again under Plugins."
             ),
             short.then_some(brief.as_str()),
         ));

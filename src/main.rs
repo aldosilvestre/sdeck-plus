@@ -987,7 +987,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
         ("input-gaming-symbolic", "1. Select a control", HELP_SELECT),
         ("preferences-system-symbolic", "2. Configure an action", HELP_CONFIGURE),
         ("document-save-symbolic", "3. Test or undo", "Changes are saved as you make them, and Undo takes them back. Test action runs the saved action immediately. Text and pictures are set in step 2, How it looks."),
-        ("view-grid-symbolic", "Touch strip pages", "Touchscreen pages belong to the profile. Select the touch strip to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else."),
+        ("view-grid-symbolic", "Touch strip pages", "Touchscreen pages belong to the profile. Select the touch strip and open step 2, How it looks, to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else."),
     ] {
         let step = GtkBox::new(Orientation::Vertical, 8);
         step.append(&ui::section_heading(icon, title));
@@ -1074,7 +1074,7 @@ fn connection_button(status: &Label, detail: &Label) -> Button {
 /// Setup help, step 1, for a model with dials and a touch strip.
 const HELP_SELECT: &str = "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
 /// Setup help, step 2, for a model with dials.
-const HELP_CONFIGURE: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
+const HELP_CONFIGURE: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose Press, Turn right or Turn left under the preview. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
 
 /// The steps of the setup help that name the shown model's controls.
 #[derive(Clone)]

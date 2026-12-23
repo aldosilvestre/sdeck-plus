@@ -522,7 +522,7 @@ fn a_folder_is_checked_previewed_and_installed_disabled() {
                 assert!(widgets.toast.root.reveals_child());
                 assert_eq!(
                     widgets.toast.label.text().as_str(),
-                    "Installed Fixture 2.0.0. It is disabled: enable it in the Plugins section."
+                    "Installed Fixture 2.0.0. It is disabled: enable it under Plugins."
                 );
                 assert!(!widgets.toast.tone.has_css_class("feedback-error"));
                 assert!(widgets.binding_ui.status.parent().is_none());
@@ -676,7 +676,7 @@ fn an_installed_id_offers_replace_which_disables_the_plugin_only_when_pressed() 
                     texts
                         .iter()
                         .any(|t| t.contains("already installed (version 1.0.0)")
-                            && t.contains("disables it until you enable it again")),
+                            && t.contains("disables it until you enable it again under Plugins")),
                     "{texts:?}"
                 );
                 // Checking alone changed nothing: still enabled, old version in place.
@@ -1010,7 +1010,7 @@ fn closing_during_an_install_lets_it_finish_then_rescans_and_reports() {
                 assert!(!hub.manifest("late").unwrap().1, "installed disabled");
                 assert_eq!(
                     widgets.toast.label.text().as_str(),
-                    "Installed Fixture 1.0.0. It is disabled: enable it in the Plugins section."
+                    "Installed Fixture 1.0.0. It is disabled: enable it under Plugins."
                 );
                 assert!(plugins_json(scratch).is_none());
                 assert!(!scratch.plugins().join("late/ran.marker").exists());
@@ -1730,7 +1730,7 @@ fn the_callouts_are_pinned_outside_the_scrolled_area() {
                         .contains("already installed (version 1.0.0)")
                         && first[1]
                             .text()
-                            .contains("disables it until you enable it again"),
+                            .contains("disables it until you enable it again under Plugins"),
                     "{}",
                     first[1].text()
                 );

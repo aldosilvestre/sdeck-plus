@@ -1,4 +1,6 @@
 //! The step panel: a live preview with its event selector, three collapsible steps and a footer.
+//! In a tall window the preview stays above the scroller of the steps; in a short one it scrolls
+//! with them.
 #[cfg(test)]
 use super::events::EventsLayout;
 use super::{
@@ -9,7 +11,7 @@ use super::{
     wrap::EndRow,
     PANEL_MIN_WIDTH, PANEL_WIDTH,
 };
-use gtk::{prelude::*, Box as GtkBox, Image, Label, Orientation};
+use gtk::{glib, prelude::*, Box as GtkBox, Image, Label, Orientation};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -48,6 +50,10 @@ pub(crate) enum StatusTone {
     Error,
 }
 
+/// From this window height the preview stays in view while the steps scroll under it; below
+/// it, the preview scrolls with them (the artboard's `@media (min-height: 640px)`).
+const PIN_PREVIEW_FROM: i32 = 640;
+
 /// The body's pages.
 const STEPS: &str = "steps";
 const IDLE: &str = "idle";
@@ -59,6 +65,14 @@ struct Inner {
     frame: WidthRange,
     /// The steps, or what the caller shows while no control is chosen.
     body: gtk::Stack,
+    /// The preview with its caption and events: in `pin` or at the top of `flow`.
+    preview: GtkBox,
+    /// Above the steps' scroller, shown only while the preview stands there.
+    pin_area: gtk::ScrolledWindow,
+    pin: GtkBox,
+    /// What the steps' scroller shows.
+    flow: GtkBox,
+    pinned: Cell<bool>,
     scroll: gtk::ScrolledWindow,
     face: GtkBox,
     title: Label,
@@ -133,9 +147,21 @@ impl StepPanel {
         flow.add_css_class("step-flow");
         flow.append(&preview);
         flow.append(&list);
-        // One scroller carries the preview and the steps; the footer is outside it. Its viewport
-        // gives the content its natural height: with the minimum (the default), a short panel
-        // would squeeze the lists inside the steps instead of scrolling.
+        // Where the preview stands in a tall window. It takes the height it needs there, but
+        // adds nothing to the smallest height the window allows.
+        let pin = GtkBox::new(Orientation::Vertical, 0);
+        pin.add_css_class("step-pin");
+        let pin_area = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::External)
+            .propagate_natural_height(true)
+            .child(&pin)
+            .visible(false)
+            .build();
+        // The scroller of the steps (and, in a short window, of the preview); the footer is
+        // outside it. Its viewport gives the content its natural height: with the minimum (the
+        // default), a short panel would squeeze the lists inside the steps instead of
+        // scrolling.
         let viewport = gtk::Viewport::builder()
             .vscroll_policy(gtk::ScrollablePolicy::Natural)
             .child(&flow)
@@ -189,13 +215,29 @@ impl StepPanel {
             .vhomogeneous(false)
             .vexpand(true)
             .build();
-        body.add_named(&scroll, Some(STEPS));
-        root.append(&body);
+        let page = GtkBox::new(Orientation::Vertical, 0);
+        page.append(&pin_area);
+        page.append(&scroll);
+        body.add_named(&page, Some(STEPS));
+        // Draws nothing: it reports when the height of the body, and so of the window, changes.
+        let probe = gtk::DrawingArea::builder()
+            .can_target(false)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        let watched = gtk::Overlay::new();
+        watched.set_child(Some(&body));
+        watched.add_overlay(&probe);
+        root.append(&watched);
         root.append(&footer);
         let frame = WidthRange::new(&root, PANEL_MIN_WIDTH, PANEL_WIDTH);
         let inner = Rc::new(Inner {
             frame,
             body,
+            preview,
+            pin_area,
+            pin,
+            flow,
+            pinned: Cell::new(false),
             scroll,
             face,
             title,
@@ -219,6 +261,20 @@ impl StepPanel {
             });
         }
         inner.renumber();
+        let weak = Rc::downgrade(&inner);
+        probe.connect_resize(move |probe, _, _| {
+            let Some(inner) = weak.upgrade() else { return };
+            if tall_window(probe) == inner.pinned.get() {
+                return;
+            }
+            // Not while the panel is being laid out: moving the preview asks for a new layout.
+            let (weak, probe) = (Rc::downgrade(&inner), probe.downgrade());
+            glib::idle_add_local_once(move || {
+                if let (Some(inner), Some(probe)) = (weak.upgrade(), probe.upgrade()) {
+                    inner.pin_preview(tall_window(&probe));
+                }
+            });
+        });
         Self { inner }
     }
 
@@ -439,6 +495,52 @@ impl Inner {
         &self.steps[step.index()]
     }
 
+    /// Puts the preview above the steps' scroller, or back at the top of what scrolls.
+    fn pin_preview(&self, pin: bool) {
+        if self.pinned.replace(pin) == pin {
+            return;
+        }
+        // Moving a widget takes the keyboard focus away from it.
+        let focus = self
+            .preview
+            .root()
+            .and_then(|window| window.focus())
+            .filter(|focus| focus.is_ancestor(&self.preview));
+        if pin {
+            self.pin_area.set_visible(true);
+            self.flow.remove(&self.preview);
+            self.pin.append(&self.preview);
+            self.flow.add_css_class("step-flow-pinned");
+        } else {
+            self.pin.remove(&self.preview);
+            self.flow.prepend(&self.preview);
+            self.flow.remove_css_class("step-flow-pinned");
+            self.pin_area.set_visible(false);
+        }
+        match focus {
+            Some(focus) => {
+                // The preview is at the top of what scrolls: show it.
+                self.scroll.vadjustment().set_value(0.0);
+                focus.grab_focus();
+            }
+            // The steps have more or less room now: keep the open one in view.
+            None => {
+                if let Some(row) = self.steps.iter().find(|row| row.is_open()) {
+                    self.reveal(row);
+                }
+            }
+        }
+    }
+
+    fn reveal(&self, row: &StepRow) {
+        scroll::reveal_when_laid_out(
+            &self.scroll,
+            row.root.upcast_ref(),
+            &row.revealer,
+            &self.ticket,
+        );
+    }
+
     fn set_open(&self, step: Step, open: bool) {
         let row = self.row(step);
         if !row.is_shown() || row.is_open() == open {
@@ -453,12 +555,7 @@ impl Inner {
         row.set_open(open);
         self.report(step, open);
         if open {
-            scroll::reveal_when_laid_out(
-                &self.scroll,
-                row.root.upcast_ref(),
-                &row.revealer,
-                &self.ticket,
-            );
+            self.reveal(row);
         }
     }
 
@@ -476,4 +573,11 @@ impl Inner {
             row.set_position(index + 1, index + 1 == shown.len());
         }
     }
+}
+
+/// Whether the window holding `widget` is tall enough to keep the preview in view.
+fn tall_window(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget
+        .root()
+        .is_some_and(|window| window.height() >= PIN_PREVIEW_FROM)
 }

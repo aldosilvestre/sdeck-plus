@@ -222,7 +222,7 @@ fn the_classic_background_is_a_named_control_after_the_keys_that_opens_its_appea
         click(&f, "Test action");
         assert_eq!(
             f.widgets.toast.label.text(),
-            "The background runs no action; choose its picture under Appearance."
+            "The background runs no action; choose its picture in step 2, How it looks."
         );
         assert!(f.requests.as_ref().unwrap().try_recv().is_err());
         // A key brings the key editor back.

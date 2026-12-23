@@ -24,13 +24,13 @@ pub enum ControlKind {
     Window,
     /// The keypad background of a model that has one (the Stream Deck
     /// Classic's), number 1: the page's picture behind the keys. It runs no
-    /// action and has no event; its picture is set under Appearance.
+    /// action and has no event; its picture is set in step 2, How it looks.
     Background,
 }
 
 /// Why a binding cannot be saved or tested on the keypad background.
 pub const BACKGROUND_RUNS_NOTHING: &str =
-    "The background runs no action; choose its picture under Appearance.";
+    "The background runs no action; choose its picture in step 2, How it looks.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {

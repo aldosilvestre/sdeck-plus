@@ -125,7 +125,8 @@ pub(super) fn help_texts(help: &impl IsA<gtk::Widget>) -> Vec<String> {
 
 const PLUS_SELECT_HELP: &str =
     "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
-const PLUS_CONFIGURE_HELP: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
+const PLUS_CONFIGURE_HELP: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose Press, Turn right or Turn left under the preview. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
+const TOUCH_PAGES_HELP: &str = "Touchscreen pages belong to the profile. Select the touch strip and open step 2, How it looks, to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else.";
 const PLUS_INFO_TOOLTIP: &str = "Replaces the image with a live picture, such as the volume or the time. Dials, and a tap or hold on a touch section, draw it on that section.";
 
 #[test]
@@ -256,6 +257,10 @@ fn each_model_shows_the_sections_of_the_controls_it_has() {
                 );
                 assert!(
                     help.iter().any(|text| text == "Touch strip pages"),
+                    "{id}: {help:?}"
+                );
+                assert!(
+                    help.iter().any(|text| text == TOUCH_PAGES_HELP),
                     "{id}: {help:?}"
                 );
             } else {
