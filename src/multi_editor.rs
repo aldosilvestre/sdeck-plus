@@ -393,22 +393,42 @@ impl StepList {
         match command {
             Command::Up if index > 0 => {
                 self.0.steps.borrow_mut().swap(index - 1, index);
+                self.follow(|step| Some(swapped(step, index - 1, index)));
                 self.rebuild(Some((index - 1, Focus::Menu)));
                 self.emit();
             }
             Command::Down if index + 1 < count => {
                 self.0.steps.borrow_mut().swap(index, index + 1);
+                self.follow(|step| Some(swapped(step, index, index + 1)));
                 self.rebuild(Some((index + 1, Focus::Menu)));
                 self.emit();
             }
             Command::Edit => self.open(Target::Edit(index), anchor),
             Command::Remove => {
                 self.0.steps.borrow_mut().remove(index);
+                self.follow(|step| (step != index).then(|| step - usize::from(step > index)));
                 self.rebuild(Some((index.min(count - 1), Focus::Step)));
                 self.emit();
             }
             Command::Up | Command::Down => {}
         }
+    }
+
+    /// Keeps an open step form true to the list once its steps moved: `moved` says where the
+    /// step at a place is now, or that it is gone, which closes the form editing it.
+    fn follow(&self, moved: impl Fn(usize) -> Option<usize>) {
+        let Some(dialog) = self.0.dialog.borrow().clone() else {
+            return;
+        };
+        let target = match dialog.target.get() {
+            None => return,
+            Some(Target::Edit(index)) => match moved(index) {
+                Some(index) => Target::Edit(index),
+                None => return self.dismiss(),
+            },
+            Some(adding) => adding,
+        };
+        dialog.head(target, self.0.steps.borrow().len());
     }
 
     /// Open the popover for `target` beside `anchor`; without a context (no store yet) there is
@@ -430,6 +450,14 @@ impl StepList {
                 }
             }
         };
+        // The popover already holds this form, open or waiting for its window: it keeps what
+        // was typed and takes the focus.
+        if dialog.target.get() == Some(target)
+            && (dialog.popover.widget.is_visible() || dialog.popover.is_set_aside())
+        {
+            dialog.popover.open();
+            return;
+        }
         let step = match target {
             Target::Edit(index) => match self.0.steps.borrow().get(index) {
                 Some(step) => Some(step.clone()),
@@ -475,6 +503,15 @@ impl StepList {
     }
 }
 
+/// Where the step at `place` is once the steps at `first` and `second` traded places.
+fn swapped(place: usize, first: usize, second: usize) -> usize {
+    match place {
+        _ if place == first => second,
+        _ if place == second => first,
+        _ => place,
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Command {
     Up,
@@ -491,7 +528,8 @@ enum Focus {
 }
 
 /// The Add/Edit step popover: an action form or a wait field, then Cancel and Add/Save. It does
-/// not autohide while it shows an action form, whose file choosers would dismiss it.
+/// not autohide while it shows an action form, whose file choosers would dismiss it; a Wayland
+/// compositor dismisses it for them anyway, and it comes back with its window.
 #[derive(Clone)]
 pub(crate) struct StepDialog(Rc<DialogState>);
 
@@ -595,7 +633,9 @@ impl StepDialog {
         });
         let weak = Rc::downgrade(&dialog.0);
         dialog.popover.widget.connect_closed(move |_| {
-            if let Some(state) = weak.upgrade() {
+            // Set aside by the compositor, it comes back with its form. The popover's own handler,
+            // connected first, has already told the two apart.
+            if let Some(state) = weak.upgrade().filter(|state| !state.popover.is_set_aside()) {
                 state.target.set(None);
                 Self(state).set_error(None);
             }
@@ -605,12 +645,6 @@ impl StepDialog {
 
     /// Fill the popover for `target`: `step` is the edited step, `count` the list's length.
     fn show(&self, target: Target, step: Option<&MultiStep>, count: usize, pages: &[String]) {
-        let position = match target {
-            Target::Edit(index) => index + 1,
-            Target::AddAction | Target::AddWait => count + 1,
-        };
-        self.target.set(Some(target));
-        self.position.set(position);
         self.set_error(None);
         self.form.set_destinations(pages);
         let waiting = matches!(
@@ -618,26 +652,7 @@ impl StepDialog {
             (Target::AddWait, _) | (Target::Edit(_), Some(MultiStep::Wait { .. }))
         );
         self.waiting.set(waiting);
-        let (title, subtitle) = match (target, step) {
-            (Target::AddWait, _) => (
-                "Add wait".to_owned(),
-                format!("Step {position} pauses before the next step, from 10 ms to 60 seconds."),
-            ),
-            (Target::Edit(_), Some(MultiStep::Wait { .. })) => (
-                "Edit wait".to_owned(),
-                format!("Changes how long step {position} pauses, from 10 ms to 60 seconds."),
-            ),
-            (Target::Edit(_), _) => (
-                "Edit step".to_owned(),
-                format!("Changes step {position}. Saving it here does not run it."),
-            ),
-            (Target::AddAction, _) => (
-                "Add step".to_owned(),
-                format!("Step {position} starts after the step before it finishes. Adding it does not run it."),
-            ),
-        };
-        self.popover.set_title(&title);
-        self.popover.set_subtitle(&subtitle);
+        self.head(target, count);
         self.primary.set_label(match target {
             Target::Edit(_) => "Save",
             Target::AddAction | Target::AddWait => "Add",
@@ -668,6 +683,36 @@ impl StepDialog {
         } else {
             self.popover.set_initial_focus(&self.form.picker);
         }
+    }
+
+    /// Names what the form does, and the step it does it to, in a list of `count` steps.
+    fn head(&self, target: Target, count: usize) {
+        let position = match target {
+            Target::Edit(index) => index + 1,
+            Target::AddAction | Target::AddWait => count + 1,
+        };
+        self.target.set(Some(target));
+        self.position.set(position);
+        let (title, subtitle) = match (target, self.waiting.get()) {
+            (Target::AddWait, _) => (
+                "Add wait",
+                format!("Step {position} pauses before the next step, from 10 ms to 60 seconds."),
+            ),
+            (Target::Edit(_), true) => (
+                "Edit wait",
+                format!("Changes how long step {position} pauses, from 10 ms to 60 seconds."),
+            ),
+            (Target::Edit(_), false) => (
+                "Edit step",
+                format!("Changes step {position}. Saving it here does not run it."),
+            ),
+            (Target::AddAction, _) => (
+                "Add step",
+                format!("Step {position} starts after the step before it finishes. Adding it does not run it."),
+            ),
+        };
+        self.popover.set_title(title);
+        self.popover.set_subtitle(&subtitle);
     }
 
     /// Shows `message` under the field or form it is about; `None` clears it.

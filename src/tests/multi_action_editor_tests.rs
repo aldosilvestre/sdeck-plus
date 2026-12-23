@@ -24,10 +24,10 @@ fn wait(milliseconds: u32) -> MultiStep {
 }
 
 /// Production widgets whose layer commands and device pictures the test keeps.
-struct Editor {
+pub(super) struct Editor {
     root: std::path::PathBuf,
-    window: ApplicationWindow,
-    widgets: MonitorWidgets,
+    pub(super) window: ApplicationWindow,
+    pub(super) widgets: MonitorWidgets,
     layers: Rc<RefCell<LayerStore>>,
     artwork: ArtworkUi,
     requests: mpsc::Receiver<LayerCommand>,
@@ -41,7 +41,7 @@ impl Drop for Editor {
     }
 }
 
-fn editor(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<Editor> {
+pub(super) fn editor(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<Editor> {
     if !init_gtk_for_test() {
         return None;
     }
@@ -87,11 +87,11 @@ fn editor(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<Editor> {
 }
 
 impl Editor {
-    fn ui(&self) -> &BindingUi {
+    pub(super) fn ui(&self) -> &BindingUi {
         &self.widgets.binding_ui
     }
 
-    fn list(&self) -> multi_editor::StepList {
+    pub(super) fn list(&self) -> multi_editor::StepList {
         self.ui()
             .feature_editor
             .steps()
@@ -99,18 +99,18 @@ impl Editor {
             .clone()
     }
 
-    fn dialog(&self) -> multi_editor::StepDialog {
+    pub(super) fn dialog(&self) -> multi_editor::StepDialog {
         self.list().dialog().expect("a step popover was opened")
     }
 
     /// The step popover while it is open.
-    fn open_popover(&self) -> Option<gtk::Popover> {
+    pub(super) fn open_popover(&self) -> Option<gtk::Popover> {
         descendants_of::<gtk::Popover>(self.list().root().upcast_ref())
             .into_iter()
             .find(|popover| popover.has_css_class("step-popover") && popover.is_visible())
     }
 
-    fn popover(&self) -> gtk::Popover {
+    pub(super) fn popover(&self) -> gtk::Popover {
         self.open_popover().expect("the step popover is open")
     }
 
@@ -124,11 +124,11 @@ impl Editor {
             .map(|label| label.text().to_string())
     }
 
-    fn focus(&self) -> Option<gtk::Widget> {
+    pub(super) fn focus(&self) -> Option<gtk::Widget> {
         gtk::prelude::GtkWindowExt::focus(&self.window)
     }
 
-    fn select_key(&self, number: usize) {
+    pub(super) fn select_key(&self, number: usize) {
         key_button(&self.widgets.key_labels[number - 1]).emit_clicked();
         assert_eq!(self.ui().control_kind(), ControlKind::Button);
         assert_eq!(self.ui().control_number(), Some(number as u8));
@@ -146,7 +146,7 @@ impl Editor {
         self.widgets.toast.label.text().to_string()
     }
 
-    fn summaries(&self) -> Vec<String> {
+    pub(super) fn summaries(&self) -> Vec<String> {
         self.list()
             .rows()
             .iter()
@@ -1146,6 +1146,105 @@ fn the_step_popover_fits_the_smallest_window_and_hosts_the_key_reference() {
         dialog.cancel.emit_clicked();
         assert!(editor.open_popover().is_none());
         assert_eq!(editor.focus().as_ref(), Some(add.upcast_ref()));
+        assert!(editor.commands().is_empty());
+    });
+}
+
+#[test]
+fn add_step_again_keeps_the_open_form_and_focuses_it() {
+    run_gtk_test(|| {
+        let Some(editor) = editor("multi-add-again", |_| {}) else {
+            return;
+        };
+        catalog_row(&editor.widgets, "Multi action").emit_clicked();
+        let add = editor.list().add_step.clone();
+        add.emit_clicked();
+        let dialog = editor.dialog();
+        dialog.form.picker.set_selected(1);
+        dialog.form.core.text_entry.set_text("echo typed");
+        // A real click focuses the button before it is taken.
+        add.grab_focus();
+        add.emit_clicked();
+        let popover = editor.popover();
+        assert_eq!(dialog.form.picker.selected(), 1);
+        assert_eq!(dialog.form.core.text_entry.text(), "echo typed");
+        assert!(
+            editor
+                .focus()
+                .is_some_and(|focus| focus.is_ancestor(&popover)),
+            "the form takes the focus"
+        );
+        assert!(editor.summaries().is_empty());
+
+        // Cancel drops what was typed: the next Add step starts afresh.
+        dialog.cancel.emit_clicked();
+        add.emit_clicked();
+        assert_eq!(dialog.form.picker.selected(), 3);
+        assert_eq!(dialog.form.core.text_entry.text(), "");
+
+        // Opening the step being edited again keeps the change too; another step replaces it.
+        dialog.cancel.emit_clicked();
+        add_text_step(&editor, 1, "one");
+        add_text_step(&editor, 1, "two");
+        let open = |index: usize| step_button(&editor.list().rows()[index], "multi-step-open");
+        open(0).emit_clicked();
+        dialog.form.core.text_entry.set_text("changed");
+        open(0).emit_clicked();
+        assert_eq!(dialog.form.core.text_entry.text(), "changed");
+        open(1).emit_clicked();
+        assert_eq!(dialog.form.core.text_entry.text(), "two");
+        assert_eq!(editor.summaries(), ["Run one", "Run two"]);
+        assert!(editor.commands().is_empty());
+    });
+}
+
+/// The row menus stay usable while a step form that does not autohide is open: what it saves
+/// must still be the step it was opened for.
+#[test]
+fn an_open_edit_follows_its_step_when_the_list_changes() {
+    run_gtk_test(|| {
+        let steps = multi(vec![
+            step(Action::Command("a".into())),
+            wait(100),
+            step(Action::Command("c".into())),
+        ]);
+        let Some(editor) = editor("multi-follow", move |store| {
+            store.bind("Base", Trigger::KeyPress(2), steps).unwrap();
+        }) else {
+            return;
+        };
+        editor.select_key(2);
+        editor.list().rows()[2].edit.emit_clicked();
+        let dialog = editor.dialog();
+        dialog.form.core.text_entry.set_text("changed");
+        editor.list().rows()[0].remove.emit_clicked();
+        assert!(editor.open_popover().is_some());
+        assert_eq!(
+            dialog.subtitle.text(),
+            "Changes step 2. Saving it here does not run it."
+        );
+        editor.list().rows()[1].up.emit_clicked();
+        assert_eq!(
+            dialog.subtitle.text(),
+            "Changes step 1. Saving it here does not run it."
+        );
+        dialog.primary.emit_clicked();
+        assert_eq!(editor.summaries(), ["Run changed", "Wait 100 ms"]);
+
+        // Removing the step being edited closes its form, and a late Save changes nothing.
+        editor.list().rows()[0].edit.emit_clicked();
+        editor.list().rows()[0].remove.emit_clicked();
+        assert!(editor.open_popover().is_none());
+        dialog.primary.emit_clicked();
+        assert_eq!(editor.summaries(), ["Wait 100 ms"]);
+
+        // A form that adds a step counts the steps that are left.
+        editor.list().add_step.emit_clicked();
+        editor.list().rows()[0].remove.emit_clicked();
+        assert_eq!(
+            dialog.subtitle.text(),
+            "Step 1 starts after the step before it finishes. Adding it does not run it."
+        );
         assert!(editor.commands().is_empty());
     });
 }
