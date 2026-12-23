@@ -122,11 +122,7 @@ pub(super) fn start_pair_with(tag: &str, prepare: impl FnOnce(&SessionRoots)) ->
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     seed(&roots);
     prepare(&roots);
-    // An id of its own: earlier tests may still hold the anonymous application path.
-    let app = gtk::Application::new(
-        Some("dev.streamdeck.SimulatedPairTest"),
-        gtk::gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let bus = SimBus::default();
     let slot = Rc::new(RefCell::new(None));

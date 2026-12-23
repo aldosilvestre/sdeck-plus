@@ -6,7 +6,11 @@
 //! never the desktop's. Its seat needs a keyboard, or no window ever gets the focus: a headless
 //! sway without input devices has one while a virtual one is held (`wtype -s 3600000 &`).
 //!
-//!     SDECK_WAYLAND_TESTS=1 GDK_BACKEND=wayland cargo test --offline --bin sdeck-plus \
+//! `SDECK_TESTS_ON_MY_DESKTOP=1` is needed too, because GTK tests refuse to start where
+//! `WAYLAND_DISPLAY` is set.
+//!
+//!     SDECK_WAYLAND_TESTS=1 SDECK_TESTS_ON_MY_DESKTOP=1 GDK_BACKEND=wayland \
+//!         cargo test --offline --bin sdeck-plus \
 //!         tests::overlay_wayland_tests -- --test-threads=1
 use super::dial_action_tests::catalog_row;
 use super::form_popover_tests::{assert_typing_resumes, forms_fixture, FORMS};

@@ -1481,20 +1481,25 @@ fn multi_action_editor_captures_when_explicitly_requested() {
             return;
         };
         editor.select_key(1);
-        let card = editor.list().root().clone();
-        let mut editor_card = card.parent();
-        while let Some(widget) = editor_card.clone() {
-            if widget.has_css_class("editor-card") {
+        // The list is part of the step panel, whose own scroller brings it into view.
+        let list = editor.list().root().clone();
+        let mut panel = list.parent();
+        let mut scroller = None;
+        while let Some(widget) = panel.clone() {
+            if widget.has_css_class("step-panel") {
                 break;
             }
-            editor_card = widget.parent();
+            scroller = scroller.or_else(|| widget.clone().downcast::<gtk::ScrolledWindow>().ok());
+            panel = widget.parent();
         }
-        let editor_card = editor_card.expect("editor card");
-        let bounds = card.compute_bounds(&editor.widgets.root).unwrap();
-        let adjustment = editor.widgets.scroller.vadjustment();
-        adjustment.set_value(f64::from(bounds.y()) - 200.0);
+        let panel = panel.expect("the step panel");
+        let scroller = scroller.expect("the panel's scroller");
         wait_for_frame(&editor.window);
-        rendered_texture(&editor.window, &editor_card)
+        let content = scroller.child().expect("what scrolls");
+        let bounds = list.compute_bounds(&content).unwrap();
+        scroller.vadjustment().set_value(f64::from(bounds.y()));
+        wait_for_frame(&editor.window);
+        rendered_texture(&editor.window, &panel)
             .save_to_png(directory.join("multi-action-editor.png"))
             .unwrap();
         let save = |widget: &gtk::Widget, name: &str| {

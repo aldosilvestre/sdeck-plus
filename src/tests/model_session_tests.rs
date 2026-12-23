@@ -89,7 +89,7 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
     // Automatic update checks are off: nothing may reach the network.
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     prepare(&roots);
-    let app = gtk::Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let monitor = Rc::new(RefCell::new(None));
     let slot = monitor.clone();

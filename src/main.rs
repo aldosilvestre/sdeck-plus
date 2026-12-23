@@ -703,7 +703,7 @@ fn build_ui_in(
     // A dismissed empty page guide stays dismissed in every session until the app closes.
     let guide_dismissed = Rc::new(Cell::new(false));
     let factory: feature_runtime::SessionFactory = Box::new({
-        let window = window.clone();
+        let window = window.downgrade();
         let lifecycle = Rc::downgrade(&lifecycle);
         let toast = toast.clone();
         let shell = shell.downgrade();
@@ -712,8 +712,9 @@ fn build_ui_in(
         let flushers = flushers.clone();
         let banners = banners.clone();
         move |model, opened, send_initial| {
-            let (lifecycle, shell) = lifecycle
+            let ((window, lifecycle), shell) = window
                 .upgrade()
+                .zip(lifecycle.upgrade())
                 .zip(shell.upgrade())
                 .ok_or("the window is closing")?;
             build_session(
@@ -4921,10 +4922,21 @@ fn add_artwork_controls(
     let available = artwork.store.borrow().is_some();
     choose.set_sensitive(available);
     clear.set_sensitive(available);
-    let (parent_window, artwork_ref) = (window.clone(), artwork.clone());
-    choose.connect_clicked(move |_| choose_artwork_image(&parent_window, &artwork_ref));
-    let (parent_window, artwork_ref) = (window.clone(), artwork.clone());
-    clear.connect_clicked(move |_| clear_artwork_image(&parent_window, &artwork_ref));
+    // Weak: the window holds these buttons, so a strong one would keep both for good.
+    choose.connect_clicked(glib::clone!(
+        #[weak]
+        window,
+        #[strong]
+        artwork,
+        move |_| choose_artwork_image(&window, &artwork)
+    ));
+    clear.connect_clicked(glib::clone!(
+        #[weak]
+        window,
+        #[strong]
+        artwork,
+        move |_| clear_artwork_image(&window, &artwork)
+    ));
     picker
 }
 
@@ -5616,6 +5628,7 @@ mod tests {
     mod virtual_deck_ui_tests;
     mod volume_step_tests;
     mod window_banner_tests;
+    mod window_release_tests;
     mod xl_editor_tests;
     mod xl_event_safety_tests;
 
@@ -5627,7 +5640,7 @@ mod tests {
         }
         // A mutex serializes calls but libtest still gives each test a new thread.
         // gtk-rs dispatches the entire body to one owner and resumes panics here.
-        gtk::test_synced(move || harness::checked(test));
+        harness::gtk_thread(move || harness::checked(test));
     }
 
     #[test]
@@ -5636,11 +5649,11 @@ mod tests {
         if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
             return;
         }
-        let owner = gtk::test_synced(|| thread::current().id());
+        let owner = harness::gtk_thread(|| thread::current().id());
         let panic = std::panic::catch_unwind(|| run_gtk_test(|| panic!("GTK test sentinel")))
             .expect_err("GTK assertions must fail the calling test");
         assert_eq!(panic.downcast_ref::<&str>(), Some(&"GTK test sentinel"));
-        let next_owner = thread::spawn(|| gtk::test_synced(|| thread::current().id()))
+        let next_owner = thread::spawn(|| harness::gtk_thread(|| thread::current().id()))
             .join()
             .unwrap();
         assert_eq!(owner, next_owner, "a panic must not poison later dispatch");
@@ -5650,6 +5663,7 @@ mod tests {
         if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
             return false;
         }
+        harness::refuse_the_desktop();
         gtk::init().expect("GTK initialization failed despite an advertised display");
         true
     }
@@ -5758,7 +5772,7 @@ mod tests {
             callback_fired.set(true);
             glib::ControlFlow::Continue
         }));
-        let app = Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+        let app = harness::application();
         app.register(None::<&gtk::gio::Cancellable>).unwrap();
         app_icon::register().unwrap();
         assert!(
@@ -5926,7 +5940,7 @@ mod tests {
         eprintln!("GTK lifecycle cleanup executed: checked close retained polling; reopening reused window; unchecked close quit with hold and joined worker; shutdown removed polling (poll fired: {})", fired.get());
         // Quitting leaves the windows to the process's end.
         window.destroy();
-        let fallback = Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+        let fallback = harness::application();
         fallback.register(None::<&gtk::gio::Cancellable>).unwrap();
         let fallback_window = ApplicationWindow::builder().application(&fallback).build();
         configure_window_close(&fallback_window, &fallback);

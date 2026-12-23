@@ -95,7 +95,7 @@ fn run_window_under_fake_hyprland() {
     let updates = base.join("config/sdeck-plus/updates.json");
     std::fs::create_dir_all(updates.parent().unwrap()).unwrap();
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
-    let app = gtk::Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let device = Rc::new(RefCell::new(None));
     let slot = device.clone();
@@ -136,44 +136,48 @@ fn p003_under_hyprland_the_window_is_floated_and_centred_at_its_default_size() {
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
     let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let done = runtime_dir.join("done");
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([test.as_str(), "--exact", "--nocapture", "--test-threads=1"])
-        .env(HYPRLAND_CHILD, &done)
-        .env("XDG_RUNTIME_DIR", &runtime_dir)
-        .env("HYPRLAND_INSTANCE_SIGNATURE", "p")
-        .spawn()
-        .unwrap();
-    let client = format!(
-        r#"[{{"address":"0xa","mapped":true,"floating":false,"class":"{APP_ID}","title":"{APP_NAME}","pid":{},"monitor":0}}]"#,
-        child.id()
-    );
-    // Answers each request until the batch arrives, which it hands over.
-    let (dispatched, batch) = mpsc::channel();
-    thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut request = [0; 1024];
-            let read = stream.read(&mut request).unwrap();
-            let request = String::from_utf8_lossy(&request[..read]).into_owned();
-            let (answer, last) = match request.as_str() {
-                "j/clients" => (client.as_str(), false),
-                "j/monitors" => (
-                    r#"[{"id":0,"x":0,"y":0,"width":1920,"height":1080}]"#,
-                    false,
-                ),
-                _ => ("okokok", true),
-            };
-            stream.write_all(answer.as_bytes()).unwrap();
-            if last {
-                let _ = dispatched.send(request);
-                return;
+    let kept = runtime_dir.clone();
+    // The window is on this display: no GTK test runs meanwhile.
+    let (batch, status) = super::harness::holding_the_display(move || {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([test.as_str(), "--exact", "--nocapture", "--test-threads=1"])
+            .env(HYPRLAND_CHILD, &done)
+            .env("XDG_RUNTIME_DIR", &runtime_dir)
+            .env("HYPRLAND_INSTANCE_SIGNATURE", "p")
+            .spawn()
+            .unwrap();
+        let client = format!(
+            r#"[{{"address":"0xa","mapped":true,"floating":false,"class":"{APP_ID}","title":"{APP_NAME}","pid":{},"monitor":0}}]"#,
+            child.id()
+        );
+        // Answers each request until the batch arrives, which it hands over.
+        let (dispatched, batch) = mpsc::channel();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut request = [0; 1024];
+                let read = stream.read(&mut request).unwrap();
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                let (answer, last) = match request.as_str() {
+                    "j/clients" => (client.as_str(), false),
+                    "j/monitors" => (
+                        r#"[{"id":0,"x":0,"y":0,"width":1920,"height":1080}]"#,
+                        false,
+                    ),
+                    _ => ("okokok", true),
+                };
+                stream.write_all(answer.as_bytes()).unwrap();
+                if last {
+                    let _ = dispatched.send(request);
+                    return;
+                }
             }
-        }
+        });
+        let batch = batch.recv_timeout(Duration::from_secs(60)).ok();
+        std::fs::write(&done, b"").unwrap();
+        (batch, child.wait().unwrap())
     });
-    let batch = batch.recv_timeout(Duration::from_secs(60)).ok();
-    std::fs::write(&done, b"").unwrap();
-    let status = child.wait().unwrap();
-    let _ = std::fs::remove_dir_all(&runtime_dir);
+    let _ = std::fs::remove_dir_all(&kept);
     assert!(status.success(), "the window's process failed: {status}");
     // 1150x884, centred on the 1920x1080 monitor.
     assert_eq!(
@@ -975,15 +979,19 @@ fn p174_image_opens_a_chooser_whose_picture_becomes_the_pages_window_picture() {
     // reads these as it starts, hence a child process.
     let own = scratch("parity-chooser");
     let test = std::thread::current().name().unwrap().to_owned();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([test.as_str(), "--exact", "--nocapture", "--test-threads=1"])
-        .env(CHOOSER_CHILD, "1")
-        .env("GDK_DEBUG", "no-portals")
-        .env("GSETTINGS_BACKEND", "memory")
-        .env("XDG_CONFIG_HOME", own.join("config"))
-        .env("XDG_DATA_HOME", own.join("data"))
-        .status()
-        .unwrap();
+    let folders = own.clone();
+    let status = super::harness::holding_the_display(move || {
+        let own = folders;
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([test.as_str(), "--exact", "--nocapture", "--test-threads=1"])
+            .env(CHOOSER_CHILD, "1")
+            .env("GDK_DEBUG", "no-portals")
+            .env("GSETTINGS_BACKEND", "memory")
+            .env("XDG_CONFIG_HOME", own.join("config"))
+            .env("XDG_DATA_HOME", own.join("data"))
+            .status()
+            .unwrap()
+    });
     let _ = std::fs::remove_dir_all(own);
     assert!(status.success(), "the chooser's process failed: {status}");
 }
