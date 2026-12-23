@@ -875,6 +875,10 @@ menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08
 .step-panel scrolledwindow, .step-panel viewport { background-color: transparent; }
 /* The right side leaves the panel scrollbar its column, so it never covers a control. */
 .step-flow { padding: 14px 18px 8px 14px; }
+/* In a tall window the preview stands above the scroller, on the same edges, and the steps
+   scroll under it from the same distance. */
+.step-pin { padding: 14px 18px 6px 14px; }
+.step-flow.step-flow-pinned { padding-top: 6px; }
 .step-preview {
     padding: 14px 10px 12px;
     background-color: @desk_field;

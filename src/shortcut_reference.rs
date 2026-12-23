@@ -9,7 +9,7 @@ use sdeck_plus::keyboard::{supported_key_aliases, supported_key_names};
 use std::{cell::RefCell, rc::Rc};
 
 const TITLE: &str = "Shortcut key reference";
-const INTRO: &str = "Names are case-insensitive. Enter one key or a chord such as CTRL + mute_mic. Modifier checkboxes add CTRL, SHIFT, ALT or SUPER.";
+const INTRO: &str = "Names are case-insensitive. Enter one key or a chord such as CTRL + mute_mic. The modifier buttons add CTRL, SHIFT, ALT or SUPER.";
 /// The popover's width less its edge and the body's padding: the table and the names wrap
 /// inside it instead of widening the popover.
 const CONTENT_WIDTH: i32 = 366;

@@ -151,6 +151,139 @@ fn assert_action_menu_icons() {
     eprintln!("GTK action menu icon assertions executed");
 }
 
+/// How many handlers GObject holds for `picker`'s `notify::selected`.
+fn selection_handlers(picker: &gtk::DropDown) -> u32 {
+    use gtk::glib::{gobject_ffi, subclass::signal::SignalId, translate::IntoGlib};
+    let signal = SignalId::lookup("notify", picker.type_())
+        .expect("the notify signal")
+        .into_glib();
+    let detail = glib::Quark::from_str("selected").into_glib();
+    let mask = gobject_ffi::G_SIGNAL_MATCH_ID | gobject_ffi::G_SIGNAL_MATCH_DETAIL;
+    let instance = picker.as_ptr().cast::<gobject_ffi::GObject>();
+    // SAFETY: `instance` is a live GObject owned by this thread. Blocking every handler of one
+    // signal and detail and unblocking the same set at once leaves each of them as it was.
+    unsafe {
+        let count = gobject_ffi::g_signal_handlers_block_matched(
+            instance,
+            mask,
+            signal,
+            detail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        gobject_ffi::g_signal_handlers_unblock_matched(
+            instance,
+            mask,
+            signal,
+            detail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        count
+    }
+}
+
+/// Each row of the open list by name, with whether it shows the check mark.
+fn check_marks(panel: &gtk::Popover) -> Vec<(String, bool)> {
+    let mut rows: Vec<(String, bool)> = descendants::<GtkBox>(panel.upcast_ref())
+        .into_iter()
+        .filter(|row| row.has_css_class("icon-row") && row.is_mapped())
+        .map(|row| {
+            let name = descendants::<Label>(row.upcast_ref())[0].text().to_string();
+            let check = row
+                .last_child()
+                .and_downcast::<gtk::Image>()
+                .expect("the check mark ends the row");
+            (name, check.opacity() > 0.5)
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// A list row follows the selection only while it is bound, so opening and rewriting a list any
+/// number of times leaves at most one handler per row on the drop-down.
+#[test]
+fn opening_and_rewriting_an_icon_list_never_adds_selection_handlers() {
+    run_gtk_test(assert_flat_selection_handlers);
+}
+
+fn assert_flat_selection_handlers() {
+    if !init_gtk_for_test() {
+        return;
+    }
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    const ROWS: u32 = 3;
+    type Install = fn(&gtk::DropDown);
+    let cases: [(&str, Install); 2] = [
+        ("action rows", |picker| {
+            crate::binding_icon::icon_dropdown(picker, |_| BindingIcon::Generic)
+        }),
+        ("picture target rows", |picker| {
+            crate::binding_icon::target_dropdown(
+                picker,
+                Rc::new(|| (1..=3).map(ArtworkTarget::Keypad).collect()),
+                Rc::new(|_| Some((BindingIcon::Generic, "Generic".to_owned()))),
+                Rc::new(|| (&sdeck_plus::device_model::PLUS, Vec::new())),
+            )
+        }),
+    ];
+    for (case, install) in cases {
+        let names = gtk::StringList::new(&["a", "b", "c"]);
+        let picker = gtk::DropDown::new(Some(names.clone()), gtk::Expression::NONE);
+        let before = selection_handlers(&picker);
+        install(&picker);
+        let window = gtk::Window::builder()
+            .default_width(320)
+            .default_height(320)
+            .child(&picker)
+            .build();
+        window.present();
+        wait_for_frame(&window);
+        let panel = descendants::<gtk::Popover>(picker.upcast_ref())
+            .into_iter()
+            .next()
+            .expect("the drop-down's popover");
+        let added: Vec<u32> = (0..20)
+            .map(|round| {
+                open_popup(&picker, &panel);
+                let next: Vec<String> = (0..ROWS).map(|row| format!("{round} {row}")).collect();
+                let next: Vec<&str> = next.iter().map(String::as_str).collect();
+                names.splice(0, ROWS, &next);
+                wait_for_frame(&panel);
+                panel.popdown();
+                names.splice(0, ROWS, &["a", "b", "c"]);
+                wait_for_frame(&window);
+                selection_handlers(&picker) - before
+            })
+            .collect();
+        assert!(
+            added.iter().all(|count| *count <= ROWS),
+            "{case}: handlers left on the drop-down after each round: {added:?}"
+        );
+        // The rows still follow the selection while the list is open.
+        open_popup(&picker, &panel);
+        picker.set_selected(2);
+        assert_eq!(
+            check_marks(&panel),
+            [("a", false), ("b", false), ("c", true)].map(|(name, on)| (name.to_owned(), on)),
+            "{case}"
+        );
+        picker.set_selected(0);
+        assert_eq!(
+            check_marks(&panel),
+            [("a", true), ("b", false), ("c", false)].map(|(name, on)| (name.to_owned(), on)),
+            "{case}"
+        );
+        panel.popdown();
+        window.destroy();
+    }
+}
+
 #[test]
 fn preview_dials_show_their_action_icon_with_the_caption() {
     run_gtk_test(assert_dial_icons);

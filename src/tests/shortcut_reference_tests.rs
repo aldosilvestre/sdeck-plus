@@ -88,6 +88,9 @@ pub(super) fn assert_reference_dialog() {
                 .expect("a scrolled body");
             let mut label_values = Vec::new();
             collect_label_values(popover.upcast_ref(), &mut label_values);
+            // The modifiers are the toggle buttons under the field.
+            assert!(label_values.iter().any(|value| value
+                == "Names are case-insensitive. Enter one key or a chord such as CTRL + mute_mic. The modifier buttons add CTRL, SHIFT, ALT or SUPER."));
             // Then: every displayed token comes from the live parser catalogue.
             for name in sdeck_plus::keyboard::supported_key_names() {
                 assert!(label_values.iter().any(|value| value == name), "{name}");
