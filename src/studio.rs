@@ -28,6 +28,7 @@ mod canvas;
 mod inspector;
 mod library;
 mod profiles;
+pub(crate) mod steps;
 
 use crate::{
     action_catalog, action_form,

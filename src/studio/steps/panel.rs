@@ -1,0 +1,433 @@
+//! The step panel: a live preview with its event selector, three collapsible steps and a footer.
+use super::{
+    events::{EventChoice, EventSelector, EventsLayout},
+    frame::WidthRange,
+    scroll,
+    step::{Step, StepRow, StepState},
+    wrap::EndRow,
+    PANEL_MIN_WIDTH, PANEL_WIDTH,
+};
+use gtk::{prelude::*, Box as GtkBox, Image, Label, Orientation};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+/// The three places of the footer that hold what the caller already has: its buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FooterSlot {
+    Remove,
+    Undo,
+    Test,
+}
+
+impl FooterSlot {
+    const ALL: [FooterSlot; 3] = [FooterSlot::Remove, FooterSlot::Undo, FooterSlot::Test];
+
+    fn index(self) -> usize {
+        match self {
+            FooterSlot::Remove => 0,
+            FooterSlot::Undo => 1,
+            FooterSlot::Test => 2,
+        }
+    }
+}
+
+/// How the status line reads: a mark and a tone, never colour alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusTone {
+    /// Plain text, no mark.
+    Neutral,
+    /// A check: "Autosaved".
+    Ok,
+    /// A warning mark: something is missing, the previous binding stays active.
+    Warning,
+    /// An error mark: a failed save.
+    Error,
+}
+
+/// What hears a step that opened (`true`) or closed.
+type Toggled = Rc<dyn Fn(Step, bool)>;
+
+struct Inner {
+    frame: WidthRange,
+    scroll: gtk::ScrolledWindow,
+    face: GtkBox,
+    title: Label,
+    summary: Label,
+    events: EventSelector,
+    steps: Vec<StepRow>,
+    /// Which opened step still has its scroll into view to run (the latest one wins).
+    ticket: Rc<Cell<u32>>,
+    toggled: RefCell<Vec<Toggled>>,
+    status_row: GtkBox,
+    status_icon: Image,
+    status: Label,
+    slots: Vec<GtkBox>,
+}
+
+/// The right-hand column of the guided workspace. Cheap to clone: clones share one panel.
+///
+/// Keep it (or a clone) for as long as its widget is shown: the widgets hold no strong reference
+/// back, so once the last clone is gone the headers and segments stop answering.
+#[derive(Clone)]
+pub(crate) struct StepPanel {
+    inner: Rc<Inner>,
+}
+
+impl StepPanel {
+    pub(crate) fn new() -> Self {
+        let root = GtkBox::builder()
+            .orientation(Orientation::Vertical)
+            .accessible_role(gtk::AccessibleRole::Group)
+            .build();
+        root.add_css_class("step-panel");
+        root.update_property(&[gtk::accessible::Property::Label("Control settings")]);
+
+        // The live preview of the control with its caption and events.
+        let face = GtkBox::new(Orientation::Horizontal, 0);
+        face.add_css_class("step-face");
+        face.set_halign(gtk::Align::Center);
+        let title = Label::builder()
+            .xalign(0.5)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .accessible_role(gtk::AccessibleRole::Heading)
+            .build();
+        title.add_css_class("step-caption-title");
+        let summary = Label::builder()
+            .xalign(0.5)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        summary.add_css_class("step-caption-summary");
+        let caption = GtkBox::new(Orientation::Vertical, 0);
+        caption.append(&title);
+        caption.append(&summary);
+        let events = EventSelector::new();
+        let preview = GtkBox::new(Orientation::Vertical, 10);
+        preview.add_css_class("step-preview");
+        preview.append(&face);
+        preview.append(&caption);
+        preview.append(events.widget());
+        // Set, not left to the children: a caller's expanding widget must not stretch the card
+        // or the steps over the panel's spare height.
+        preview.set_vexpand(false);
+
+        // The steps, one bordered list.
+        let list = GtkBox::new(Orientation::Vertical, 0);
+        list.add_css_class("step-list");
+        list.set_vexpand(false);
+        list.set_overflow(gtk::Overflow::Hidden);
+        let steps: Vec<StepRow> = Step::ALL.into_iter().map(StepRow::new).collect();
+        for row in &steps {
+            list.append(&row.root);
+        }
+        let flow = GtkBox::new(Orientation::Vertical, 12);
+        flow.add_css_class("step-flow");
+        flow.append(&preview);
+        flow.append(&list);
+        // One scroller carries the preview and the steps; the footer is outside it. Its viewport
+        // gives the content its natural height: with the minimum (the default), a short panel
+        // would squeeze the lists inside the steps instead of scrolling.
+        let viewport = gtk::Viewport::builder()
+            .vscroll_policy(gtk::ScrollablePolicy::Natural)
+            .child(&flow)
+            .build();
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .vexpand(true)
+            .min_content_height(96)
+            .child(&viewport)
+            .build();
+        scroll.add_css_class("step-scroll");
+
+        // The footer: a status line above the caller's buttons, which end the line under it and
+        // wrap when they do not fit.
+        let status_icon = Image::new();
+        status_icon.set_pixel_size(14);
+        // What is missing must be readable: the status wraps before it is cut.
+        let status = Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .lines(3)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .accessible_role(gtk::AccessibleRole::Status)
+            .build();
+        status.add_css_class("step-status");
+        let status_row = GtkBox::new(Orientation::Horizontal, 6);
+        status_row.add_css_class("step-status-row");
+        status_row.append(&status_icon);
+        status_row.append(&status);
+        status_row.set_visible(false);
+        let actions = EndRow::new();
+        actions.add_css_class("step-actions");
+        actions.update_property(&[gtk::accessible::Property::Label("Control actions")]);
+        let mut slots = Vec::new();
+        for _ in FooterSlot::ALL {
+            let slot = GtkBox::new(Orientation::Horizontal, 0);
+            slot.set_visible(false);
+            actions.append(&slot);
+            slots.push(slot);
+        }
+        let footer = GtkBox::new(Orientation::Vertical, 4);
+        footer.add_css_class("step-footer");
+        footer.append(&status_row);
+        footer.append(&actions);
+
+        root.append(&scroll);
+        root.append(&footer);
+        let frame = WidthRange::new(&root, PANEL_MIN_WIDTH, PANEL_WIDTH);
+        let inner = Rc::new(Inner {
+            frame,
+            scroll,
+            face,
+            title,
+            summary,
+            events,
+            steps,
+            ticket: Rc::default(),
+            toggled: RefCell::default(),
+            status_row,
+            status_icon,
+            status,
+            slots,
+        });
+        for row in &inner.steps {
+            let (weak, step) = (Rc::downgrade(&inner), row.step);
+            row.header.connect_clicked(move |_| {
+                if let Some(inner) = weak.upgrade() {
+                    let open = !inner.row(step).is_open();
+                    inner.set_open(step, open);
+                }
+            });
+        }
+        inner.renumber();
+        Self { inner }
+    }
+
+    /// The panel, to put in the window's right column. It asks for 340 px, and 318 px when the
+    /// window is short of room.
+    pub(crate) fn widget(&self) -> &gtk::Widget {
+        self.inner.frame.upcast_ref()
+    }
+
+    // --- The preview and its caption ---
+
+    /// The large live preview: any widget, centred. `None` empties the slot.
+    pub(crate) fn set_preview(&self, preview: Option<&gtk::Widget>) {
+        let face = &self.inner.face;
+        while let Some(child) = face.first_child() {
+            face.remove(&child);
+        }
+        if let Some(preview) = preview {
+            face.append(preview);
+        }
+    }
+
+    /// The control's name ("Key 1"), under the preview.
+    pub(crate) fn set_title(&self, text: &str) {
+        self.inner.title.set_text(text);
+        self.inner.title.set_tooltip_text(Some(text));
+    }
+
+    /// One line under the title: the event and what it does.
+    pub(crate) fn set_summary(&self, text: &str) {
+        self.inner.summary.set_text(text);
+        self.inner.summary.set_tooltip_text(Some(text));
+        self.inner.summary.set_visible(!text.is_empty());
+    }
+
+    // --- Events ---
+
+    /// Replaces the events under the preview; `active` is the one shown as chosen. Nothing is
+    /// reported. With fewer than two events there is nothing to choose and nothing is shown.
+    pub(crate) fn set_events(&self, events: Vec<EventChoice>, active: Option<&str>) {
+        self.inner.events.set_events(events, active);
+    }
+
+    /// Shows `id` as the chosen event, reporting nothing. `false` for an unknown event.
+    pub(crate) fn set_active_event(&self, id: &str) -> bool {
+        self.inner.events.set_active(id)
+    }
+
+    pub(crate) fn active_event(&self) -> Option<String> {
+        self.inner.events.active()
+    }
+
+    /// How the events show now: segments, a drop-down when they do not fit, or not at all.
+    pub(crate) fn events_layout(&self) -> EventsLayout {
+        self.inner.events.layout()
+    }
+
+    /// Reports the id of the event the user chose (not one set by the caller).
+    pub(crate) fn connect_event_changed(&self, handler: impl Fn(&str) + 'static) {
+        self.inner.events.connect_changed(handler);
+    }
+
+    // --- Steps ---
+
+    /// Where a step's widgets go: the caller appends its existing forms here.
+    pub(crate) fn content(&self, step: Step) -> &GtkBox {
+        &self.inner.row(step).body
+    }
+
+    /// Shows or hides a step the control does or does not support. The steps that stay are
+    /// numbered 1, 2, ... in order. Hiding an open step closes it.
+    pub(crate) fn set_step_visible(&self, step: Step, visible: bool) {
+        if !visible {
+            // Closed while it is still shown, so it is reported like any other closing.
+            self.inner.set_open(step, false);
+        }
+        self.inner.row(step).set_shown(visible);
+        self.inner.renumber();
+    }
+
+    pub(crate) fn is_step_visible(&self, step: Step) -> bool {
+        self.inner.row(step).is_shown()
+    }
+
+    /// The number a step's badge reads now.
+    pub(crate) fn step_number(&self, step: Step) -> usize {
+        self.inner.row(step).position()
+    }
+
+    /// The one line under a step's title.
+    pub(crate) fn set_step_summary(&self, step: Step, text: &str) {
+        self.inner.row(step).set_summary(text);
+    }
+
+    pub(crate) fn step_summary(&self, step: Step) -> String {
+        self.inner.row(step).summary()
+    }
+
+    pub(crate) fn set_step_state(&self, step: Step, state: StepState) {
+        self.inner.row(step).set_state(state);
+    }
+
+    pub(crate) fn step_state(&self, step: Step) -> StepState {
+        self.inner.row(step).state()
+    }
+
+    /// Opens or closes a step. Opening one closes the others (one step at a time, as in the
+    /// artboard) and scrolls it into view once it has its size; it never moves the keyboard
+    /// focus.
+    pub(crate) fn set_step_open(&self, step: Step, open: bool) {
+        self.inner.set_open(step, open);
+    }
+
+    pub(crate) fn is_step_open(&self, step: Step) -> bool {
+        self.inner.row(step).is_open()
+    }
+
+    /// The step that is open, if any.
+    pub(crate) fn open_step(&self) -> Option<Step> {
+        self.inner
+            .steps
+            .iter()
+            .find(|row| row.is_open())
+            .map(|row| row.step)
+    }
+
+    /// Reports a step that opened or closed, whether the user or the caller did it.
+    pub(crate) fn connect_step_toggled(&self, handler: impl Fn(Step, bool) + 'static) {
+        self.inner.toggled.borrow_mut().push(Rc::new(handler));
+    }
+
+    // --- Footer ---
+
+    /// The status line: what happened to the last edit. Empty text hides the line.
+    pub(crate) fn set_status(&self, text: &str, tone: StatusTone) {
+        let inner = &self.inner;
+        inner.status.set_text(text);
+        inner
+            .status
+            .set_tooltip_text((!text.is_empty()).then_some(text));
+        inner.status_row.set_visible(!text.is_empty());
+        for (class, on) in [
+            ("step-status-ok", tone == StatusTone::Ok),
+            ("step-status-warning", tone == StatusTone::Warning),
+            ("step-status-error", tone == StatusTone::Error),
+        ] {
+            if on {
+                inner.status_row.add_css_class(class);
+            } else {
+                inner.status_row.remove_css_class(class);
+            }
+        }
+        match match tone {
+            StatusTone::Neutral => None,
+            StatusTone::Ok => Some("object-select-symbolic"),
+            StatusTone::Warning => Some("dialog-warning-symbolic"),
+            StatusTone::Error => Some("dialog-error-symbolic"),
+        } {
+            Some(icon) => {
+                inner.status_icon.set_icon_name(Some(icon));
+                inner.status_icon.set_visible(true);
+            }
+            None => inner.status_icon.set_visible(false),
+        }
+    }
+
+    pub(crate) fn status(&self) -> String {
+        self.inner.status.text().to_string()
+    }
+
+    /// Puts the caller's button in a footer slot (replacing what was there); `None` empties the
+    /// slot, and an empty slot takes no room.
+    pub(crate) fn set_footer_widget(&self, slot: FooterSlot, widget: Option<&gtk::Widget>) {
+        let holder = &self.inner.slots[slot.index()];
+        while let Some(child) = holder.first_child() {
+            holder.remove(&child);
+        }
+        if let Some(widget) = widget {
+            holder.append(widget);
+        }
+        holder.set_visible(widget.is_some());
+    }
+}
+
+impl Inner {
+    fn row(&self, step: Step) -> &StepRow {
+        &self.steps[step.index()]
+    }
+
+    fn set_open(&self, step: Step, open: bool) {
+        let row = self.row(step);
+        if !row.is_shown() || row.is_open() == open {
+            return;
+        }
+        if open {
+            for other in self.steps.iter().filter(|other| other.is_open()) {
+                other.set_open(false);
+                self.report(other.step, false);
+            }
+        }
+        row.set_open(open);
+        self.report(step, open);
+        if open {
+            scroll::reveal_when_laid_out(
+                &self.scroll,
+                row.root.upcast_ref(),
+                &row.revealer,
+                &self.ticket,
+            );
+        }
+    }
+
+    fn report(&self, step: Step, open: bool) {
+        let handlers = self.toggled.borrow().clone();
+        for handler in handlers {
+            handler(step, open);
+        }
+    }
+
+    /// Numbers the shown steps 1, 2, ... and drops the divider under the last of them.
+    fn renumber(&self) {
+        let shown: Vec<&StepRow> = self.steps.iter().filter(|row| row.is_shown()).collect();
+        for (index, row) in shown.iter().enumerate() {
+            row.set_position(index + 1, index + 1 == shown.len());
+        }
+    }
+}
