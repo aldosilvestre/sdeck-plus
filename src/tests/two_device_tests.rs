@@ -688,7 +688,7 @@ fn focus_events_reach_every_session() {
 }
 
 #[test]
-fn the_menu_and_updates_follow_the_shown_session_and_open_one_dialog() {
+fn the_menu_and_updates_follow_the_shown_session_and_open_one_page() {
     run_gtk_test(|| {
         let Some(pair) = start_pair("pair-menu") else {
             return;
@@ -699,19 +699,35 @@ fn the_menu_and_updates_follow_the_shown_session_and_open_one_dialog() {
             Rc::ptr_eq(bound.layers(), pair.runtime(model).layers())
         };
         assert!(bound_to(&PLUS));
+        let popover = pair.registry.menu().button().popover().unwrap();
+        // The Updates page of the one Menu popover, never a window of its own.
         let open = || {
-            gtk::Window::list_toplevels()
+            let pages = super::preview_model_tests::descendants_of::<Label>(popover.upcast_ref())
+                .into_iter()
+                .filter(|label| {
+                    label.is_mapped()
+                        && label.has_css_class("overlay-title")
+                        && label.text() == "Updates"
+                })
+                .count();
+            let windows = gtk::Window::list_toplevels()
                 .into_iter()
                 .filter_map(|w| w.downcast::<gtk::Dialog>().ok())
                 .filter(|d| d.is_visible() && d.title().as_deref() == Some("Updates"))
-                .count()
+                .count();
+            (popover.is_visible(), pages, windows)
         };
         for model in [&PLUS_XL, &PLUS, &PLUS_XL] {
             pair.registry.show(model, SwitchReason::Device);
             assert!(bound_to(model), "the menu acts on {}", model.name);
             pair.registry.menu().present_updates();
             pair.registry.menu().present_updates();
-            assert_eq!(open(), 1, "one Updates dialog after showing {}", model.name);
+            assert_eq!(
+                open(),
+                (true, 1, 0),
+                "one Updates page after showing {}",
+                model.name
+            );
         }
         assert_eq!(
             pair.app

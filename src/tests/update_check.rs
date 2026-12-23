@@ -180,16 +180,51 @@ fn existing_help_and_configuration_menu_regression() {
     eprintln!("Existing Help/configuration menu journey passed");
 }
 
+/// A menu with its Updates page bound, its button and indicator in a presented window.
+fn menu_window() -> (
+    ApplicationWindow,
+    GtkBox,
+    configuration_menu::ConfigurationMenu,
+    crate::update_check::Panel,
+) {
+    let window = ApplicationWindow::builder()
+        .default_width(DEFAULT_WIDTH)
+        .default_height(DEFAULT_HEIGHT)
+        .build();
+    install_style(&window);
+    let body = GtkBox::new(Orientation::Vertical, 16);
+    body.append(&Label::new(Some("Existing setup help")));
+    let menu = configuration_menu::ConfigurationMenu::new(&window, &body);
+    let updates = crate::update_check::Panel::new();
+    menu.add_updates(&updates.body);
+    menu.bind_updates(&updates);
+    let header = GtkBox::new(Orientation::Horizontal, 8);
+    header.set_halign(gtk::Align::End);
+    header.set_valign(gtk::Align::Start);
+    header.append(&updates.indicator);
+    header.append(menu.button());
+    window.set_child(Some(&header));
+    window.present();
+    wait_for_frame(&window);
+    (window, body, menu, updates)
+}
+
+/// The title of the page the menu shows, if it shows one.
+fn page_title(popover: &gtk::Popover) -> Option<String> {
+    super::preview_model_tests::descendants_of::<Label>(popover.upcast_ref())
+        .into_iter()
+        .find(|label| label.is_mapped() && label.has_css_class("overlay-title"))
+        .map(|label| label.text().to_string())
+}
+
 #[test]
 fn gtk_updates_and_existing_help_content() {
     run_gtk_test(|| {
-        let window = ApplicationWindow::builder().build();
-        let body = GtkBox::new(Orientation::Vertical, 16);
-        body.append(&Label::new(Some("Existing setup help")));
-        let menu = configuration_menu::ConfigurationMenu::new(&window, &body);
-        let updates = crate::update_check::Panel::new();
-        menu.add_updates(&updates.body);
-        menu.bind_updates_button(&updates.indicator);
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (window, body, menu, updates) = menu_window();
+        let popover = menu.button().popover().unwrap();
         updates.render(&UpdateState::UpToDate);
         assert_eq!(
             updates.status.text(),
@@ -205,26 +240,23 @@ fn gtk_updates_and_existing_help_content() {
         updates.render(&UpdateState::Checking);
         assert!(!updates.manual.is_sensitive());
         assert_eq!(updates.status.text(), "Checking...");
-        assert_eq!(
-            updates
-                .body
-                .first_child()
-                .unwrap()
-                .downcast::<Label>()
-                .unwrap()
-                .text(),
-            "Updates"
-        );
+        // The page's header names it; its content does not repeat the title.
+        let mut texts = Vec::new();
+        labels_in(updates.body.upcast_ref(), &mut texts);
+        assert!(!texts.iter().any(|text| text == "Updates"), "{texts:?}");
         assert!(body.first_child().is_some());
         assert!(updates.body.parent().is_some());
         updates.indicator.emit_clicked();
-        assert!(menu.updates_for_test().is_visible());
-        assert!(!menu.help_for_test().is_visible());
+        wait_for_frame(&popover);
+        assert!(popover.is_visible());
+        assert_eq!(page_title(&popover).as_deref(), Some("Updates"));
+        assert!(!body.is_mapped(), "the setup help is not shown with it");
         updates.render(&UpdateState::Unavailable);
         assert_eq!(updates.status.text(), "Could not check for updates");
         assert!(updates.manual.is_sensitive());
         assert!(updates.indicator.is_visible());
         eprintln!("GTK Updates body executed");
+        menu.button().popdown();
         window.destroy();
     });
 }
@@ -338,20 +370,18 @@ fn labels_in(widget: &gtk::Widget, found: &mut Vec<String>) {
 }
 
 #[test]
-fn gtk_updates_dialog_is_unscrolled_live_and_help_has_no_updates() {
+fn gtk_updates_page_is_unscrolled_live_and_help_has_no_updates() {
     run_gtk_test(|| {
         use crate::update_install::{InstallState, Origin};
-        let window = ApplicationWindow::builder().build();
-        let body = GtkBox::new(Orientation::Vertical, 16);
-        body.append(&Label::new(Some("Existing setup help")));
-        let menu = configuration_menu::ConfigurationMenu::new(&window, &body);
-        let updates = crate::update_check::Panel::new();
-        menu.add_updates(&updates.body);
-        menu.bind_updates_button(&updates.indicator);
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (window, _body, menu, updates) = menu_window();
+        let popover = menu.button().popover().unwrap();
         let mut help_labels = Vec::new();
         labels_in(menu.help_for_test().upcast_ref(), &mut help_labels);
         assert!(help_labels.iter().all(|text| !text.contains("pdate")));
-        assert!(!menu.updates_for_test().is_visible());
+        assert!(!popover.is_visible());
 
         updates.render_install(
             &UpdateState::Available("v9.9.9".into()),
@@ -359,12 +389,12 @@ fn gtk_updates_dialog_is_unscrolled_live_and_help_has_no_updates() {
             Origin::Installer,
         );
         updates.indicator.emit_clicked();
-        let dialog = menu.updates_for_test();
-        assert!(dialog.is_visible() && dialog.is_modal());
-        assert_eq!(dialog.title().as_deref(), Some("Updates"));
-        assert!(!contains_scroller(dialog.upcast_ref()));
+        wait_for_frame(&popover);
+        assert!(popover.is_visible());
+        assert_eq!(page_title(&popover).as_deref(), Some("Updates"));
+        assert!(!contains_scroller(updates.body.upcast_ref()));
         let mut texts = Vec::new();
-        labels_in(dialog.upcast_ref(), &mut texts);
+        labels_in(popover.upcast_ref(), &mut texts);
         assert!(texts.iter().any(|text| text == "Update available: v9.9.9"));
         // Live changes while open, and the same widgets after closing and re-opening.
         updates.render(&UpdateState::UpToDate);
@@ -372,11 +402,11 @@ fn gtk_updates_dialog_is_unscrolled_live_and_help_has_no_updates() {
             updates.status.text(),
             format!("Up to date (v{})", env!("CARGO_PKG_VERSION"))
         );
-        dialog.response(gtk::ResponseType::Close);
-        assert!(!dialog.is_visible());
-        dialog.present();
-        assert!(updates.body.parent().is_some() && contains_updates_body(&dialog, &updates));
-        dialog.response(gtk::ResponseType::Close);
+        menu.button().popdown();
+        assert!(!popover.is_visible());
+        menu.present_updates();
+        wait_for_frame(&popover);
+        assert!(updates.body.is_ancestor(&popover) && updates.body.is_mapped());
 
         let long = "installer output line\n".repeat(190);
         let available = UpdateState::Available("v9.9.9".into());
@@ -400,22 +430,29 @@ fn gtk_updates_dialog_is_unscrolled_live_and_help_has_no_updates() {
             (available, InstallState::Idle, Origin::Other),
         ] {
             updates.render_install(&check, &install, origin);
-            assert!(!contains_scroller(dialog.upcast_ref()));
-            let (minimum, natural, _, _) = updates.body.measure(gtk::Orientation::Vertical, 440);
+            assert!(!contains_scroller(updates.body.upcast_ref()));
+            let (minimum, natural, _, _) = updates.body.measure(gtk::Orientation::Vertical, 366);
             assert!(
                 natural < 420 && minimum <= natural,
                 "{natural} {:?} {:?}",
                 check,
                 origin
             );
+            // At the default window size the page never needs to scroll.
+            wait_for_frame(&popover);
+            for scroller in super::preview_model_tests::descendants_of::<gtk::ScrolledWindow>(
+                popover.upcast_ref(),
+            ) {
+                let adjustment = scroller.vadjustment();
+                assert!(
+                    adjustment.upper() <= adjustment.page_size() + 0.5,
+                    "{check:?} {origin:?}: {} in {}",
+                    adjustment.upper(),
+                    adjustment.page_size()
+                );
+            }
         }
+        menu.button().popdown();
         window.destroy();
     });
-}
-
-fn contains_updates_body(dialog: &gtk::Dialog, panel: &crate::update_check::Panel) -> bool {
-    panel
-        .body
-        .ancestor(gtk::Dialog::static_type())
-        .is_some_and(|found| found == *dialog.upcast_ref::<gtk::Widget>())
 }

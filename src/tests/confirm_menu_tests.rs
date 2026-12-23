@@ -32,6 +32,27 @@ fn find_row(root: &gtk::Widget, caption: &str) -> Button {
         .unwrap_or_else(|| panic!("{caption} button"))
 }
 
+/// A menu row's caption: its first label.
+fn row_caption(row: &Button) -> String {
+    let mut found = Vec::new();
+    descendants_of::<Label>(row.upcast_ref(), &mut found);
+    found
+        .first()
+        .map(|label| label.text().to_string())
+        .unwrap_or_default()
+}
+
+fn descendants_of<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
+    if let Some(value) = widget.downcast_ref::<T>() {
+        found.push(value.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        descendants_of(&current, found);
+        child = current.next_sibling();
+    }
+}
+
 fn open_confirmation() -> Option<gtk::MessageDialog> {
     gtk::Window::toplevels()
         .snapshot()
@@ -212,18 +233,14 @@ fn the_menu_popover_is_headerless_and_keeps_its_items() {
         let popover = menu.button().popover().expect("menu popover");
         let mut buttons = Vec::new();
         buttons_of(popover.upcast_ref(), &mut buttons);
-        let mut captions: Vec<_> = buttons
-            .iter()
-            .filter_map(button_caption)
-            .map(|caption| caption.to_string())
-            .collect();
+        let mut captions: Vec<_> = buttons.iter().map(row_caption).collect();
         captions.sort();
         assert_eq!(
             captions,
             [
-                "Export configuration...",
+                "Export configuration\u{2026}",
                 "Help",
-                "Import configuration...",
+                "Import configuration\u{2026}",
                 "Updates"
             ],
             "no Close row"
@@ -231,7 +248,10 @@ fn the_menu_popover_is_headerless_and_keeps_its_items() {
         let mut titles = Vec::new();
         descendants_with_class(popover.upcast_ref(), "section-label", &mut titles);
         assert!(titles.is_empty(), "no title row");
-        assert!(popover.has_css_class("command-menu"));
+        let mut headers = Vec::new();
+        descendants_with_class(popover.upcast_ref(), "overlay-header", &mut headers);
+        assert!(headers.iter().all(|header| !header.get_visible()));
+        assert!(popover.has_css_class("app-menu"));
         window.destroy();
     });
 }
@@ -248,13 +268,19 @@ fn the_import_confirmation_reads_like_the_other_confirmations() {
             &window,
             &gtk::Box::new(gtk::Orientation::Vertical, 0),
         );
+        menu.follow_device(Rc::new(Cell::new("Stream Deck Mini")));
         menu.select_path_for_test(true, std::path::PathBuf::from("/tmp/none.sdeck-plus.json"));
         let dialog = menu.confirmation_for_test().expect("import confirmation");
-        assert!(dialog.has_css_class("confirm-dialog"));
-        let dialog = dialog
-            .downcast::<gtk::MessageDialog>()
-            .expect("message dialog");
-        assert_eq!(labels_of(&dialog)[0], "Import configuration?");
+        assert!(dialog.has_css_class("guided-decision"));
+        assert!(dialog.has_css_class("popup-dialog"));
+        let mut titles = Vec::new();
+        descendants_with_class(dialog.upcast_ref(), "dialog-title", &mut titles);
+        let titles: Vec<_> = titles
+            .iter()
+            .filter_map(|title| title.downcast_ref::<Label>())
+            .map(|title| title.text().to_string())
+            .collect();
+        assert_eq!(titles, ["Replace the Stream Deck Mini configuration?"]);
         find_row(dialog.upcast_ref(), "Cancel");
         assert!(find_row(dialog.upcast_ref(), "Import").has_css_class("destructive-action"));
         dialog.response(ResponseType::Cancel);

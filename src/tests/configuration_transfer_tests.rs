@@ -17,6 +17,14 @@ fn collect_menu_buttons(widget: &gtk::Widget, buttons: &mut Vec<Button>) {
     }
 }
 
+/// A menu row's caption: its first label.
+fn row_caption(row: &Button) -> String {
+    super::preview_model_tests::descendants_of::<Label>(row.upcast_ref())
+        .first()
+        .map(|label| label.text().to_string())
+        .unwrap_or_default()
+}
+
 #[test]
 fn menu_transfers_configuration_and_reloads_without_running_actions() {
     run_gtk_test(assert_menu_transfers_configuration_and_reloads_without_running_actions);
@@ -117,22 +125,21 @@ fn assert_menu_transfers_configuration_and_reloads_without_running_actions() {
     wait_for_frame(&panel);
     let mut entries = Vec::new();
     collect_menu_buttons(panel.upcast_ref(), &mut entries);
-    entries.retain(|button| button_caption(button).as_deref() != Some("Close"));
-    let captions: Vec<_> = entries.iter().filter_map(button_caption).collect();
+    let captions: Vec<_> = entries.iter().map(row_caption).collect();
     assert_eq!(
         captions,
         [
             "Help",
             "Updates",
-            "Import configuration...",
-            "Export configuration..."
+            "Import configuration\u{2026}",
+            "Export configuration\u{2026}"
         ]
     );
     menu.button().popdown();
     let click = |caption: &str| {
         entries
             .iter()
-            .find(|button| button_caption(button).as_deref() == Some(caption))
+            .find(|button| row_caption(button) == caption)
             .unwrap()
             .emit_clicked();
     };
@@ -166,19 +173,28 @@ fn assert_menu_transfers_configuration_and_reloads_without_running_actions() {
         capture_themes(&format!("menu-{name}"), panel.upcast_ref());
         menu.button().popdown();
     }
+    // Help and Updates are pages of the menu's popover, not windows.
+    let heading = || {
+        super::preview_model_tests::descendants_of::<Label>(panel.upcast_ref())
+            .into_iter()
+            .find(|label| label.is_mapped() && label.has_css_class("overlay-title"))
+            .map(|label| label.text().to_string())
+    };
     click("Help");
+    wait_for_frame(&panel);
     let help = menu.help_for_test();
-    assert!(help.is_visible());
-    capture_themes("help", help.upcast_ref());
-    help.response(ResponseType::Close);
-    assert!(!help.is_visible());
+    assert!(panel.is_visible() && help.is_mapped());
+    assert_eq!(heading().as_deref(), Some("Setup help"));
+    capture_themes("help", panel.upcast_ref());
+    menu.button().popdown();
+    assert!(!panel.is_visible() && !help.is_mapped());
     click("Updates");
-    let updates = menu.updates_for_test();
-    assert!(updates.is_visible() && updates.is_modal());
-    assert_eq!(updates.title().as_deref(), Some("Updates"));
-    capture_themes("updates", updates.upcast_ref());
-    updates.response(ResponseType::Close);
-    assert!(!updates.is_visible());
+    wait_for_frame(&panel);
+    assert!(panel.is_visible() && !help.is_mapped());
+    assert_eq!(heading().as_deref(), Some("Updates"));
+    capture_themes("updates", panel.upcast_ref());
+    menu.button().popdown();
+    assert!(!panel.is_visible());
     for import in [true, false] {
         let chooser = menu.chooser_for_test(import).unwrap();
         assert!(chooser.is_modal());

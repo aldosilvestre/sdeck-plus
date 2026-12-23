@@ -139,11 +139,11 @@ fn worker_requests(f: &ModelFixture) -> (bool, bool) {
     seen
 }
 
-/// The texts the setup help shows once opened, in order (the dialog itself is
-/// hidden until the Menu opens it).
-pub(super) fn help_texts(dialog: &gtk::Dialog) -> Vec<String> {
+/// The texts the setup help shows once opened, in order (its page is detached
+/// until the Menu opens it).
+pub(super) fn help_texts(help: &impl IsA<gtk::Widget>) -> Vec<String> {
     fn walk(widget: &gtk::Widget, found: &mut Vec<String>) {
-        // Its own flag: `is_visible` also asks the hidden dialog.
+        // Its own flag: `is_visible` would also ask the page around it.
         if !widget.get_visible() {
             return;
         }
@@ -157,7 +157,7 @@ pub(super) fn help_texts(dialog: &gtk::Dialog) -> Vec<String> {
         }
     }
     let mut found = Vec::new();
-    let mut child = dialog.first_child();
+    let mut child = help.as_ref().first_child();
     while let Some(next) = child {
         walk(&next, &mut found);
         child = next.next_sibling();

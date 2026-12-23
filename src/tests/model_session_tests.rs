@@ -885,14 +885,17 @@ fn a_plus_import_preserves_the_devices_directory() {
 }
 
 #[test]
-fn the_updates_entry_opens_exactly_one_dialog_even_after_switches() {
+fn the_updates_entry_opens_exactly_one_page_even_after_switches() {
     run_gtk_test(|| {
         let Some(h) = start("one-updates", |_| {}) else {
             return;
         };
+        // A menu row is named by its first label.
         fn find_button_named(widget: &gtk::Widget, caption: &str) -> Option<Button> {
             if let Some(button) = widget.downcast_ref::<Button>() {
-                if button_caption(button).as_deref() == Some(caption) {
+                let labels =
+                    super::preview_model_tests::descendants_of::<Label>(button.upcast_ref());
+                if labels.first().is_some_and(|label| label.text() == caption) {
                     return Some(button.clone());
                 }
             }
@@ -923,22 +926,36 @@ fn the_updates_entry_opens_exactly_one_dialog_even_after_switches() {
             None
         }
         let entry = find_updates(h.window.upcast_ref()).expect("Updates menu entry");
+        let popover = entry
+            .ancestor(gtk::Popover::static_type())
+            .and_downcast::<gtk::Popover>()
+            .expect("the menu popover");
+        // The Updates page of the one Menu popover, never a window of its own.
         let open = || {
-            gtk::Window::list_toplevels()
+            let pages = super::preview_model_tests::descendants_of::<Label>(popover.upcast_ref())
+                .into_iter()
+                .filter(|label| {
+                    label.is_mapped()
+                        && label.has_css_class("overlay-title")
+                        && label.text() == "Updates"
+                })
+                .count();
+            let windows = gtk::Window::list_toplevels()
                 .into_iter()
                 .filter_map(|w| w.downcast::<gtk::Dialog>().ok())
                 .filter(|d| d.is_visible() && d.title().as_deref() == Some("Updates"))
-                .count()
+                .count();
+            (popover.is_visible(), pages, windows)
         };
         for round in 0..3 {
             entry.emit_clicked();
             entry.emit_clicked();
-            assert_eq!(open(), 1, "round {round}");
+            assert_eq!(open(), (true, 1, 0), "round {round}");
             h.connect(if round % 2 == 0 { &PLUS_XL } else { &PLUS });
             h.wait_for_model(if round % 2 == 0 { &PLUS_XL } else { &PLUS });
         }
         entry.emit_clicked();
-        assert_eq!(open(), 1);
+        assert_eq!(open(), (true, 1, 0));
     });
 }
 

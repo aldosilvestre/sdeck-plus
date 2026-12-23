@@ -1,4 +1,6 @@
-//! Release checks own their worker; GTK receives only values, never worker widgets.
+//! Release checks own their worker; GTK receives only values, never worker widgets. The widgets
+//! here are the Menu's Updates page (design/guided-overlays) and the header indicator.
+use crate::ui::overlay::{note_around, Tone};
 use gtk::{gio, glib, prelude::*};
 use serde::Deserialize;
 use std::{
@@ -177,8 +179,96 @@ fn compact(text: &str) -> String {
     shown
 }
 
+/// How the state of the release is drawn.
+#[derive(Clone, Copy)]
+enum Look {
+    /// Words only: nothing was checked.
+    Plain,
+    /// A spinner while something runs.
+    Busy,
+    /// The shared note, in a tone.
+    Note(Tone),
+}
+
+/// The state of the release: the status line, what completes it, and how both are drawn.
+#[derive(Clone)]
+struct StateNote {
+    root: gtk::Box,
+    icon: gtk::Image,
+    spinner: gtk::Spinner,
+    detail: gtk::Label,
+}
+
+/// A label of the state note, wrapping inside the Menu.
+fn state_label() -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    label.set_max_width_chars(38);
+    label
+}
+
+impl StateNote {
+    fn new(status: &gtk::Label) -> Self {
+        let root = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        root.add_css_class("updates-state");
+        let icon = gtk::Image::new();
+        icon.set_pixel_size(16);
+        icon.set_valign(gtk::Align::Start);
+        icon.add_css_class("overlay-note-icon");
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        root.append(&icon);
+        let spinner = gtk::Spinner::new();
+        spinner.set_valign(gtk::Align::Start);
+        root.append(&spinner);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.set_hexpand(true);
+        text.append(status);
+        let detail = state_label();
+        text.append(&detail);
+        root.append(&text);
+        Self {
+            root,
+            icon,
+            spinner,
+            detail,
+        }
+    }
+
+    /// Draws `status` in `look`, with `detail` under it as its bold title's words.
+    fn show(&self, status: &gtk::Label, look: Look, detail: Option<&str>) {
+        for class in [
+            "overlay-note",
+            "info",
+            "success",
+            "warning",
+            "error",
+            "neutral",
+        ] {
+            self.root.remove_css_class(class);
+        }
+        if let Look::Note(tone) = look {
+            self.root.add_css_class("overlay-note");
+            self.root.add_css_class(tone.class());
+            self.icon.set_icon_name(Some(tone.icon()));
+        }
+        self.icon.set_visible(matches!(look, Look::Note(_)));
+        self.spinner.set_visible(matches!(look, Look::Busy));
+        self.spinner.set_spinning(matches!(look, Look::Busy));
+        self.detail.set_text(detail.unwrap_or_default());
+        self.detail.set_visible(detail.is_some());
+        if detail.is_some() {
+            status.add_css_class("overlay-note-title");
+        } else {
+            status.remove_css_class("overlay-note-title");
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Panel {
+    /// The content of the Updates page.
     pub(crate) body: gtk::Box,
     pub(crate) status: gtk::Label,
     pub(crate) manual: gtk::Button,
@@ -188,37 +278,44 @@ pub(crate) struct Panel {
     pub(crate) update: gtk::Button,
     pub(crate) restart: gtk::Button,
     pub(crate) guidance: gtk::Label,
+    /// The waiting release, on the Menu's Updates row.
+    pub(crate) badge: gtk::Label,
+    state: StateNote,
 }
 impl Panel {
     pub(crate) fn new() -> Self {
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        let heading = gtk::Label::new(Some("Updates"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("section-label");
-        let status = crate::ui::helper("Not checked yet");
-        // Installer output is long; keep the dialog unscrolled and show the rest on hover.
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
+        let status = state_label();
+        // Installer output is long; keep the page short and show the rest on hover.
         status.set_lines(6);
         status.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let manual = gtk::Button::with_label("Check for updates");
+        let state = StateNote::new(&status);
+        state.show(&status, Look::Plain, None);
+        status.set_text("Not checked yet");
         let automatic = gtk::CheckButton::with_label("Check for updates automatically");
-        let error = crate::ui::helper("");
-        error.add_css_class("error");
-        error.set_visible(false);
-        body.append(&heading);
-        body.append(&status);
-        body.append(&manual);
+        body.append(&state.root);
         body.append(&automatic);
-        body.append(&error);
-        let update = gtk::Button::with_label("Update");
-        update.set_tooltip_text(Some("Download and run the release installer from GitHub"));
-        update.set_visible(false);
-        let restart = gtk::Button::with_label("Restart now");
-        restart.set_visible(false);
         let guidance = crate::ui::helper("");
         guidance.set_visible(false);
         body.append(&guidance);
-        body.append(&update);
-        body.append(&restart);
+        // The words stay in ink: the note's icon carries the tone.
+        let error = state_label();
+        error.set_visible(false);
+        body.append(&error);
+        note_around(Tone::Error, &error);
+        // The action row of the page; the Menu places it under the content.
+        let manual = crate::ui::button("view-refresh-symbolic", "Check for updates");
+        let update = gtk::Button::with_label("Update");
+        update.add_css_class("suggested-action");
+        update.set_tooltip_text(Some("Download and run the release installer from GitHub"));
+        update.set_visible(false);
+        let restart = gtk::Button::with_label("Restart now");
+        restart.add_css_class("suggested-action");
+        restart.set_visible(false);
+        let badge = gtk::Label::new(None);
+        badge.add_css_class("overlay-pill");
+        badge.set_valign(gtk::Align::Center);
+        badge.set_visible(false);
         let indicator = gtk::Button::new();
         indicator.add_css_class("update-indicator");
         indicator.set_visible(false);
@@ -232,6 +329,8 @@ impl Panel {
             update,
             restart,
             guidance,
+            badge,
+            state,
         }
     }
     pub(crate) fn render(&self, state: &UpdateState) {
@@ -243,9 +342,18 @@ impl Panel {
             UpdateState::Unavailable => "Could not check for updates".into(),
         };
         self.set_status(&text);
+        let have = format!("You have v{}.", env!("CARGO_PKG_VERSION"));
+        let (look, detail) = match state {
+            UpdateState::Idle => (Look::Plain, None),
+            UpdateState::Checking => (Look::Busy, None),
+            UpdateState::UpToDate => (Look::Note(Tone::Success), None),
+            UpdateState::Available(_) => (Look::Note(Tone::Info), Some(have.as_str())),
+            UpdateState::Unavailable => (Look::Note(Tone::Warning), None),
+        };
+        self.state.show(&self.status, look, detail);
         self.manual.set_sensitive(*state != UpdateState::Checking);
         // A known release remains visible even during a retry or a failed check.
-        if let UpdateState::Available(_) = state {
+        if let UpdateState::Available(tag) = state {
             self.indicator.set_label(&text);
             self.indicator.set_tooltip_text(Some("Open Updates"));
             self.indicator
@@ -253,8 +361,11 @@ impl Panel {
                     "{text}. Open Updates"
                 ))]);
             self.indicator.set_visible(true);
+            self.badge.set_text(&format!("{tag} available"));
+            self.badge.set_visible(true);
         } else if *state == UpdateState::UpToDate {
             self.indicator.set_visible(false);
+            self.badge.set_visible(false);
         }
     }
     pub(crate) fn render_install(
@@ -285,14 +396,17 @@ impl Panel {
         };
         self.guidance.set_text(guidance);
         self.guidance.set_visible(true);
-        match state {
-            InstallState::Running => self.set_status("Updating..."),
-            InstallState::Succeeded(tag) => {
-                self.set_status(&format!("Updated to {tag}. Restart to use it."))
-            }
-            InstallState::Failed(error) => self.set_status(error),
-            InstallState::Idle => {}
-        }
+        let (status, look) = match state {
+            InstallState::Running => ("Updating...".to_string(), Look::Busy),
+            InstallState::Succeeded(tag) => (
+                format!("Updated to {tag}. Restart to use it."),
+                Look::Note(Tone::Success),
+            ),
+            InstallState::Failed(error) => (error.clone(), Look::Note(Tone::Error)),
+            InstallState::Idle => return,
+        };
+        self.set_status(&status);
+        self.state.show(&self.status, look, None);
     }
     pub(crate) fn set_status(&self, text: &str) {
         self.status.set_text(&compact(text));
@@ -566,7 +680,7 @@ pub(crate) fn install(
         controller,
         move |_| controller.request(true)
     ));
-    menu.bind_updates_button(&controller.panel.indicator);
+    menu.bind_updates(&controller.panel);
     let weak = Rc::downgrade(&controller);
     controller.panel.automatic.connect_toggled(move |button| {
         let Some(c) = weak.upgrade() else {
