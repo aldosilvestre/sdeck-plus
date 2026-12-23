@@ -88,9 +88,7 @@ pub(crate) fn run_worker_at(
     // The command that ended a run of dial turns: it was read, so it runs next.
     let mut held = None;
     let mut dial = sdeck_plus::obs::VolumeDial::new();
-    // What layers.conf holds as this worker last wrote it: `None` before the first write and
-    // after an import replaced it.
-    let mut written: Option<LayerStore> = None;
+    let mut disk = Disk::default();
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         for error in executor.poll_errors() {
             if let Err(delivery) = output.send(MonitorEvent::LayerError(format!(
@@ -126,9 +124,10 @@ pub(crate) fn run_worker_at(
             } => {
                 let result = key_swap::persist(&store, &artwork_root, &layer, first, second)
                     .map_err(|error| error.to_string());
-                if result.is_ok() {
+                disk.swapped = result.is_ok();
+                if disk.swapped {
                     let mut swapped = store;
-                    written = swapped
+                    disk.written = swapped
                         .swap_keys(&layer, first, second)
                         .is_ok()
                         .then_some(swapped);
@@ -141,7 +140,7 @@ pub(crate) fn run_worker_at(
                 })
             }
             LayerCommand::Persist(store, organization) => {
-                match persist_noting(store, organization.as_ref(), &mut written) {
+                match persist_noting(store, organization.as_ref(), &mut disk) {
                     Ok(()) => None,
                     Err(error) => Some(MonitorEvent::LayerSaveFailed(format!(
                         "Could not save layer/view configuration: {error}"
@@ -153,7 +152,7 @@ pub(crate) fn run_worker_at(
                 organization,
                 done,
             } => {
-                let result = persist_noting(store, organization.as_ref(), &mut written)
+                let result = persist_noting(store, organization.as_ref(), &mut disk)
                     .map_err(|error| error.to_string());
                 // Whoever waits reports the failure; a closed waiter changes nothing. The window
                 // hears it too, to put the removed bindings back when it failed.
@@ -162,7 +161,7 @@ pub(crate) fn run_worker_at(
             }
             LayerCommand::SaveBinding(store, organization) => {
                 Some(MonitorEvent::BindingSaveResult(
-                    persist_noting(store, organization.as_ref(), &mut written)
+                    persist_noting(store, organization.as_ref(), &mut disk)
                         .map_err(|error| error.to_string()),
                 ))
             }
@@ -171,9 +170,9 @@ pub(crate) fn run_worker_at(
                 organization,
                 controls,
             } => {
-                let result = persist_noting(store, organization.as_ref(), &mut written)
+                let result = persist_noting(store, organization.as_ref(), &mut disk)
                     .map_err(|error| error.to_string());
-                let on_disk = match (&result, &written) {
+                let on_disk = match (&result, &disk.written) {
                     (Err(_), Some(disk)) => controls
                         .iter()
                         .filter_map(|(layer, control, number)| {
@@ -186,7 +185,7 @@ pub(crate) fn run_worker_at(
             }
             LayerCommand::SaveProfile(store, organization) => {
                 Some(MonitorEvent::ProfileSaveResult(
-                    persist_noting(store, organization.as_ref(), &mut written)
+                    persist_noting(store, organization.as_ref(), &mut disk)
                         .map_err(|error| error.to_string()),
                 ))
             }
@@ -200,7 +199,7 @@ pub(crate) fn run_worker_at(
                 layer,
                 first,
                 last,
-                result: persist_noting(store, organization.as_ref(), &mut written)
+                result: persist_noting(store, organization.as_ref(), &mut disk)
                     .map_err(|error| error.to_string()),
             }),
             LayerCommand::ExportConfiguration {
@@ -208,7 +207,7 @@ pub(crate) fn run_worker_at(
                 organization,
                 destination,
             } => {
-                let result = persist_noting(store.clone(), organization.as_ref(), &mut written)
+                let result = persist_noting(store.clone(), organization.as_ref(), &mut disk)
                     .and_then(|()| {
                         sdeck_plus::config_bundle::export_for(
                             store.root(),
@@ -227,8 +226,23 @@ pub(crate) fn run_worker_at(
                     .unwrap_or(&sdeck_plus::device_model::PLUS);
                 let result = sdeck_plus::config_bundle::import_for(&source, &root, model)
                     .map_err(|error| error.to_string());
-                written = None;
+                if result.is_ok() {
+                    disk.written = None;
+                    disk.replaced = true;
+                }
                 Some(MonitorEvent::ConfigurationImportResult { root, result })
+            }
+            LayerCommand::CloseWrite {
+                store,
+                organization,
+                swap,
+            } => {
+                if let Some(store) = disk.closing(store, swap) {
+                    if let Err(error) = persist_noting(store, organization.as_ref(), &mut disk) {
+                        eprintln!("Could not save closing layer/view configuration: {error}");
+                    }
+                }
+                None
             }
             LayerCommand::Execute { binding_id, action } => {
                 crate::execute_layer_action_for(
@@ -338,6 +352,15 @@ pub(crate) fn run_worker_at(
                 organization,
                 ..
             } => final_store = Some((store, organization)),
+            LayerCommand::CloseWrite {
+                store,
+                organization,
+                swap,
+            } => {
+                if let Some(store) = disk.closing(store, swap) {
+                    final_store = Some((store, organization));
+                }
+            }
             LayerCommand::ObsSave(config) => final_obs = Some(config),
             LayerCommand::SwapKeys {
                 store,
@@ -351,8 +374,9 @@ pub(crate) fn run_worker_at(
                         eprintln!("Could not save before closing key swap: {error}");
                     }
                 }
-                if let Err(error) = key_swap::persist(&store, &artwork_root, &layer, first, second)
-                {
+                let swapped = key_swap::persist(&store, &artwork_root, &layer, first, second);
+                disk.swapped = swapped.is_ok();
+                if let Err(error) = swapped {
                     eprintln!("Could not swap keys while closing: {error}");
                 }
             }
@@ -388,15 +412,46 @@ fn persist_snapshot(
     }
 }
 
-/// [`persist_snapshot`] that keeps the store in `written` once layers.conf holds it: the disk
+/// What the worker knows of the files.
+#[derive(Default)]
+struct Disk {
+    /// What layers.conf holds as this worker last wrote it: `None` before the first write and
+    /// after an import replaced it.
+    written: Option<LayerStore>,
+    /// An import replaced the files and nothing was written since.
+    replaced: bool,
+    /// The last key swap was written.
+    swapped: bool,
+}
+
+impl Disk {
+    /// The store to write as the window closes: `store` as the window held it, with the keys of
+    /// `swap` traded when that swap was written before the window heard of it. `None` when an
+    /// import replaced what `store` was about.
+    fn closing(&self, mut store: LayerStore, swap: Option<(String, u8, u8)>) -> Option<LayerStore> {
+        if self.replaced {
+            return None;
+        }
+        if let Some((layer, first, second)) = swap.filter(|_| self.swapped) {
+            if let Err(error) = store.swap_keys(&layer, first, second) {
+                eprintln!("Could not save closing key swap: {error}");
+                return None;
+            }
+        }
+        Some(store)
+    }
+}
+
+/// [`persist_snapshot`] that keeps the store in `disk` once layers.conf holds it: the disk
 /// has it even when the organization could not be written after it.
 fn persist_noting(
     store: LayerStore,
     organization: Option<&Organization>,
-    written: &mut Option<LayerStore>,
+    disk: &mut Disk,
 ) -> std::io::Result<()> {
+    disk.replaced = false;
     store.persist()?;
-    *written = Some(store);
+    disk.written = Some(store);
     organization.map_or(Ok(()), Organization::persist)
 }
 
@@ -409,6 +464,8 @@ pub(crate) struct FeatureRuntime {
     output: mpsc::Sender<LayerCommand>,
     updating: Rc<Cell<bool>>,
     key_swap_pending: Rc<Cell<bool>>,
+    /// The keys of the swap that is pending, on their page.
+    swapping: Rc<RefCell<Option<(String, u8, u8)>>>,
     key_swap_deferred_persist: Rc<Cell<bool>>,
     /// The binding writes the layer worker has been asked for and has not answered, oldest first.
     pending_saves: Rc<RefCell<std::collections::VecDeque<binding_save::PendingSave>>>,
@@ -599,6 +656,7 @@ impl FeatureRuntime {
             artwork,
             output,
             updating,
+            swapping: Rc::default(),
             key_swap_pending: Rc::new(Cell::new(false)),
             key_swap_deferred_persist: Rc::new(Cell::new(false)),
             pending_saves: Rc::default(),

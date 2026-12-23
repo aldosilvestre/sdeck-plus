@@ -1,15 +1,18 @@
 //! Every editable widget of the binding form reaches autosave (odd/tasks/guided-workspace.md
 //! T3, S4). For every kind of action and option, each widget on screen is changed through its
 //! own signal and the stored control must follow, or the form must say what is missing. The
-//! widgets are found by walking the form, so one added later cannot be forgotten.
+//! widgets are found by walking the form, so one added later cannot be forgotten. Each widget
+//! is changed twice, so that one that reports only its first change is found too.
 use super::action_catalog_tests::catalog_fixture;
+use super::preview_model_tests::model_fixture;
 use super::*;
 use sdeck_plus::{
     desktop_actions::{DesktopAction, MediaCommand},
+    device_model::DeviceModel,
     features::{FeatureAction, MultiStep},
     info::InfoSource,
     layers::{DisplayBinding, PageReturn},
-    plugins::{PluginBinding, PluginRegistry, Settings},
+    plugins::{PluginBinding, PluginRegistry, PluginValueBinding, Settings},
 };
 use std::os::unix::fs::PermissionsExt;
 
@@ -119,7 +122,11 @@ impl Field {
             Self::Typed(entry) => entry.set_text(&other_text(entry)),
             Self::Number(spin) => {
                 let (min, max) = spin.range();
-                let value = f64::from(spin.value_as_int());
+                // What it shows, which is what is read: typing does not move its value yet.
+                let value = spin
+                    .text()
+                    .parse()
+                    .unwrap_or_else(|_| f64::from(spin.value_as_int()));
                 let next = if value < max { value + 1.0 } else { min };
                 spin.set_text(&next.to_string());
             }
@@ -151,6 +158,7 @@ fn other_text(entry: &Entry) -> String {
         .placeholder_text()
         .is_some_and(|hint| hint.contains('+'));
     match text.parse::<i64>() {
+        _ if chord && text == "ALT+B" => "ALT+C".into(),
         _ if chord => "ALT+B".into(),
         Ok(number) if number >= 2 => (number - 1).to_string(),
         Ok(number) => (number + 1).to_string(),
@@ -288,6 +296,7 @@ fn cases() -> Vec<Case> {
         ..Case::action(Action::Command("true".into()))
     });
     for info in [
+        standalone_value("status"),
         DisplayBinding::Source(InfoSource::Clock),
         DisplayBinding::Source(InfoSource::Weather),
         DisplayBinding::Plugin(demo("ping")),
@@ -358,13 +367,32 @@ fn shown(
     Ok((action, page_return, info, location))
 }
 
+/// Which event of which control is walked.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    control: ControlKind,
+    number: u8,
+    /// The row of the event picker.
+    event: u32,
+    hold: bool,
+}
+
+impl Target {
+    fn new(control: ControlKind, number: u8) -> Self {
+        Self {
+            control,
+            number,
+            event: 0,
+            hold: false,
+        }
+    }
+}
+
 fn walk(
     widgets: &MonitorWidgets,
     layers: &Rc<RefCell<LayerStore>>,
     requests: &mpsc::Receiver<LayerCommand>,
-    control: ControlKind,
-    number: u8,
-    trigger: Trigger,
+    target: Target,
     cases: &[Case],
 ) {
     let ui = &widgets.binding_ui;
@@ -377,7 +405,11 @@ fn walk(
     ];
     let appearance = descendant_with_class(&form, "appearance-section");
     let apart: Vec<_> = apart.into_iter().chain(appearance).collect();
-    ui.select_control(control, Some(number), true).unwrap();
+    ui.select_control(target.control, Some(target.number), true)
+        .unwrap();
+    ui.event_picker.set_selected(target.event);
+    ui.hold_toggle.set_active(target.hold);
+    let trigger = ui.selected_layer_and_trigger(layers).unwrap().1;
     let root = layers.borrow().root().to_path_buf();
     let pristine = layers.borrow().clone();
     let on_screen = || {
@@ -422,21 +454,40 @@ fn walk(
                 Ok(&before),
                 "{case:?}: the form shows what is stored"
             );
-            field.change();
-            ui.autosave.flush();
-            match shown(ui, layers, &trigger) {
-                Ok(form) => {
-                    let after = stored(layers, &trigger);
-                    assert_ne!(after, before, "{case:?}: {name} changed nothing stored");
-                    assert_eq!(after, form, "{case:?}: {name} did not reach autosave");
+            // Once, then again when the widget is still there.
+            let mut previous = before;
+            let mut complete = true;
+            for time in ["", " again"] {
+                let widget = field.widget();
+                if !time.is_empty() && !(widget.is_mapped() && widget.is_sensitive()) {
+                    break;
                 }
-                Err(missing) => {
-                    let line = ui.autosave.status().text().to_string();
-                    assert!(
-                        ui.autosave.has_unsaved() && line.starts_with("Not saved yet: "),
-                        "{case:?}: {name} left the form incomplete ({missing}) unsaid: {line}"
-                    );
-                    assert_eq!(stored(layers, &trigger), before, "{case:?}: {name}");
+                field.change();
+                ui.autosave.flush();
+                match shown(ui, layers, &trigger) {
+                    Ok(form) => {
+                        let after = stored(layers, &trigger);
+                        // After an unfinished form, a choice may well be the stored one again.
+                        if complete {
+                            assert_ne!(
+                                after, previous,
+                                "{case:?}: {name}{time} changed nothing stored"
+                            );
+                        }
+                        assert_eq!(after, form, "{case:?}: {name}{time} did not reach autosave");
+                        previous = after;
+                        complete = true;
+                    }
+                    Err(missing) => {
+                        let line = ui.autosave.status().text().to_string();
+                        assert!(
+                            ui.autosave.has_unsaved() && line.starts_with("Not saved yet: "),
+                            "{case:?}: {name}{time} left the form incomplete ({missing}) unsaid: \
+                             {line}"
+                        );
+                        assert_eq!(stored(layers, &trigger), previous, "{case:?}: {name}{time}");
+                        complete = false;
+                    }
                 }
             }
         }
@@ -469,9 +520,7 @@ fn every_editable_widget_of_a_keys_form_reaches_autosave() {
                 widgets,
                 layers,
                 requests,
-                ControlKind::Button,
-                3,
-                Trigger::KeyPress(3),
+                Target::new(ControlKind::Button, 3),
                 &cases(),
             );
         })
@@ -508,11 +557,306 @@ fn every_editable_widget_of_a_dials_form_reaches_autosave() {
                 widgets,
                 layers,
                 requests,
-                ControlKind::Encoder,
-                1,
-                Trigger::EncoderPress(1),
+                Target::new(ControlKind::Encoder, 1),
                 &cases,
             );
+        })
+    });
+}
+
+// --- The other controls -------------------------------------------------------------------
+
+/// Actions of every basic kind and some more, each with and without a return to a page.
+fn action_cases() -> Vec<Case> {
+    let mut cases: Vec<Case> = [
+        Action::SwitchLayer("Base".into()),
+        Action::Command("true".into()),
+        Action::Launch {
+            executable: "/usr/bin/app".into(),
+            args: vec!["one".into()],
+        },
+        Action::Shortcut {
+            modifiers: Vec::new(),
+            key: "K".into(),
+        },
+        Action::Emit("name".into()),
+        Action::Feature(FeatureAction::Desktop(DesktopAction::Media(
+            MediaCommand::Mute,
+        ))),
+        Action::Feature(FeatureAction::Plugin(demo("send"))),
+    ]
+    .map(Case::action)
+    .into();
+    for action in [
+        Action::Command("true".into()),
+        Action::SwitchLayer("Base".into()),
+    ] {
+        cases.push(Case {
+            page_return: Some(PageReturn {
+                layer: "Studio".into(),
+                seconds: 30,
+            }),
+            ..Case::action(action)
+        });
+    }
+    cases
+}
+
+/// [`action_cases`] for the touch strip, where no plugin action is offered.
+fn strip_cases() -> Vec<Case> {
+    action_cases()
+        .into_iter()
+        .filter(|case| !matches!(case.action, Action::Feature(FeatureAction::Plugin(_))))
+        .collect()
+}
+
+/// A plugin's value shown on its own: no action of the plugin reports it.
+fn standalone_value(id: &str) -> DisplayBinding {
+    DisplayBinding::PluginValue(PluginValueBinding::new("demo", id, Settings::new()))
+}
+
+fn informations() -> Vec<DisplayBinding> {
+    vec![
+        DisplayBinding::Source(InfoSource::Clock),
+        DisplayBinding::Source(InfoSource::Weather),
+        DisplayBinding::Plugin(demo("ping")),
+        standalone_value("level"),
+        DisplayBinding::ObsMeter {
+            input: "Mic".into(),
+        },
+        DisplayBinding::ObsVolume {
+            input: "Mic".into(),
+        },
+    ]
+}
+
+/// Walk `targets` over the stores of `catalog_fixture`, with the plugins installed.
+fn walk_catalog(tag: &str, targets: &[Target], cases: &[Case]) {
+    catalog_fixture(tag, |widgets, layers, requests| {
+        let plugins = Plugins::new();
+        widgets.binding_ui.plugins.load(plugins.0.clone());
+        for target in targets {
+            walk(widgets, layers, requests, *target, cases);
+        }
+    });
+}
+
+/// Walk `targets` of `model`, with the plugins installed.
+fn walk_model(tag: &str, model: &'static DeviceModel, targets: &[Target], cases: &[Case]) {
+    let Some(mut fixture) = model_fixture(tag, model, |store, _| {
+        store.create("Studio").unwrap();
+        store.persist().unwrap();
+    }) else {
+        return;
+    };
+    let plugins = Plugins::new();
+    fixture.widgets.binding_ui.plugins.load(plugins.0.clone());
+    let requests = fixture.requests.take().unwrap();
+    for target in targets {
+        walk(&fixture.widgets, &fixture.layers, &requests, *target, cases);
+    }
+}
+
+#[test]
+fn every_editable_widget_of_a_key_holds_form_reaches_autosave() {
+    run_gtk_test(|| {
+        let target = Target {
+            hold: true,
+            ..Target::new(ControlKind::Button, 3)
+        };
+        walk_catalog("autosave-hold-fields", &[target], &action_cases());
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_touch_sections_form_reaches_autosave() {
+    run_gtk_test(|| {
+        let targets = [0, 1].map(|event| Target {
+            event,
+            ..Target::new(ControlKind::Touch, 1)
+        });
+        let mut cases = strip_cases();
+        cases.extend(informations().into_iter().map(Case::showing));
+        walk_catalog("autosave-section-fields", &targets, &cases);
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_whole_strip_gesture_reaches_autosave() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-strip-fields", |widgets, layers, requests| {
+            let plugins = Plugins::new();
+            widgets.binding_ui.plugins.load(plugins.0.clone());
+            let ui = &widgets.binding_ui;
+            ui.select_control(ControlKind::Touch, Some(0), true)
+                .unwrap();
+            let gestures = ui.event_model.n_items();
+            assert!(gestures >= 4, "tap, hold and swipes: {gestures}");
+            for event in 0..gestures {
+                let target = Target {
+                    event,
+                    ..Target::new(ControlKind::Touch, 0)
+                };
+                walk(widgets, layers, requests, target, &strip_cases());
+            }
+        })
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_neo_touch_buttons_form_reaches_autosave() {
+    run_gtk_test(|| {
+        walk_model(
+            "autosave-neo-button-fields",
+            &sdeck_plus::device_model::NEO,
+            &[Target::new(ControlKind::TouchButton, 1)],
+            &action_cases(),
+        );
+    });
+}
+
+#[test]
+fn every_editable_widget_of_the_neo_window_reaches_autosave() {
+    run_gtk_test(|| {
+        let cases: Vec<Case> = informations()
+            .into_iter()
+            .map(|info| Case {
+                info: Some(info),
+                ..Case::action(Action::None)
+            })
+            .collect();
+        walk_model(
+            "autosave-neo-window-fields",
+            &sdeck_plus::device_model::NEO,
+            &[Target::new(ControlKind::Window, 1)],
+            &cases,
+        );
+    });
+}
+
+/// The Classic's keypad background takes no binding and no information: the form offers
+/// nothing that would have to be saved.
+#[test]
+fn the_classic_keypad_background_offers_no_binding_field() {
+    run_gtk_test(|| {
+        let Some(fixture) = model_fixture(
+            "autosave-background-fields",
+            &sdeck_plus::device_model::CLASSIC,
+            |store, _| store.persist().unwrap(),
+        ) else {
+            return;
+        };
+        let ui = &fixture.widgets.binding_ui;
+        ui.select_control(ControlKind::Background, Some(1), true)
+            .unwrap();
+        ui.load_selected_binding(&fixture.layers);
+        let form = ui.action_guidance.parent().expect("the Inspector's form");
+        let apart: Vec<_> = [
+            ui.event_picker.clone().upcast::<gtk::Widget>(),
+            ui.hold_toggle.clone().upcast(),
+        ]
+        .into_iter()
+        .chain(descendant_with_class(&form, "appearance-section"))
+        .collect();
+        let mut found = Vec::new();
+        fields(&form, &apart, &mut found);
+        fields(&ui.info_row.parent().unwrap(), &apart, &mut found);
+        let names: Vec<_> = found
+            .iter()
+            .filter(|field| field.widget().is_mapped())
+            .map(Field::name)
+            .collect();
+        assert!(names.is_empty(), "{names:?}");
+    });
+}
+
+// --- The multi action step form -----------------------------------------------------------
+
+fn multi_steps(layers: &Rc<RefCell<LayerStore>>) -> Vec<MultiStep> {
+    match layers.borrow().binding("Base", &Trigger::KeyPress(3)) {
+        Some(Action::Feature(FeatureAction::Multi { steps })) => steps,
+        other => panic!("a multi action: {other:?}"),
+    }
+}
+
+/// What can be changed in the step dialog.
+fn dialog_fields(dialog: &multi_editor::StepDialog) -> Vec<Field> {
+    let mut found = Vec::new();
+    fields(dialog.form.root.upcast_ref(), &[], &mut found);
+    fields(dialog.wait_box.upcast_ref(), &[], &mut found);
+    found
+}
+
+/// Every widget of the dialog that edits a step: changed and saved there, the step list and
+/// with it the stored action follow.
+#[test]
+fn every_editable_widget_of_the_step_form_reaches_autosave() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-step-fields", |widgets, layers, _| {
+            let plugins = Plugins::new();
+            let ui = &widgets.binding_ui;
+            ui.plugins.load(plugins.0.clone());
+            let mut steps: Vec<MultiStep> = action_cases()
+                .into_iter()
+                .filter(|case| case.page_return.is_none())
+                .map(|case| MultiStep::Action(case.action))
+                .collect();
+            steps.push(MultiStep::Wait { milliseconds: 250 });
+            ui.select_control(ControlKind::Button, Some(3), true)
+                .unwrap();
+            let pristine = layers.borrow().clone();
+            let mut walked = 0;
+            for step in steps {
+                let set_up = || {
+                    ui.autosave.discard_draft();
+                    let mut store = pristine.clone();
+                    let action = Action::Feature(FeatureAction::Multi {
+                        // Last, where a change of page is allowed too.
+                        steps: vec![
+                            MultiStep::Action(Action::Emit("first".into())),
+                            step.clone(),
+                        ],
+                    });
+                    store.bind("Base", Trigger::KeyPress(3), action).unwrap();
+                    *layers.borrow_mut() = store;
+                    ui.load_selected_binding(layers);
+                    let list = ui.feature_editor.steps().expect("the step list");
+                    list.rows()[1].edit.emit_clicked();
+                    list.dialog().expect("the step dialog")
+                };
+                let count = dialog_fields(&set_up()).len();
+                assert!(count > 0, "{step:?}: an empty step form");
+                for index in 0..count {
+                    let dialog = set_up();
+                    let found = dialog_fields(&dialog);
+                    assert_eq!(found.len(), count, "{step:?}: the same form");
+                    let field = &found[index];
+                    let name = field.name();
+                    let before = multi_steps(layers);
+                    field.change();
+                    dialog.primary.emit_clicked();
+                    ui.autosave.flush();
+                    if dialog.window.is_visible() {
+                        // The dialog refuses an unfinished step and says why.
+                        assert!(
+                            dialog.error.is_visible(),
+                            "{step:?}: {name} was refused without a word"
+                        );
+                        assert_eq!(multi_steps(layers), before, "{step:?}: {name}");
+                        dialog.window.close();
+                    } else {
+                        let after = multi_steps(layers);
+                        assert_ne!(after, before, "{step:?}: {name} did not reach autosave");
+                        assert_eq!(
+                            after,
+                            ui.feature_editor.steps().unwrap().steps(),
+                            "{step:?}: {name}: the list shows what is stored"
+                        );
+                    }
+                    walked += 1;
+                }
+            }
+            assert!(walked > 8, "{walked} widgets walked");
         })
     });
 }

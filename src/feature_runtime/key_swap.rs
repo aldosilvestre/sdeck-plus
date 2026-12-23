@@ -56,6 +56,7 @@ impl FeatureRuntime {
         self.flush_autosave();
         let store = self.layers.borrow().clone();
         self.key_swap_pending.set(true);
+        *self.swapping.borrow_mut() = Some((layer.into(), first, second));
         if !self.submit(LayerCommand::SwapKeys {
             store,
             artwork_root,

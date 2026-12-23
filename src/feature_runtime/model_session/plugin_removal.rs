@@ -69,7 +69,7 @@ impl FeatureRuntime {
     /// Removes every binding of plugin `id` in memory, refreshes the editor, preview and device
     /// and saves through the layer worker, which answers on the returned receiver; a save that
     /// fails puts them back. `None` when the session had none.
-    fn remove_plugin_bindings(
+    pub(crate) fn remove_plugin_bindings(
         &self,
         id: &str,
     ) -> Result<Option<(PluginBindingCounts, Saved)>, String> {

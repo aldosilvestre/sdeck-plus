@@ -248,10 +248,10 @@ impl Inspector {
                                 // An unfinished form goes with the control it was for.
                                 ui.autosave.discard_draft();
                                 let step = ui.autosave.recorded(edit, id, true);
-                                ui.clear_action_fields();
-                                ui.mark_clean();
-                                // Only the toast confirms the removal. Clearing the fields may
-                                // have recorded a status here: the status is left empty.
+                                // The form shows what is stored now: nothing.
+                                ui.load_selected_binding(&layers);
+                                // Only the toast confirms the removal. Loading the form records
+                                // a status here: the status is left empty.
                                 ui.status.set_text("");
                                 ui::clear_feedback(&ui.status);
                                 ui.refresh_summaries(&layers);

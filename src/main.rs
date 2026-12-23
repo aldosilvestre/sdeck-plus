@@ -160,6 +160,14 @@ enum LayerCommand {
         root: std::path::PathBuf,
         source: std::path::PathBuf,
     },
+    /// The application is quitting and the file may not come out as the window shows it: write
+    /// `store` after everything queued before, with the keys of `swap` traded when that swap
+    /// was written but not heard of yet.
+    CloseWrite {
+        store: LayerStore,
+        organization: Option<sdeck_plus::organization::Organization>,
+        swap: Option<(String, u8, u8)>,
+    },
     Shutdown,
 }
 
@@ -457,15 +465,23 @@ fn install_device_cleanup(app: &Application, lifecycle: Rc<RefCell<DeviceLifecyc
     app.connect_shutdown(move |_| lifecycle.borrow_mut().shutdown());
 }
 
-/// What saves each session's pending edit, as the sessions are built.
-type Flushers = Rc<RefCell<Vec<Rc<dyn Fn()>>>>;
+/// The sessions whose pending edits must be saved, as they are built.
+type Flushers = Rc<RefCell<Vec<feature_runtime::FeatureRuntime>>>;
 
 /// Save every session's pending edit: before the window hides and before the app closes, so
 /// what was typed last is not lost with the window.
 fn flush_all(flushers: &Flushers) {
     let all: Vec<_> = flushers.borrow().clone();
-    for flush in all {
-        flush();
+    for session in all {
+        session.flush_autosave();
+    }
+}
+
+/// The application is quitting: leave every session's configuration on disk as it shows it.
+fn close_all(flushers: &Flushers) {
+    let all: Vec<_> = flushers.borrow().clone();
+    for session in all {
+        session.close_session();
     }
 }
 
@@ -648,7 +664,7 @@ fn build_ui_in(
     // takes it, and it writes it as it closes.
     {
         let flushers = flushers.clone();
-        app.connect_shutdown(move |_| flush_all(&flushers));
+        app.connect_shutdown(move |_| close_all(&flushers));
     }
     install_device_cleanup(app, lifecycle.clone());
 
@@ -886,12 +902,9 @@ fn build_session(
         }
     }
     let surface = EventSurface::new(host.labels, host.toast, &body, &artwork);
-    {
-        let runtime = body.feature_runtime.clone();
-        host.flushers.borrow_mut().push(Rc::new(move || {
-            runtime.flush_autosave();
-        }));
-    }
+    host.flushers
+        .borrow_mut()
+        .push(body.feature_runtime.clone());
     Ok(feature_runtime::Created {
         session: feature_runtime::Session::new(model, body, surface, receiver),
         artwork_error,
@@ -5392,6 +5405,7 @@ mod tests {
     mod asset_link_save_tests;
     mod audit_layout_tests;
     mod autosave_field_tests;
+    mod autosave_probe_tests;
     mod autosave_tests;
     mod binding_icon_tests;
     mod binding_toolbar_tests;
@@ -6497,6 +6511,11 @@ mod tests {
                 assert_eq!(std::fs::read(&metadata_path).ok(), metadata_before);
                 std::fs::remove_dir_all(&path).unwrap();
                 std::fs::rename(path.with_extension("backup"), &path).unwrap();
+                if scenario == 1 {
+                    // The edit that failed stays pending, to be saved when its control is
+                    // left: typing the stored text again takes it back.
+                    ui.text_entry.set_text("toast-test");
+                }
             } else {
                 let reopened = LayerStore::open_at(layers.borrow().root()).unwrap();
                 assert_eq!(
