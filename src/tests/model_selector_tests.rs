@@ -685,7 +685,8 @@ const GOLDEN: [(&str, Hashes); 2] = [
 /// the FNV-1a hash this file's `hash` computes. Run it with its own
 /// `CARGO_TARGET_DIR` for light/dark x searching/connected on the backend you
 /// use (`GDK_BACKEND=x11` or Wayland), paste the four hashes into `GOLDEN`
-/// under that backend and run this test with `-- --ignored`.
+/// under that backend and run this test with `-- --ignored` (on your own desktop, also with
+/// `SDECK_TESTS_ON_MY_DESKTOP=1`).
 #[test]
 #[ignore = "host-specific pixel hashes; see the doc comment to regenerate them"]
 fn the_window_with_a_plus_only_is_byte_identical_to_the_one_before_the_xl_work() {

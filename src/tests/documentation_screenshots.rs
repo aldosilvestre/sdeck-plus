@@ -319,7 +319,7 @@ fn dropdown(directory: &std::path::Path, picker: &gtk::DropDown, name: &str) {
 #[test]
 fn regenerate_documentation_screenshots_when_explicitly_requested() {
     if std::env::var_os("STREAMDECK_DOC_SCREENSHOTS_DIR").is_some() {
-        gtk::test_synced(|| harness::checked(capture_documentation_screenshots));
+        harness::gtk_thread(|| harness::checked(capture_documentation_screenshots));
     }
 }
 

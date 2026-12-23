@@ -82,7 +82,7 @@ fn open(tag: &str, visible: bool, prepare: impl FnOnce(&SessionRoots)) -> Option
     std::fs::create_dir_all(updates.parent().unwrap()).unwrap();
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     prepare(&roots);
-    let app = gtk::Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let channels: Rc<RefCell<Vec<Box<dyn std::any::Any>>>> = Rc::default();
     let kept = channels.clone();
@@ -646,7 +646,7 @@ fn banner_captures_when_a_qa_directory_is_set() {
         return;
     };
     // An explicitly requested capture needs a display.
-    gtk::test_synced(move || {
+    run_gtk_test(move || {
         assert!(init_gtk_for_test(), "a display");
         std::fs::create_dir_all(&directory).unwrap();
         let keep = |window: &ApplicationWindow, name: String| {

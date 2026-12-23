@@ -582,6 +582,19 @@ fn controller_preserves_checks_when_no_install_is_running() {
 
 #[test]
 fn gtk_restart_fake_spawner_observes_run_shutdown_and_bus_name_release() {
+    // It owns a name on a session bus and asks that bus about it: a bus of its own.
+    const CHILD: &str = "SDECK_RESTART_TEST_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            return;
+        }
+        let name = std::thread::current().name().unwrap().to_owned();
+        let result = super::harness::run_on_own_bus(&name, |child| {
+            child.env(CHILD, "1");
+        });
+        assert!(result.success(), "isolated restart test failed: {result}");
+        return;
+    }
     run_gtk_test(|| {
         use gtk::gio;
         let id = format!("dev.streamdeck.RestartTest.p{}", std::process::id());

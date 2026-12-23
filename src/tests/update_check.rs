@@ -167,15 +167,17 @@ fn preference_paths_are_absolute_with_home_fallback() {
 #[test]
 fn existing_help_and_configuration_menu_regression() {
     // Preserve the existing public GTK journey under this task's focused filter.
-    let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "tests::configuration_transfer_tests::menu_transfers_configuration_and_reloads_without_running_actions",
-            "--exact",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .output()
-        .unwrap();
+    let result = super::harness::holding_the_display(|| {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "tests::configuration_transfer_tests::menu_transfers_configuration_and_reloads_without_running_actions",
+                "--exact",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .output()
+            .unwrap()
+    });
     assert!(
         result.status.success(),
         "{}\n{}",

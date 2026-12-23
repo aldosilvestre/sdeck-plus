@@ -187,12 +187,19 @@ impl ButtonTextEditor {
 
     /// Wire the picture buttons to the shared chooser and clearing logic.
     pub(super) fn attach_image_controls(&self, window: &gtk::ApplicationWindow) {
-        let (parent, artwork) = (window.clone(), self.artwork.clone());
-        self.image_choose
-            .connect_clicked(move |_| super::choose_artwork_image(&parent, &artwork));
-        let (parent, artwork) = (window.clone(), self.artwork.clone());
-        self.image_clear
-            .connect_clicked(move |_| super::clear_artwork_image(&parent, &artwork));
+        // Weak: the window holds these buttons, so a strong one would keep both for good.
+        let artwork = self.artwork.clone();
+        self.image_choose.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            move |_| super::choose_artwork_image(&window, &artwork)
+        ));
+        let artwork = self.artwork.clone();
+        self.image_clear.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            move |_| super::clear_artwork_image(&window, &artwork)
+        ));
     }
 
     /// Show the key's image name and enable Clear only when there is one.

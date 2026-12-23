@@ -92,7 +92,7 @@ fn isolated(test: impl FnOnce(Sandbox) + Send + std::panic::UnwindSafe + 'static
         return;
     }
     if let Some(folder) = std::env::var_os(CHILD) {
-        gtk::test_synced(move || test(Sandbox(PathBuf::from(folder))));
+        run_gtk_test(move || test(Sandbox(PathBuf::from(folder))));
         return;
     }
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -127,27 +127,21 @@ fn isolated(test: impl FnOnce(Sandbox) + Send + std::panic::UnwindSafe + 'static
     )
     .unwrap();
     let home = folder.join("home");
-    let status = std::process::Command::new("dbus-run-session")
-        .arg("--")
-        .arg(std::env::current_exe().unwrap())
-        .args([
-            std::thread::current().name().unwrap(),
-            "--exact",
-            "--nocapture",
-        ])
-        .env(CHILD, &folder)
-        .env(FAKES, sandbox.state())
-        .env("PATH", path)
-        .env("HOME", &home)
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_DATA_HOME", home.join("data"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("XDG_RUNTIME_DIR", folder.join("runtime"))
-        .env("TMPDIR", folder.join("tmp"))
-        // The file chooser is GTK's own, never a desktop portal.
-        .env("GDK_DEBUG", "no-portals")
-        .status()
-        .expect("dbus-run-session");
+    let name = std::thread::current().name().unwrap().to_owned();
+    let status = super::harness::run_on_own_bus(&name, |child| {
+        child
+            .env(CHILD, &folder)
+            .env(FAKES, sandbox.state())
+            .env("PATH", path)
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_RUNTIME_DIR", folder.join("runtime"))
+            .env("TMPDIR", folder.join("tmp"))
+            // The file chooser is GTK's own, never a desktop portal.
+            .env("GDK_DEBUG", "no-portals");
+    });
     let _ = std::fs::remove_dir_all(&folder);
     assert!(status.success(), "the isolated test failed: {status}");
 }

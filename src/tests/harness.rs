@@ -2,6 +2,182 @@
 //! one set of settings and one main loop, so what one leaves behind, a window, a popover, a
 //! setting or a source, changes what a later test sees: its focus, its sizes, its pixels.
 use super::*;
+use std::{
+    path::Path,
+    process::{Command, ExitStatus},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
+
+/// Set to 1 to run the GTK tests on one's own desktop, as the manual launcher of the simulated
+/// devices needs.
+const ON_MY_DESKTOP: &str = "SDECK_TESTS_ON_MY_DESKTOP";
+/// Set in a copy of this binary that has a session bus of its own, see [`run_on_own_bus`].
+const OWN_BUS: &str = "SDECK_TEST_OWN_BUS";
+/// An address where there is no session bus.
+const NO_BUS: &str = "unix:path=/nonexistent";
+
+/// Runs before `main`, while the process has one thread, so that no test, thread or child
+/// process of this binary reaches the session bus of the desktop it runs on.
+#[used]
+#[link_section = ".init_array"]
+static LEAVE_THE_DESKTOPS_BUS: extern "C" fn() = {
+    extern "C" fn leave() {
+        if std::env::var_os(OWN_BUS).is_none() {
+            std::env::set_var("DBUS_SESSION_BUS_ADDRESS", NO_BUS);
+        }
+        std::env::remove_var("AT_SPI_BUS_ADDRESS");
+    }
+    leave
+};
+
+/// The number of a display of this machine: `:0`, `:0.0` and `unix:0` are display 0.
+fn local_display(display: &str) -> Option<u32> {
+    let (host, number) = display.rsplit_once(':')?;
+    if !matches!(host, "" | "unix") {
+        return None;
+    }
+    number.split('.').next()?.parse().ok()
+}
+
+/// Why no GTK test may start in this environment; `None` when it is a private one.
+fn refusal(
+    display: Option<&str>,
+    wayland: Option<&str>,
+    runtime: Option<&Path>,
+    uid: u32,
+) -> Option<String> {
+    if let Some(socket) = wayland {
+        return Some(format!("WAYLAND_DISPLAY={socket} is a compositor's socket"));
+    }
+    if let Some(display) = display.filter(|name| matches!(local_display(name), Some(0 | 1))) {
+        return Some(format!("DISPLAY={display} is a desktop's display"));
+    }
+    let desktops = format!("/run/user/{uid}");
+    (runtime == Some(Path::new(&desktops)))
+        .then(|| format!("XDG_RUNTIME_DIR={desktops} holds the desktop's sockets"))
+}
+
+/// Panics, before GTK starts, if the tests would run on a desktop without having been asked to.
+pub(super) fn refuse_the_desktop() {
+    use std::os::unix::fs::MetadataExt;
+    if std::env::var_os(ON_MY_DESKTOP).is_some_and(|value| value == "1") {
+        return;
+    }
+    let set = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let user = std::fs::metadata("/proc/self").expect("this process").uid();
+    if let Some(reason) = refusal(
+        set("DISPLAY").as_deref(),
+        set("WAYLAND_DISPLAY").as_deref(),
+        runtime.as_deref(),
+        user,
+    ) {
+        panic!(
+            "GTK tests do not run on a desktop: {reason}.\n\
+             Run them on a private display:\n\n  \
+             env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=\"$(mktemp -d)\" GDK_BACKEND=x11 \\\n    \
+             xvfb-run -n 600 -s \"-screen 0 1920x1080x24\" cargo test --offline --bin sdeck-plus\n\n\
+             Take a display number nothing else uses, one for each run, and never xvfb-run -a or \
+             -d: they can take the desktop's :0. To run the tests on your own desktop anyway, set \
+             {ON_MY_DESKTOP}=1."
+        );
+    }
+}
+
+/// Runs `work` on GTK's thread. The only way there, so that nothing starts GTK elsewhere.
+pub(super) fn gtk_thread<R: Send + 'static>(
+    work: impl FnOnce() -> R + Send + std::panic::UnwindSafe + 'static,
+) -> R {
+    refuse_the_desktop();
+    gtk::test_synced(work)
+}
+
+/// Runs `work`, which waits for a copy of this binary that shows windows on the display this
+/// process tests on, holding GTK's thread, so that no GTK test runs meanwhile: with no window
+/// manager, the window presented last takes the focus from every other one.
+pub(super) fn holding_the_display<R: Send + 'static>(
+    work: impl FnOnce() -> R + Send + 'static,
+) -> R {
+    // Without a display there is no window to disturb; on GTK's thread it is held already.
+    if !has_display() || gtk::is_initialized_main_thread() {
+        return work();
+    }
+    // What waits for a process keeps no state of its own that a panic could leave half changed.
+    gtk_thread(std::panic::AssertUnwindSafe(work))
+}
+
+thread_local! {
+    /// The applications the running test asked for, each with whether it was shut down.
+    static APPLICATIONS: RefCell<Vec<(gtk::Application, Rc<Cell<bool>>)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// An application for a test, to register and run as any other. Its id is its own, because two
+/// applications without one export the same object on a bus, and the second cannot register.
+pub(super) fn application() -> gtk::Application {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let id = format!(
+        "dev.streamdeck.Test.p{}.a{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let application = gtk::Application::new(Some(&id), gtk::gio::ApplicationFlags::NON_UNIQUE);
+    let shut_down = Rc::new(Cell::new(false));
+    let seen = shut_down.clone();
+    application.connect_shutdown(move |_| seen.set(true));
+    APPLICATIONS.with_borrow_mut(|all| all.push((application.clone(), shut_down)));
+    application
+}
+
+/// Shuts down what the test left registered, so that its workers stop, and lets go of every
+/// application it asked for.
+fn release_applications() {
+    for (application, shut_down) in APPLICATIONS.take() {
+        if application.is_registered() && !shut_down.get() {
+            application.emit_by_name::<()>("shutdown", &[]);
+        }
+    }
+}
+
+/// Runs `test` alone in a copy of this binary, on a session bus of its own and with a runtime
+/// directory of its own, so that nothing the bus starts, such as an accessibility bus, takes
+/// the desktop's sockets. `configure` adds what the test needs.
+pub(super) fn run_on_own_bus(test: &str, configure: impl FnOnce(&mut Command)) -> ExitStatus {
+    use std::os::unix::fs::DirBuilderExt;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let runtime = std::env::temp_dir().join(format!(
+        "sdeck-test-runtime-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&runtime)
+        .expect("a private runtime directory");
+    let mut command = Command::new("dbus-run-session");
+    command
+        .arg("--")
+        .arg(std::env::current_exe().expect("this test binary"))
+        .args([test, "--exact", "--nocapture"])
+        .env(OWN_BUS, "1")
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("GIO_USE_VFS", "local");
+    // A relative socket name would be looked for in the private directory.
+    if let (Some(socket), Some(desktop)) = (
+        std::env::var_os("WAYLAND_DISPLAY"),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+    ) {
+        command.env("WAYLAND_DISPLAY", Path::new(&desktop).join(socket));
+    }
+    configure(&mut command);
+    let status = holding_the_display(move || command.status().expect("dbus-run-session"));
+    let _ = std::fs::remove_dir_all(&runtime);
+    status
+}
 
 /// The settings tests change.
 const SETTINGS: [&str; 4] = [
@@ -11,11 +187,13 @@ const SETTINGS: [&str; 4] = [
     "gtk-interface-color-scheme",
 ];
 
-/// Runs `test` on GTK's thread, then drains the main loop, destroys every window still there
-/// and resets the settings. A test that leaves a window, a modal or one of their popovers
-/// fails; a test that failed already keeps its own failure.
+/// Runs `test` on GTK's thread, then drains the main loop, releases its applications, destroys
+/// every window still there and resets the settings. A test that leaves a window, a modal or one
+/// of their popovers fails; a test that failed already keeps its own failure.
 pub(super) fn checked(test: impl FnOnce()) {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(test));
+    drain();
+    release_applications();
     drain();
     let left = destroy_windows();
     drain();
@@ -206,6 +384,150 @@ fn asking_for_the_apps_style_again_does_not_make_styling_slower() {
     });
 }
 
+fn has_display() -> bool {
+    std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
+}
+
+#[test]
+fn a_gtk_test_is_refused_on_a_desktop_and_nowhere_else() {
+    let refused =
+        |display, wayland, runtime: &str| refusal(display, wayland, Some(Path::new(runtime)), 1000);
+    for display in [":0", ":1", ":0.0", ":1.2", "unix:0"] {
+        let reason = refused(Some(display), None, "/tmp/run");
+        assert!(
+            reason.is_some_and(|reason| reason.contains(display)),
+            "{display}"
+        );
+    }
+    let reason = refused(Some(":600"), Some("wayland-1"), "/tmp/run");
+    assert!(reason.is_some_and(|reason| reason.contains("WAYLAND_DISPLAY")));
+    for runtime in ["/run/user/1000", "/run/user/1000/"] {
+        let reason = refused(Some(":600"), None, runtime);
+        assert!(
+            reason.is_some_and(|reason| reason.contains("XDG_RUNTIME_DIR")),
+            "{runtime}"
+        );
+    }
+    // A private display, a forwarded one and another user's runtime directory are not one.
+    for display in [":2", ":10", ":600", "localhost:10.0"] {
+        assert_eq!(refused(Some(display), None, "/tmp/run"), None, "{display}");
+    }
+    assert_eq!(refused(Some(":600"), None, "/run/user/1001"), None);
+    assert_eq!(refusal(Some(":600"), None, None, 1000), None);
+}
+
+#[test]
+fn a_gtk_test_on_a_desktop_stops_before_gtk_and_says_how_to_run_it() {
+    if !has_display() {
+        return;
+    }
+    // A Wayland display that no compositor serves: were it not refused, GTK would fall back to
+    // the private X display this test runs on.
+    let run = |asked: bool| {
+        let mut command = Command::new(std::env::current_exe().expect("this test binary"));
+        command
+            .args([
+                "tests::gtk_dispatch_preserves_owner_and_propagates_panics",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("WAYLAND_DISPLAY", "sdeck-test-no-compositor")
+            .env("GDK_BACKEND", "x11")
+            .env_remove(ON_MY_DESKTOP);
+        if asked {
+            command.env(ON_MY_DESKTOP, "1");
+        }
+        let output = holding_the_display(move || command.output().expect("this test binary runs"));
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        (output.status.success(), said)
+    };
+    let (passed, said) = run(false);
+    assert!(!passed, "{said}");
+    for named in ["WAYLAND_DISPLAY", "xvfb-run -n", ON_MY_DESKTOP] {
+        assert!(said.contains(named), "{named}: {said}");
+    }
+    let (passed, said) = run(true);
+    assert!(passed, "asked for on one's own desktop: {said}");
+}
+
+#[test]
+fn a_copy_that_shows_windows_runs_while_no_gtk_test_does() {
+    if !has_display() {
+        return;
+    }
+    // On GTK's only thread, which no GTK test can use meanwhile.
+    assert!(holding_the_display(gtk::is_initialized_main_thread));
+    // Already there, it runs where it is instead of waiting for itself.
+    run_gtk_test(|| assert!(holding_the_display(gtk::is_initialized_main_thread)));
+}
+
+#[test]
+fn a_test_has_no_session_bus_unless_it_starts_one() {
+    if std::env::var_os(OWN_BUS).is_some() {
+        return;
+    }
+    assert_eq!(
+        std::env::var("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+        Ok(NO_BUS)
+    );
+    let bus = gtk::gio::bus_get_sync(gtk::gio::BusType::Session, gtk::gio::Cancellable::NONE);
+    assert!(bus.is_err(), "a test reached a session bus");
+}
+
+#[test]
+fn test_applications_never_collide_on_a_bus() {
+    if !has_display() {
+        return;
+    }
+    if std::env::var_os(OWN_BUS).is_none() {
+        let test = std::thread::current().name().expect("a test").to_owned();
+        let status = run_on_own_bus(&test, |_| {});
+        assert!(status.success(), "on a bus of its own: {status}");
+        return;
+    }
+    run_gtk_test(|| {
+        let first = application();
+        first
+            .register(None::<&gtk::gio::Cancellable>)
+            .expect("the first registers");
+        assert!(first.dbus_connection().is_some(), "it is on the bus");
+        // The first is still there, as one that something keeps alive is.
+        application()
+            .register(None::<&gtk::gio::Cancellable>)
+            .expect("a second registers beside it");
+    });
+}
+
+#[test]
+fn the_applications_a_test_leaves_registered_are_shut_down_once() {
+    if !has_display() {
+        return;
+    }
+    let left = Arc::new(AtomicU64::new(0));
+    let closed = Arc::new(AtomicU64::new(0));
+    let (leaves, closes) = (left.clone(), closed.clone());
+    run_gtk_test(move || {
+        let counted = |count: Arc<AtomicU64>| {
+            let application = application();
+            application
+                .register(None::<&gtk::gio::Cancellable>)
+                .expect("registers");
+            application.connect_shutdown(move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+            application
+        };
+        counted(leaves);
+        counted(closes).emit_by_name::<()>("shutdown", &[]);
+    });
+    assert_eq!(left.load(Ordering::SeqCst), 1, "left registered");
+    assert_eq!(closed.load(Ordering::SeqCst), 1, "shut down by its test");
+}
+
 /// The message `test` fails with when it runs as a GTK test; `None` without a display.
 fn failure_of(test: fn()) -> Option<String> {
     if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
@@ -286,7 +608,7 @@ fn settings_a_test_changes_are_back_for_the_next_one() {
             settings.gtk_theme_name(),
         )
     }
-    let before = gtk::test_synced(settings);
+    let before = gtk_thread(settings);
     run_gtk_test(|| {
         let settings = gtk::Settings::default().unwrap();
         settings.set_gtk_enable_animations(!settings.is_gtk_enable_animations());
@@ -295,5 +617,5 @@ fn settings_a_test_changes_are_back_for_the_next_one() {
         );
         settings.set_gtk_theme_name(Some("Adwaita-dark"));
     });
-    assert_eq!(gtk::test_synced(settings), before);
+    assert_eq!(gtk_thread(settings), before);
 }

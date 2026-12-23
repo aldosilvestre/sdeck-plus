@@ -9,21 +9,13 @@ fn timer_completion_notifies_once_while_hidden_and_preserves_cancel_restart() {
         if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
             return;
         }
-        let result = std::process::Command::new("dbus-run-session")
-            .arg("--")
-            .arg(std::env::current_exe().unwrap())
-            .args([
-                "tests::timer_notification_tests::timer_completion_notifies_once_while_hidden_and_preserves_cancel_restart",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(CHILD, "1")
-            .env("GTK_A11Y", "none")
-            .env("GIO_USE_VFS", "local")
-            .env("GNOTIFICATION_BACKEND", "freedesktop")
-            .status()
-            .expect("isolated D-Bus test runner");
+        let name = std::thread::current().name().unwrap().to_owned();
+        let result = super::harness::run_on_own_bus(&name, |child| {
+            child
+                .env(CHILD, "1")
+                .env("GTK_A11Y", "none")
+                .env("GNOTIFICATION_BACKEND", "freedesktop");
+        });
         assert!(
             result.success(),
             "isolated notification test failed: {result}"
@@ -95,10 +87,7 @@ fn assert_timer_notification() {
         )
         .build()
         .unwrap();
-    let app = Application::builder()
-        .application_id("dev.streamdeck.TimerNotificationTest")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
-        .build();
+    let app = super::harness::application();
     app.register(gio::Cancellable::NONE).unwrap();
     let (root, store, images, _) = artwork_fixture("timer-notification");
     let layers = Rc::new(RefCell::new(store));
