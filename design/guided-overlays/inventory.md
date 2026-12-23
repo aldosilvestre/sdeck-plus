@@ -55,14 +55,41 @@ editing `src/`, so find the named item if a line moved.
 
 | ✓ | # | Name | path:line | What it offers | What is weak today | Fate | Board |
 |---|---|------|-----------|----------------|--------------------|------|-------|
-| [ ] | 24 | Key right-click menu | `src/button_text_editor.rs:443` | Add / Edit text and image… | No context line | popover (entry opens step 2) | 01#keymenu |
-| [ ] | 25 | Button text popover | `src/button_text_editor.rs:165` | Text, font, size, orientation, position, preview, image, Save, Remove | A 540px form over the deck with autohide off | merged into step 2 "How it looks" (T7) | 01#picker |
+| [ ] | 24 | Key right-click menu | `src/button_text_editor.rs:443` | Add / Edit text and image… | No context line | popover (the entry opens step 2 and focuses the text field) | 01#keymenu, 01#buttontext |
+| [ ] | 25 | Button text popover | `src/button_text_editor.rs:165` | Every option in "Button text options" below | A 540px form over the deck with autohide off | merged into step 2 "How it looks" (T7) | 01#buttontext |
 | [ ] | 26 | Font chooser dialog | `src/button_text_editor.rs:79` | Font family | A native modal that forces the autohide workaround | popover (searchable family list; `FontChooserLevel::FAMILY` today) | 01#fontlist |
 | [ ] | 27 | Dial event chooser | `src/action_catalog.rs:936` | Turn clockwise, Turn counterclockwise, Press after a drop | Does not say which action or dial | popover | 01#dialdrop |
 | [ ] | 28 | Dropdown lists (destination, return to, event, action, information type and source, OBS source, audio device, scroll, media, plugin, plugin action, artwork target, touch page, wait unit) | `src/ui/binding_icon.rs:66`, `src/main.rs:3048`, `src/feature_editor/audio_output.rs:52`, `src/feature_runtime/obs_sources.rs:78` | One choice from a list; check mark; states such as "Connect OBS to list its audio sources" | Long lists have no search and no "no match" state | popover (search past 8 rows) | 01#list |
 | [ ] | 29 | Profile picker with search (fallback) | `src/studio/profiles.rs:38`, `src/feature_runtime.rs:478` | Page picker when the organization is unavailable | Only list with search | popover (same list as 28) | 01#list |
 | [ ] | 30 | Action library as the action picker | `src/action_catalog.rs:63` | Search, categories, dial presets, plugin actions | A second column away from the control (artboard 03) | merged into step 1 (inline, T6) | 01#picker |
 | [ ] | 31 | Tooltips | `src/ui.rs:469` and callers | Names of icon buttons, full text of cut names, disabled reasons | Some carry the only explanation of a disabled state | popover (tooltip), reasons also in words | 01#menu |
+
+## Button text options
+
+The panel is the place: step 2 of a key, in `design/ui-refresh-2026/03-guided-workspace.html` and
+board `01#buttontext` (same code). The key's right-click entry opens step 2 and focuses the text
+field. The deck key and the large preview follow every change at once; on windows 640px or taller
+the preview stays above the scrolling steps. With no text, the style controls stay visible,
+disabled, under "Type some text to set its position and style."
+
+| ✓ | Today (`button_text_editor.rs`, `ButtonText`) | Stored as | Now in step 2 |
+|---|------------------------------------------------|-----------|---------------|
+| [ ] | Text (new lines supported), 2048 bytes | `text` | "Button text" field, first; saves after a pause, on Ctrl+Enter and on leaving (Enter is a new line) |
+| [ ] | Position grid, rows Top / Middle / Bottom | `vertical_alignment` | "Position" segmented control, directly under the field |
+| [ ] | Position grid, columns Left / Center / Right (also aligns the lines) | `horizontal_alignment` | "Alignment" segmented control with left, center and right icons |
+| [ ] | Orientation: horizontal, vertical (90° clockwise) | `orientation` | "Orientation" row, two "Ab" segments |
+| [ ] | Font (family only) | `font_family` | "Font" row |
+| [ ] | Size (px), 6 to 120, default 24 | `font_size` | "Size (px)" row with − and + |
+| [ ] | "Text does not fit; try a smaller size" | not stored | Warning line under Size |
+| [ ] | Preview | not stored | The panel's large preview and the deck key |
+| [ ] | "Unsaved changes", Save text, Ctrl+Enter | not stored | Autosave; "Autosaved" under the panel |
+| [ ] | Remove text | empty `text` | "Remove text" beside the field label, with Undo |
+| [ ] | "Image: name" / "No image", Image…, Clear image | artwork store | "Picture" group under the text options |
+| [ ] | "Key 3 on “page”" | not stored | Preview caption and the page title |
+| [ ] | Color: **not an option today** (white with a black outline, fixed by the renderer) | no field | A read-only "Color · White, black outline" row; no control |
+
+Today's 3×3 grid is exactly Position × Alignment: nine placements, the same two fields, no new
+storage. There is no separate line alignment and no outline or shadow setting.
 
 ## Plugins
 
@@ -97,7 +124,7 @@ editing `src/`, so find the named item if a line moved.
 | [ ] | 48 | Import configuration chooser | `src/configuration_menu.rs:199` | Open a `*.sdeck-plus.json` | None | native | 02#import |
 | [ ] | 49 | Export configuration chooser | `src/configuration_menu.rs:199` | Save `configuration.sdeck-plus.json` | None | native | 02#export |
 | [ ] | 50 | Choose file / Choose folder | `src/feature_editor.rs:532` | Path for Play audio file and Open file or folder | None | native | 02#missing |
-| [ ] | 51 | Choose artwork | `src/main.rs:4814` | Image for a key, section or background | None | native | 01#picker |
+| [ ] | 51 | Choose artwork | `src/main.rs:4814` | Image for a key, section or background | None | native | 01#buttontext |
 | [ ] | 52 | Choose plugin folder | `src/plugin_add_ui.rs:989` | Folder for Add plugin | None | native | 02#addplugin |
 
 ## Messages: progress, errors, success
@@ -153,6 +180,10 @@ Today 22 of these block the app with a modal window (rows 6–8, 18–21, 26, 36
 | Auto-switch help "All profile tabs stay visible." | "All profiles stay visible in the sidebar." | No tabs |
 | "Link saves navigation on the selected key or dial without opening it." | Folder menu row "Link to Key 1" · "Saves navigation on the key without opening the folder" | Name the control |
 | (none) on the busy banner | "The window waits until it finishes." | Say why the window does not respond |
+| "Text (new lines supported)" | "Button text", placeholder "New lines supported" | Same field, shorter label |
+| "Position" 3×3 grid, "Middle left" … | "Position" Top / Middle / Bottom + "Alignment" left / center / right | The user asked for both by name (L9) |
+| Controls enabled with no text | Disabled, "Type some text to set its position and style." | A style with no text is not saved |
+| (none) | "Color · White, black outline" | Says the color is fixed instead of leaving it missing |
 | Model-open failure ends at the error | adds "The window stays read-only." when the connected deck asked for that model | It already is read-only then (`model_session.rs` `open_failed`); say so |
 
 Kept as is: every other label, body sentence and error. "Plugins section" in the install toast is
@@ -182,11 +213,15 @@ Rough size is changed lines of Rust or CSS, tests excluded.
 | `src/plugin_add_ui.rs` | 560 wide, height bound to the window, shared header and footer, one-line pinned notes under 600px of height | ±90 |
 | `src/multi_editor.rs` | Row menu instead of the second tool line; `StepDialog` as a popover with autohide off (it can open a file chooser); error under its field | ±160 |
 | `src/shortcut_reference.rs` | Popover on the link, with a search entry | ±70 |
-| `src/button_text_editor.rs` (with T7) | Searchable family `GtkDropDown` instead of `GtkFontButton`; context menu focuses step 2 | ±60 |
+| `src/button_text_editor.rs` (with T7) | Step 2 layout above: two linked toggle groups for the 3×3 grid (arrow keys move and choose), searchable family `GtkDropDown` instead of `GtkFontButton`, controls insensitive with no text while keeping their values, preview outside the steps' scroller, context menu focuses step 2 | ±200 |
 | `src/feature_editor.rs` | Missing-file banner beside the path (`asset_links::missing_target`) | +30 |
 | `src/action_catalog.rs` | `choose_event` gets the context line and menu rows | +20 |
 | `src/ui/binding_icon.rs`, dropdown call sites | `set_enable_search` + expression on lists past 8 rows | +30 |
 | `src/tray.rs`, `src/autosave.rs` | No change | 0 |
+
+Note style (no one-sided accent edges, `design/system.md`), for whoever edits `src/ui.css`:
+`.plugin-callout` and `.profile-note` still have a 3px left edge, the first-run guide must not get
+one, and `.banner` (16% fill, no border) should take the same 8% fill and 1px border.
 
 GTK 4.8 points to watch:
 

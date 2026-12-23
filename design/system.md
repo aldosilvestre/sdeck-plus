@@ -27,7 +27,7 @@ Tokens are `@define-color desk_*` in `src/ui.css` (dark); `src/ui-light.css` red
 | `desk_ink` | `#f1f4f7` | `#242c35` | primary text | src/ui.css, src/ui-light.css |
 | `desk_muted` | `#b0bac6` | `#536170` | secondary text, helper, disabled text, scrollbar hover | src/ui.css, src/ui-light.css |
 | `desk_faint` | `#858e98` | `#6b7682` | non-interactive rail heading (PROFILES); 4.6:1 on `desk_surface` | src/ui.css, src/ui-light.css |
-| `desk_cyan` | `#85dce8` | `#0e7183` | primary (suggested) action fill, selected-state inset edge, keyboard focus outline, entry focus edge, check box on, switch on, caret, text selection, links, scrollbar drag, profile-note edge, update indicator, inspector binding icon | src/ui.css, src/ui-light.css |
+| `desk_cyan` | `#85dce8` | `#0e7183` | primary (suggested) action fill, selected-state inset edge, keyboard focus outline, entry focus edge, check box on, switch on, caret, text selection, links, scrollbar drag, note icons, update indicator, inspector binding icon | src/ui.css, src/ui-light.css |
 | `desk_cyan_hover` | `#a3e8f0` | `#0b6272` | `.suggested-action:hover` | src/ui.css, src/ui-light.css |
 | `desk_cyan_pressed` | `#61c2d2` | `#075467` | `.suggested-action:active` | src/ui.css, src/ui-light.css |
 | `desk_selection` | `#253c46` | `#d9edf0` | selected segment / tab / toggle / row fill; cyan text on it reaches 4.5:1 | src/ui.css, src/ui-light.css |
@@ -137,7 +137,7 @@ Keyboard focus is a 2px `desk_cyan` outline: `outline: 2px solid @desk_cyan; out
 | Check box | field fill, control edge; checked fill `desk_cyan` | src/ui.css `checkbutton` |
 | Feedback text | `.feedback-error` error; `.feedback-success` success; `.feedback-warning` warning; always paired with words, never colour alone | src/ui.css |
 | Status badge | 13 / 600, padding 8px 12px, radius 8, tone text on `alpha(tone, 0.16)` with `alpha(tone, 0.55)` border (`.status-idle` warning, `.status-online` success, `.status-error` error, `.status-virtual` violet) | src/ui.css `.status` |
-| Profile note | padding 8px 10px, radius 8, `desk_field` at 90% with a 3px `desk_cyan` left edge | src/ui.css `.profile-note` |
+| Note, hint, callout (profile note, plugin callouts, first-run guide) | padding 8px 10px, radius 8, 1px border on all four sides; neutral hint: `desk_field` fill and `desk_edge`; info: `alpha(desk_cyan, 0.08)` and `desk_edge`; warning and error: `alpha(tone, 0.08)` fill and `alpha(tone, 0.35)` edge; ink or muted text; tone only on a 16px line icon at the left of the first line. One plain hint is helper text with no box | "No one-sided accent edges" below; `.profile-note`, `.plugin-callout` |
 | Popover | `desk_surface`, 1px `desk_edge`, radius 12, padding 6, shadow per Shadows; no arrow | src/ui.css `popover > contents` |
 | Popover row (menu, dropdown list) | `min-height` 22px + padding 8px 10px = 38px, radius 8, 10px gap, hover `desk_hover`, selected `desk_selection` + inset cyan; separator 1px `desk_edge` with 6px vertical margin | src/ui.css `popover row`, `popover listview > row`, `popover separator` |
 | Command row (key / header menu) | button row: padding 8px 10px, radius 8, min-width 160, transparent fill and edge, hover `desk_hover`, checked selection + inset cyan; destructive variant in error text | src/ui.css `popover.command-menu button.command-row` |
@@ -145,12 +145,18 @@ Keyboard focus is a 2px `desk_cyan` outline: `outline: 2px solid @desk_cyan; out
 | Dialog | `desk_surface`, 1px `desk_edge`, radius 12; content padding 14, gap 10; title 16 / 700; body 13 muted; one right-aligned action row, dismissal first with its `Esc` key hint | src/ui.css `window.popup-dialog`, `.popup-dialog .dialog-vbox`, `.dialog-title`, `.confirm-dialog label` |
 | Toast | `desk_hover` fill, 1px `desk_edge`, radius 999, padding 8px 8px 8px 16px, top centre 24px below the window edge, shadow per Shadows; buttons 28px minimum; action in `desk_violet` weight 600 (success 5 s, with an action 10 s) | src/ui.css `.toast`, `.toast .toast-action`; DESIGN.md "Overlays and feedback" |
 | Key hint | monospace 11, muted on `desk_field`, 1px `desk_edge`, radius 6, padding 0 6px, after a button caption (`Cancel Esc`) | src/ui.css `.key-hint` |
-| Banner | padding 6px 10px, radius 8, `alpha(tone, 0.16)` fill, message in ink, tone on the glyph only | src/ui.css `.banner` |
+| Banner | the note style: padding 8px 10px, radius 8, `alpha(tone, 0.08)` fill, 1px border on all four sides (`desk_edge` for info and success, `alpha(tone, 0.35)` for warning and error), message in ink, tone on the glyph only | "No one-sided accent edges" below; src/ui.css `.banner` still has 0.16 fill and no border |
 | Segmented tabs / linked buttons | linked buttons: radius 8 on the outer corners only, shared edge; checked: `desk_selection` fill, ink text, weight 600, 1px inset cyan edge (`.modifier-toggles`, `.sidebar-tabs`); unchecked muted on transparent | src/ui.css `.linked`, `stackswitcher`, `.sidebar-tabs`, `.modifier-toggles` |
 | Boxed list | `desk_field`, 1px `desk_edge`, radius 10; rows min-height 40, padding 4px 6px 4px 12px, 1px dividers, hover `desk_hover` | src/ui.css `.folder-list` |
 | Separator | 1px `desk_edge` | src/ui.css `separator` |
 | Plugin heading | 11 / 700 muted label with padding 2px 8px 0 | src/ui.css `.plugin-heading` |
 | Plugin tool | 28px quiet icon button, radius 6, muted until hover; destructive variant in error | src/ui.css `button.plugin-tool` |
+
+## No one-sided accent edges
+
+Rule (user decision, 2026-12-23): notes, hints, callouts, banners and guides never carry an accent stripe on one side: no `border-left` wider or differently coloured than the other three, no inset shadow and no pseudo-element bar. Use the note and banner rows above.
+
+Reason: the user found the left stripe on the "Automatic switching" note unattractive and out of line with the app. Every other surface is edged evenly (cards, popovers, dialogs, fields, and the selected state's 1px cyan inset on all sides), so a one-sided bar reads as a foreign mark and competes with selection and focus. Structural 1px dividers between panels stay.
 
 ## Hardware preview
 
@@ -168,6 +174,7 @@ The device drawing in the main window (and the base for a virtual device face). 
 | `.touch-button` | `radial-gradient(circle, #1d2228, #08090b)`, radius 50%, `inset 0 0 0 2px #515b65`; hover `radial-gradient(circle, #2c343c, #11151a)` | src/ui.css |
 | `.background-surface` (Classic keypad background) | `#08090b`, radius 6px, `inset 0 0 0 1px #515b65`, padding 2px 8px; caption `#c9d1d9` 11 / 600 | src/ui.css |
 | Strip zone hover | `alpha(#f0f0f2, 0.12)` | src/ui.css `.strip-zone:hover` |
+| Button text on a key | `#ffffff` with a thin `#000000` outline, fixed (no colour option), 2px of 120 from the edges | src/image_output.rs `compose_button_text_over` |
 | Pressed control | `outline: 4px solid desk_live_press`, offset -4px, `filter: brightness(1.25)` | src/ui.css `.control-pressed` |
 | Touch display / dial legend / key tile | `#b4f1da` 11 / 600; `#d5dce5` 10 / 600; `#c2ccdc` 11 / 700 | src/ui.css |
 | Multi-step number | 13 / 700 `desk_muted` | src/ui.css `.multi-step-number` |

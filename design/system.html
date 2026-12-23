@@ -59,7 +59,10 @@ h3{font-size:14px;font-weight:600;margin:28px 0 10px}
 .status.idle{color:var(--warning);background:color-mix(in srgb,var(--warning) 16%,transparent);border:1px solid color-mix(in srgb,var(--warning) 55%,transparent)}
 .status.online{color:var(--success);background:color-mix(in srgb,var(--success) 16%,transparent);border:1px solid color-mix(in srgb,var(--success) 55%,transparent)}
 .status.error{color:var(--error);background:color-mix(in srgb,var(--error) 16%,transparent);border:1px solid color-mix(in srgb,var(--error) 55%,transparent)}
-.note{padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--field) 90%,transparent);border-left:3px solid var(--cyan);max-width:360px}
+.note{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--field);font-size:13px;max-width:360px}
+.note>svg{margin-top:1px;color:var(--cyan)}
+.note.warn{border-color:color-mix(in srgb,var(--warning) 35%,transparent);background:color-mix(in srgb,var(--warning) 8%,transparent)}.note.warn>svg{color:var(--warning)}
+.note.err{border-color:color-mix(in srgb,var(--error) 35%,transparent);background:color-mix(in srgb,var(--error) 8%,transparent)}.note.err>svg{color:var(--error)}
 .toast{background:var(--hover);border:1px solid var(--edge);border-radius:999px;padding:8px 8px 8px 16px;box-shadow:var(--toast);display:inline-flex;align-items:center;gap:12px}
 .toast b{color:var(--violet);font-weight:600}
 .ring{width:56px;height:56px;border-radius:8px;background:#08090b;box-shadow:inset 0 0 0 2px #515b65,0 0 0 2px #111419,0 0 0 5px #85dce8}
@@ -90,6 +93,8 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -159,7 +164,9 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <span class="status online">Connected</span><span class="status idle">Waiting</span><span class="status error">Failed</span>
 </div>
 <div class="row" style="margin-top:14px;align-items:flex-start">
-<div class="note">Profile note: 3px cyan left edge on a field fill.</div>
+<div class="note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>Note: field fill, 1px edge on all four sides, tone only on the icon.</span></div>
+<div class="note warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Warning: 8% fill, 35% tone edge all round.</span></div>
+<div class="note err"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Error: the same, in the error tone.</span></div>
 <div class="toast">Binding removed <b>Undo</b></div>
 </div>
 </section>
@@ -223,7 +230,9 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke
 <span class="status online">Connected</span><span class="status idle">Waiting</span><span class="status error">Failed</span>
 </div>
 <div class="row" style="margin-top:14px;align-items:flex-start">
-<div class="note">Profile note: 3px cyan left edge on a field fill.</div>
+<div class="note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><span>Note: field fill, 1px edge on all four sides, tone only on the icon.</span></div>
+<div class="note warn"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Warning: 8% fill, 35% tone edge all round.</span></div>
+<div class="note err"><svg class="i" aria-hidden="true"><use href="#i-warn"/></svg><span>Error: the same, in the error tone.</span></div>
 <div class="toast">Binding removed <b>Undo</b></div>
 </div>
 </section>

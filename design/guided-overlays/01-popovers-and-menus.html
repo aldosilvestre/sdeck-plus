@@ -7,7 +7,6 @@
 <style>
 /* Tokens: design/system.md (src/ui.css dark, src/ui-light.css light). The window behind is
    design/ui-refresh-2026/03-guided-workspace.html. */
-
 /* Tokens: design/system.md (src/ui.css dark, src/ui-light.css light). Cyan is the primary. */
 :root{color-scheme:dark;--bg:#111419;--surface:#1c2027;--field:#15191f;--hover:#303943;--edge:#343b45;--ctl:#76828f;--ink:#f1f4f7;--muted:#b0bac6;--faint:#858e98;--cyan:#85dce8;--cyan-h:#a3e8f0;--sel:#253c46;--violet:#b6a1ef;--err:#fb778a;--ok:#7de2b3;--warn:#f9cc7a;--ring:#85dce8;--gap:#111419;--pop:0 8px 24px rgba(17,20,25,.55);--toast:0 4px 16px rgba(0,0,0,.30);--dots:rgba(241,244,247,.10)}
 :root[data-theme=light]{color-scheme:light;--bg:#f3f5f7;--surface:#ffffff;--field:#f7f8fa;--hover:#e6eaef;--edge:#d7dde4;--ctl:#7a8491;--ink:#242c35;--muted:#536170;--faint:#6b7682;--cyan:#0e7183;--cyan-h:#0b6272;--sel:#d9edf0;--violet:#6746bb;--err:#b4223b;--ok:#176d49;--warn:#815900;--pop:0 8px 24px rgba(36,44,53,.18);--toast:0 4px 16px rgba(36,44,53,.18);--dots:rgba(36,44,53,.10)}
@@ -119,7 +118,8 @@ svg.i.lg{width:20px;height:20px}
 .ph{padding:14px 16px 0;display:flex;align-items:baseline;gap:10px;flex:none;min-width:0}
 .ph h2{margin:0;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph span{font-size:13px;color:var(--muted);white-space:nowrap}
-.guide{margin:12px 16px 0;padding:12px 14px;background:color-mix(in srgb,var(--field) 92%,transparent);border-left:3px solid var(--cyan);border-radius:8px;flex:none}
+.guide{margin:12px 16px 0;padding:8px 10px;background:var(--field);border:1px solid var(--edge);border-radius:8px;flex:none;display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px}
+.guide>svg{color:var(--cyan);margin-top:2px}
 .guide h3{margin:0 0 6px;font-size:14px;font-weight:700}
 .guide ol{list-style:none;margin:0;padding:0;display:flex;gap:6px 16px;flex-wrap:wrap}
 .guide li{display:flex;align-items:center;gap:6px;font-size:13px}
@@ -227,6 +227,42 @@ svg.i.lg{width:20px;height:20px}
 .ph-steps li{display:flex;gap:10px;align-items:flex-start;font-size:13px}
 .ph-steps li span{color:var(--muted);display:block}
 .ph-steps li strong{display:block;color:var(--ink);font-size:14px}
+/* Step 2: the key's text, as ButtonText draws it: white with a black outline, 2px of 120 inside */
+.pvwrap{flex:none}
+@media (min-height:640px){.pvwrap{position:sticky;top:-14px;z-index:2;margin:-14px -16px -6px;padding:14px 16px 6px;background:var(--surface)}.flow-scroll{scroll-padding-top:262px}}
+.pv span.key,.pv span.sec{color:#c2ccdc}
+.key{position:relative;container-type:inline-size}
+.key .cap{line-height:1.15}
+/* container units work on the key's children, never on the key itself */
+.key.low{justify-content:flex-end}.key.low>.ic{margin-bottom:7cqw}
+.key.high{justify-content:flex-start}.key.high>.ic{margin-top:7cqw}
+.kt{position:absolute;inset:1.67cqw;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;font-size:calc(var(--fs,24) * 100cqw / 120)}
+.kt[data-v=top]{align-items:flex-start}.kt[data-v=bottom]{align-items:flex-end}
+.kt[data-h=left]{justify-content:flex-start}.kt[data-h=right]{justify-content:flex-end}
+.kt>span{flex:none;white-space:pre;text-align:center;font:400 1em/1.17 var(--ff);color:#ffffff;text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000,0 1px 0 #000,1px 0 0 #000,0 -1px 0 #000,-1px 0 0 #000}
+.kt[data-h=left]>span{text-align:left}.kt[data-h=right]>span{text-align:right}
+.kt[data-o=v]>span{writing-mode:vertical-rl}
+.lrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lrow label{font-size:13px;color:var(--muted)}
+.link.danger{color:var(--err)}
+.in.area{display:block;height:auto;min-height:54px;padding:6px 10px;line-height:1.35;resize:none}
+.topts{display:flex;flex-direction:column;gap:10px}
+.seg svg.i{width:16px;height:16px}
+.seg button:disabled,.stepper .btn:disabled,.stepper .in:disabled,.sel select:disabled,#bt-font:disabled{color:var(--muted);border-color:var(--edge);opacity:.6;cursor:default}
+.seg button:disabled:hover{background:transparent;color:var(--muted)}
+.seg button[aria-checked=true]:disabled{background:var(--field);box-shadow:none}
+.rot{display:inline-block;transform:rotate(90deg)}
+.crow{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:8px}
+.crow>.l{font-size:13px;color:var(--muted)}
+.stepper{display:flex;gap:4px}
+.stepper .btn{width:34px;padding:0;justify-content:center}
+.stepper .in{width:64px;padding:0 4px;text-align:center;-moz-appearance:textfield;appearance:textfield}
+.stepper .in::-webkit-inner-spin-button{-webkit-appearance:none}
+.ovf{margin:0;display:flex;gap:6px;align-items:flex-start;font-size:13px;color:var(--warn)}
+.ro{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+.swatch{width:12px;height:12px;margin:2px;flex:none;border-radius:50%;background:#ffffff;box-shadow:0 0 0 2px #000}
+.picname{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow{display:flex;gap:8px;flex-wrap:wrap}
 /* Popovers, toast, dialog */
 .pop{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:6px;box-shadow:var(--pop);min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
 .pop .mi{width:100%;display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 10px;border:0;border-radius:8px;background:transparent;cursor:pointer;text-align:left}
@@ -362,7 +398,8 @@ body:not(.gal) #gallery{display:none}
 .pill.err{background:color-mix(in srgb,var(--err) 16%,transparent);color:var(--err)}
 .pill.dim{background:var(--field);color:var(--muted);box-shadow:inset 0 0 0 1px var(--edge)}
 /* banner */
-.bn{--tone:var(--cyan);display:flex;align-items:flex-start;gap:8px;padding:6px 10px;border-radius:8px;font-size:13px;line-height:1.4;background:color-mix(in srgb,var(--tone) 16%,transparent)}
+.bn{--tone:var(--cyan);display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--edge);border-radius:8px;font-size:13px;line-height:1.4;background:color-mix(in srgb,var(--tone) 8%,transparent)}
+.bn.warn,.bn.err{border-color:color-mix(in srgb,var(--tone) 35%,transparent)}
 .bn>svg{color:var(--tone);margin-top:2px}
 .bn .bt{flex:1;min-width:0}
 .bn .bt b{display:block;font-weight:700}
@@ -467,16 +504,15 @@ body.bare .bar,body.bare .chips{display:none}
 .link{white-space:nowrap}
 .tipb{width:24px;height:24px;margin:-4px 0;padding:0;border:0;background:transparent;border-radius:6px;cursor:help;display:inline-grid;place-items:center;color:var(--muted)}
 .tipb:hover{color:var(--ink);background:var(--hover)}
-.chk{font-size:13px}
+.ov .chk,.gcard .chk{font-size:13px}
 .chk.off{color:var(--muted);cursor:default}
 .chk.off input{cursor:default;border-color:var(--edge)}
-.note-line{margin:0;padding:8px 10px;border-radius:8px;font-size:13px;background:var(--field);border-left:3px solid var(--cyan)}
 .binds{margin:0;padding-left:18px;font-size:13px}
 .binds li{padding:1px 0}
-.empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:14px 8px}
-.empty .helper{margin:0}
-.empty>svg{width:28px;height:28px;color:var(--muted)}
-.empty.box{border:1px dashed var(--edge);border-radius:14px;padding:22px 16px}
+.blank{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:14px 8px}
+.blank .helper{margin:0}
+.blank>svg{width:28px;height:28px;color:var(--muted)}
+.blank.box{border:1px dashed var(--edge);border-radius:14px;padding:22px 16px}
 .autosave{margin:0;display:flex;align-items:flex-start;gap:6px;font-size:13px}
 .autosave.warn{color:var(--warn)}
 .autosave svg{margin-top:1px}
@@ -555,12 +591,12 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
 .xrow{padding:6px 0;border-top:1px solid var(--edge);font-size:13px}
 .xrow:first-child{border-top:0}
 .xline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.callout{display:flex;gap:10px;padding:8px 10px;border-radius:8px;border-left:3px solid var(--cyan);background:var(--field);font-size:13px}
-.callout>svg{width:20px;height:20px;color:var(--cyan)}
+.callout{display:flex;gap:8px;padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:color-mix(in srgb,var(--cyan) 8%,transparent);font-size:13px}
+.callout>svg{width:16px;height:16px;margin-top:1px;color:var(--cyan)}
 .callout b{display:block}
 .callout span{display:block;color:var(--ink)}
-.callout.warn{border-left-color:var(--warn)}.callout.warn>svg{color:var(--warn)}
-.callout.err{border-left-color:var(--err);background:color-mix(in srgb,var(--err) 16%,transparent)}.callout.err>svg{color:var(--err)}
+.callout.warn{border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:color-mix(in srgb,var(--warn) 8%,transparent)}.callout.warn>svg{color:var(--warn)}
+.callout.err{border-color:color-mix(in srgb,var(--err) 35%,transparent);background:color-mix(in srgb,var(--err) 8%,transparent)}.callout.err>svg{color:var(--err)}
 /* decisions */
 .k-dec .ov-h{align-items:center;padding-bottom:6px}
 .k-dec .ov-b{gap:8px}
@@ -569,7 +605,7 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
 .native-tag{font-size:11px;color:var(--muted);padding:6px 16px;border-bottom:1px dashed var(--ctl)}
 /* banners, full-window state, waiting */
 .ov-banner{position:absolute;left:12px;right:12px;z-index:5;display:flex;justify-content:center;pointer-events:none}
-.ov-banner>.bn{pointer-events:auto;max-width:720px;width:100%;background:color-mix(in srgb,var(--tone) 16%,var(--surface));border:1px solid color-mix(in srgb,var(--tone) 55%,var(--surface));box-shadow:var(--pop);align-items:center}
+.ov-banner>.bn{pointer-events:auto;max-width:720px;width:100%;background:color-mix(in srgb,var(--tone) 8%,var(--surface));align-items:flex-start}
 .ov-banner .bn b{display:inline;margin-right:6px}
 .body.waiting{opacity:.45}
 .ov-page{position:absolute;left:0;right:0;bottom:0;background:var(--bg);display:grid;place-items:center;padding:24px;overflow:auto}
@@ -584,8 +620,6 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
 .gcard .ov-page{padding:14px;background:transparent}
 .gcard .ov.task{max-height:none}
 .gcard .ov{margin:0}
-/* hardware colours are literal in both themes (the preview copies of a key and a section) */
-.pv span.key,.pv span.sec{color:#d5dce5}
 /* GTK-like slim scrollbars */
 *{scrollbar-width:thin;scrollbar-color:var(--ctl) transparent}
 .preset .btn[aria-disabled=true]{color:var(--muted);border-color:var(--edge);cursor:default}
@@ -602,6 +636,8 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
  .ov.task .ov-h{padding-top:6px;padding-bottom:6px}
  .ov.task .ov-f{padding-top:8px;padding-bottom:10px}
 }
+/* the board's 935 x 480 window is short even in a tall browser */
+@container win (max-height:639px){.pvwrap{position:static;margin:0;padding:0;background:none}.flow-scroll{scroll-padding-top:0}}
 
 </style>
 </head>
@@ -643,6 +679,7 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
 <symbol id="i-page" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/></symbol>
 <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></symbol>
 <symbol id="i-dial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12V7"/></symbol>
 <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8M16 7h4M4 17h4M12 17h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
 <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></symbol>
@@ -664,7 +701,6 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
 <symbol id="i-globe2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
 <symbol id="i-hand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></symbol>
-<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16h.01"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
 <symbol id="i-computer" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
@@ -717,11 +753,11 @@ table.ref td:first-child{font-weight:700;white-space:nowrap;width:1%;font-size:1
     <div class="toastwrap" id="toastwrap" aria-live="polite"></div>
   </div>
 </div>
-<main id="gallery" aria-label="Every overlay side by side"><div class="gsys"><section><h2>One anatomy</h2><p><b>Title</b>, optional subtitle, body, footer. The footer is right aligned: <b>Cancel Esc</b>, then <b>one primary</b>. A secondary action of a form stays beside what it acts on (Test connection, Browse).</p><p>Menus have rows only, plus one context line that names the target.</p></section><section><h2>Four sizes</h2><table><tr><th>Surface</th><th>Width</th><th>Used for</th></tr><tr><td>Menu S</td><td>260</td><td>Command and row menus</td></tr><tr><td>Popover M</td><td>340</td><td>Forms, lists, help</td></tr><tr><td>Popover L</td><td>400</td><td>App Menu, Plugins, references</td></tr><tr><td>Dialog</td><td>400 / 560</td><td>Decision / Add plugin</td></tr></table></section><section><h2>Keyboard and focus</h2><ul><li>Opening moves focus to the first field, or the first enabled row. A decision starts on <b>Cancel</b>.</li><li><b>Esc</b> closes the innermost surface and focus returns to what opened it.</li><li>Arrows move in menus and lists; <b>Enter</b> is the primary of a form.</li><li><b>Tab</b> stays inside a popover or dialog.</li></ul></section><section><h2>Fit and feedback</h2><ul><li>Never taller than the window minus 16px: header and footer stay, the body scrolls.</li><li>Errors sit under their field; a form result sits above the footer.</li><li>Busy state in place: spinner in the button, no second window.</li><li>Opacity and 2% scale, 120ms, none with reduced motion. No blur.</li></ul></section></div><div id="gcards"></div></main>
+<main id="gallery" aria-label="Every overlay side by side"><div class="gsys"><section><h2>One anatomy</h2><p><b>Title</b>, optional subtitle, body, footer. The footer is right aligned: <b>Cancel Esc</b>, then <b>one primary</b>. A secondary action of a form stays beside what it acts on (Test connection, Browse).</p><p>Menus have rows only, plus one context line that names the target.</p><p>Notes and banners: even soft fill, a 1px edge on all four sides, tone only on the icon. Never a side stripe.</p></section><section><h2>Four sizes</h2><table><tr><th>Surface</th><th>Width</th><th>Used for</th></tr><tr><td>Menu S</td><td>260</td><td>Command and row menus</td></tr><tr><td>Popover M</td><td>340</td><td>Forms, lists, help</td></tr><tr><td>Popover L</td><td>400</td><td>App Menu, Plugins, references</td></tr><tr><td>Dialog</td><td>400 / 560</td><td>Decision / Add plugin</td></tr></table></section><section><h2>Keyboard and focus</h2><ul><li>Opening moves focus to the first field, or the first enabled row. A decision starts on <b>Cancel</b>.</li><li><b>Esc</b> closes the innermost surface and focus returns to what opened it.</li><li>Arrows move in menus and lists; <b>Enter</b> is the primary of a form.</li><li><b>Tab</b> stays inside a popover or dialog.</li></ul></section><section><h2>Fit and feedback</h2><ul><li>Never taller than the window minus 16px: header and footer stay, the body scrolls.</li><li>Errors sit under their field; a form result sits above the footer.</li><li>Busy state in place: spinner in the button, no second window.</li><li>Opacity and 2% scale, 120ms, none with reduced motion. No blur.</li></ul></section></div><div id="gcards"></div></main>
 <script>
 (function(){
 'use strict';
-const BOARD={"ids": ["menu", "updates", "device", "new", "profmenu", "pagemenu", "foldermenu", "newfolder", "renfolder", "newpage", "renpage", "rule", "keymenu", "dialdrop", "picker", "list", "fontlist", "fieldhelp", "obs", "plugins"]};
+const BOARD={"ids": ["menu", "updates", "device", "new", "profmenu", "pagemenu", "foldermenu", "newfolder", "renfolder", "newpage", "renpage", "rule", "keymenu", "buttontext", "dialdrop", "picker", "list", "fontlist", "fieldhelp", "obs", "plugins"]};
 const STILL=/(^|[#&])still/.test(location.hash);
 const later=(fn,ms=1100)=>{if(!STILL)setTimeout(fn,ms)};
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -766,12 +802,12 @@ const FD={
 const TOUCHROWS=n=>`<div class="field"><span class="l">Touch page</span><div class="tp"><button class="btn flat icon" aria-label="Previous touchscreen page">${I('chev-l')}</button><span>Touch page 2 of 2</span><button class="btn flat icon" disabled aria-label="Next touchscreen page">${I('chev-r')}</button><button class="btn flat icon" data-tp="new" aria-label="New touchscreen page" title="New touchscreen page">${I('plus')}</button><button class="btn flat icon danger" data-tpdel aria-label="Delete touchscreen page" title="Delete touchscreen page">${I('trash')}</button></div></div><div class="field"><span class="l">Section ${n}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-merge="${n}" ${n===4?'disabled title="Section 4 is the last one"':''}>Merge with next</button><button class="btn" disabled title="Only a merged section can be split">Split</button></div></div>`;
 const mkA=(name,f)=>{const a=ACT[name];const o={a:name,f:{}};(FD[a.fd]||[]).forEach(x=>o.f[x.k]=f&&f[x.k]!==undefined?f[x.k]:clone(x.d));return o};
 const KEYCOL={Play:'#254b75',Mute:'#5c3566',Scene:'#245c58',Files:'#66462c',Studio:'#55447a'};
-const K=(text,bg,icon,act)=>({text,bg,icon,press:act,hold:null});
+const K=(text,bg,icon,act,cap)=>({text,bg,icon,press:act,hold:null,img:bg!=='#08090b'&&text?text.toLowerCase()+'.png':null,cap:cap||''});
 const everyday=()=>({
  1:K('Play',KEYCOL.Play,null,mkA('Shortcut',{key:'P',mods:['Ctrl','Alt']})),2:K('Mute',KEYCOL.Mute,null,mkA('Mute')),
  3:K('Scene',KEYCOL.Scene,null,mkA('Switch scene',{scene:'Camera'})),4:K('Files',KEYCOL.Files,null,mkA('Open file or folder',{path:'~/Music'})),
- 5:K('Record','#08090b','rec',mkA('Toggle recording')),6:K('example.com','#08090b','globe',mkA('Open website',{url:HTTPS+'example.com'})),
- 7:K('Next','#08090b','next',mkA('Next track')),8:K('Go live',KEYCOL.Studio,null,mkA('Multi action'))});
+ 5:K('','#08090b','rec',mkA('Toggle recording'),'Record'),6:K('','#08090b','globe',mkA('Open website',{url:HTTPS+'example.com'}),'example.com'),
+ 7:Object.assign(K('Next','#08090b','next',mkA('Next track')),{st:{v:'bottom',h:'center',o:'h',font:'Sans',size:22}}),8:K('Go live',KEYCOL.Studio,null,mkA('Multi action'))});
 const touch=()=>({
  1:{tap:mkA('Change audio output'),hold:null,info:{kind:'Built-in information',src:'Audio output device'},tile:true,icon:'speaker',text:'Speakers',sub:'Default output'},
  2:{tap:mkA('Toggle input mute',{src:'Mic/Aux'}),hold:null,info:{kind:'OBS source volume',src:'Mic/Aux'},icon:'mic',text:'Mic/Aux',sub:'-12 dB'},
@@ -782,7 +818,7 @@ const dials=()=>({
  2:{legend:'Mic/Aux',press:mkA('Toggle input mute',{src:'Mic/Aux'}),cw:mkA('OBS input volume up',{src:'Mic/Aux',db:2}),ccw:mkA('OBS input volume down',{src:'Mic/Aux',db:2})},
  3:{legend:'Brightness',press:null,cw:mkA('Adjust brightness',{d:5}),ccw:mkA('Adjust brightness',{d:-5})},
  4:{legend:'',press:null,cw:null,ccw:null}});
-const fewKeys=(...n)=>{const o={};n.forEach((x,i)=>o[i+1]=K(x[0],x[1],x[2]||null,mkA(x[3],x[4])));return o};
+const fewKeys=(...n)=>{const o={};n.forEach((x,i)=>o[i+1]=x[1]==='#08090b'?K('',x[1],x[2]||null,mkA(x[3],x[4]),x[0]):K(x[0],x[1],x[2]||null,mkA(x[3],x[4])));return o};
 const D={profiles:{
  Base:{rule:'',ret:false,open:true,pages:[{n:'Everyday',keys:everyday()},{n:'Streaming',keys:{}}],
   folders:[{n:'Audio mix',open:false,pages:[{n:'Mixer',keys:fewKeys(['Volume',KEYCOL.Play,null,'Volume up'],['Quieter',KEYCOL.Mute,null,'Volume down'],['Mic','#08090b','mic','Mute microphone'])},{n:'Mic',keys:fewKeys(['Mic up',KEYCOL.Scene,null,'Input volume up'])}]},{n:'Lighting',open:false,pages:[{n:'Scenes',keys:fewKeys(['Camera',KEYCOL.Scene,null,'Switch scene',{scene:'Camera'}],['BRB',KEYCOL.Files,null,'Switch scene',{scene:'BRB'}])}]},{n:'Studio tools',open:false,pages:[{n:'Shortcuts',keys:fewKeys(['Play',KEYCOL.Play,null,'Shortcut',{key:'P',mods:['Ctrl']}])}]}],touch:touch(),dials:dials()},
@@ -799,7 +835,7 @@ const EVLONG={press:'Press',hold:'Hold 2 seconds',tap:'Tap',cw:'Clockwise',ccw:'
 function ctlData(id){const t=tOf(id),n=nOf(id);return t==='key'?(pg().keys[n]||(pg().keys[n]=K('', '#08090b',null,null))):t==='sec'?prof().touch[n]:prof().dials[n]}
 const curEv=id=>S.ev[tOf(id)];
 const binding=(id,ev)=>{if(!id)return null;const d=ctlData(id);return d?d[ev||curEv(id)]||null:null};
-const isEmpty=id=>{const t=tOf(id),d=ctlData(id);if(t==='key')return !d.press&&!d.hold&&!d.text;if(t==='sec')return !d.tap&&!d.hold&&!d.info&&!d.text;return !d.press&&!d.cw&&!d.ccw};
+const isEmpty=id=>{const t=tOf(id),d=ctlData(id);if(t==='key')return !d.press&&!d.hold&&!d.text&&!d.img;if(t==='sec')return !d.tap&&!d.hold&&!d.info&&!d.text;return !d.press&&!d.cw&&!d.ccw};
 const modsText=m=>m.length?m.join(' + ')+' + ':'';
 function describe(b){if(!b)return 'Nothing yet';const f=b.f||{};let x=b.a;
  if(b.a==='Shortcut'||b.a==='Alternate shortcuts')x+=' '+modsText(f.mods||[])+(f.key||'…');
@@ -812,7 +848,7 @@ const GRID=[['key1','key2','key3','key4'],['key5','key6','key7','key8'],['sec1',
 let rov='key1';
 function face(id){const t=tOf(id),n=nOf(id),d=ctlData(id);
  if(t==='key'){if(isEmpty(id))return{cls:'key empty',bg:'#08090b',html:I('plus')+`<span>Key ${n}</span>`,label:`Key ${n}: empty`};
-  const ic=d.icon?`<span class="ic">${I(d.icon)}</span>`:'';return{cls:'key',bg:d.bg,html:ic+`<span>${esc(d.text||(d.icon==='missing'?'Missing file':d.press&&d.press.a)||'')}</span>`+(d.hold?`<span class="badge-hold">hold</span>`:''),label:`Key ${n}: ${d.text||describe(d.press)}`}}
+  return keyFace(n,d)}
  if(t==='sec'){if(isEmpty(id))return{cls:'sec empty',html:I('plus')+'<span>Section '+n+'</span>',label:`Touch section ${n}: empty`};
   return{cls:'sec'+(d.tile?' tile':''),html:(d.icon?I(d.icon):'')+`<span>${esc(d.text||describe(d.tap))}${d.sub?`<small>${esc(d.sub)}</small>`:''}</span>`,label:`Touch section ${n}: ${d.text||describe(d.tap)}`}}
  const a=d.cw||d.press;if(isEmpty(id))return{cls:'dialw empty',html:`<span class="knob">${I('plus')}</span><span class="legend">Dial ${n}</span>`,label:`Dial ${n}: empty`};
@@ -821,14 +857,14 @@ function buildDeck(){const mk=(id,extra='')=>{const f=face(id);return `<button c
  $('#deck').innerHTML=`<div class="brand">STREAM DECK +</div><div class="keys">${[1,2,3,4,5,6,7,8].map(n=>mk('key'+n)).join('')}</div><div class="strip"><div class="strip-top">Touch strip · waiting for input</div><div class="secs">${[1,2,3,4].map(n=>mk('sec'+n)).join('')}</div></div><div class="rail">${[1,2,3,4].map(n=>mk('dial'+n)).join('')}</div>`;paintSel()}
 function paintOne(id){const el=$(`[data-c="${id}"]`);if(!el)return;const f=face(id);const was=el.classList.contains('is-sel');el.className='ctl '+f.cls+(was?' is-sel':'');if(f.bg)el.style.background=f.bg;el.innerHTML=f.html;el.setAttribute('aria-label',f.label)}
 function paintSel(){$$('.ctl').forEach(c=>{const on=c.dataset.c===S.sel;c.classList.toggle('is-sel',on);c.setAttribute('aria-current',on?'true':'false');c.tabIndex=c.dataset.c===rov?0:-1})}
-function selectCtl(id,focus){S.sel=id;rov=id;S.changing=false;S.q='';S.chip='all';S.step=isEmpty(id)?1:S.step||1;paintSel();renderFlow();if(focus)$(`[data-c="${id}"]`).focus()}
+function selectCtl(id,focus){saveText();S.sel=id;rov=id;S.changing=false;S.q='';S.chip='all';S.step=isEmpty(id)?1:S.step||1;paintSel();renderFlow();if(focus)$(`[data-c="${id}"]`).focus()}
 $('#deck').addEventListener('click',e=>{const c=e.target.closest('.ctl');if(c){selectCtl(c.dataset.c);if(isEmpty(c.dataset.c))setTimeout(()=>{const q=$('#pkQ');if(q&&!matchMedia('(pointer:coarse)').matches)q.focus()},0)}});
 $('#deck').addEventListener('keydown',e=>{const c=e.target.closest('.ctl');if(!c)return;const id=c.dataset.c;let r=GRID.findIndex(g=>g.includes(id)),i=GRID[r].indexOf(id);
  const mv={ArrowRight:()=>{i++;if(i>3){i=0;r=Math.min(r+1,3)}},ArrowLeft:()=>{i--;if(i<0){i=3;r=Math.max(r-1,0)}},ArrowDown:()=>{r=Math.min(r+1,3)},ArrowUp:()=>{r=Math.max(r-1,0)}}[e.key];
  if(mv){e.preventDefault();mv();rov=GRID[r][i];paintSel();$(`[data-c="${rov}"]`).focus()}});
 
 /* ---------- Sidebar: profiles > folders > pages ---------- */
-function mini(p){let h='';for(let i=1;i<=8;i++){const k=p.keys[i];h+=`<i style="${k&&(k.press||k.text)?`background:${k.bg}`:''}"></i>`}return `<span class="mini" aria-hidden="true">${h}</span>`}
+function mini(p){let h='';for(let i=1;i<=8;i++){const k=p.keys[i];h+=`<i style="${k&&(k.press||k.text||k.img)?`background:${k.bg}`:''}"></i>`}return `<span class="mini" aria-hidden="true">${h}</span>`}
 function renderTree(){let h='';
  Object.keys(D.profiles).forEach(n=>{const p=D.profiles[n];const isCur=n===S.profile;const exp=p.open;
   h+=`<div class="tr prof${isCur?' cur-prof':''}" data-exp="${exp}"><button class="tn" role="treeitem" aria-level="1" aria-expanded="${exp}" aria-selected="false" data-tn="prof:${esc(n)}" tabindex="${isCur&&S.folder===null&&false?0:-1}">${I('chev-d','chev')}${I('layers',isCur?'tone-cyan':'')}<span class="t"><b>${esc(n)}</b><small>${p.rule?I('app','rule')+'Auto · '+esc(p.rule):'Manual'}</small></span></button><button class="btn flat icon sm tmore" data-more="prof:${esc(n)}" aria-haspopup="menu" aria-expanded="false" aria-label="Options for profile ${esc(n)}">${I('more')}</button></div>`;
@@ -842,7 +878,7 @@ function renderTree(){let h='';
  const crumb=S.folder===null?`${S.profile} / ${pg().n}`:`${S.profile} / ${prof().folders[S.folder].n} / ${pg().n}`;
  $('#phT').textContent=crumb;const total=pagesList().length;
  $('#phP').textContent=`Page ${S.page+1} of ${total}`}
-function openTn(v){const [k,a,b,c]=v.split(':');
+function openTn(v){saveText();const [k,a,b,c]=v.split(':');
  if(k==='prof'){D.profiles[a].open=!D.profiles[a].open;if(S.profile!==a){S.profile=a;S.folder=null;S.page=0;S.sel=null;refreshAll()}else renderTree()}
  if(k==='fold'){const f=D.profiles[a].folders[+b];f.open=!f.open;renderTree()}
  if(k==='page'){S.profile=a;S.folder=b==='-'?null:+b;S.page=+c;S.sel=keyCount(pg())?'key1':null;rov='key1';refreshAll()}}
@@ -884,12 +920,12 @@ function pickerHTML(id){const ql=S.q.trim().toLowerCase();const t=tOf(id);
  return `<div class="pk"><div class="pk-search">${I('search')}<input class="in" id="pkQ" type="search" placeholder="Search actions for ${cname(id)}" aria-label="Search actions" value="${esc(S.q)}" autocomplete="off"></div><div class="pk-chips" role="group" aria-label="Categories">${chips.map(c=>`<button data-chip="${c[0]}" aria-pressed="${S.chip===c[0]}">${c[1]}</button>`).join('')}</div><div class="pk-list" role="list">${body}</div></div>`}
 function stepSummary(id,which){const t=tOf(id),d=ctlData(id),b=binding(id),ev=curEv(id);
  if(which===1)return b?describe(b):'Not chosen yet';
- if(which===2){if(t==='dial')return 'Dials have no picture';const bits=[];if(d.text)bits.push('Text “'+d.text+'”');if(t==='sec'&&d.info)bits.push('Live: '+d.info.kind.replace('Built-in information','built-in'));if(S.live[id])bits.push('Live information');return bits.length?bits.join(' · '):'No text or picture yet'}
+ if(which===2){if(t==='dial')return 'Dials have no picture';const bits=[];if(d.text)bits.push('Text “'+d.text.split('\n')[0]+'”');if(t==='key'&&d.img)bits.push('picture');if(t==='sec'&&d.info)bits.push('Live: '+d.info.kind.replace('Built-in information','built-in'));if(S.live[id])bits.push('Live information');return bits.length?bits.join(' · '):'No text or picture yet'}
  const rt=S.ret[id+ev];return `${EVLONG[ev]}${rt?' · returns to a page':''}`}
 function renderFlow(){const root=$('#flowBody');const id=S.sel;
  if(!id){root.innerHTML=`<div class="empty-flow"><h3>Select a control</h3><p class="helper" style="margin:0">Click a key, a touch section or a dial on the deck. Then follow three steps.</p><ol class="ph-steps"><li><b>1</b><div><strong>What it does</strong><span>Pick an action from the list: Basic, System, Multimedia, Organization, Device or OBS.</span></div></li><li><b>2</b><div><strong>How it looks</strong><span>Button text, an image or live information on the key.</span></div></li><li><b>3</b><div><strong>When it runs</strong><span>Press or hold 2 seconds, and an optional return to a page.</span></div></li></ol></div>`;$('#removeBtn').disabled=true;return}
  const t=tOf(id),d=ctlData(id),b=binding(id),ev=curEv(id),empty=isEmpty(id);const f=face(id);
- let h=`<div class="pv"><div class="pv-face" aria-hidden="true">${t==='dial'?`<span class="dialw ${empty?'empty':''}" style="cursor:default">${f.html}</span>`:`<span class="${f.cls}" style="${f.bg?'background:'+f.bg:''}">${f.html}</span>`}</div><div class="pv-cap"><b>${cname(id)}</b><span>${EVLONG[ev]} · ${b?esc(describe(b)):'not assigned'}</span></div><div class="seg" role="radiogroup" aria-label="Event">${EVS[t].map(e=>`<button role="radio" aria-checked="${e[0]===ev}" data-ev="${e[0]}" title="${EVLONG[e[0]]}">${t==='dial'&&e[0]==='cw'?I('rot-r'):t==='dial'&&e[0]==='ccw'?I('rot-l'):''}${e[1]}</button>`).join('')}</div></div>`;
+ let h=`<div class="pvwrap"><div class="pv"><div class="pv-face" aria-hidden="true">${t==='dial'?`<span class="dialw ${empty?'empty':''}" style="cursor:default">${f.html}</span>`:`<span class="${f.cls}" style="${f.bg?'background:'+f.bg:''}">${f.html}</span>`}</div><div class="pv-cap"><b>${cname(id)}</b><span>${EVLONG[ev]} · ${b?esc(describe(b)):'not assigned'}</span></div><div class="seg" role="radiogroup" aria-label="Event">${EVS[t].map(e=>`<button role="radio" id="ev-${e[0]}" tabindex="${e[0]===ev?0:-1}" aria-checked="${e[0]===ev}" data-ev="${e[0]}" title="${EVLONG[e[0]]}">${t==='dial'&&e[0]==='cw'?I('rot-r'):t==='dial'&&e[0]==='ccw'?I('rot-l'):''}${e[1]}</button>`).join('')}</div></div></div>`;
  h+='<div class="steps">';
  const step=(n,title,done,body)=>{const open=S.step===n;return `<section class="step${done?' done':''}" data-open="${open}"><button class="step-h" data-step="${n}" aria-expanded="${open}" aria-controls="sb${n}"><span class="n">${done?I('check'):n}</span><span class="t"><b>${title}</b><span>${esc(stepSummary(id,n))}</span></span>${I('chev-d','chev')}</button>${open?`<div class="step-b" id="sb${n}">${body}</div>`:''}</section>`};
  // 1
@@ -904,14 +940,14 @@ function renderFlow(){const root=$('#flowBody');const id=S.sel;
  let s2='';
  if(t==='dial')s2=`<p class="helper" style="margin:0">Dials have no picture. Show a value above one with live information on <button class="link" data-gosec>touch section ${nOf(id)}</button>.</p>`;
  else{const live=t==='sec'?!!d.info:!!S.live[id];
-  if(t==='key')s2+=`<div class="field"><label for="btxt">Button text</label><input class="in" id="btxt" value="${esc(d.text||'')}" placeholder="Text on the key"></div><div style="display:flex;gap:8px"><div class="field" style="flex:1;min-width:0"><span class="l">Font</span><button class="btn" data-font aria-haspopup="listbox" aria-expanded="false" style="justify-content:space-between">${esc(S.font||'Sans')}${I('chev-d')}</button></div><div class="field"><label for="fsz">Size (px)</label><input class="in" id="fsz" type="number" value="22" style="width:84px"></div></div>`;
-  s2+=`<div class="field"><span class="l">${t==='key'?'Picture':'Artwork and touch zones'}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-pic>${I('image')}Image…</button>${t==='key'?'<button class="btn flat" disabled>Clear image</button>':'<button class="btn flat" data-pic>Touch zones</button>'}</div></div>`;
+  if(t==='key')s2+=textBlock(d);
+  else s2+=`<div class="field"><span class="l">Artwork and touch zones</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-pic>${I('image')}Image…</button><button class="btn flat" data-pic>Touch zones</button></div></div>`;
   if(t==='sec')s2+=TOUCHROWS(nOf(id));
   s2+=`<div class="chk" style="align-items:center;justify-content:space-between"><label for="liveSw" style="cursor:pointer">Show live information${t==='key'?' on the key':''}</label><button class="switch" role="switch" id="liveSw" aria-checked="${live}"></button></div>`;
   if(live&&t==='sec'){const inf=d.info;s2+=`<div class="field"><label for="infK">Information type</label><span class="sel"><select id="infK">${['Built-in information','Plugin display value','OBS audio signal meter','OBS source volume'].map(o=>`<option${o===inf.kind?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`;
    s2+=inf.kind==='OBS source volume'?`<div class="field"><label for="infS">OBS audio source</label><span class="sel"><select id="infS">${SOURCES.map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:inf.kind==='Built-in information'?`<div class="field"><label for="infS">Information to show</label><span class="sel"><select id="infS">${['Volume and mute','Audio output device','Time and date','Weather','CPU usage','Memory usage','System temperature','OBS status','Now playing','Microphone volume and mute','Audio input device'].map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:''}
   else if(live&&t==='key')s2+=`<div class="field"><label for="liveSrc">Information to show</label><span class="sel"><select id="liveSrc"><option>Time and date</option><option>CPU usage</option><option>Memory usage</option><option>System temperature</option><option>Volume and mute</option><option>Weather</option><option>Now playing</option><option>OBS status</option></select>${I('chev-d')}</span></div>`}
- h+=step(2,'How it looks',t==='dial'?false:!!(d.text||(t==='sec'&&d.info)),s2);
+ h+=step(2,'How it looks',t==='dial'?false:!!(d.text||d.img||(t==='sec'&&d.info)),s2);
  // 3
  const rt=!!S.ret[id+ev];
  let s3=`<p class="helper" style="margin:0">${ev==='hold'?'Runs after the key is held for 2 seconds. Releasing earlier runs only the Press action.':ev==='press'&&t==='key'?'Runs when you press the key. Choose Hold 2 seconds above to add a second action.':ev==='cw'||ev==='ccw'?`Runs once per tick when you turn the dial ${ev==='cw'?'right':'left'}.`:'Runs when you '+EVLONG[ev].toLowerCase()+' it.'}</p>`;
@@ -920,8 +956,12 @@ function renderFlow(){const root=$('#flowBody');const id=S.sel;
  s3+=`<div><button class="btn" data-test ${b?'':'disabled'}>${I('play')}Test action</button></div><p class="helper" style="margin:0">Saving never runs an action. Only Test action and the device do.</p>`;
  h+=step(3,'When it runs',!!b,s3);
  h+='</div>';
- root.innerHTML=h;$('#removeBtn').disabled=!(b||d.text)}
+ root.innerHTML=h;$('#removeBtn').disabled=!(b||d.text||d.img);fitCheck()}
 $('#flowBody').addEventListener('click',e=>{const id=S.sel;if(!id)return;
+ const bt=e.target.closest('[data-bt]');if(bt)return setStyle(bt.dataset.bt,bt.dataset.val);
+ const sz=e.target.closest('[data-size]');if(sz)return setStyle('size',Math.min(120,Math.max(6,styleOf(ctlData(id)).size+(+sz.dataset.size))));
+ if(e.target.closest('[data-rmtext]'))return removeText();
+ if(e.target.closest('[data-clearimg]'))return clearPicture();
  const st=e.target.closest('[data-step]');if(st){S.step=+st.dataset.step===S.step?0:+st.dataset.step;renderFlow();$(`[data-step="${st.dataset.step}"]`).focus();return}
  const ev=e.target.closest('[data-ev]');if(ev){S.ev[tOf(id)]=ev.dataset.ev;S.changing=false;renderFlow();$(`[data-ev="${ev.dataset.ev}"]`).focus();return}
  if(e.target.closest('[data-change]')){S.changing=true;S.q='';S.chip='all';renderFlow();$('#pkQ').focus();return}
@@ -943,18 +983,21 @@ $('#flowBody').addEventListener('click',e=>{const id=S.sel;if(!id)return;
  if(e.target.closest('[data-test]'))return OV.toast('Action queued.');
  if(e.target.closest('#liveSw')){const before=snapshot();const t=tOf(id);if(t==='sec'){const d=ctlData(id);d.info=d.info?null:{kind:'Built-in information',src:'Volume and mute'}}else S.live[id]=!S.live[id];renderFlow();$('#liveSw').focus();commit('Saved',before)}});
 $('#flowBody').addEventListener('input',e=>{const id=S.sel;if(e.target.id==='pkQ'){S.q=e.target.value;const pos=e.target.selectionStart;renderFlow();const q=$('#pkQ');q.focus();q.setSelectionRange(pos,pos)}
- else if(e.target.id==='btxt'){ctlData(id).text=e.target.value;paintOne(id);$('.pv-face',$('#flowBody')).innerHTML=`<span class="${face(id).cls}" style="background:${face(id).bg}">${face(id).html}</span>`}});
-$('#flowBody').addEventListener('keydown',e=>{if(e.target.id==='pkQ'&&e.key==='Enter'){const f=$('.pk-opt');if(f)f.click();e.preventDefault()}
+ else if(e.target.id==='btxt')typeText(e.target.value);else if(e.target.id==='bt-size')typeSize(e.target.value)});
+$('#flowBody').addEventListener('keydown',e=>{if(e.target.id==='btxt'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();saveText()}
+ if(e.target.id==='pkQ'&&e.key==='Enter'){const f=$('.pk-opt');if(f)f.click();e.preventDefault()}
  if(e.target.id==='pkQ'&&e.key==='ArrowDown'){const f=$('.pk-opt');if(f){f.focus();e.preventDefault()}}
  if(e.target.classList.contains('pk-opt')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){const o=$$('.pk-opt');const i=o.indexOf(e.target);const n=o[i+(e.key==='ArrowDown'?1:-1)];if(n){n.focus();e.preventDefault()}else if(e.key==='ArrowUp'){$('#pkQ').focus();e.preventDefault()}}});
 $('#flowBody').addEventListener('change',e=>{const id=S.sel,t=e.target,before=snapshot();
  if(t.dataset.f){binding(id).f[t.dataset.f]=t.type==='number'?+t.value:t.value;paintOne(id);renderFlow();commit('Saved',before);return}
- if(t.id==='btxt'){ctlData(id).text=t.value;paintOne(id);renderFlow();commit('Saved',before);return}
+ if(t.id==='btxt')return saveText();
+ if(t.id==='bt-size'){t.value=styleOf(ctlData(id)).size;return saveText()}
+ if(t.id==='bt-font')return setStyle('font',t.value);
  if(t.id==='retChk'){S.ret[id+curEv(id)]=t.checked;renderFlow();$('#retChk').focus();commit('Saved',before);return}
  if(t.id==='infK'||t.id==='infS'){const d=ctlData(id);if(t.id==='infK')d.info={kind:t.value,src:t.value==='OBS source volume'?'Mic/Aux':'Volume and mute'};else d.info.src=t.value;renderFlow();commit('Saved',before);return}
  if(t.id==='retTo'||t.id==='retSec'||t.id==='liveSrc')commit('Saved',before)});
 function assign(id,name){const a=ACT[name];const before=snapshot();const d=ctlData(id);d[curEv(id)]=mkA(name);
- if(tOf(id)==='key'&&!d.text){d.text=name.length>10?name.split(' ')[0]:name;d.bg='#254b75'}
+ if(tOf(id)==='key'){d.cap=name;d.icon=a.icon}
  S.recent=[name,...S.recent.filter(x=>x!==name)].slice(0,4);S.changing=false;S.q='';S.chip='all';S.step=(FD[a.fd]||[]).length?1:2;
  paintOne(id);renderFlow();renderTree();commit(`Saved · ${name} on ${cname(id)}`,before);const f=$('#flowBody [data-f],#flowBody [data-mod]');if(f&&S.step===1)f.focus()}
 function applyPreset(id,name){const p=DIALS.find(x=>x[0]===name);const before=snapshot();const d=ctlData(id);['press','cw','ccw'].forEach(ev=>{if(p[3][ev])d[ev]=mkA(p[3][ev])});d.legend=name;S.changing=false;S.step=3;paintOne(id);renderFlow();commit(`Saved · ${name} preset on ${cname(id)}`,before)}
@@ -963,9 +1006,81 @@ $('#removeBtn').addEventListener('click',()=>{const id=S.sel;if(!id)return;const
  S.step=1;S.changing=false;paintOne(id);renderFlow();renderTree();commit('Control configuration removed.',before)});
 /* first-run guidance for an empty page */
 function renderGuide(){const g=$('#guide');const empty=!keyCount(pg());g.hidden=!empty;
- if(empty)g.innerHTML=`<h3>This page is empty</h3><ol><li><b>1</b>Click a key on the deck</li><li><b>2</b>Choose what it does</li><li><b>3</b>Press it on your Stream Deck</li></ol><div class="quick"><span>Quick start:</span><button data-quick="Play / pause">${I('playp')}Play / pause</button><button data-quick="Mute">${I('mute')}Mute</button><button data-quick="Switch scene">${I('scene')}Switch scene</button></div>`}
+ if(empty)g.innerHTML=`${I('info')}<div><h3>This page is empty</h3><ol><li><b>1</b>Click a key on the deck</li><li><b>2</b>Choose what it does</li><li><b>3</b>Press it on your Stream Deck</li></ol><div class="quick"><span>Quick start:</span><button data-quick="Play / pause">${I('playp')}Play / pause</button><button data-quick="Mute">${I('mute')}Mute</button><button data-quick="Switch scene">${I('scene')}Switch scene</button></div></div>`}
 $('#guide').addEventListener('click',e=>{const q=e.target.closest('[data-quick]');if(!q)return;const first=['key1','key2','key3','key4','key5','key6','key7','key8'].find(k=>isEmpty(k));if(first){S.sel=first;rov=first;assign(first,q.dataset.quick);renderGuide();paintSel()}});
 
+
+/* bt:js — button text: every option of today's editor (ButtonText), in plain sight in step 2 */
+const FONTS_BT=['Sans','Serif','Monospace','Cantarell','DejaVu Sans','Noto Sans'];
+const styleOf=d=>d.st||(d.st={v:'center',h:'center',o:'h',font:'Sans',size:24}); /* ButtonText::default */
+const fontStack=f=>({Sans:'system-ui,sans-serif',Serif:'serif',Monospace:'monospace'}[f]||`'${f}',system-ui,sans-serif`);
+const svgi=p=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const ALIGN={left:svgi('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'),center:svgi('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'),right:svgi('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>')};
+/* a key as the device draws it: its picture, else its binding icon when the text leaves a band free, else black */
+function keyFace(n,d){
+ const st=styleOf(d),text=d.text||'',missing=d.icon==='missing';
+ const band=!text?'mid':st.o==='h'&&st.v==='top'?'low':st.o==='h'&&st.v==='bottom'?'high':'';
+ const icon=!d.img&&d.icon&&(band||missing)?`<span class="ic">${I(d.icon)}</span>`:'';
+ const cap=!text&&!d.img?`<span class="cap">${esc(missing?'Missing file':d.cap||d.press&&d.press.a||'')}</span>`:'';
+ const kt=text?`<span class="kt" data-v="${st.v}" data-h="${st.h}" data-o="${st.o}" style="--fs:${st.size};--ff:${fontStack(st.font)}"><span>${esc(text)}</span></span>`:'';
+ return{cls:'key'+(icon&&band&&band!=='mid'?' '+band:''),bg:d.img?d.bg:'#08090b',html:icon+cap+kt+(d.hold?'<span class="badge-hold">hold</span>':''),label:`Key ${n}: ${text||d.cap||describe(d.press)}`};
+}
+let fontControl=(d,off)=>`<span class="sel"><select id="bt-font" ${off?'disabled':''}>${FONTS_BT.map(f=>`<option${f===styleOf(d).font?' selected':''}>${f}</option>`).join('')}</select>${I('chev-d')}</span>`;
+function textOptions(d){
+ const st=styleOf(d),off=!d.text,dis=off?'disabled':'';
+ const radios=(prop,opts)=>opts.map(([val,html,name,tip])=>`<button type="button" role="radio" id="bt-${prop}-${val}" data-bt="${prop}" data-val="${val}" aria-checked="${st[prop]===val}" tabindex="${st[prop]===val?0:-1}" ${name?`aria-label="${name}" title="${tip||name}"`:''} ${dis}>${html}</button>`).join('');
+ const group=(prop,label,opts)=>`<div class="field"><span class="l" id="lb-${prop}">${label}</span><div class="seg" role="radiogroup" aria-labelledby="lb-${prop}" ${off?'aria-describedby="txtwhy"':''}>${radios(prop,opts)}</div></div>`;
+ return group('v','Position',[['top','Top'],['center','Middle'],['bottom','Bottom']])
+  +group('h','Alignment',[['left',ALIGN.left,'Align left'],['center',ALIGN.center,'Align center'],['right',ALIGN.right,'Align right']])
+  +`<div class="crow"><span class="l" id="lb-o">Orientation</span><div class="seg" role="radiogroup" aria-labelledby="lb-o">${radios('o',[['h','<b>Ab</b>','Horizontal','Horizontal text'],['v','<b class="rot">Ab</b>','Vertical','Vertical text, rotated 90 degrees clockwise']])}</div></div>`
+  +`<div class="crow"><label class="l" for="bt-font">Font</label>${fontControl(d,off)}</div>`
+  +`<div class="crow"><label class="l" for="bt-size">Size (px)</label><div class="stepper"><button type="button" class="btn" data-size="-1" aria-label="Smaller text" ${dis}>−</button><input class="in" id="bt-size" type="number" min="6" max="120" value="${st.size}" ${dis}><button type="button" class="btn" data-size="1" aria-label="Larger text" ${dis}>+</button></div></div>`
+  +`<p class="ovf" id="ovf" role="status" hidden>${I('warn')}<span>Text does not fit; try a smaller size</span></p>`
+  +`<div class="crow"><span class="l">Color</span><span class="ro"><i class="swatch" aria-hidden="true"></i>White, black outline</span></div>`;
+}
+function textBlock(d){
+ return `<div class="field"><div class="lrow"><label for="btxt">Button text</label><button type="button" class="link danger" data-rmtext ${d.text?'':'hidden'}>Remove text</button></div>
+ <textarea class="in area" id="btxt" rows="2" placeholder="New lines supported" aria-describedby="txtwhy">${esc(d.text||'')}</textarea>
+ <span class="helper" id="txtwhy" ${d.text?'hidden':''}>Type some text to set its position and style.</span></div>
+ <div class="topts" id="topts">${textOptions(d)}</div>
+ <div class="field"><span class="l">Picture</span><span class="picname">${d.img?'Image: '+esc(d.img):'No image'}</span><div class="brow"><button type="button" class="btn" data-pic>${I('image')}Image…</button><button type="button" class="btn flat" data-clearimg ${d.img?'':'disabled'}>Clear image</button></div></div>`;
+}
+/* typing saves after a pause, on Ctrl+Enter and on leaving the field; choices save at once */
+let txtBefore=null,txtTimer=0;
+function pending(){if(!txtBefore)txtBefore=snapshot();clearTimeout(txtTimer);txtTimer=setTimeout(saveText,600)}
+function saveText(){clearTimeout(txtTimer);if(!txtBefore)return;const before=txtBefore;txtBefore=null;commit('Saved',before);renderTree()}
+function typeText(value){
+ const d=ctlData(S.sel),had=!!d.text;pending();d.text=value;
+ if(had!==!!value){$('#topts').innerHTML=textOptions(d);$('#txtwhy').hidden=!!value;$('[data-rmtext]').hidden=!value}
+ refreshKey();
+}
+function typeSize(value){const n=Math.round(+value);if(!(n>=6&&n<=120))return;const st=styleOf(ctlData(S.sel));pending();st.size=n;refreshKey()}
+function setStyle(prop,val){
+ saveText();const st=styleOf(ctlData(S.sel));if(st[prop]===val)return;const before=snapshot();st[prop]=val;
+ $$(`#topts [data-bt="${prop}"]`).forEach(b=>{const on=b.dataset.val===String(val);b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1});
+ if(prop==='size'&&$('#bt-size'))$('#bt-size').value=val;
+ refreshKey();commit('Saved',before);
+}
+function removeText(){saveText();const before=snapshot();ctlData(S.sel).text='';renderFlow();renderTree();paintOne(S.sel);commit('Text removed',before);$('#btxt').focus()}
+function clearPicture(){saveText();const before=snapshot();ctlData(S.sel).img=null;renderFlow();renderTree();paintOne(S.sel);commit('Saved',before);$('#flowBody [data-pic]').focus()}
+/* the deck key, the large preview and the step's summary follow every change at once */
+function refreshKey(){
+ const id=S.sel,f=face(id);paintOne(id);
+ const pv=$('#flowBody .pv-face');if(pv)pv.innerHTML=`<span class="${f.cls}" style="background:${f.bg}">${f.html}</span>`;
+ const s=$('#flowBody [data-step="2"] .t span');if(s)s.textContent=stepSummary(id,2);
+ fitCheck();
+}
+function fitCheck(){const w=$('#ovf');if(!w)return;const box=$('#flowBody .pv .kt'),span=box&&box.firstElementChild;w.hidden=!(span&&(span.offsetWidth>box.clientWidth+1||span.offsetHeight>box.clientHeight+1))}
+/* arrows move and choose inside every segmented control */
+$('#flowBody').addEventListener('keydown',ev=>{
+ const r=ev.target.closest('[role=radio]');if(!r)return;
+ const move={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[ev.key];
+ if(!move&&ev.key!=='Home'&&ev.key!=='End')return;ev.preventDefault();
+ const all=$$('[role=radio]:not([disabled])',r.closest('[role=radiogroup]'));
+ const n=ev.key==='Home'?all[0]:ev.key==='End'?all[all.length-1]:all[(all.indexOf(r)+move+all.length)%all.length];
+ const id=n.id;n.click();const again=document.getElementById(id);if(again)again.focus();
+});
+/* bt:end */
 
 /* ======================================================================
    Overlay engine: one anatomy (header, body, footer), three popover widths,
@@ -1395,7 +1510,7 @@ OV.reg({id:'rule',group:'Profiles and pages',name:'Automatic switching',tag:'pop
  variants:[['returns','Returns'],['on','Enabled'],['manual','Manual'],['saving','Saving'],['invalid','Invalid']],
  init:c=>{const s=c.variant;c.st={name:(c.arg||'prof:OBS').split(':')[1],app:s==='manual'?'':s==='invalid'?'a'.repeat(132):'com.obsproject.Studio',ret:s==='returns'||s==='saving',dirty:s==='saving',err:s==='invalid'?'Application identity must contain at most 128 printable bytes':''}},
  build:c=>{const s=c.variant;const note=s==='manual'?NOTES.manual:s==='returns'||s==='saving'?NOTES.returns:NOTES.on;
-  return X.hdr('Automatic switching',`Profile “${esc(c.st.name)}”`)+X.body(ruleFields(c,'app')+(s==='invalid'?'':`<p class="note-line">${note}</p>`))+X.foot(null,{label:'Save changes',off:!c.st.dirty,busy:s==='saving'})},
+  return X.hdr('Automatic switching',`Profile “${esc(c.st.name)}”`)+X.body(ruleFields(c,'app')+(s==='invalid'?'':`<p class="helper" style="margin:0">${note}</p>`))+X.foot(null,{label:'Save changes',off:!c.st.dirty,busy:s==='saving'})},
  input:(e,c)=>{if(e.target.id==='app'){c.st.app=e.target.value;c.st.dirty=true;const cb=$('#appret',c.el);cb.disabled=!e.target.value.trim();cb.closest('.chk').classList.toggle('off',cb.disabled);$('[data-primary]',c.el).disabled=false}},
  change:(e,c)=>{if(e.target.id==='appret'){c.st.ret=e.target.checked;c.st.dirty=true;$('[data-primary]',c.el).disabled=false}},
  act:(a,b,c)=>{if(a!=='ok')return;OV.variant('saving');later(()=>{if(cur&&cur.id==='rule'){OV.close();OV.toast('Profile saved.')}})}
@@ -1405,9 +1520,22 @@ OV.reg({id:'rule',group:'Profiles and pages',name:'Automatic switching',tag:'pop
 OV.reg({id:'keymenu',group:'Deck and fields',name:'Key right-click',tag:'menu',kind:'menu',size:'S',label:'Key menu',place:'below-start',
  variants:[['edit','Key with text'],['add','Key without text']],
  anchor:arg=>$(`[data-c="${arg||'key1'}"]`),reanchor:true,
- init:c=>{if(c.byVariant)c.arg=c.variant==='add'?'key4':'key1';else if(c.arg){c.variant=isEmpty(c.arg)||!ctlData(c.arg).text?'add':'edit'}},
- build:c=>{const add=c.variant==='add';return X.ctx('deck',add?'<b>Key 4</b>':'<b>Key 1 · Play</b>')+X.mi('textimg','pencil',(add?'Add':'Edit')+' text and image…')},
+ init:c=>{if(c.byVariant)c.arg=c.variant==='add'?'key5':'key1';else if(c.arg){c.variant=isEmpty(c.arg)||!ctlData(c.arg).text?'add':'edit'}},
+ build:c=>{const add=c.variant==='add';return X.ctx('deck',add?'<b>Key 5</b>':'<b>Key 1 · Play</b>')+X.mi('textimg','pencil',(add?'Add':'Edit')+' text and image…')},
  act:(a,b,c)=>{const id=c.arg||'key1';OV.close({focus:false});S.step=2;selectCtl(id);S.step=2;renderFlow();const t=$('#btxt');if(t){t.focus();t.select()}}
+});
+/* step 2 is where the key's text lives; the key's right-click menu leads here */
+const BTV={text:'key7',empty:'key5',picture:'key1',vertical:'key1',toobig:'key1'};
+function restoreStyle(){if(S.keptStyle){const [k,st]=S.keptStyle;ctlData(k).st=st;S.keptStyle=null}}
+OV.reg({id:'buttontext',group:'Deck and fields',name:'Button text (step 2)',tag:'inline in step 2 · was a popover',kind:'inwin',
+ variants:[['text','With text'],['empty','Without text'],['picture','With a picture'],['vertical','Vertical text'],['toobig','Does not fit']],
+ apply:c=>{restoreStyle();const k=BTV[c.variant];S.sel=k;S.step=2;S.changing=false;const d=ctlData(k);
+  if(c.variant==='vertical'){S.keptStyle=[k,{...styleOf(d)}];styleOf(d).o='v'}
+  if(c.variant==='toobig'){S.keptStyle=[k,{...styleOf(d)}];styleOf(d).size=64}
+  refreshAll();const t=$('#btxt');t.scrollIntoView({block:'nearest'});t.focus({preventScroll:true})},
+ cleanup:()=>{restoreStyle();refreshAll()},
+ build:c=>{const d=clone(ctlData(BTV[c.variant]));if(c.variant==='vertical')styleOf(d).o='v';if(c.variant==='toobig')styleOf(d).size=64;
+  const h=textBlock(d);return `<div class="gpanel">${c.variant==='toobig'?h.replace('id="ovf" role="status" hidden','id="ovf" role="status"'):h}</div>`}
 });
 OV.reg({id:'dialdrop',group:'Deck and fields',name:'Drop on a dial',tag:'menu',kind:'menu',size:'S',label:'Choose the dial event',place:'above-start',anchor:()=>$('[data-c="dial4"] .knob'),
  build:()=>X.ctx('dial','<b>Volume up</b> → Dial 4')+X.mi('pick','rot-r','Turn clockwise')+X.mi('pick','rot-l','Turn counterclockwise')+X.mi('pick','hand','Press'),
@@ -1432,8 +1560,8 @@ OV.reg({id:'fontlist',group:'Deck and fields',name:'Font family',tag:'popover, w
  variants:[['results','Results'],['nomatch','No match']],
  prepare:c=>{S.sel='key1';S.step=2;S.changing=false;refreshAll()},anchor:()=>$('[data-font]'),
  init:c=>{c.st={q:c.variant==='nomatch'?'papyrus':''}},focus:'#lq',
- build:c=>searchList(c,FONTS,S.font||'Sans','Search fonts'),
- input:listInput,act:listAct(val=>{S.font=val;OV.close({focus:false});renderFlow();$('[data-font]').focus();OV.toast('Saved',{undo:true})})
+ build:c=>searchList(c,FONTS,(S.sel&&styleOf(ctlData(S.sel)).font)||'Sans','Search fonts'),
+ input:listInput,act:listAct(val=>{OV.close({focus:false});setStyle('font',val);renderFlow();$('[data-font]').focus()})
 });
 OV.reg({id:'picker',group:'Deck and fields',name:'Action picker',tag:'inline in step 1',kind:'inwin',variants:[['results','All actions'],['search','Searching'],['none','No match']],
  apply:c=>{S.sel='key1';S.step=1;S.changing=true;S.q=c.variant==='search'?'vol':c.variant==='none'?'zoom':'';S.chip='all';refreshAll();const q=$('#pkQ');if(q){q.focus();q.scrollIntoView({block:'nearest'})}},
@@ -1477,7 +1605,7 @@ OV.reg({id:'plugins',group:'Sidebar footer',name:'Manage plugins',tag:'popover',
   if(page==='skipped')return back('1 plugin folder skipped','')+X.body(`<div><b class="mono">old-recorder</b><p class="helper" style="margin:2px 0 0">Invalid plugin manifest: protocol_version 2 is not supported.</p></div><p class="helper" style="margin:0">This folder is in ~/.local/share/sdeck-plus/plugins. Fix its manifest, then press Update plugins.</p>`);
   const s=c.variant;
   let body='';
-  if(s==='empty')body=`<div class="empty">${I('plug')}<b>No plugins yet</b><p class="helper">Use Add plugin…, or copy a plugin folder into ~/.local/share/sdeck-plus/plugins and use Update plugins.</p></div>`;
+  if(s==='empty')body=`<div class="blank">${I('plug')}<b>No plugins yet</b><p class="helper">Use Add plugin…, or copy a plugin folder into ~/.local/share/sdeck-plus/plugins and use Update plugins.</p></div>`;
   else{if(s==='broken')body+=X.bn('err','plugins.json is not valid JSON at line 2. Nothing is enabled and plugins cannot be enabled or disabled until plugins.json is repaired.');
    body+=PLUGS.map(x=>plugRow(s==='broken'?Object.assign({},x,{on:false}):x)).join('')+`<button class="mi skipped" data-a="skipped">${I('warn')}<span class="grow lab">1 plugin folder skipped</span>${I('chev-r')}</button>`}
   return X.hdr('Plugins','Plugins add actions. Nothing runs until you turn one on.')+X.body(body,'plist-b')+`<footer class="ov-f split"><button class="btn" data-a="add">${I('plus')}Add plugin…</button><button class="btn" data-a="upd">${I('refresh')}Update plugins</button></footer>`},
@@ -1522,7 +1650,7 @@ OV.reg({id:'addplugin',group:'Plugins',name:'Add plugin',tag:'modal window',kind
    <span class="fhelp">${repo?'Public HTTPS repositories only; the plugin must be at the repository root.':"Choose the plugin's own project folder, not the app's plugins folder."}</span></div>`;
   let body=(pre?'':`<p class="helper" style="margin:0">${INTRO}</p>`)+source;
   if(s==='checking')body+=`<div class="busyrow" role="status">${spinner}<span class="t">Checking the plugin…</span><button class="btn" data-a="stop">Cancel</button></div>`;
-  if(s==='idle')body+=`<div class="empty box">${I('file')}<b>No plugin checked yet</b><p class="helper">Paste a repository address or choose a folder, then press Check plugin. Checking installs nothing.</p></div>`;
+  if(s==='idle')body+=`<div class="blank box">${I('file')}<b>No plugin checked yet</b><p class="helper">Paste a repository address or choose a folder, then press Check plugin. Checking installs nothing.</p></div>`;
   if(s==='invalid')body+=`<div class="callout err" role="alert">${I('warn')}<div><b>This does not follow the plugin format. Nothing was installed.</b><span>Manifest.json not found at the project root.</span></div></div>`;
   if(pre)body+=`<div class="only-short">${call('warn','Runs as your user, not as administrator',RUN_WARNING)}</div>`+pluginCard(s==='preview');
   if(s==='installing')body+=`<div class="busyrow" role="status">${spinner}<span class="t">Installing the plugin…</span></div>`;
@@ -1680,7 +1808,7 @@ OV.reg({id:'missing',group:'Feedback',name:'Missing file / not saved',tag:'inlin
  variants:[['missing','Missing file'],['notsaved','Not saved yet']],
  apply:c=>{restoreMissing();const d=pg().keys;S.changing=false;S.step=1;
   if(c.variant==='missing'){S.kept={id:4,key:clone(d[4])};d[4]=K('','#08090b','missing',mkA('Play audio file',{path:'~/Music/airhorn.mp3'}));S.missing=true;S.sel='key4'}
-  else{S.kept={id:6,key:clone(d[6])};d[6]=K('example.com','#08090b','globe',mkA('Run command',{cmd:''}));S.notsaved=true;S.sel='key6'}
+  else{S.kept={id:6,key:clone(d[6])};d[6]=K('','#08090b','term',mkA('Run command',{cmd:''}),'Run command');S.notsaved=true;S.sel='key6'}
   refreshAll();const e=$('#flowBody .bn.err,#flowBody .autosave');if(e)e.scrollIntoView({block:'nearest'});const f=c.variant==='missing'?$('[data-choose]'):$('#f0');if(f)f.focus({preventScroll:true})},
  cleanup:()=>{restoreMissing();refreshAll()},
  build:c=>c.variant==='missing'?`<div class="gpanel">${X.bn('err','<b>Missing file</b>airhorn.mp3 is not there any more. The key shows a red cross and cannot play it.')}<div class="field"><label>Audio file path</label><input class="in" value="~/Music/airhorn.mp3"><div><button class="btn">${I('file')}Choose file…</button></div></div></div>`:`<div class="gpanel"><div class="field"><label>Command</label><input class="in" value="" placeholder='notify-send "Live"'></div><p class="autosave warn">${I('warn')}Not saved yet: enter the command to run</p></div>`
@@ -1689,14 +1817,15 @@ function restoreMissing(){if(S.kept){pg().keys[S.kept.id]=S.kept.key;S.kept=null
 
 /* ---------- additions to the artboard window for these boards ---------- */
 S.steps=[{k:'action',t:'Shortcut CTRL+S',i:'kbd'},{k:'wait',t:'Wait 500 ms',i:'timer'},{k:'action',t:'Run notify-send Saved',i:'term'},{k:'action',t:'Go to Studio',i:'goto'}];
-S.font='Sans';
+/* the boards pick the font in the searchable list */
+fontControl=(d,off)=>`<button type="button" class="btn" id="bt-font" data-font aria-haspopup="listbox" aria-expanded="false" style="justify-content:space-between" ${off?'disabled':''}>${esc(styleOf(d).font)}${I('chev-d')}</button>`;
 function multiHTML(){
  const rows=S.steps.map((s,i)=>`<div class="mrow" role="listitem"><span class="n">${i+1}</span>${I(s.i)}<button class="s plain" data-stepedit="${i}" title="Edit step">${esc(s.t)}</button><button class="btn flat icon sm" data-stepmenu="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Step ${i+1} options" title="Step ${i+1} options">${I('more')}</button></div>`).join('');
  return `<p class="helper" style="margin:0">Run several actions from this key, in order: each step starts after the one before it finishes. Editing the steps never runs them.</p>${S.steps.length?`<div class="mlist" role="list" aria-label="Steps">${rows}</div>`:'<p class="helper" style="margin:0">No steps yet. Add the actions to run, in order.</p>'}<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-stepadd="add" aria-haspopup="dialog" aria-expanded="false">${I('plus')}Add step</button><button class="btn" data-stepadd="wait" aria-haspopup="dialog" aria-expanded="false">${I('plus')}Add wait</button></div>`}
 function chooser(title,trigger){OV.open('chooser',{arg:title,trigger,variant:'open'})}
 function commit(msg,before){S.undo.push(before);if(S.undo.length>50)S.undo.shift();$('#undoBtn').disabled=false;OV.toast(msg,{undo:true})}
-function snapshot(){return clone({p:S.profile,f:S.folder,pg:S.page,D:D.profiles,recent:S.recent,ev:S.ev,live:S.live,ret:S.ret,sel:S.sel,steps:S.steps,font:S.font})}
-function undo(){const s=S.undo.pop();if(!s)return;D.profiles=s.D;S.profile=s.p;S.folder=s.f;S.page=s.pg;S.recent=s.recent;S.live=s.live;S.ret=s.ret;S.sel=s.sel;S.steps=s.steps;S.font=s.font;S.changing=false;$('#undoBtn').disabled=!S.undo.length;refreshAll();OV.toast('Change undone; saving to disk…')}
+function snapshot(){return clone({p:S.profile,f:S.folder,pg:S.page,D:D.profiles,recent:S.recent,ev:S.ev,live:S.live,ret:S.ret,sel:S.sel,steps:S.steps})}
+function undo(){saveText();const s=S.undo.pop();if(!s)return;D.profiles=s.D;S.profile=s.p;S.folder=s.f;S.page=s.pg;S.recent=s.recent;S.live=s.live;S.ret=s.ret;S.sel=s.sel;S.steps=s.steps;S.changing=false;$('#undoBtn').disabled=!S.undo.length;refreshAll();OV.toast('Change undone; saving to disk…')}
 function toast(msg){OV.toast(msg)}
 function refreshAll(){buildDeck();renderTree();renderGuide();renderFlow();$('#plugSub').textContent='1 on'}
 

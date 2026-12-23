@@ -115,7 +115,8 @@ svg.i.lg{width:20px;height:20px}
 .empty{padding:14px 8px;font-size:13px;color:var(--muted)}
 /* Canvas */
 .canvas{container-type:inline-size;min-width:0;min-height:0;display:flex;flex-direction:column;background-color:var(--bg);background-image:radial-gradient(circle,var(--dots) .7px,transparent 1px);background-size:15px 15px;overflow:hidden}
-.tip{margin:12px 16px 0;padding:6px 6px 6px 12px;background:color-mix(in srgb,var(--field) 90%,transparent);border-left:3px solid var(--cyan);border-radius:8px;display:flex;align-items:center;gap:8px;font-size:13px;flex:none}
+.tip{margin:12px 16px 0;padding:8px 10px;background:var(--field);border:1px solid var(--edge);border-radius:8px;display:flex;align-items:center;gap:8px;font-size:13px;flex:none}
+.tip>svg{color:var(--cyan)}
 .tip ol{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px 16px;flex:1}
 .tip li{display:flex;align-items:center;gap:6px}
 .tip li b{width:18px;height:18px;border-radius:50%;background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan);display:grid;place-items:center;font-size:11px;flex:none}
@@ -337,7 +338,7 @@ summary .sum{font-weight:400;font-size:12px;color:var(--muted);overflow:hidden;t
   </aside>
 
   <main class="canvas" id="canvas">
-    <div class="tip" id="tip" role="note"><ol><li><b>1</b>Select a control</li><li><b>2</b>Pick an action</li><li><b>3</b>It saves itself</li></ol><button class="btn flat icon" id="tipX" aria-label="Hide these steps" style="width:28px;min-height:28px"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="tip" id="tip" role="note"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg><ol><li><b>1</b>Select a control</li><li><b>2</b>Pick an action</li><li><b>3</b>It saves itself</li></ol><button class="btn flat icon" id="tipX" aria-label="Hide these steps" style="width:28px;min-height:28px"><svg class="i"><use href="#i-x"/></svg></button></div>
     <div class="stage"><div class="deck" id="deck" role="group" aria-label="Stream Deck + preview"></div></div>
     <section class="pages" aria-label="Pages in this profile">
       <div class="pages-h"><b id="pagesTitle">Pages in Base</b><span class="count" id="pagesCount">2</span><span class="sp"></span>
