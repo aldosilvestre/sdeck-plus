@@ -4,7 +4,7 @@
 //! application, Shortcut and Send named event): the binding editor shows its own set, and
 //! [`ActionForm`] combines another set with the More actions, Play sound and plugin forms so a
 //! step of a multi action is described exactly as a binding is.
-use crate::*;
+use crate::{autosave::EditKind, *};
 use sdeck_plus::features::FeatureAction;
 use std::ops::Deref;
 
@@ -188,6 +188,48 @@ impl CoreFields {
             }
         });
         action_fields
+    }
+
+    /// Report every edit of the basic fields: typing as [`EditKind::Text`], a choice or a
+    /// modifier as [`EditKind::Choice`]. Enter in an entry calls `entered`. Every field is named
+    /// here: a new one does not compile until it reports or is set aside on purpose.
+    pub(crate) fn connect_edited(
+        &self,
+        notify: impl Fn(EditKind) + Clone + 'static,
+        entered: impl Fn() + Clone + 'static,
+    ) {
+        let Self {
+            layer_target_picker,
+            text_entry,
+            application_entry,
+            args_view,
+            super_mod,
+            shift_mod,
+            ctrl_mod,
+            alt_mod,
+            // The list behind the destination picker, and the rows around the fields.
+            layer_target_model: _,
+            layer_target_row: _,
+            text_row: _,
+            application_row: _,
+            args_row: _,
+            modifier_row: _,
+        } = self;
+        for entry in [text_entry, application_entry] {
+            let notify = notify.clone();
+            entry.connect_changed(move |_| notify(EditKind::Text));
+            let entered = entered.clone();
+            entry.connect_activate(move |_| entered());
+        }
+        for toggle in [super_mod, shift_mod, ctrl_mod, alt_mod] {
+            let notify = notify.clone();
+            toggle.connect_toggled(move |_| notify(EditKind::Choice));
+        }
+        let chosen = notify.clone();
+        layer_target_picker.connect_selected_notify(move |_| chosen(EditKind::Choice));
+        args_view
+            .buffer()
+            .connect_changed(move |_| notify(EditKind::Text));
     }
 
     /// The checked modifiers, in their stored order.

@@ -140,11 +140,15 @@ fn assert_none_and_audio_output_bindings_are_editable_saved_and_dispatched() {
     let action = Action::Feature(FeatureAction::Desktop(DesktopAction::SetAudioOutput {
         name,
     }));
-    ui.populate_action(&action);
-    commit_edits(ui);
-    let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
-        panic!("expected saved audio output binding");
+    // Chosen from the library, then the device picked in its list.
+    let Action::Feature(FeatureAction::Desktop(DesktopAction::SetAudioOutput { name })) = &action
+    else {
+        unreachable!();
     };
+    dial_action_tests::catalog_row(&widgets, "Change audio output").emit_clicked();
+    ui.feature_editor.choose_audio_output(name);
+    commit_edits(ui);
+    let snapshot = last_save(&requests).expect("expected saved audio output binding");
     snapshot.persist().unwrap();
     let reloaded = LayerStore::open_at(snapshot.root()).unwrap();
     assert_eq!(

@@ -45,7 +45,8 @@ fn physical_channel_tap_then_hold_cancels_countdown_without_second_tap() {
             "Start timer",
             0
         ));
-        ui.populate_action(&Action::Feature(FeatureAction::Timer { seconds: 45 }));
+        // The seconds are typed into the form the drop opened.
+        ui.feature_editor.set_step("45");
         commit_edits(ui);
         let primary = last_save(&fixture.requests).expect("expected primary save");
         primary.persist().unwrap();

@@ -100,7 +100,8 @@ const SHELL_MAX_WIDTH: i32 = 1272;
 enum LayerCommand {
     Persist(LayerStore, Option<sdeck_plus::organization::Organization>),
     /// Save like `Persist`, then answer on `done`: a plugin removal deletes the plugin's files
-    /// only once this save succeeded.
+    /// only once this save succeeded. Answered with `MonitorEvent::BindingSaveResult` too, so
+    /// a failed save puts the bindings back.
     PersistReported {
         store: LayerStore,
         organization: Option<sdeck_plus::organization::Organization>,
@@ -1713,7 +1714,10 @@ impl EventSurface {
             MonitorEvent::ProfileSaveResult(result) => {
                 let (message, failed) = match result {
                     Ok(()) => ("Profile saved successfully.".to_owned(), false),
-                    Err(error) => (format!("Could not save profile: {error}"), true),
+                    Err(error) => {
+                        feature_runtime.profile_save_failed();
+                        (format!("Could not save profile: {error}"), true)
+                    }
                 };
                 feature_runtime.report_profile_save(&message, failed);
                 // A success never replaces the "Saved" that offers Undo.
@@ -2821,36 +2825,23 @@ impl BindingUi {
             let ui = self.clone();
             move |kind| ui.on_edited(kind)
         };
-        for entry in [
-            &self.text_entry,
-            &self.application_entry,
-            &self.return_seconds,
-            &self.info_location,
-        ] {
+        let entered = {
+            let autosave = self.autosave.clone();
+            move || {
+                autosave.flush();
+            }
+        };
+        self.core_fields()
+            .connect_edited(notify.clone(), entered.clone());
+        for entry in [&self.return_seconds, &self.info_location] {
             let notify = notify.clone();
             entry.connect_changed(move |_| notify(Text));
-            let autosave = self.autosave.clone();
-            entry.connect_activate(move |_| {
-                autosave.flush();
-            });
+            let entered = entered.clone();
+            entry.connect_activate(move |_| entered());
         }
-        for picker in [
-            &self.layer_target_picker,
-            &self.return_target,
-            &self.info_source,
-            &self.info_kind,
-        ] {
+        for picker in [&self.return_target, &self.info_source, &self.info_kind] {
             let notify = notify.clone();
             picker.connect_selected_notify(move |_| notify(Choice));
-        }
-        for toggle in [
-            &self.super_mod,
-            &self.shift_mod,
-            &self.ctrl_mod,
-            &self.alt_mod,
-        ] {
-            let notify = notify.clone();
-            toggle.connect_toggled(move |_| notify(Choice));
         }
         for check in [&self.return_toggle, &self.info_toggle] {
             let notify = notify.clone();
@@ -2859,10 +2850,6 @@ impl BindingUi {
         self.info_plugin_editor.connect_edited(notify.clone());
         let obs_notify = notify.clone();
         self.info_obs.connect_changed(move || obs_notify(Choice));
-        let args_notify = notify.clone();
-        self.args_view
-            .buffer()
-            .connect_changed(move |_| args_notify(Text));
         self.plugin_editor.connect_edited(notify.clone());
         let ui = self.clone();
         self.feature_editor.connect_edited(move |kind| {
@@ -5404,6 +5391,7 @@ mod tests {
     mod action_catalog_tests;
     mod asset_link_save_tests;
     mod audit_layout_tests;
+    mod autosave_field_tests;
     mod autosave_tests;
     mod binding_icon_tests;
     mod binding_toolbar_tests;
@@ -7642,13 +7630,16 @@ mod tests {
         ui.action_picker.set_selected(5);
         ui.feature_editor.assert_roundtrips();
         let feature = FeatureAction::Desktop(DesktopAction::Media(MediaCommand::Mute));
-        ui.populate_action(&Action::Feature(feature.clone()));
+        // Chosen afresh in the editor's own dropdowns.
+        ui.action_picker.set_selected(7);
+        while commands.try_recv().is_ok() {}
+        ui.action_picker.set_selected(5);
+        ui.feature_editor.choose_label("Mute");
         assert_eq!(ui.action_picker.selected(), 5);
         assert!(ui.feature_editor.root.is_visible());
         assert!(!ui.modifier_row.is_visible());
         let (layer, trigger, action) = ui.binding_from_widgets(layers).unwrap();
         assert_eq!(action, Action::Feature(feature));
-        while commands.try_recv().is_ok() {}
         let mut buttons = Vec::new();
         collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
         let find = |label: &str| {
@@ -7658,11 +7649,18 @@ mod tests {
                 .unwrap()
         };
         commit_edits(ui);
-        assert!(matches!(
-            commands.try_recv().unwrap(),
-            LayerCommand::SaveBinding(_, Some(_))
-        ));
-        assert!(commands.try_recv().is_err(), "saving must not execute");
+        let queued: Vec<_> = commands.try_iter().collect();
+        assert!(!queued.is_empty(), "the choice is saved");
+        assert!(
+            queued
+                .iter()
+                .all(|command| matches!(command, LayerCommand::SaveBinding(_, Some(_)))),
+            "saving must not execute"
+        );
+        assert_eq!(
+            layers.borrow().binding(&layer, &trigger),
+            Some(action.clone())
+        );
         ui.load_selected_binding(layers);
         assert_eq!(ui.action_picker.selected(), 5);
         find("Test action").emit_clicked();
@@ -8682,11 +8680,11 @@ mod tests {
         eprintln!("GTK rendered inactive background equality and keyboard-focus distinction assertions executed");
     }
 
-    /// Commit what is in the form to the control it shows, as the tests that used to click
-    /// Save binding need: the form was filled by code, which is not an edit, so this reads the
-    /// form and saves it like an edit that completed it (see `autosave`).
+    /// Save what the widgets' own signals left pending (typed text), as Enter or leaving the
+    /// field does. Nothing is read from the form: a change no signal reported is not saved, so a
+    /// test that uses this proves the change reached autosave.
     fn commit_edits(ui: &BindingUi) {
-        ui.autosave.commit_form();
+        ui.autosave.flush();
     }
 
     /// The store of the last binding save queued since the last call, if any. Autosave queues a

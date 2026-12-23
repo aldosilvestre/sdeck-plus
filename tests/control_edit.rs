@@ -4,10 +4,12 @@
 use sdeck_plus::{
     binding_editor::ControlKind,
     device_model::{DeviceModel, CLASSIC, NEO, PLUS},
+    features::FeatureAction,
     info::InfoSource,
     layers::{Action, DisplayBinding, LayerStore, PageReturn, RestoreError, Trigger},
     local_artwork::ArtworkStore,
     organization::Organization,
+    plugins::PluginBinding,
 };
 use std::{
     fs,
@@ -1172,4 +1174,64 @@ fn removing_another_page_leaves_a_controls_steps_usable() {
     store.restore_control(&key.before, &key.after).unwrap();
     assert_eq!(store.binding("Base", &Trigger::KeyPress(1)), None);
     assert_eq!(store.binding("Base", &Trigger::EncoderPress(1)), None);
+}
+
+/// A bulk change taken back covers every stored row it touched, the legacy dial and section rows
+/// a keypad page keeps under its touch pages included (a plugin removal whose save failed).
+#[test]
+fn a_bulk_change_is_taken_back_on_every_row_it_touched() {
+    let fixture = Fixture::new();
+    let plugin = || {
+        Action::Feature(FeatureAction::Plugin(PluginBinding::new(
+            "demo",
+            "send",
+            Default::default(),
+        )))
+    };
+    // Bound before the touch pages exist: the keypad page keeps these rows, and each touch page
+    // gets a copy.
+    let mut store = LayerStore::open_at_model(&fixture.0, &PLUS).unwrap();
+    store.bind("Base", Trigger::KeyPress(1), plugin()).unwrap();
+    store
+        .bind("Base", Trigger::KeyHold(1), emit("kept"))
+        .unwrap();
+    store
+        .bind("Base", Trigger::EncoderPress(1), plugin())
+        .unwrap();
+    store
+        .bind("Base", Trigger::EncoderClockwise(1), emit("turn"))
+        .unwrap();
+    store
+        .bind("Base", Trigger::Rotation(2, 3), plugin())
+        .unwrap();
+    store.bind("Base", Trigger::ZoneTap(2), plugin()).unwrap();
+    store.bind("Base", Trigger::TouchTap, plugin()).unwrap();
+    store.persist().unwrap();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    store
+        .set_return("Base", &Trigger::KeyPress(1), Some(back("Base", 30)))
+        .unwrap();
+    store.persist().unwrap();
+    let files = || {
+        (
+            fixture.layers_text(),
+            fs::read_to_string(fixture.0.join("touchscreen.json")).unwrap(),
+        )
+    };
+    let before = files();
+
+    let mut removed = store.clone();
+    let counts = removed.remove_plugin_bindings("demo").unwrap();
+    assert!(!counts.is_empty());
+    let edits = store.changed_controls(&removed);
+    assert!(!edits.is_empty());
+    for edit in edits.iter().rev() {
+        removed
+            .restore_control(&edit.before, &edit.after)
+            .unwrap_or_else(|error| panic!("{edit:?}: {error}"));
+    }
+
+    removed.persist().unwrap();
+    assert_eq!(files(), before, "byte for byte");
+    assert!(store.changed_controls(&store.clone()).is_empty());
 }

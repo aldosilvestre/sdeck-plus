@@ -155,9 +155,10 @@ pub(crate) fn run_worker_at(
             } => {
                 let result = persist_noting(store, organization.as_ref(), &mut written)
                     .map_err(|error| error.to_string());
-                // Whoever waits reports the failure; a closed waiter changes nothing.
-                let _ = done.send(result);
-                None
+                // Whoever waits reports the failure; a closed waiter changes nothing. The window
+                // hears it too, to put the removed bindings back when it failed.
+                let _ = done.send(result.clone());
+                Some(MonitorEvent::BindingSaveResult(result))
             }
             LayerCommand::SaveBinding(store, organization) => {
                 Some(MonitorEvent::BindingSaveResult(
@@ -413,6 +414,9 @@ pub(crate) struct FeatureRuntime {
     pending_saves: Rc<RefCell<std::collections::VecDeque<binding_save::PendingSave>>>,
     /// What failed writes left to put right, until the closing write is queued.
     recovery: Rc<RefCell<Option<binding_save::Recovery>>>,
+    /// A write outside any edit failed since a write last held the whole store: the file may
+    /// lack a change the app shows.
+    disk_behind: Rc<Cell<bool>>,
     next_save: Rc<Cell<u64>>,
     key_swap_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
     /// The preview of the shown model; weak, because the preview's own
@@ -599,6 +603,7 @@ impl FeatureRuntime {
             key_swap_deferred_persist: Rc::new(Cell::new(false)),
             pending_saves: Rc::default(),
             recovery: Rc::default(),
+            disk_behind: Rc::default(),
             next_save: Rc::new(Cell::new(0)),
             key_swap_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),

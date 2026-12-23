@@ -311,6 +311,13 @@ fn watch_sources(
 
 #[cfg(test)]
 impl ObsSourcePicker {
+    /// OBS lists `names`, as the worker reports them.
+    pub(crate) fn list(&self, names: &[&str]) {
+        self.apply(Report::Listed(
+            names.iter().map(|name| (*name).to_owned()).collect(),
+        ));
+    }
+
     pub(crate) fn dropdown(&self) -> &gtk::DropDown {
         &self.0.dropdown
     }

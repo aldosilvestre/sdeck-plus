@@ -14,7 +14,9 @@
 //!
 //! - A failed edit is taken back at once, by compare-and-swap, so a later edit of the same
 //!   control is never overwritten; failed edits standing on one another unwind newest first. Its
-//!   form is put back to "unsaved", and a weather location it changed is put back too.
+//!   form is put back to "unsaved", and a weather location it changed is put back too. An edit a
+//!   later one stands on waits until that one is taken back; each answer says which writes it
+//!   took back, for the history to follow.
 //! - A later write that succeeds holds the whole store, so it settles what was still in the way.
 //! - When the last waiting write has answered, one **closing write** saves the store as the app
 //!   shows it: it overwrites whatever a failed or a later queued write left on disk. It is not
@@ -24,6 +26,10 @@
 //!   it shows and closes once more after that write.
 //!
 //! An untracked write that fails ([`FeatureRuntime::layer_save_failed`]) is closed the same way.
+//! What it changed (a page, merged sections, a profile) stays in the app, so until a write that
+//! holds the whole store succeeds, a closing write that fails does not claim the app shows what
+//! the file holds. A plugin's removal is one tracked write ([`FeatureRuntime::save_removal`]):
+//! when it fails, the bindings come back.
 use super::*;
 use sdeck_plus::{
     binding_editor::ControlKind,
@@ -66,14 +72,16 @@ pub(crate) enum CommitError {
     Invalid(io::Error),
 }
 
-/// One queued write of an edit, to match its answer to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One queued write of an edit, to match its answer to. Later writes order after earlier ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct SaveId(u64);
 
 /// What a queued write saves.
 enum Queued {
     /// An edit of one control; `None` for a store its caller edited itself.
     Edit(Option<ControlEdit>),
+    /// A store a plugin's removal took bindings out of, with what each control held.
+    Removal(Vec<ControlEdit>),
     /// The write that closes an episode of failed writes.
     Closing(Recovery),
 }
@@ -92,12 +100,16 @@ pub(super) struct PendingSave {
 
 /// A failed edit still to be taken back.
 struct FailedEdit {
+    /// The write it was queued with.
+    id: SaveId,
     edit: ControlEdit,
     /// Put back with the edit.
     location: Option<LocationChange>,
 }
 
-/// A control: the layer or page it was asked on, its kind and its number.
+/// A control: the configuration that stores it (a keypad page, or a dial's or touch section's
+/// touch page), its kind and its number. Named by its owner, it is read back from the same
+/// place whatever page is in view by then.
 type Control = (String, ControlKind, u8);
 
 /// What failed writes left to put right, from the first failure until the closing write.
@@ -115,6 +127,34 @@ pub(super) struct Recovery {
     overtaken: bool,
 }
 
+impl Recovery {
+    /// Keys `first` and `second` of `layer` traded places: what is kept as before follows its
+    /// content, and the disk is asked about both.
+    fn swap_keys(&mut self, layer: &str, first: u8, second: u8) {
+        let moved = |(owner, control, number): &Control| {
+            let other = match *number {
+                n if n == first => second,
+                n if n == second => first,
+                _ => return None,
+            };
+            (owner == layer && *control == ControlKind::Button)
+                .then(|| (owner.clone(), *control, other))
+        };
+        for control in &mut self.taken_back {
+            if let Some(to) = moved(control) {
+                *control = to;
+            }
+        }
+        let others: Vec<_> = self
+            .controls
+            .iter()
+            .filter_map(moved)
+            .filter(|control| !self.controls.contains(control))
+            .collect();
+        self.controls.extend(others);
+    }
+}
+
 /// What became of the in-memory edit once its write was answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SaveOutcome {
@@ -128,6 +168,9 @@ pub(crate) enum SaveOutcome {
     Settled,
     /// The closing write failed too: the app shows what the disk holds.
     DiskRefuses,
+    /// The closing write failed too, and the app shows changes no edit of a control tracks (a
+    /// page, a profile, merged sections) that the file may not hold.
+    DiskBehind,
     /// The closing write failed, and writes queued after it are still to settle the disk.
     StillRefusing,
 }
@@ -146,6 +189,8 @@ pub(crate) struct SaveReport {
     pub(crate) outcome: SaveOutcome,
     /// For a closing write: the controls that are back as they were before.
     pub(crate) kept: Vec<String>,
+    /// The writes whose edits this answer took back, newest first.
+    pub(crate) rolled_back: Vec<SaveId>,
 }
 
 /// "Key 1", "Dial 2", "Touchpad section 3".
@@ -172,6 +217,11 @@ impl SaveReport {
         let tail = match (self.outcome, label) {
             (SaveOutcome::DiskRefuses, _) => {
                 "The disk still refuses writes, so the app shows what the file holds.".into()
+            }
+            (SaveOutcome::DiskBehind, _) => {
+                "The disk still refuses writes, so some changes shown in the app may not be in \
+                 the file."
+                    .into()
             }
             (SaveOutcome::StillRefusing, _) => "The disk still refuses writes.".into(),
             (SaveOutcome::Settled, _) if self.kept.len() == 1 => {
@@ -205,8 +255,13 @@ impl FeatureRuntime {
     }
 
     /// Save `store`, which the caller already edited in place: whether the write was queued.
-    /// A refusal (see [`Self::binding_save_refusal`]) is reported and nothing is queued. Prefer
-    /// [`Self::commit_binding_edit`], which edits all or nothing and can take a failed write back.
+    /// A refusal (see [`Self::binding_save_refusal`]) is reported and nothing is queued. Every
+    /// edit the window makes goes through [`Self::commit_binding_edit`] instead, which edits all
+    /// or nothing and can take a failed write back.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the window commits tracked edits")
+    )]
     pub(crate) fn save_binding(&self, store: LayerStore) -> bool {
         match self.queue_binding_save(store, None) {
             Ok(_) => true,
@@ -268,7 +323,7 @@ impl FeatureRuntime {
                     pending.location = location;
                 }
                 // What is chosen now is not what was taken back.
-                self.superseded(&(edit.after.layer().to_owned(), control, edit.after.number()));
+                self.superseded(&(edit.after.owner().to_owned(), control, edit.after.number()));
                 Ok((value, id, edit))
             }
             Err(refusal) => {
@@ -326,12 +381,61 @@ impl FeatureRuntime {
         id
     }
 
+    /// Save `store`, from which a plugin's removal took bindings (`removed` says what each
+    /// control held), as one tracked write: if it fails they come back. `done` hears the result
+    /// too. When the worker is gone nothing can be saved: they come back at once, and `done` is
+    /// dropped unanswered.
+    pub(super) fn save_removal(
+        &self,
+        store: LayerStore,
+        removed: Vec<ControlEdit>,
+        done: mpsc::Sender<Result<(), String>>,
+    ) {
+        let queued = self.persist_with_feedback(store, move |store, organization| {
+            LayerCommand::PersistReported {
+                store,
+                organization,
+                done,
+            }
+        });
+        if queued {
+            self.push_pending(Queued::Removal(removed));
+            return;
+        }
+        for edit in removed.iter().rev() {
+            if self
+                .layers
+                .borrow_mut()
+                .restore_control(&edit.before, &edit.after)
+                .is_err()
+            {
+                eprintln!("Could not put back a binding a plugin removal took.");
+            }
+        }
+        self.show_layers();
+        self.ui.load_selected_binding(&self.layers);
+    }
+
     /// The worker answered a binding write: match it to its edit, then say what became of it
     /// (the status under the form, the toast, the history). The toast keeps a "Saved" that
-    /// still offers Undo, unless the write failed.
+    /// still offers Undo, unless the write failed. A plugin removal reports itself.
     pub(crate) fn binding_save_answered(&self, result: Result<(), String>) -> SaveReport {
+        let removal = matches!(
+            self.pending_saves.borrow().front(),
+            Some(PendingSave {
+                queued: Queued::Removal(_),
+                ..
+            })
+        );
         let report = self.finish_binding_save(result);
-        self.ui.autosave.write_answered(&report);
+        if removal {
+            self.ui.autosave.rolled_back(&report.rolled_back);
+            if report.result.is_err() {
+                self.ui.load_selected_binding(&self.layers);
+            }
+        } else {
+            self.ui.autosave.write_answered(&report);
+        }
         report
     }
 
@@ -352,36 +456,62 @@ impl FeatureRuntime {
     /// failure queues the closing write.
     pub(crate) fn finish_binding_save(&self, result: Result<(), String>) -> SaveReport {
         let pending = self.pending_saves.borrow_mut().pop_front();
-        let (id, edit, location) = match pending {
+        let (id, edits, mut location, control) = match pending {
             Some(PendingSave {
                 id,
                 queued,
                 location,
             }) => {
-                let edit = match queued {
-                    Queued::Edit(edit) => edit,
-                    Queued::Closing(_) => None,
+                let (edits, control) = match queued {
+                    Queued::Edit(edit) => {
+                        let control = edit.as_ref().map(|edit| {
+                            (
+                                edit.after.layer().to_owned(),
+                                edit.after.control(),
+                                edit.after.number(),
+                            )
+                        });
+                        (edit.into_iter().collect(), control)
+                    }
+                    Queued::Removal(edits) => (edits, None),
+                    Queued::Closing(_) => (Vec::new(), None),
                 };
-                (Some(id), edit, location)
+                (Some(id), edits, location, control)
             }
-            None => (None, None, None),
+            None => (None, Vec::new(), None, None),
         };
-        let control = edit.as_ref().map(|edit| {
-            (
-                edit.after.layer().to_owned(),
-                edit.after.control(),
-                edit.after.number(),
-            )
-        });
+        let mut rolled_back = Vec::new();
         let outcome = match &result {
             Ok(()) => {
                 // The disk holds the store as it was then: what was still in the way is history.
                 if let Some(recovery) = self.recovery.borrow_mut().as_mut() {
                     recovery.failed.clear();
                 }
+                self.disk_behind.set(false);
                 SaveOutcome::Saved
             }
-            Err(error) => self.note_failure(error, edit.map(|edit| FailedEdit { edit, location })),
+            Err(error) => {
+                let tracked = !edits.is_empty();
+                let failed = id.map_or_else(Vec::new, |id| {
+                    edits
+                        .into_iter()
+                        .map(|edit| FailedEdit {
+                            id,
+                            edit,
+                            location: location.take(),
+                        })
+                        .collect()
+                });
+                rolled_back = self.note_failure(error, failed);
+                let standing = self.recovery.borrow().as_ref().is_some_and(|recovery| {
+                    recovery.failed.iter().any(|failed| Some(failed.id) == id)
+                });
+                if tracked && !standing {
+                    SaveOutcome::RolledBack
+                } else {
+                    SaveOutcome::Unsaved
+                }
+            }
         };
         self.close_failures();
         SaveReport {
@@ -390,6 +520,7 @@ impl FeatureRuntime {
             result,
             outcome,
             kept: Vec::new(),
+            rolled_back,
         }
     }
 
@@ -412,6 +543,9 @@ impl FeatureRuntime {
             .iter()
             .map(|(_, control, number)| control_label(*control, *number))
             .collect();
+        if result.is_ok() {
+            self.disk_behind.set(false);
+        }
         let (result, outcome) = match result {
             Ok(()) if kept.is_empty() => (Ok(()), SaveOutcome::Settled),
             Ok(()) => (Err(recovery.error), SaveOutcome::Settled),
@@ -422,7 +556,12 @@ impl FeatureRuntime {
                     && self.binding_save_refusal().is_none() =>
             {
                 self.show_disk(on_disk, &recovery.controls);
-                (Err(error), SaveOutcome::DiskRefuses)
+                let outcome = if self.disk_behind.get() {
+                    SaveOutcome::DiskBehind
+                } else {
+                    SaveOutcome::DiskRefuses
+                };
+                (Err(error), outcome)
             }
             Err(error) => {
                 self.close_again(recovery, &error);
@@ -436,6 +575,7 @@ impl FeatureRuntime {
             result,
             outcome,
             kept,
+            rolled_back: Vec::new(),
         }
     }
 
@@ -469,6 +609,19 @@ impl FeatureRuntime {
         }
     }
 
+    /// Keys `first` and `second` of `layer` traded places while writes were still to be put
+    /// right: they follow the keys.
+    pub(super) fn follow_key_swap(&self, layer: &str, first: u8, second: u8) {
+        if let Some(recovery) = self.recovery.borrow_mut().as_mut() {
+            recovery.swap_keys(layer, first, second);
+        }
+        for pending in self.pending_saves.borrow_mut().iter_mut() {
+            if let Queued::Closing(recovery) = &mut pending.queued {
+                recovery.swap_keys(layer, first, second);
+            }
+        }
+    }
+
     /// A write outside any edit was queued: a closing write still waiting is no longer the
     /// last word on the disk.
     pub(crate) fn overtake_closing(&self) {
@@ -482,62 +635,76 @@ impl FeatureRuntime {
     /// A write outside any edit failed: close it like one, so the disk catches up with what
     /// the app shows, or the message says it refuses.
     pub(crate) fn layer_save_failed(&self, error: &str) {
-        self.note_failure(error, None);
+        self.disk_behind.set(true);
+        let rolled_back = self.note_failure(error, Vec::new());
+        self.ui.autosave.rolled_back(&rolled_back);
         self.close_failures();
     }
 
-    /// Add one failed write to the episode and take back what can be.
-    fn note_failure(&self, error: &str, failed: Option<FailedEdit>) -> SaveOutcome {
+    /// A profile could not be saved: until a write holds the whole store, a refusing disk does
+    /// not hold what the app shows. No write follows it on its own.
+    pub(crate) fn profile_save_failed(&self) {
+        self.disk_behind.set(true);
+    }
+
+    /// Add one failed write to the episode and take back what can be; returns the writes taken
+    /// back.
+    fn note_failure(&self, error: &str, failed: Vec<FailedEdit>) -> Vec<SaveId> {
         let mut recovery = self.recovery.borrow_mut().take().unwrap_or_default();
         recovery.error = error.to_owned();
-        let edit = failed.as_ref().map(|failed| failed.edit.clone());
-        if let Some(failed) = failed {
+        for failed in failed {
             let after = &failed.edit.after;
-            let control = (after.layer().to_owned(), after.control(), after.number());
+            let control = (after.owner().to_owned(), after.control(), after.number());
             if !recovery.controls.contains(&control) {
                 recovery.controls.push(control);
             }
             recovery.failed.push(failed);
         }
-        self.take_back(&mut recovery);
-        let outcome = match &edit {
-            Some(edit) if recovery.failed.iter().all(|failed| failed.edit != *edit) => {
-                SaveOutcome::RolledBack
-            }
-            _ => SaveOutcome::Unsaved,
-        };
+        let rolled_back = self.take_back(&mut recovery);
         *self.recovery.borrow_mut() = Some(recovery);
-        outcome
+        rolled_back
     }
 
     /// Take back the failed edits no later edit stands on, newest first, so failed edits of one
-    /// control unwind to what it held before the first of them.
-    fn take_back(&self, recovery: &mut Recovery) {
+    /// control unwind to what it held before the first of them. Returns their writes.
+    fn take_back(&self, recovery: &mut Recovery) -> Vec<SaveId> {
+        let root = self.layers.borrow().root().to_path_buf();
         let mut standing = Vec::new();
+        let mut rolled_back = Vec::new();
         let mut shown = false;
         let mut changed = false;
         while let Some(failed) = recovery.failed.pop() {
             let edit = &failed.edit;
-            let restored = self
-                .layers
-                .borrow_mut()
-                .restore_control(&edit.before, &edit.after);
             shown |= self.shows(
                 edit.after.control(),
                 edit.after.number(),
                 edit.after.layer(),
             );
-            if restored.is_err() {
+            // A later edit of the weather location stands on this one's, though its control
+            // may hold the same: both wait until that one is taken back.
+            let location_stands = failed
+                .location
+                .as_ref()
+                .is_some_and(|change| sdeck_plus::info::load_location(&root) != change.after);
+            if location_stands
+                || self
+                    .layers
+                    .borrow_mut()
+                    .restore_control(&edit.before, &edit.after)
+                    .is_err()
+            {
                 standing.push(failed);
                 continue;
             }
             if let Some(change) = &failed.location {
-                let root = self.layers.borrow().root().to_path_buf();
                 self.put_location_back(&root, change);
             }
             changed = true;
+            if !rolled_back.contains(&failed.id) {
+                rolled_back.push(failed.id);
+            }
             let control = (
-                edit.after.layer().to_owned(),
+                edit.after.owner().to_owned(),
                 edit.after.control(),
                 edit.after.number(),
             );
@@ -554,6 +721,7 @@ impl FeatureRuntime {
         if changed {
             self.show_layers();
         }
+        rolled_back
     }
 
     /// Whether the editor shows control `number` of kind `control` on `layer`.
@@ -586,7 +754,11 @@ impl FeatureRuntime {
             let Ok(current) = layers.snapshot_control(layer, control, number) else {
                 continue;
             };
-            if current != *disk && layers.restore_control(disk, &current).is_ok() {
+            // Restoring across two places would empty the one the file does not speak of.
+            if current.owner() == disk.owner()
+                && current != *disk
+                && layers.restore_control(disk, &current).is_ok()
+            {
                 changed = true;
             }
         }
@@ -643,6 +815,7 @@ impl FeatureRuntime {
     /// An import replaced the configuration: nothing recorded before applies to it, and what it
     /// installed is what the disk holds, so no failed write is left to put right.
     pub(crate) fn forget_history(&self) {
+        self.disk_behind.set(false);
         self.recovery.borrow_mut().take();
         for pending in self.pending_saves.borrow_mut().iter_mut() {
             pending.location = None;

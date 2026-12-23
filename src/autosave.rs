@@ -35,7 +35,9 @@
 //! one step: the saves a pause makes in the middle of typing into one control join the step they
 //! continue, until Enter, leaving the field or any other edit ends it. A step is taken back by
 //! compare-and-swap ([`LayerStore::restore_control`]): only while the control still holds what
-//! the edit left, and no page it names has been removed. The Inspector's button and Ctrl+Z
+//! the edit left, and no page it names has been removed. The weather location is stored once
+//! for the model, not in the control, so a step that changed it carries it and follows the same
+//! rule: it is put back only while it is still the one the step left. The Inspector's button and Ctrl+Z
 //! outside a text field take back the latest step; the toast's button takes back the step it
 //! announced. A refused Undo (an import or a key swap is running) stays on offer. Saving and
 //! undoing never run an action.
@@ -43,7 +45,8 @@
 //! A removed page's name can be used again: removing pages or profiles drops their steps, and an
 //! import drops the whole history.
 //!
-//! A write that fails is reported, never shown as saved, and its step goes away (see
+//! A write that fails is reported, never shown as saved. When it is taken back its step goes
+//! back to what the writes that stayed left, and goes away with its last one (see
 //! `feature_runtime::binding_save` for what keeps the app, the disk and the message agreeing).
 use crate::{
     control_heading, dropdown_value,
@@ -314,11 +317,12 @@ struct Held {
     refusal: SaveRefusal,
 }
 
-/// One write of an edit.
+/// One write of an edit, and what it left: the step goes back to the latest write that stayed.
 struct Write {
     id: SaveId,
-    /// What the control held before this write, to go back to when the write fails.
-    before: ControlSnapshot,
+    after: ControlSnapshot,
+    /// The weather location once this write was made.
+    location: Option<String>,
 }
 
 /// One step of the history: what an edit (or the saves of a burst of typing) did to one control.
@@ -326,10 +330,28 @@ struct Step {
     /// Names the step, for the toast that offers to take it back.
     id: u64,
     edit: ControlEdit,
+    /// The weather location before the step. It is stored for the model, not in the control.
+    location: Option<String>,
     /// The writes that carry this step to the disk, oldest first.
     writes: Vec<Write>,
     /// A Remove: its messages say "removed", not "changed".
     removal: bool,
+}
+
+impl Step {
+    /// The weather location the step left.
+    fn location_left(&self) -> Option<&String> {
+        match self.writes.last() {
+            Some(write) => write.location.as_ref(),
+            None => self.location.as_ref(),
+        }
+    }
+
+    /// The location before and after, when the step changed it.
+    fn location_change(&self) -> Option<(Option<String>, Option<String>)> {
+        let left = self.location_left();
+        (self.location.as_ref() != left).then(|| (self.location.clone(), left.cloned()))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -790,13 +812,15 @@ impl Autosave {
         }
         let subject = form.subject.clone();
         let page = subject.page_in(&layers.borrow()).to_owned();
+        let root = layers.borrow().root().to_path_buf();
+        let location = sdeck_plus::info::load_location(&root);
         let committed =
             runtime.commit_recorded_edit(&page, subject.control, subject.number, |store| {
                 form.apply(store)
             });
         match committed {
             Ok(((), id, edit)) => {
-                self.record(edit, id, typing.then_some(subject));
+                self.record(edit, location, id, typing.then_some(subject));
                 ui.mark_clean();
                 ui.status.set_text("Binding updated; saving to disk…");
                 self.say(Tone::Neutral, SAVING);
@@ -857,19 +881,31 @@ impl Autosave {
     }
 
     /// Add one write to the history: a new step, or the continuation of the step of the burst of
-    /// typing it belongs to.
-    fn record(&self, edit: ControlEdit, id: SaveId, typing: Option<Subject>) {
-        if edit.changed() {
+    /// typing it belongs to. `location` is the weather location before the write.
+    fn record(
+        &self,
+        edit: ControlEdit,
+        location: Option<String>,
+        id: SaveId,
+        typing: Option<Subject>,
+    ) {
+        let left = self.location();
+        // A write that only moved the weather location is a step as well.
+        if edit.changed() || location != left {
             let mut steps = self.0.steps.borrow_mut();
             let joined = steps
                 .last()
                 .filter(|step| {
-                    !step.removal && typing.is_some() && *self.0.burst.borrow() == typing
+                    !step.removal
+                        && typing.is_some()
+                        && *self.0.burst.borrow() == typing
+                        && step.location_left() == location.as_ref()
                 })
                 .and_then(|step| step.edit.then(&edit));
             let write = Write {
                 id,
-                before: edit.before.clone(),
+                after: edit.after.clone(),
+                location: left,
             };
             if let (Some(joined), Some(step)) = (joined, steps.last_mut()) {
                 step.edit = joined;
@@ -878,6 +914,7 @@ impl Autosave {
                 steps.push(Step {
                     id: self.step_id(),
                     edit,
+                    location,
                     writes: vec![write],
                     removal: false,
                 });
@@ -889,6 +926,12 @@ impl Autosave {
         }
         *self.0.burst.borrow_mut() = typing;
         self.update_undo();
+    }
+
+    /// The weather location of the session's model now.
+    fn location(&self) -> Option<String> {
+        self.host()
+            .and_then(|runtime| sdeck_plus::info::load_location(runtime.layers().borrow().root()))
     }
 
     fn step_id(&self) -> u64 {
@@ -923,13 +966,17 @@ impl Autosave {
         self.end_burst();
         let step = self.step_id();
         if edit.changed() {
+            // Such an edit leaves the weather location as it is.
+            let location = self.location();
             let mut steps = self.0.steps.borrow_mut();
             steps.push(Step {
                 id: step,
                 writes: vec![Write {
                     id,
-                    before: edit.before.clone(),
+                    after: edit.after.clone(),
+                    location: location.clone(),
                 }],
+                location,
                 edit,
                 removal,
             });
@@ -1041,7 +1088,16 @@ impl Autosave {
             .to_owned()
         };
         let _quiet = self.quiet();
+        let location = step.location_change();
+        let moved = Cell::new(false);
         let committed = runtime.commit_recorded_edit(&page, control, number, |store| {
+            let root = store.root().to_path_buf();
+            if let Some((_, left)) = &location {
+                if sdeck_plus::info::load_location(&root) != *left {
+                    moved.set(true);
+                    return Err(io::ErrorKind::AlreadyExists.into());
+                }
+            }
             store
                 .restore_control(&step.edit.before, &step.edit.after)
                 .map_err(|error| match error {
@@ -1049,7 +1105,20 @@ impl Autosave {
                         io::Error::new(io::ErrorKind::AlreadyExists, error.to_string())
                     }
                     RestoreError::Invalid(error) => error,
-                })
+                })?;
+            let Some((before, _)) = &location else {
+                return Ok(());
+            };
+            match before {
+                Some(before) => sdeck_plus::info::save_location(&root, before),
+                None => sdeck_plus::info::clear_location(&root),
+            }
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("the weather location was not put back: {error}"),
+                )
+            })
         });
         match committed {
             Ok(((), id, _)) => {
@@ -1097,6 +1166,9 @@ impl Autosave {
                 // An earlier one may still apply once the later ones are undone.
                 let conflict = error.kind() == io::ErrorKind::AlreadyExists;
                 let message = match (conflict, step.removal) {
+                    (true, _) if moved.get() => {
+                        "Cannot undo: the weather location was changed after that edit.".to_owned()
+                    }
                     (true, true) => {
                         "Cannot undo: this control was changed after it was removed.".to_owned()
                     }
@@ -1167,11 +1239,19 @@ impl Autosave {
         ui::feedback(&ui.status, failed);
         if failed {
             if let Some(id) = report.id {
-                self.write_failed(id, report.outcome);
+                self.0
+                    .announce
+                    .borrow_mut()
+                    .retain(|announced| *announced != id);
             }
+            self.rolled_back(&report.rolled_back);
             self.say(Tone::Error, &message);
             ui.toast.show(&message, true);
             return;
+        }
+        // The disk holds everything up to this write: what was undone before it stays so.
+        if let Some(id) = report.id {
+            self.0.undoing.borrow_mut().retain(|(undo, _)| *undo > id);
         }
         if report.outcome == SaveOutcome::Settled {
             // Everything failed writes left out is on the disk now.
@@ -1180,9 +1260,6 @@ impl Autosave {
             }
             ui.toast.show_background(&message, false);
             return;
-        }
-        if let Some(id) = report.id {
-            self.0.undoing.borrow_mut().retain(|(undo, _)| *undo != id);
         }
         // Another edit was typed meanwhile: the line keeps saying so.
         if self.0.draft.borrow().is_none() {
@@ -1210,38 +1287,35 @@ impl Autosave {
         }
     }
 
-    fn write_failed(&self, id: SaveId, outcome: SaveOutcome) {
-        self.0
-            .announce
-            .borrow_mut()
-            .retain(|announced| *announced != id);
-        {
+    /// Failed writes were taken back, newest first: each step goes back to what the writes that
+    /// stayed left, and goes with its last one. An undo taken back can be undone again.
+    pub(crate) fn rolled_back(&self, writes: &[SaveId]) {
+        for &id in writes {
+            let undone = {
+                let mut undoing = self.0.undoing.borrow_mut();
+                undoing
+                    .iter()
+                    .position(|(undo, _)| *undo == id)
+                    .map(|at| undoing.remove(at).1)
+            };
             let mut steps = self.0.steps.borrow_mut();
+            if let Some(step) = undone {
+                steps.push(step);
+                continue;
+            }
             let found = steps
                 .iter()
                 .position(|step| step.writes.iter().any(|write| write.id == id));
             if let Some(index) = found {
                 let step = &mut steps[index];
-                if let Some(at) = step.writes.iter().position(|write| write.id == id) {
-                    let write = step.writes.remove(at);
-                    if step.writes.is_empty() {
+                step.writes.retain(|write| write.id != id);
+                match step.writes.last() {
+                    Some(last) => step.edit.after = last.after.clone(),
+                    None => {
                         steps.remove(index);
-                    } else if at == step.writes.len() && outcome == SaveOutcome::RolledBack {
-                        step.edit.after = write.before;
                     }
                 }
             }
-        }
-        let undone = {
-            let mut undoing = self.0.undoing.borrow_mut();
-            undoing
-                .iter()
-                .position(|(undo, _)| *undo == id)
-                .map(|at| undoing.remove(at).1)
-        };
-        // An undo that did not reach the disk was taken back: its step can be undone again.
-        if let Some(step) = undone.filter(|_| outcome == SaveOutcome::RolledBack) {
-            self.0.steps.borrow_mut().push(step);
         }
         self.update_undo();
     }
