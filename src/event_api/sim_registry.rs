@@ -331,7 +331,8 @@ fn a_long_playing_title_scrolls_in_the_neo_window() {
         })
         .unwrap();
     device.wait_until(|device| device.image_count() >= 3);
-    let images = device.images();
+    // Frames keep coming, so one may be half sent: look at the finished ones.
+    let images = device.assemble().0;
     assert!(images.iter().all(|image| image.command == 0x0b));
     assert_ne!(
         images[0].jpeg, images[2].jpeg,

@@ -2,9 +2,10 @@
 //! per-model fan-out, plug and unplug at runtime, shutdown and a stress run.
 
 use super::sim_device::{key_report, quick, Bus, Rig, SimDevice};
-use super::sim_tests::{is_red, Scratch};
-use super::*;
+use super::sim_tests::{is_red, Scratch, StopOnDrop};
+use super::{hub, *};
 use crate::device_model::PLUS_XL;
+use std::sync::mpsc::Receiver;
 
 fn id(path: &str) -> DeviceId {
     DeviceId::from_path(path)
@@ -195,7 +196,9 @@ fn a_replugged_mirror_is_drawn_from_the_cached_snapshot_and_desired_brightness()
         ArtworkCommand::Replace(vec![assign_key(&scratch, "snap.png", 120)]),
     );
     rig.send_control(&PLUS, DeviceAction::Brightness(40));
-    second.wait_until(|device| device.image_count() == 1);
+    for device in [&first, &second] {
+        device.wait_until(|device| device.image_count() == 1);
+    }
     rig.bus.unplug("/dev/hidraw2");
     rig.wait_event(|event| {
         matches!(
@@ -224,6 +227,93 @@ fn a_path_is_never_opened_twice_while_its_worker_lives() {
     }
     assert_eq!(rig.bus.opens("/dev/hidraw1"), 1);
     assert_eq!(rig.bus.opens("/dev/hidraw2"), 1);
+}
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// The real hub over one + on `/p`, unplugged while the hub's second listing is
+/// held: that listing returns only once the worker has released the path.
+struct UnpluggedWhileListing {
+    bus: Bus,
+    device: SimDevice,
+    hid: HidController,
+    events: Receiver<MonitorEvent>,
+    /// The number of each listing as it starts.
+    listings: Receiver<usize>,
+}
+
+impl UnpluggedWhileListing {
+    /// With `before_unplug` the held listing was taken while the device was
+    /// still there, otherwise after it had gone.
+    fn new(before_unplug: bool) -> Self {
+        let bus = Bus::default();
+        let device = SimDevice::new(&PLUS);
+        bus.plug("/p", &device);
+        let (listed, listings) = std::sync::mpsc::channel();
+        let (resume, resumed) = std::sync::mpsc::channel::<()>();
+        let (sender, events) = std::sync::mpsc::channel();
+        let listing = bus.clone();
+        let mut count = 0;
+        let hid = hub::spawn(
+            sender,
+            move |_| {
+                count += 1;
+                let found = before_unplug.then(|| listing.enumerate());
+                let _ = listed.send(count);
+                if count == 2 {
+                    let _ = resumed.recv_timeout(LIMIT);
+                }
+                found.unwrap_or_else(|| listing.enumerate())
+            },
+            prepare_artwork_for,
+            quick(),
+        );
+        while listings.recv_timeout(LIMIT).expect("a second listing") < 2 {}
+        bus.unplug("/p");
+        let next = || events.recv_timeout(LIMIT).expect("monitor event");
+        while !matches!(
+            next(),
+            MonitorEvent::Connection(ConnectionState::Disconnected { .. })
+        ) {}
+        // The hub is inside the listing, so the next heartbeat is the worker's,
+        // sent after it released the path.
+        while next() != MonitorEvent::Heartbeat {}
+        resume.send(()).unwrap();
+        Self {
+            bus,
+            device,
+            hid,
+            events,
+            listings,
+        }
+    }
+}
+
+/// A listing taken while a worker still had a path says nothing about that
+/// path once the worker let go: the listed device may be the one that left.
+/// Opening it would leave a dead device holding the port.
+#[test]
+fn a_path_released_while_the_bus_is_listed_is_not_opened_from_that_listing() {
+    let mut run = UnpluggedWhileListing::new(true);
+    // A third listing means the second one has been dealt with.
+    while run.listings.recv_timeout(LIMIT).expect("a third listing") < 3 {}
+    assert_eq!((run.bus.opens("/p"), run.device.opened()), (1, 1));
+    run.hid.shutdown();
+}
+
+/// `Searching` is what says that nothing is open any more; it comes first even
+/// when the last device goes while the bus is being listed.
+#[test]
+fn the_last_device_going_during_a_listing_is_followed_by_searching() {
+    let mut run = UnpluggedWhileListing::new(false);
+    let state = loop {
+        match run.events.recv_timeout(LIMIT).expect("a connection report") {
+            MonitorEvent::Connection(state) => break state,
+            _ => continue,
+        }
+    };
+    assert_eq!(state, ConnectionState::Searching);
+    run.hid.shutdown();
 }
 
 #[test]
@@ -400,6 +490,7 @@ fn plugging_and_unplugging_two_devices_under_concurrent_artwork_stays_consistent
     let mut rig = Rig::empty();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let last = thread::scope(|scope| {
+        let _stopping = StopOnDrop(&stop);
         let sender = {
             let stop = stop.clone();
             let hid = rig.handle();
@@ -465,23 +556,18 @@ fn plugging_and_unplugging_two_devices_under_concurrent_artwork_stays_consistent
         (plus, xl)
     });
     let (plus, xl) = last;
-    rig.send_artwork(
-        &PLUS,
-        ArtworkCommand::Replace(vec![assign_key(&scratch, "end-plus.png", 120)]),
-    );
-    rig.send_artwork(
-        &PLUS_XL,
-        ArtworkCommand::Replace(vec![assign_key(&scratch, "end-xl.png", 112)]),
-    );
-    for (device, size) in [(&plus, 120), (&xl, 112)] {
-        device.wait_until(|device| {
-            device.assemble().0.iter().any(|image| {
-                image.command == 0x07 && image.slot == 0 && {
-                    let decoded = image.decode();
-                    decoded.width() == size && decoded.height() == size
-                }
-            })
-        });
+    let ends = [(&PLUS, &plus, 120), (&PLUS_XL, &xl, 112)].map(|(model, device, side)| {
+        let path = scratch.marker(&format!("end-{}.png", model.id), (side, side), true);
+        let target = ArtworkTarget::Keypad(1);
+        let picture = image_output::prepare_jpeg_for(model, target, &path).unwrap();
+        let command = ArtworkCommand::Assign { target, path };
+        rig.send_artwork(model, ArtworkCommand::Replace(vec![command]));
+        (device, picture)
+    });
+    // The replay holds cleared keys too, so only the final picture itself says
+    // that nothing is still being sent.
+    for (device, picture) in ends {
+        device.wait_until(|device| device.last_key_jpeg(0).as_ref() == Some(&picture));
     }
     rig.stop();
     assert_eq!(plus.assemble().1, 0);
