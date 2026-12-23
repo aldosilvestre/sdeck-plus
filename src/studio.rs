@@ -30,6 +30,282 @@
 //! - The step panel is built after the canvas, whose preview it reads, and it watches the editor
 //!   from then on.
 
+/// The window's banners (design/guided-overlays, "Banner"): problems with nothing to decide, on
+/// the shared note style, each told until it is dismissed.
+///
+/// [`Banners`] holds the window's content and lays the stack over its top: the content moves
+/// down to make room while it can, and is covered when it cannot, so banners never make the
+/// smallest window larger. The stack shows the banners that fit whole in two fifths of the
+/// height, and scrolls to the rest.
+pub(crate) mod banners {
+    use crate::ui::overlay::{Note, Tone};
+    use gtk::{glib, graphene, gsk, prelude::*, subclass::prelude::*};
+
+    /// The widest a banner gets, and the room around the stack.
+    const MAX_WIDTH: i32 = 720;
+    const MARGIN: i32 = 8;
+
+    mod imp {
+        use super::*;
+        use std::cell::{OnceCell, RefCell};
+
+        #[derive(Default)]
+        pub struct Banners {
+            pub(super) content: RefCell<Option<gtk::Widget>>,
+            /// The scrolled stack and the column inside it, made as the widget is.
+            pub(super) stack: OnceCell<(gtk::ScrolledWindow, gtk::Box)>,
+            /// The banners shown, by their words.
+            pub(super) told: RefCell<Vec<(String, Note)>>,
+        }
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for Banners {
+            const NAME: &'static str = "SdeckBanners";
+            type Type = super::Banners;
+            type ParentType = gtk::Widget;
+        }
+
+        impl ObjectImpl for Banners {
+            fn constructed(&self) {
+                self.parent_constructed();
+                let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                let scroller = gtk::ScrolledWindow::builder()
+                    .hscrollbar_policy(gtk::PolicyType::Never)
+                    .propagate_natural_height(true)
+                    // A scrollbar beside the banners never lies over their Dismiss.
+                    .overlay_scrolling(false)
+                    .child(&list)
+                    .build();
+                scroller.add_css_class("window-banners");
+                scroller.set_child_visible(false);
+                scroller.set_parent(&*self.obj());
+                // Only `constructed` sets it, and it runs once.
+                let _ = self.stack.set((scroller, list));
+            }
+
+            fn dispose(&self) {
+                if let Some(content) = self.content.take() {
+                    content.unparent();
+                }
+                if let Some((scroller, _)) = self.stack.get() {
+                    scroller.unparent();
+                }
+            }
+        }
+
+        impl WidgetImpl for Banners {
+            fn request_mode(&self) -> gtk::SizeRequestMode {
+                gtk::SizeRequestMode::HeightForWidth
+            }
+
+            // Only the content is measured: banners never ask the window for room.
+            fn measure(
+                &self,
+                orientation: gtk::Orientation,
+                for_size: i32,
+            ) -> (i32, i32, i32, i32) {
+                let Some(content) = self.content.borrow().clone() else {
+                    return (0, 0, -1, -1);
+                };
+                let (minimum, natural, _, _) = content.measure(orientation, for_size);
+                (minimum, natural, -1, -1)
+            }
+
+            fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
+                let content = self.content.borrow().clone();
+                let showing = !self.told.borrow().is_empty();
+                let mut top = 0;
+                if let Some((scroller, list)) = self.stack.get() {
+                    scroller.set_child_visible(showing);
+                    if showing {
+                        let narrowest = scroller.measure(gtk::Orientation::Horizontal, -1).0;
+                        let across = (width - 2 * MARGIN).min(MAX_WIDTH).max(narrowest);
+                        let (least, natural, _, _) =
+                            scroller.measure(gtk::Orientation::Vertical, across);
+                        let most = height * 2 / 5;
+                        let down = if natural > most {
+                            // Beside its scrollbar, a banner has less room and may be taller.
+                            let bar = scroller
+                                .vscrollbar()
+                                .measure(gtk::Orientation::Horizontal, -1);
+                            whole(list, across - bar.1, most).max(least)
+                        } else {
+                            natural.max(least)
+                        };
+                        let needed = content.as_ref().map_or(0, |content| {
+                            content.measure(gtk::Orientation::Vertical, width).0
+                        });
+                        top = (down + 2 * MARGIN).min(height - needed).max(0);
+                        let at = graphene::Point::new(
+                            ((width - across).max(0) / 2) as f32,
+                            MARGIN as f32,
+                        );
+                        scroller.allocate(
+                            across,
+                            down,
+                            -1,
+                            Some(gsk::Transform::new().translate(&at)),
+                        );
+                    }
+                }
+                if let Some(content) = content {
+                    let below = graphene::Point::new(0.0, top as f32);
+                    content.allocate(
+                        width,
+                        height - top,
+                        -1,
+                        Some(gsk::Transform::new().translate(&below)),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The height of the first banners of `list` that fit whole within `most`, or `most` when
+    /// the first one alone is taller.
+    fn whole(list: &gtk::Box, across: i32, most: i32) -> i32 {
+        let mut total = 0;
+        let mut child = list.first_child();
+        while let Some(banner) = child {
+            let gap = if total > 0 { list.spacing() } else { 0 };
+            let next = total + gap + banner.measure(gtk::Orientation::Vertical, across).1;
+            if total > 0 && next > most {
+                break;
+            }
+            total = next;
+            child = banner.next_sibling();
+        }
+        total.min(most)
+    }
+
+    glib::wrapper! {
+        /// The window's content with its banners over the top of it.
+        pub struct Banners(ObjectSubclass<imp::Banners>)
+            @extends gtk::Widget,
+            @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+    }
+
+    impl Banners {
+        /// Banners over nothing yet; see [`Self::set_content`].
+        pub(crate) fn new() -> Self {
+            let banners: Self = glib::Object::new();
+            // It stands for the window's content, which takes all the room there is.
+            banners.set_hexpand(true);
+            banners.set_vexpand(true);
+            banners
+        }
+
+        /// Puts `content` under the banners.
+        pub(crate) fn set_content(&self, content: &impl IsA<gtk::Widget>) {
+            if let Some(old) = self.imp().content.take() {
+                old.unparent();
+            }
+            // First among the children, so the banners are drawn over it.
+            content.insert_after(self, None::<&gtk::Widget>);
+            self.imp()
+                .content
+                .replace(Some(content.clone().upcast::<gtk::Widget>()));
+        }
+
+        /// The banners under `root`, if it has any.
+        pub(crate) fn within(root: &impl IsA<gtk::Widget>) -> Option<Self> {
+            let root = root.upcast_ref::<gtk::Widget>();
+            if let Some(found) = root.downcast_ref::<Self>() {
+                return Some(found.clone());
+            }
+            let mut child = root.first_child();
+            while let Some(widget) = child {
+                if let Some(found) = Self::within(&widget) {
+                    return Some(found);
+                }
+                child = widget.next_sibling();
+            }
+            None
+        }
+
+        /// `window`'s banners, put around its content when it has none.
+        pub(crate) fn of(window: &impl IsA<gtk::Window>) -> Self {
+            let content = window.child();
+            if let Some(found) = content.as_ref().and_then(Self::within) {
+                return found;
+            }
+            let banners = Self::new();
+            window.set_child(None::<&gtk::Widget>);
+            if let Some(content) = content {
+                banners.set_content(&content);
+            }
+            window.set_child(Some(&banners));
+            banners
+        }
+
+        /// Tells `message` above the others until it is dismissed. Words already on screen are
+        /// not told twice.
+        pub(crate) fn post(&self, tone: Tone, message: &str) {
+            if self
+                .imp()
+                .told
+                .borrow()
+                .iter()
+                .any(|(told, _)| told == message)
+            {
+                return;
+            }
+            let Some((_, list)) = self.imp().stack.get() else {
+                return;
+            };
+            let note = Note::banner(tone, message);
+            let weak = self.downgrade();
+            let words = message.to_owned();
+            note.dismiss_button().connect_clicked(move |_| {
+                if let Some(banners) = weak.upgrade() {
+                    banners.take_down(|told| told == words);
+                }
+            });
+            list.prepend(&note.root);
+            self.imp()
+                .told
+                .borrow_mut()
+                .push((message.to_owned(), note));
+            self.queue_resize();
+        }
+
+        /// Takes down the banners whose words `gone` accepts.
+        pub(crate) fn take_down(&self, gone: impl Fn(&str) -> bool) {
+            let Some((_, list)) = self.imp().stack.get() else {
+                return;
+            };
+            self.imp().told.borrow_mut().retain(|(words, note)| {
+                let keep = !gone(words);
+                if !keep {
+                    list.remove(&note.root);
+                }
+                keep
+            });
+            self.queue_resize();
+        }
+
+        /// Stops the banners that end with `clause` from saying it: it is no longer so.
+        pub(crate) fn withdraw(&self, clause: &str) {
+            for (words, note) in self.imp().told.borrow_mut().iter_mut() {
+                if let Some(rest) = words.strip_suffix(clause) {
+                    *words = rest.to_owned();
+                    note.message.set_text(words);
+                }
+            }
+        }
+    }
+
+    /// Tells `message` in `window`'s banners, showing a window hidden in the tray so that the
+    /// problem is not left unseen.
+    pub(crate) fn alert(window: &impl IsA<gtk::Window>, tone: Tone, message: &str) {
+        Banners::of(window).post(tone, message);
+        let window = window.upcast_ref::<gtk::Window>();
+        if !window.is_visible() {
+            window.present();
+        }
+    }
+}
+
 pub(crate) mod action_card;
 pub(crate) mod breadcrumb;
 mod canvas;
@@ -45,6 +321,7 @@ mod panel;
 mod profiles;
 pub(crate) mod removal_summary;
 pub(super) mod sidebar;
+pub(crate) mod startup_state;
 pub(crate) mod steps;
 pub(crate) mod text_options;
 pub(crate) mod tree_menus;
@@ -56,7 +333,8 @@ pub(crate) use steps::{PANEL_MIN_WIDTH, PANEL_WIDTH};
 use crate::{
     action_form, autosave, button_text_editor, control_heading,
     feature_runtime::{self, PluginSidebars},
-    ui, ArtworkUi, BindingUi, Body, BodyHost, LayerCommand, PreviewWiring,
+    ui::{self, overlay::Tone},
+    ArtworkUi, BindingUi, Body, BodyHost, LayerCommand, PreviewWiring,
 };
 use gtk::{prelude::*, ApplicationWindow, Box as GtkBox, Label, Orientation};
 use sdeck_plus::{binding_editor::ControlKind, layers::LayerStore};
@@ -87,11 +365,12 @@ pub(super) fn build_body(
     let BodyHost {
         toast,
         shell,
+        banners,
         plugins,
         guide_dismissed,
     } = host;
     let updating_layers = Rc::new(Cell::new(false));
-    report_conflicts(&layers, &toast);
+    report_conflicts(&layers, banners);
     // What is switched off while the stores are replaced or written elsewhere.
     let editing = GtkBox::new(Orientation::Vertical, 0);
 
@@ -244,26 +523,26 @@ fn profile_keys(root: &GtkBox, feature_runtime: &feature_runtime::FeatureRuntime
     root.add_controller(shortcuts);
 }
 
-/// The toast about the stores' conflicts: rows removed, or rows kept from a newer version.
-fn report_conflicts(layers: &RefCell<LayerStore>, toast: &ui::Toast) {
+/// The banner about the stores' conflicts: rows removed, or rows kept from a newer version.
+fn report_conflicts(layers: &RefCell<LayerStore>, banners: &banners::Banners) {
     let conflicts = layers.borrow().conflicts().to_vec();
     let kept = conflicts.iter().filter(|conflict| conflict.kept).count();
     let removed = conflicts.len() - kept;
     if removed > 0 {
-        toast.show(
+        banners.post(
+            Tone::Error,
             &format!(
                 "Configuration conflicts: {removed} button setting(s) were removed. Details are in {} in the configuration folder.",
                 sdeck_plus::layers::CONFLICT_LOG
             ),
-            true,
         );
     } else if kept > 0 {
-        toast.show(
+        banners.post(
+            Tone::Info,
             &format!(
                 "{kept} button setting(s) were written by a newer version and are kept unchanged. Details are in {} in the configuration folder.",
                 sdeck_plus::layers::CONFLICT_LOG
             ),
-            false,
         );
     }
 }

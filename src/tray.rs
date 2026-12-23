@@ -252,10 +252,10 @@ pub(super) fn save_close_preference(
     Ok(())
 }
 
-fn show_error(app: &Application, message: &str) {
+pub(super) fn show_error(app: &Application, message: &str) {
     crate::build_ui(app);
     if let Some(window) = crate::configuration_window(app) {
-        crate::show_artwork_error(&window, message);
+        crate::studio::banners::alert(&window, crate::ui::overlay::Tone::Warning, message);
     }
 }
 

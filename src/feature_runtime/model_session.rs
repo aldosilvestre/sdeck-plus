@@ -8,7 +8,7 @@
 //! The window shows one session at a time, as the visible child of a stack;
 //! the tray, update controller, focus observer and HID hub are shared.
 use super::*;
-use crate::device_preference;
+use crate::{device_preference, studio::banners, ui::overlay::Tone};
 use sdeck_plus::{
     device_model::DeviceModel,
     device_roots,
@@ -19,6 +19,14 @@ use sdeck_plus::{
 
 mod plugin_removal;
 pub(crate) use plugin_removal::PluginSidebars;
+
+/// How a failed model's banner ends while the window can only show it.
+const READ_ONLY: &str = ". The window stays read-only.";
+
+/// How the words about `model` failing to open start.
+fn open_failure(model: &DeviceModel) -> String {
+    format!("Could not open the configuration for {}: ", model.name)
+}
 
 /// Where sessions keep their data and the last-model preference.
 #[derive(Clone, Debug)]
@@ -615,10 +623,15 @@ impl ModelSession {
             session.runtime.focus_changed(focus);
         }
         self.sessions.borrow_mut().push(session.clone());
+        // It opened: a failure told before is over.
+        if let Some(banners) = self.banners() {
+            let failed = open_failure(model);
+            banners.take_down(|words| words.starts_with(&failed));
+        }
         if let Some(error) = artwork_error {
             session.runtime.report(&error, true);
             if let Some(window) = self.window.upgrade() {
-                crate::show_artwork_error(&window, &error);
+                banners::alert(&window, Tone::Error, &error);
             }
         }
         Ok(session)
@@ -677,28 +690,42 @@ impl ModelSession {
     }
 
     fn open_failed(&self, model: &'static DeviceModel, reason: SwitchReason, error: &str) {
-        let message = format!(
-            "Could not open the configuration for {}: {error}",
-            model.name
-        );
+        let failed = open_failure(model);
+        let mut message = format!("{failed}{error}");
         if reason == SwitchReason::Device {
             // The hardware wants a model that cannot open: the window keeps
             // what it shows, read-only, and nothing reaches the device.
             self.failed.set(Some(model));
             self.apply_read_only();
             self.shown_session().runtime.report(&message, true);
-        } else {
-            self.toast.show(&message, true);
+            if self.read_only() {
+                message = format!("{}{READ_ONLY}", message.trim_end_matches('.'));
+            }
         }
         if let Some(window) = self.window.upgrade() {
-            crate::show_artwork_error(&window, &message);
+            // Every connection event retries: the latest words replace the earlier ones.
+            banners::Banners::of(&window)
+                .take_down(|words| words.starts_with(&failed) && words != message);
+            banners::alert(&window, Tone::Error, &message);
         }
         self.sync_selector();
+    }
+
+    /// The window's banners, while there is a window.
+    fn banners(&self) -> Option<banners::Banners> {
+        self.window
+            .upgrade()
+            .map(|window| banners::Banners::of(&window))
     }
 
     /// Editing is off while the window can only show a model that failed.
     fn apply_read_only(&self) {
         let read_only = self.read_only();
+        if !read_only {
+            if let Some(banners) = self.banners() {
+                banners.withdraw(READ_ONLY);
+            }
+        }
         self.shown_session().runtime.set_editing_enabled(!read_only);
         for session in self.sessions.borrow().iter() {
             if session.model != self.shown.get() {
