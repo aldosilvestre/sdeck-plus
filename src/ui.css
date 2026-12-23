@@ -875,3 +875,71 @@ button.rail-new-profile.flat:hover { background-color: @desk_hover; }
 .profile-row button.rail-row-action:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
 .profile-row button.rail-row-action.destructive-action:disabled { background-color: transparent; border-color: transparent; }
 .profile-row button.rail-row-action:disabled image { background-color: transparent; }
+
+/* Guided workspace sidebar (src/studio/sidebar): the profiles, folders and pages tree over its
+   footer. Rows are 36px high, radius 8; the active page is filled like any selection. */
+.sidebar { background-color: @desk_surface; border-right: 1px solid @desk_edge; }
+.sidebar scrolledwindow, .sidebar listview { background-color: transparent; }
+.sidebar-header { padding: 12px 12px 8px 16px; }
+menubutton.sidebar-add > button { min-width: 32px; min-height: 32px; padding: 0; }
+/* The right padding keeps the row menus clear of the overlay scrollbar. */
+listview.sidebar-tree { padding: 0 14px 8px 8px; }
+listview.sidebar-tree > row { padding: 0 0 0 2px; border-radius: 8px; }
+listview.sidebar-tree > row:hover { background-color: @desk_hover; }
+listview.sidebar-tree > row.sidebar-active {
+    background-color: @desk_selection;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+}
+listview.sidebar-tree > row:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
+listview.sidebar-tree treeexpander { border-spacing: 2px; }
+/* Each level is one arrow wide, with the artboard's guide line under the parent's arrow. */
+listview.sidebar-tree treeexpander > indent {
+    -gtk-icon-size: 16px;
+    background-image: linear-gradient(@desk_edge, @desk_edge);
+    background-size: 1px 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+listview.sidebar-tree treeexpander > expander { -gtk-icon-size: 16px; color: @desk_muted; }
+/* The room of the arrow a row does not have. */
+.sidebar-row.sidebar-leaf { margin-left: 18px; }
+.sidebar-row { min-height: 30px; padding: 3px 0 3px 2px; }
+.sidebar-name { color: @desk_ink; font-size: 14px; font-weight: 600; }
+.sidebar-detail { color: @desk_muted; font-size: 11px; }
+listview.sidebar-tree > row.sidebar-current-profile .sidebar-name,
+listview.sidebar-tree > row.sidebar-current-profile .sidebar-icon { color: @desk_cyan; }
+.sidebar-folder-icon { color: @desk_violet; }
+.sidebar-new-page .sidebar-name { color: @desk_muted; font-size: 13px; font-weight: 400; }
+.sidebar-new-page .sidebar-icon { color: @desk_muted; }
+.sidebar-row.sidebar-new-page {
+    min-height: 26px;
+    padding: 2px 8px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+    border: 1px dashed @desk_edge;
+    border-radius: 8px;
+}
+menubutton.sidebar-more { padding: 0; margin-right: 2px; }
+menubutton.sidebar-more > button {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    background-color: transparent;
+    border-color: transparent;
+    opacity: 0;
+}
+listview.sidebar-tree > row:hover menubutton.sidebar-more > button,
+listview.sidebar-tree > row:focus-within menubutton.sidebar-more > button,
+listview.sidebar-tree > row.sidebar-active menubutton.sidebar-more > button,
+menubutton.sidebar-more > button:checked { opacity: 1; }
+menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08); }
+.sidebar-menu-note { padding: 0 10px 4px 36px; font-size: 12px; }
+.sidebar-footer { border-top: 1px solid @desk_edge; padding: 8px; font-size: 13px; }
+.sidebar-footer button.sidebar-foot-main { min-height: 32px; padding: 1px 8px; font-weight: 400; }
+.sidebar-foot-detail, .sidebar-plugins-detail, .sidebar-obs-detail { color: @desk_muted; font-size: 12px; }
+.sidebar-device { min-height: 36px; padding: 0 0 0 9px; }
+.sidebar-device dropdown > button { min-height: 20px; padding: 6px 8px; }
+.sidebar-dot { min-width: 8px; min-height: 8px; margin-right: 4px; border-radius: 999px; }
+.sidebar-dot-idle { background-color: @desk_warning; }
+.sidebar-dot-online { background-color: @desk_success; }
+.sidebar-dot-error { background-color: @desk_error; }
