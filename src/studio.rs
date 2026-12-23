@@ -15,7 +15,13 @@
 //!   handlers to the editor's pickers (the control and number pickers among them).
 //! - The control picker's handlers run in this order: the runtime's, then the Inspector's (it
 //!   shows and hides parts of itself), then `connect_selection`'s (it reloads the editor); the
-//!   number picker's: the runtime's, then `connect_selection`'s.
+//!   number picker's: the runtime's, then `connect_selection`'s. Reloading the editor first
+//!   saves what was typed for the control it showed (`autosave`), so those handlers may run
+//!   before or after the pickers show another control: the edit carries its own control.
+//! - `FeatureRuntime::new` attaches the editor's autosave to the runtime, so an edit of a form
+//!   built earlier saves nothing until then. The action picker reports its edits from
+//!   `connect_selection`, after the form of the chosen action is shown, so autosave reads that
+//!   form and not the one it replaced.
 //! - The Inspector is built before the canvas: its heading's label handlers run the tooltip
 //!   first and the preview's follow-the-editor handler second, and the preview needs its
 //!   Appearance picker.
@@ -30,7 +36,7 @@ mod library;
 mod profiles;
 
 use crate::{
-    action_catalog, action_form,
+    action_catalog, action_form, autosave,
     feature_runtime::{self, PluginSidebars},
     labeled, ui, ArtworkUi, BindingUi, Body, BodyHost, LayerCommand, PreviewWiring,
 };
@@ -134,6 +140,15 @@ pub(super) fn build_body(
         &inspector.heading,
     );
     let library = library::Library::new(&layers, &binding_ui);
+    // Enter in a binding's field, and leaving it, save what is typed there.
+    autosave::install_flush_controllers(
+        &binding_ui.autosave,
+        &window,
+        &[
+            inspector.form.clone().upcast(),
+            library.binding_page.clone().upcast(),
+        ],
+    );
     {
         let wiring = PreviewWiring {
             ui: binding_ui.clone(),
@@ -143,7 +158,6 @@ pub(super) fn build_body(
             text_editor: inspector.text_editor.clone(),
             root: shell.downgrade(),
             heading: inspector.heading.clone(),
-            save: inspector.save.clone(),
             target_picker: inspector.target_picker.clone(),
             actions_page: library.actions_page.clone(),
             dials_page: library.dials_page.clone(),
@@ -181,7 +195,6 @@ pub(super) fn build_body(
     artwork.refresh_with(false, send_initial);
     Body {
         root,
-        binding_status: binding_ui.status.clone(),
         touch_status: canvas.preview.touch_status().clone(),
         preview: canvas.preview,
         feature_runtime,
@@ -338,6 +351,8 @@ fn stop_on_shutdown(window: &ApplicationWindow, feature_runtime: &feature_runtim
     if let Some(app) = window.application() {
         let cleanup = feature_runtime.clone();
         app.connect_shutdown(move |_| {
+            // Nothing is saved after the worker is gone; what was typed went before it.
+            cleanup.ui().autosave.detach();
             cleanup.cancel_key_holds();
             cleanup.cancel_timer();
             cleanup.stop_info_worker();
@@ -383,10 +398,6 @@ fn connect_selection(layers: &Rc<RefCell<LayerStore>>, binding_ui: &BindingUi) {
             .clone()
             .connect_selected_notify(move |_| ui.load_selected_binding(&layers));
     }
-    {
-        let ui = binding_ui.clone();
-        ui.action_picker
-            .clone()
-            .connect_selected_notify(move |_| ui.update_action_visibility());
-    }
+    // The picker shows the form of the chosen action, then reports the edit.
+    binding_ui.connect_action_picker();
 }

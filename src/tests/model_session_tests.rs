@@ -211,7 +211,8 @@ impl Harness {
         let runtime = self.session.runtime();
         let ui = runtime.binding_ui();
         assert!(!ui.is_dirty());
-        ui.text_entry.set_text("echo changed");
+        // A command with no text yet: a complete edit would be saved at once.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty(), "the draft differs from the saved binding");
     }
@@ -953,18 +954,6 @@ fn an_xl_session_saves_xl_keys_through_the_layer_worker_into_the_xl_root_only() 
         let runtime = harness.session.runtime();
         let ui = runtime.binding_ui().clone();
         let preview = runtime.preview().expect("the preview");
-        let click_in_window = |caption: &str| {
-            let mut buttons = Vec::new();
-            super::action_catalog_tests::collect_catalog_buttons(
-                harness.window.upcast_ref(),
-                &mut buttons,
-            );
-            buttons
-                .iter()
-                .find(|button| button_caption(button).as_deref() == Some(caption))
-                .unwrap_or_else(|| panic!("{caption} button"))
-                .emit_clicked();
-        };
         let root = harness.root(&PLUS_XL);
         for (control, trigger_key) in [
             (sdeck_plus::preview_layout::ControlRef::Key(36), 36u8),
@@ -978,7 +967,7 @@ fn an_xl_session_saves_xl_keys_through_the_layer_worker_into_the_xl_root_only() 
                 .emit_clicked();
             ui.action_picker.set_selected(1);
             ui.text_entry.set_text("echo e2e");
-            click_in_window("Save binding");
+            commit_edits(&ui);
             let root = root.clone();
             wait_until("the XL binding on disk", move || {
                 stored_binding(&root, &PLUS_XL, trigger_key)

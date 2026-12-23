@@ -20,6 +20,8 @@ impl FeatureRuntime {
         &self,
         edit: impl FnOnce(&mut Organization, &mut LayerStore) -> io::Result<()>,
     ) -> Result<(), String> {
+        // What was typed is saved before the pages it belongs to change.
+        self.flush_autosave();
         let mut organization = self
             .organization
             .borrow()
@@ -44,6 +46,9 @@ impl FeatureRuntime {
         *self.layers.borrow_mut() = layers;
         *self.organization.borrow_mut() = Some(organization);
         self.manual_profile.set(true);
+        if !removed.is_empty() {
+            self.forget_layers(&removed);
+        }
         self.refresh_selection();
         self.persist(self.layers.borrow().clone());
         Ok(())

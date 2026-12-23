@@ -259,15 +259,15 @@ fn the_inspector_actions_stay_visible_while_the_form_scrolls() {
         let widgets = &fixture.widgets;
         let mut buttons: Vec<Button> = Vec::new();
         collect(widgets.root.upcast_ref(), &mut buttons);
-        let save = buttons
+        let undo = buttons
             .into_iter()
             .find(|button| {
                 button
                     .tooltip_text()
-                    .is_some_and(|tip| tip.starts_with("Save binding"))
+                    .is_some_and(|tip| tip.starts_with("Undo"))
             })
-            .expect("Save binding");
-        let row = save.parent().unwrap();
+            .expect("Undo");
+        let row = undo.parent().unwrap();
         assert!(row.has_css_class("inspector-actions"));
         // A tiny form region forces the form to scroll.
         let region = widgets

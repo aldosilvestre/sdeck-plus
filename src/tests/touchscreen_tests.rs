@@ -467,24 +467,19 @@ fn assert_profile_owner() {
         .unwrap()
         .downcast::<gtk::DropDown>()
         .unwrap();
-    let save = {
-        let mut all = Vec::new();
-        collect_layout_buttons(widgets.root.upcast_ref(), &mut all);
-        all.into_iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .unwrap()
-    };
     widgets.binding_ui.control_picker.set_selected(1);
     select_string(
         &widgets.binding_ui.event_model,
         &widgets.binding_ui.event_picker,
         "Press",
     );
-    widgets.binding_ui.populate_action(&Action::None);
-    save.emit_clicked();
+    widgets
+        .binding_ui
+        .populate_action(&Action::Emit("second dial".into()));
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::EncoderPress(1)),
-        Some(Action::None)
+        Some(Action::Emit("second dial".into()))
     );
     assert_eq!(
         widgets
@@ -506,7 +501,7 @@ fn assert_profile_owner() {
     picker.set_selected(1);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::EncoderPress(1)),
-        Some(Action::None)
+        Some(Action::Emit("second dial".into()))
     );
     widgets.binding_ui.control_picker.set_selected(2);
     select_string(
@@ -515,7 +510,7 @@ fn assert_profile_owner() {
         "Swipe right",
     );
     widgets.binding_ui.populate_action(&previous);
-    save.emit_clicked();
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers
             .borrow()
@@ -529,7 +524,7 @@ fn assert_profile_owner() {
         "Swipe left",
     );
     widgets.binding_ui.populate_action(&next);
-    save.emit_clicked();
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers
             .borrow()

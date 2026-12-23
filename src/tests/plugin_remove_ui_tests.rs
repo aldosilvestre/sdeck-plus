@@ -2006,3 +2006,44 @@ fn a_removal_worker_that_panics_frees_the_slot_and_reports_the_failure() {
         assert!(!ran(&harness));
     });
 }
+
+#[test]
+fn removing_a_plugin_saves_the_edit_being_typed_before_it_counts_the_bindings() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-pending-edit") else {
+            return;
+        };
+        let runtime = harness.session.runtime();
+        let ui = runtime.binding_ui().clone();
+        // Key 1 runs Demo; its replacement is still waiting for its pause.
+        ui.select_control(ControlKind::Button, Some(1), true)
+            .unwrap();
+        ui.load_selected_binding(runtime.layers());
+        ui.action_picker.set_selected(4);
+        ui.text_entry.set_text("mine");
+        assert!(ui.autosave.is_waiting());
+        open(&harness, "Demo").response(gtk::ResponseType::Accept);
+
+        let (watched, plugins) = (harness.session.clone(), plugins_root(&harness.roots));
+        wait_until("the removal to finish", move || {
+            !plugins.join(DEMO).exists()
+                && watched
+                    .runtime()
+                    .binding_ui()
+                    .status
+                    .text()
+                    .starts_with("Removed")
+        });
+        // Only the Classic's key still ran Demo: the + key was already something else.
+        assert!(
+            status(&harness).contains("1 binding and"),
+            "{}",
+            status(&harness)
+        );
+        assert_eq!(live(&harness, 1), Some(Action::Emit("mine".into())));
+        assert_eq!(
+            stored(&harness, &PLUS, 1),
+            Some(Action::Emit("mine".into()))
+        );
+    });
+}

@@ -1,7 +1,7 @@
 //! Native GTK pieces for external plugins: the shared registry view, the generic settings form
 //! and the per-plugin sidebar controls. Browsing and saving only read manifests and the
 //! enabled state; a plugin runs solely through the plugin worker (`plugin_runtime`).
-use crate::feature_runtime::plugin_values::ValueCatalog;
+use crate::{autosave::EditKind, feature_runtime::plugin_values::ValueCatalog};
 use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Image, Label, Orientation};
 use sdeck_plus::binding_editor::{ControlKind, EventKind};
 use sdeck_plus::plugins::{missing_commands, Requirement, StageOptions};
@@ -1040,7 +1040,19 @@ struct FieldWidget {
     input: Input,
 }
 
-type Callback = Rc<dyn Fn()>;
+type Callback = Rc<dyn Fn(EditKind)>;
+
+/// The number `spin` shows: what is typed in it when that is a number in its range, before the
+/// widget itself takes it, and its value otherwise.
+fn spin_number(spin: &gtk::SpinButton) -> i64 {
+    let (min, max) = spin.range();
+    spin.text()
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|number| (min..=max).contains(&(*number as f64)))
+        .unwrap_or_else(|| i64::from(spin.value_as_int()))
+}
 
 struct EditorState {
     root: GtkBox,
@@ -1228,17 +1240,24 @@ impl PluginEditor {
         editor
     }
 
-    pub(crate) fn connect_changed(&self, notify: impl Fn() + Clone + 'static) {
+    /// Run `notify` when the user edits the form: typing into a text or number field is
+    /// [`EditKind::Text`], choosing a plugin, an action or a check box is [`EditKind::Choice`].
+    pub(crate) fn connect_edited(&self, notify: impl Fn(EditKind) + Clone + 'static) {
         self.0.changed.borrow_mut().push(Rc::new(notify));
     }
 
+    /// A choice was made.
     fn emit(&self) {
+        self.emit_as(EditKind::Choice);
+    }
+
+    fn emit_as(&self, kind: EditKind) {
         if self.0.quiet.get() {
             return;
         }
         let callbacks: Vec<Callback> = self.0.changed.borrow().clone();
         for callback in callbacks {
-            callback();
+            callback(kind);
         }
     }
 
@@ -1456,7 +1475,7 @@ impl PluginEditor {
                     let weak = Rc::downgrade(&self.0);
                     entry.connect_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
-                            Self(state).emit();
+                            Self(state).emit_as(EditKind::Text);
                         }
                     });
                     Input::Text(entry)
@@ -1471,7 +1490,15 @@ impl PluginEditor {
                     let weak = Rc::downgrade(&self.0);
                     spin.connect_value_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
-                            Self(state).emit();
+                            Self(state).emit_as(EditKind::Text);
+                        }
+                    });
+                    // A spin button takes a typed number only on Enter or on leaving it: report
+                    // the typing too, so it is saved like every other number.
+                    let weak = Rc::downgrade(&self.0);
+                    spin.connect_changed(move |_| {
+                        if let Some(state) = weak.upgrade() {
+                            Self(state).emit_as(EditKind::Text);
                         }
                     });
                     Input::Integer(spin)
@@ -1508,7 +1535,7 @@ impl PluginEditor {
             let value = match &field.input {
                 Input::Text(entry) if entry.text().is_empty() => continue,
                 Input::Text(entry) => Value::from(entry.text().to_string()),
-                Input::Integer(spin) => Value::from(spin.value_as_int() as i64),
+                Input::Integer(spin) => Value::from(spin_number(spin)),
                 Input::Boolean(check) => Value::from(check.is_active()),
             };
             settings.insert(field.id.clone(), value);

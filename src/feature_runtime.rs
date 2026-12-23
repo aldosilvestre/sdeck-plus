@@ -44,9 +44,7 @@ mod sections;
 mod timer_sound;
 mod touchscreen;
 
-pub(crate) use binding_save::CommitError;
-#[cfg(test)]
-pub(crate) use binding_save::SaveOutcome;
+pub(crate) use binding_save::{CommitError, SaveId, SaveOutcome, SaveRefusal, SaveReport};
 #[cfg(test)]
 pub(crate) use model_session::choose_shown;
 #[cfg(test)]
@@ -90,6 +88,9 @@ pub(crate) fn run_worker_at(
     // The command that ended a run of dial turns: it was read, so it runs next.
     let mut held = None;
     let mut dial = sdeck_plus::obs::VolumeDial::new();
+    // What layers.conf holds as this worker last wrote it: `None` before the first write and
+    // after an import replaced it.
+    let mut written: Option<LayerStore> = None;
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         for error in executor.poll_errors() {
             if let Err(delivery) = output.send(MonitorEvent::LayerError(format!(
@@ -125,6 +126,13 @@ pub(crate) fn run_worker_at(
             } => {
                 let result = key_swap::persist(&store, &artwork_root, &layer, first, second)
                     .map_err(|error| error.to_string());
+                if result.is_ok() {
+                    let mut swapped = store;
+                    written = swapped
+                        .swap_keys(&layer, first, second)
+                        .is_ok()
+                        .then_some(swapped);
+                }
                 Some(MonitorEvent::KeySwapResult {
                     layer,
                     first,
@@ -133,10 +141,9 @@ pub(crate) fn run_worker_at(
                 })
             }
             LayerCommand::Persist(store, organization) => {
-                let result = persist_snapshot(&store, organization.as_ref());
-                match result {
+                match persist_noting(store, organization.as_ref(), &mut written) {
                     Ok(()) => None,
-                    Err(error) => Some(MonitorEvent::LayerError(format!(
+                    Err(error) => Some(MonitorEvent::LayerSaveFailed(format!(
                         "Could not save layer/view configuration: {error}"
                     ))),
                 }
@@ -146,7 +153,7 @@ pub(crate) fn run_worker_at(
                 organization,
                 done,
             } => {
-                let result = persist_snapshot(&store, organization.as_ref())
+                let result = persist_noting(store, organization.as_ref(), &mut written)
                     .map_err(|error| error.to_string());
                 // Whoever waits reports the failure; a closed waiter changes nothing.
                 let _ = done.send(result);
@@ -154,13 +161,31 @@ pub(crate) fn run_worker_at(
             }
             LayerCommand::SaveBinding(store, organization) => {
                 Some(MonitorEvent::BindingSaveResult(
-                    persist_snapshot(&store, organization.as_ref())
+                    persist_noting(store, organization.as_ref(), &mut written)
                         .map_err(|error| error.to_string()),
                 ))
             }
+            LayerCommand::Reconcile {
+                store,
+                organization,
+                controls,
+            } => {
+                let result = persist_noting(store, organization.as_ref(), &mut written)
+                    .map_err(|error| error.to_string());
+                let on_disk = match (&result, &written) {
+                    (Err(_), Some(disk)) => controls
+                        .iter()
+                        .filter_map(|(layer, control, number)| {
+                            disk.snapshot_control(layer, *control, *number).ok()
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                Some(MonitorEvent::Reconciled { result, on_disk })
+            }
             LayerCommand::SaveProfile(store, organization) => {
                 Some(MonitorEvent::ProfileSaveResult(
-                    persist_snapshot(&store, organization.as_ref())
+                    persist_noting(store, organization.as_ref(), &mut written)
                         .map_err(|error| error.to_string()),
                 ))
             }
@@ -174,7 +199,7 @@ pub(crate) fn run_worker_at(
                 layer,
                 first,
                 last,
-                result: persist_snapshot(&store, organization.as_ref())
+                result: persist_noting(store, organization.as_ref(), &mut written)
                     .map_err(|error| error.to_string()),
             }),
             LayerCommand::ExportConfiguration {
@@ -182,7 +207,7 @@ pub(crate) fn run_worker_at(
                 organization,
                 destination,
             } => {
-                let result = persist_snapshot(&store, organization.as_ref())
+                let result = persist_noting(store.clone(), organization.as_ref(), &mut written)
                     .and_then(|()| {
                         sdeck_plus::config_bundle::export_for(
                             store.root(),
@@ -201,6 +226,7 @@ pub(crate) fn run_worker_at(
                     .unwrap_or(&sdeck_plus::device_model::PLUS);
                 let result = sdeck_plus::config_bundle::import_for(&source, &root, model)
                     .map_err(|error| error.to_string());
+                written = None;
                 Some(MonitorEvent::ConfigurationImportResult { root, result })
             }
             LayerCommand::Execute { binding_id, action } => {
@@ -295,6 +321,11 @@ pub(crate) fn run_worker_at(
             // A merge saved while closing keeps the pictures it took in.
             LayerCommand::Persist(store, organization)
             | LayerCommand::SaveBinding(store, organization)
+            | LayerCommand::Reconcile {
+                store,
+                organization,
+                ..
+            }
             | LayerCommand::SaveProfile(store, organization)
             | LayerCommand::PersistReported {
                 store,
@@ -356,6 +387,18 @@ fn persist_snapshot(
     }
 }
 
+/// [`persist_snapshot`] that keeps the store in `written` once layers.conf holds it: the disk
+/// has it even when the organization could not be written after it.
+fn persist_noting(
+    store: LayerStore,
+    organization: Option<&Organization>,
+    written: &mut Option<LayerStore>,
+) -> std::io::Result<()> {
+    store.persist()?;
+    *written = Some(store);
+    organization.map_or(Ok(()), Organization::persist)
+}
+
 #[derive(Clone)]
 pub(crate) struct FeatureRuntime {
     layers: Rc<RefCell<LayerStore>>,
@@ -368,6 +411,8 @@ pub(crate) struct FeatureRuntime {
     key_swap_deferred_persist: Rc<Cell<bool>>,
     /// The binding writes the layer worker has been asked for and has not answered, oldest first.
     pending_saves: Rc<RefCell<std::collections::VecDeque<binding_save::PendingSave>>>,
+    /// What failed writes left to put right, until the closing write is queued.
+    recovery: Rc<RefCell<Option<binding_save::Recovery>>>,
     next_save: Rc<Cell<u64>>,
     key_swap_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
     /// The preview of the shown model; weak, because the preview's own
@@ -553,6 +598,7 @@ impl FeatureRuntime {
             key_swap_pending: Rc::new(Cell::new(false)),
             key_swap_deferred_persist: Rc::new(Cell::new(false)),
             pending_saves: Rc::default(),
+            recovery: Rc::default(),
             next_save: Rc::new(Cell::new(0)),
             key_swap_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),
@@ -683,8 +729,38 @@ impl FeatureRuntime {
         crate::plugin_ui::presets::attach(&runtime.ui, &runtime, move |edit| {
             host.change_organization(edit)
         });
+        runtime.ui.autosave.attach(&runtime);
         runtime.refresh_indicator();
         runtime
+    }
+
+    /// The session's stores.
+    pub(crate) fn layers(&self) -> &Rc<RefCell<LayerStore>> {
+        &self.layers
+    }
+
+    /// The session's editor.
+    pub(crate) fn ui(&self) -> &BindingUi {
+        &self.ui
+    }
+
+    pub(crate) fn artwork(&self) -> &ArtworkUi {
+        &self.artwork
+    }
+
+    /// Save the edit typed into the Inspector and not saved yet, to the control it was typed
+    /// for. Everything that reads or replaces the stores calls this first (see `autosave`).
+    pub(crate) fn flush_autosave(&self) -> crate::autosave::Flush {
+        self.ui.autosave.flush()
+    }
+
+    /// [`Self::flush_autosave`] for a change nobody made by hand (the focused application
+    /// picked another profile): saving the edit is not the user choosing a profile, so it must
+    /// not turn the profile into the user's own choice, as a Save never did before the change.
+    fn flush_autosave_for_focus(&self) {
+        let manual = self.manual_profile.get();
+        self.flush_autosave();
+        self.manual_profile.set(manual);
     }
 
     pub(crate) fn controls(&self) -> &GtkBox {
@@ -1056,6 +1132,7 @@ impl FeatureRuntime {
             .as_ref()
             .map(|organization| organization.profile_for_key(self.layers.borrow().active()));
         if current.as_deref() != Some(target.as_str()) {
+            self.flush_autosave_for_focus();
             self.select_profile(&target);
         }
     }
@@ -1351,6 +1428,7 @@ impl FeatureRuntime {
         let submitted = self.submit(command(store, metadata.clone()));
         if submitted {
             *self.organization.borrow_mut() = metadata;
+            self.overtake_closing();
         }
         self.refresh_indicator();
         submitted

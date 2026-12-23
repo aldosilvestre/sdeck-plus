@@ -19,7 +19,7 @@ use std::{
 
 mod audio_output;
 pub(crate) mod choice;
-use crate::feature_runtime::obs_sources::ObsSourcePicker;
+use crate::{autosave::EditKind, feature_runtime::obs_sources::ObsSourcePicker};
 use choice::Choice;
 #[cfg(test)]
 mod tests;
@@ -757,21 +757,32 @@ impl FeatureEditor {
 
     /// Run `notify` whenever the user (or code) changes any editable field.
     pub(crate) fn connect_changed(&self, notify: impl Fn() + Clone + 'static) {
+        self.connect_edited(move |_| notify());
+    }
+
+    /// [`Self::connect_changed`] that says how the field was edited: typing into a text field or
+    /// a number, or choosing (a dropdown, the check box, a step, an OBS source).
+    pub(crate) fn connect_edited(&self, notify: impl Fn(EditKind) + Clone + 'static) {
         for entry in [&self.first, &self.second, &self.number] {
             let notify = notify.clone();
-            entry.connect_changed(move |_| notify());
+            entry.connect_changed(move |_| notify(EditKind::Text));
         }
         for dropdown in [&self.category, &self.action, &self.direction, &self.media] {
             let notify = notify.clone();
-            dropdown.connect_selected_notify(move |_| notify());
+            dropdown.connect_selected_notify(move |_| notify(EditKind::Choice));
         }
         let text_notify = notify.clone();
-        self.text.buffer().connect_changed(move |_| text_notify());
+        self.text
+            .buffer()
+            .connect_changed(move |_| text_notify(EditKind::Text));
         if let Some(steps) = &self.steps {
-            steps.connect_changed(notify.clone());
+            let notify = notify.clone();
+            steps.connect_changed(move || notify(EditKind::Choice));
         }
-        self.obs_source.connect_changed(notify.clone());
-        self.flag.connect_toggled(move |_| notify());
+        let source_notify = notify.clone();
+        self.obs_source
+            .connect_changed(move || source_notify(EditKind::Choice));
+        self.flag.connect_toggled(move |_| notify(EditKind::Choice));
     }
 
     /// Raw widget values, used to tell whether the editor differs from a saved state.

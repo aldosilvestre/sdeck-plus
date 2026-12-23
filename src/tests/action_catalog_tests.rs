@@ -134,7 +134,7 @@ fn dropping_parameter_free_action_assigns_without_executing() {
 }
 
 #[test]
-fn dropping_incomplete_action_preserves_binding_until_save() {
+fn dropping_incomplete_action_preserves_binding_until_it_is_valid() {
     run_gtk_test(|| {
         catalog_fixture("catalog-draft", |widgets, layers, requests| {
             while requests.try_recv().is_ok() {}
@@ -142,34 +142,35 @@ fn dropping_incomplete_action_preserves_binding_until_save() {
             let ui = &widgets.binding_ui;
             assert_eq!(ui.action_kind(), ActionKind::RunCommand);
             assert_eq!(ui.control_number(), Some(2));
-            assert!(ui.is_dirty());
+            assert!(ui.is_dirty(), "the form is not what is saved");
             assert!(ui.text_row.is_visible());
+            assert!(
+                ui.autosave.status().text().starts_with("Not saved yet: "),
+                "{}",
+                ui.autosave.status().text()
+            );
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(2)),
-                Some(Action::Command("original".into()))
+                Some(Action::Command("original".into())),
+                "the previous action stays active"
             );
             assert!(
                 requests.try_recv().is_err(),
                 "incomplete drop must not write or execute"
             );
-            // A draft elsewhere is only discarded after the user agrees.
-            assert!(catalog_drop(widgets, "Play / pause", 2));
-            discard_dialog().response(ResponseType::Cancel);
-            assert_eq!(ui.control_number(), Some(2));
-            assert_eq!(layers.borrow().binding("Base", &Trigger::KeyPress(3)), None);
+            // It becomes active once the form is valid.
             ui.text_entry.set_text("configured");
-            let mut buttons = Vec::new();
-            collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-            buttons
-                .iter()
-                .find(|b| button_caption(b).as_deref() == Some("Save binding"))
-                .unwrap()
-                .emit_clicked();
+            commit_edits(ui);
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(2)),
                 Some(Action::Command("configured".into()))
             );
             assert!(!ui.is_dirty());
+            assert!(matches!(
+                requests.try_recv(),
+                Ok(LayerCommand::SaveBinding(..))
+            ));
+            assert!(requests.try_recv().is_err(), "saving executes nothing");
         })
     });
 }

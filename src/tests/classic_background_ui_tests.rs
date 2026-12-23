@@ -212,9 +212,9 @@ fn the_classic_background_is_a_named_control_after_the_keys_that_opens_its_appea
             targets.string(picker.selected()).unwrap().as_str(),
             "Background"
         );
-        // Save and Test say where the picture is chosen, and save nothing.
+        // Test says where the picture is chosen, and nothing is saved.
         while f.requests.as_ref().unwrap().try_recv().is_ok() {}
-        click(&f, "Save binding");
+        click(&f, "Test action");
         assert_eq!(
             f.widgets.toast.label.text(),
             "The background runs no action; choose its picture under Appearance."

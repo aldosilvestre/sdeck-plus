@@ -56,7 +56,7 @@ fn assert_binding_toolbar() {
     let form = scroll.compute_bounds(&widgets.root).unwrap();
     let mut previous = form.y() + form.height();
     for (name, icon, hint) in [
-        ("Save binding", "sdeck-save-symbolic", "without running"),
+        ("Undo", "edit-undo-symbolic", "Takes back"),
         ("Test action", "media-playback-start-symbolic", "Runs"),
         ("Remove binding", "sdeck-remove-symbolic", "Deletes"),
     ] {

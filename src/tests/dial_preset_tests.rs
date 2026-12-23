@@ -11,7 +11,7 @@ fn media(command: MediaCommand) -> Action {
 }
 
 /// Drag a Dials-tab preset onto one of the four dial previews.
-fn preset_drop(widgets: &MonitorWidgets, caption: &str, dial: usize) -> bool {
+pub(super) fn preset_drop(widgets: &MonitorWidgets, caption: &str, dial: usize) -> bool {
     let mut buttons = Vec::new();
     collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
     let tooltip = format!("Drag {caption} onto a dial, or click to assign to the selected dial.");
@@ -139,27 +139,31 @@ fn dropping_a_preset_keeps_dial_events_it_does_not_define() {
 }
 
 #[test]
-fn dial_presets_ask_before_discarding_a_draft_elsewhere() {
+fn dial_presets_drop_an_unfinished_draft_elsewhere_without_asking() {
     run_gtk_test(|| {
         catalog_fixture("dial-dirty", |widgets, layers, _requests| {
             widgets.binding_ui.action_picker.set_selected(1);
             assert!(widgets.binding_ui.is_dirty());
             assert!(preset_drop(widgets, "Volume", 2), "drop is accepted");
-            // Nothing is assigned until the prompt is answered.
-            discard_dialog().response(ResponseType::Cancel);
-            assert_eq!(
-                layers
-                    .borrow()
-                    .binding("Base", &Trigger::EncoderClockwise(3)),
-                None
+            // The draft was never saved, so there is nothing to ask about: the preset applies.
+            assert!(
+                gtk::Window::toplevels()
+                    .snapshot()
+                    .into_iter()
+                    .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
+                    .all(|dialog| !dialog.is_visible()),
+                "no prompt"
             );
-            assert!(preset_drop(widgets, "Volume", 2));
-            discard_dialog().response(ResponseType::Accept);
             assert_eq!(
                 layers
                     .borrow()
                     .binding("Base", &Trigger::EncoderClockwise(3)),
                 Some(media(MediaCommand::VolumeUp))
+            );
+            assert_eq!(
+                layers.borrow().binding("Base", &Trigger::KeyPress(1)),
+                None,
+                "the unfinished draft saved nothing"
             );
         })
     });

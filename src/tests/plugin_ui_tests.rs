@@ -12,10 +12,10 @@ use std::os::unix::fs::PermissionsExt;
 
 /// A temporary plugin folder with two valid plugins and one malformed one. The executables
 /// would leave a marker if anything ever ran them.
-struct PluginRoot(std::path::PathBuf);
+pub(super) struct PluginRoot(pub(super) std::path::PathBuf);
 
 impl PluginRoot {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let root =
             std::env::temp_dir().join(format!("sdeck-plugin-ui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -54,7 +54,7 @@ impl PluginRoot {
         Self(root)
     }
 
-    fn ran(&self) -> bool {
+    pub(super) fn ran(&self) -> bool {
         ["demo", "lights"]
             .iter()
             .any(|id| self.0.join(id).join("ran.marker").exists())
@@ -269,17 +269,11 @@ fn row(widgets: &MonitorWidgets, caption: &str) -> Button {
 }
 
 fn save_binding(widgets: &MonitorWidgets) {
-    let mut buttons = Vec::new();
-    collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .iter()
-        .find(|b| button_caption(b).as_deref() == Some("Save binding"))
-        .unwrap()
-        .emit_clicked();
+    commit_edits(&widgets.binding_ui);
 }
 
 /// Turns plugin `name` on with its item's switch, as a click does.
-fn enable(widgets: &MonitorWidgets, name: &str) {
+pub(super) fn enable(widgets: &MonitorWidgets, name: &str) {
     plugin_switch(&item(widgets, name)).set_active(true);
 }
 
@@ -485,10 +479,10 @@ fn the_add_and_rescan_controls_are_icons_at_the_right_end_of_the_binding_toolbar
                 .map(|label| label.text().to_string())
                 .collect();
             assert_eq!(title_texts, ["Action library"]);
-            // Save, Test and Remove now share the inspector action group; the plugin controls stay
+            // Undo, Test and Remove share the inspector action group; the plugin controls stay
             // in the side panel toolbar.
-            let save = tool(widgets, "Save binding");
-            let actions = save.parent().expect("inspector action group");
+            let undo = tool(widgets, "Undo");
+            let actions = undo.parent().expect("inspector action group");
             assert!(actions.has_css_class("inspector-actions"));
             assert_ne!(actions, row, "the plugin controls are not in that row");
             assert_eq!(
@@ -526,7 +520,7 @@ fn the_add_and_rescan_controls_are_icons_at_the_right_end_of_the_binding_toolbar
             );
             assert_eq!(add.height(), rescan.height(), "add height");
             let rescan_box = bounds(&rescan).unwrap();
-            for name in ["Save binding", "Test action", "Remove binding"] {
+            for name in ["Undo", "Test action", "Remove binding"] {
                 let other = tool(widgets, name);
                 assert!(bounds(&other).unwrap().height() >= 34.0, "{name} hit area");
                 assert!(rescan.height() > 0);
@@ -916,7 +910,7 @@ fn an_invalid_enabled_state_is_reported_accessibly_and_blocks_enabling() {
 #[test]
 fn loading_or_enabling_a_plugin_leaves_an_idle_editor_clean_but_a_chosen_plugin_value_counts() {
     run_gtk_test(|| {
-        catalog_fixture("plugin-idle-clean", |widgets, _layers, _requests| {
+        catalog_fixture("plugin-idle-clean", |widgets, layers, _requests| {
             let ui = &widgets.binding_ui;
             ui.mark_clean();
             let root = PluginRoot::new("idle-clean");
@@ -932,9 +926,14 @@ fn loading_or_enabling_a_plugin_leaves_an_idle_editor_clean_but_a_chosen_plugin_
             ui.mark_clean();
             ui.info_kind.set_selected(1);
             assert!(ui.is_dirty(), "choosing plugin information is an edit");
-            ui.mark_clean();
+            // The plugin offers no display value yet, so nothing of it is saved; going back to
+            // the built-in information is what the key holds.
             ui.info_kind.set_selected(0);
-            assert!(ui.is_dirty(), "leaving plugin information is an edit");
+            assert!(!ui.is_dirty(), "back to what is saved");
+            assert_eq!(
+                layers.borrow().info_source("Base", &Trigger::KeyPress(1)),
+                Some(sdeck_plus::info::InfoSource::ALL[0])
+            );
         })
     });
 }

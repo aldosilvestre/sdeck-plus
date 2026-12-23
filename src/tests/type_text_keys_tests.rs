@@ -72,13 +72,7 @@ impl Fixture {
     }
 
     fn save(&self) {
-        let mut buttons = Vec::new();
-        collect_layout_buttons(self.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .into_iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .expect("Save binding")
-            .emit_clicked();
+        commit_edits(self.ui());
     }
 
     /// Key 1's binding once the saved snapshot is written and read back from disk; nothing the
@@ -198,7 +192,7 @@ fn insert_key_buttons_put_tokens_at_the_cursor_preview_them_and_save_them() {
         // Then its token is inserted there and the edit is unsaved.
         assert_eq!(contents(&buffer), "aldo{Tab}");
         assert!(ui.is_dirty());
-        assert_eq!(ui.status.text(), "Unsaved changes.");
+        assert!(ui.autosave.is_waiting(), "typed text waits for its pause");
         buffer.insert_at_cursor("mi-clave");
         click_key(editor, "Enter");
         assert_eq!(contents(&buffer), "aldo{Tab}mi-clave{Enter}");
@@ -284,8 +278,7 @@ fn a_multi_action_step_inserts_keys_and_keeps_the_tokens() {
         assert!(!dialog.window.is_visible());
         let expected = MultiStep::Action(typed("aldo{Tab}mi-clave{Enter}", false));
         assert_eq!(list.steps(), std::slice::from_ref(&expected));
-        assert!(ui.is_dirty(), "a new step is an unsaved edit");
-        fixture.save();
+        assert!(!ui.is_dirty(), "a new step is saved at once");
         assert_eq!(
             fixture.saved(),
             Some(Action::Feature(FeatureAction::Multi {

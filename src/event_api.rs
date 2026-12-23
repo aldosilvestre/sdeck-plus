@@ -150,8 +150,16 @@ pub enum MonitorEvent {
         name: String,
     },
     LayerError(String),
-    /// Result of an explicit Save binding request, after persistence finishes.
+    /// A write of the layers and views that answers only when it fails did.
+    LayerSaveFailed(String),
+    /// Result of one binding write, after persistence finishes.
     BindingSaveResult(Result<(), String>),
+    /// Result of the write that closes an episode of failed writes. When it failed too,
+    /// `on_disk` is what the file holds for the controls the write asked about.
+    Reconciled {
+        result: Result<(), String>,
+        on_disk: Vec<crate::layers::ControlSnapshot>,
+    },
     /// Result of an explicit profile save, after persistence finishes.
     ProfileSaveResult(Result<(), String>),
     ConfigurationExportResult {

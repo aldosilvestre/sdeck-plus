@@ -355,21 +355,6 @@ impl PreviewView {
         }
     }
 
-    /// Select `control` for editing, asking first when edits are unsaved.
-    fn request_select(self: &Rc<Self>, control: ControlRef, anchor: &Button) {
-        let weak = Rc::downgrade(self);
-        let switch: Rc<dyn Fn()> = Rc::new(move || {
-            if let Some(view) = weak.upgrade() {
-                view.select(control);
-            }
-        });
-        if self.ui.is_dirty() {
-            confirm_discard(anchor, switch);
-        } else {
-            switch();
-        }
-    }
-
     fn select(&self, control: ControlRef) {
         let (kind, number) = kind_and_number(control);
         if let Err(error) = self.ui.select_control(kind, Some(number), false) {
@@ -679,9 +664,9 @@ impl PreviewView {
         button: Button,
     ) {
         let weak = Rc::downgrade(self);
-        button.connect_clicked(move |button| {
+        button.connect_clicked(move |_| {
             if let Some(view) = weak.upgrade() {
-                view.request_select(control, button);
+                view.select(control);
             }
         });
         // Summaries stay available through tooltips, never underneath the front.

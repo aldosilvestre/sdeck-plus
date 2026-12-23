@@ -93,7 +93,6 @@ impl Fixture {
             status: widgets.status.clone(),
             connection_detail: widgets.connection_detail.clone(),
             toast: widgets.toast.clone(),
-            binding_status: widgets.binding_status.clone(),
             feature_runtime: widgets.feature_runtime.clone(),
             preview: widgets.preview.clone(),
             touch_status: widgets.touch_status.clone(),

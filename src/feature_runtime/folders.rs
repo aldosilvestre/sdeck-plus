@@ -54,6 +54,8 @@ impl FeatureRuntime {
     }
 
     fn link_folder(&self, name: String) {
+        // What was typed for the control is saved first, so the link is not overwritten by it.
+        self.flush_autosave();
         if let Some(refusal) = self.binding_save_refusal() {
             self.ui.error(refusal.message());
             return;
@@ -73,6 +75,8 @@ impl FeatureRuntime {
                 });
         match result {
             Ok(snapshot) => {
+                // The link replaces what an unfinished form was for.
+                self.ui.autosave.discard_draft();
                 self.ui.load_selected_binding(&self.layers);
                 self.ui.refresh_summaries(&self.layers);
                 if self.save_binding(snapshot) {

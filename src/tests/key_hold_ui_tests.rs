@@ -97,11 +97,8 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .position(|s| *s == InfoSource::Volume)
                 .unwrap() as u32,
         );
-        click("Save binding");
-        assert!(matches!(
-            fixture.requests.try_recv().unwrap(),
-            LayerCommand::SaveBinding(..)
-        ));
+        commit_edits(ui);
+        assert!(last_save(&fixture.requests).is_some());
         assert!(!fixture.runtime.timer_active());
         ui.hold_toggle.set_active(true);
         assert!(!ui.info_toggle.is_visible());
@@ -122,7 +119,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             ui.binding_from_widgets(&fixture.layers).unwrap().2,
             Action::Feature(FeatureAction::CancelTimer)
         );
-        click("Save binding");
+        commit_edits(ui);
         assert_eq!(
             fixture
                 .layers
@@ -130,9 +127,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .binding("Base", &Trigger::KeyHold(1)),
             Some(Action::Feature(FeatureAction::CancelTimer))
         );
-        let LayerCommand::SaveBinding(snapshot, _) = fixture.requests.try_recv().unwrap() else {
-            panic!("expected save")
-        };
+        let snapshot = last_save(&fixture.requests).expect("expected save");
         snapshot.persist().unwrap();
         let loaded = LayerStore::open_at(snapshot.root()).unwrap();
         assert_eq!(

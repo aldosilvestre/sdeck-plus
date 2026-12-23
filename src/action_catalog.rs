@@ -8,41 +8,11 @@ use sdeck_plus::plugins::PluginControl;
 struct CatalogAction {
     picker: u32,
     feature: Option<Choice>,
-    /// A plugin action (plugin id, action id); it always needs the form and an explicit save.
+    /// A plugin action (plugin id, action id).
     plugin: Option<(String, String)>,
 }
 
 impl CatalogAction {
-    fn ready(&self) -> bool {
-        matches!(
-            self.feature,
-            Some(
-                Choice::PlayPause
-                    | Choice::Stop
-                    | Choice::Next
-                    | Choice::Previous
-                    | Choice::VolumeUp
-                    | Choice::VolumeDown
-                    | Choice::Mute
-                    | Choice::StopAudio
-                    | Choice::NextPage
-                    | Choice::PreviousPage
-                    | Choice::ParentFolder
-                    | Choice::CancelTimer
-                    | Choice::Sleep
-                    | Choice::Wake
-                    | Choice::Recording
-                    | Choice::Streaming
-                    | Choice::StartRecording
-                    | Choice::StopRecording
-                    | Choice::PauseRecording
-                    | Choice::ResumeRecording
-                    | Choice::StartStreaming
-                    | Choice::StopStreaming
-            )
-        )
-    }
-
     /// The controls a built-in action can take; `None` when it fits every control.
     /// A multi action runs only from a key press or a key hold.
     fn controls(&self) -> Option<Vec<PluginControl>> {
@@ -66,7 +36,6 @@ pub(crate) fn connect(
     ui: &BindingUi,
     layers: &Rc<RefCell<LayerStore>>,
     heading: &Label,
-    save: &Button,
 ) -> GtkBox {
     let catalog = GtkBox::new(Orientation::Vertical, 8);
     let search = gtk::SearchEntry::new();
@@ -86,10 +55,7 @@ pub(crate) fn connect(
         let keys: Vec<_> = keys.iter().map(ObjectExt::downgrade).collect();
         // The first dial's widget follows every key, and the strip when there is one.
         let dial_offset = preview::first_dial_widget(ui.model.get());
-        let save = save.downgrade();
-        let confirm_ui = ui.clone();
-        let confirm_keys = keys.clone();
-        let apply: Assign = Rc::new(move |action, target| {
+        Rc::new(move |action: CatalogAction, target| {
             let event = match target {
                 Target::Key(_) => EventKind::ButtonPress,
                 Target::Dial(_, event) => event,
@@ -133,65 +99,30 @@ pub(crate) fn connect(
             let selected: Vec<_> = keys.iter().filter_map(glib::WeakRef::upgrade).collect();
             set_selected_control(&selected, widget);
             heading.set_text(&control_heading(kind, Some(number)));
+            // What was typed for the control that was shown is saved to it first (loading
+            // does that); the assignment is then an edit of this control of its own.
             ui.load_selected_binding(&layers);
-            ui.clear_action_fields();
-            if action.plugin.is_some() {
-                ui.ensure_plugin_row();
-            }
-            ui.action_picker.set_selected(action.picker);
-            if let Some(choice) = action.feature {
-                ui.feature_editor.select_catalog_choice(choice);
-            }
-            if let Some((plugin, id)) = &action.plugin {
-                ui.plugin_editor.select(plugin, id);
-            }
-            ui.update_action_visibility();
-            if action.ready() {
-                if let Some(save) = save.upgrade() {
-                    save.emit_clicked();
+            {
+                // Showing the action's form is the assignment itself, not an edit of it.
+                let _quiet = ui.autosave.quiet();
+                ui.clear_action_fields();
+                if action.plugin.is_some() {
+                    ui.ensure_plugin_row();
                 }
-            } else {
-                ui.status.set_text("Complete the settings in the Inspector, then choose Save binding. The previous action stays active until saved.");
-                ui.status.add_css_class("feedback-warning");
+                ui.action_picker.set_selected(action.picker);
+                if let Some(choice) = action.feature {
+                    ui.feature_editor.select_catalog_choice(choice);
+                }
+                if let Some((plugin, id)) = &action.plugin {
+                    ui.plugin_editor.select(plugin, id);
+                }
+                ui.update_action_visibility();
             }
+            // Valid, the assignment is saved (and can be undone) at once. An action that
+            // needs input shows its form with "Not saved yet: ..." and becomes active once the
+            // form is valid; the previous action stays active until then.
+            ui.autosave.commit_form();
             true
-        });
-        Rc::new(move |action, target| {
-            // Choosing an action replaces the draft already on that control and
-            // event; only a draft elsewhere is at stake, so that one asks first.
-            let number = |index: usize| Some((index + 1) as u8);
-            let same_control = match target {
-                Target::Key(index) => {
-                    confirm_ui.control_kind() == ControlKind::Button
-                        && confirm_ui.control_number() == number(index)
-                }
-                Target::Dial(index, event) => {
-                    confirm_ui.control_kind() == ControlKind::Encoder
-                        && confirm_ui.control_number() == number(index)
-                        && confirm_ui.event_kind() == event
-                }
-            };
-            if confirm_ui.is_dirty() && !same_control {
-                let widget = match target {
-                    Target::Key(index) => index,
-                    Target::Dial(index, _) => dial_offset + index,
-                };
-                let anchor = confirm_keys
-                    .get(widget)
-                    .and_then(glib::WeakRef::upgrade)
-                    .and_then(|control| control.downcast::<Button>().ok());
-                if let Some(anchor) = anchor {
-                    let apply = apply.clone();
-                    confirm_discard(
-                        &anchor,
-                        Rc::new(move || {
-                            apply(action.clone(), target);
-                        }),
-                    );
-                    return true;
-                }
-            }
-            apply(action, target)
         })
     };
     let mut sections = Vec::new();

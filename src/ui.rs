@@ -21,6 +21,8 @@ pub(crate) struct Toast {
     /// An optional action beside the message, such as Undo; hidden unless a caller asks for it.
     pub(crate) action: Button,
     handler: ToastHandler,
+    /// Counts the messages shown, so a caller can tell whether its own is still up.
+    shown: Rc<std::cell::Cell<u64>>,
     timeout: Rc<RefCell<Option<glib::SourceId>>>,
 }
 
@@ -106,6 +108,7 @@ impl Toast {
             action,
             handler,
             timeout,
+            shown: Rc::default(),
         }
     }
 
@@ -135,11 +138,60 @@ impl Toast {
         self.present(message, failed, (!failed).then_some(MESSAGE_LIFETIME));
     }
 
+    /// A result nobody just asked for, such as a write that finished in the background. An
+    /// error always shows, but a success never replaces a message that carries an action (the
+    /// "Saved" with its Undo): that message is the one the user can still act on.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn show_background(&self, message: &str, failed: bool) {
+        if !failed && self.offers_action() {
+            return;
+        }
+        self.show(message, failed);
+    }
+
+    /// [`Self::show_with_action`] for a failure whose action can still be tried: the message
+    /// stays, as every error does, and so does the action.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn show_refused(&self, message: &str, caption: &str, run: Rc<dyn Fn()>) {
+        self.present(message, true, None);
+        self.action.set_label(caption);
+        self.action
+            .update_property(&[gtk::accessible::Property::Label(caption)]);
+        self.action.set_visible(true);
+        *self.handler.borrow_mut() = Some(run);
+    }
+
+    /// Which message is shown: the count of the latest one.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn serial(&self) -> u64 {
+        self.shown.get()
+    }
+
+    /// Close a message whose action no longer applies.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn dismiss_action(&self) {
+        if self.handler.borrow().is_none() {
+            return;
+        }
+        if let Some(source) = self.timeout.borrow_mut().take() {
+            source.remove();
+        }
+        drop(self.handler.take());
+        self.action.set_visible(false);
+        self.root.set_reveal_child(false);
+    }
+
+    /// Whether the message shown now carries an action that can still run.
+    pub(crate) fn offers_action(&self) -> bool {
+        self.root.reveals_child() && self.handler.borrow().is_some()
+    }
+
     /// Replace whatever the toast shows with `message`, closing it after `lifetime` if any.
     fn present(&self, message: &str, failed: bool, lifetime: Option<Duration>) {
         if let Some(source) = self.timeout.borrow_mut().take() {
             source.remove();
         }
+        self.shown.set(self.shown.get() + 1);
         // Any earlier action no longer belongs to this message.
         self.action.set_visible(false);
         drop(self.handler.take());

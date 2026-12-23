@@ -85,6 +85,10 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
     ui.text_entry.set_text("true");
     assert!(ui.info_toggle.is_visible(), "keys can show information");
     assert!(!ui.info_row.is_visible(), "off until the user opts in");
+    assert_eq!(preview(ArtworkTarget::Keypad(1)), None);
+    while requests.try_recv().is_ok() {}
+    while hardware.try_recv().is_ok() {}
+    // Choosing stores the option and replaces the key image with a placeholder picture.
     ui.info_toggle.set_active(true);
     assert!(ui.info_row.is_visible() && !ui.info_location_row.is_visible());
     let position = |wanted: InfoSource| {
@@ -99,15 +103,7 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
             .find(|button| button_caption(button).as_deref() == Some(label))
             .unwrap()
     };
-    while requests.try_recv().is_ok() {}
-    while hardware.try_recv().is_ok() {}
-
-    assert_eq!(preview(ArtworkTarget::Keypad(1)), None);
-    // Saving stores the option and replaces the key image with a placeholder picture.
-    find("Save binding").emit_clicked();
-    let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
-        panic!("save must persist the binding");
-    };
+    let snapshot = last_save(&requests).expect("save must persist the binding");
     let key = Trigger::KeyPress(1);
     assert_eq!(snapshot.info_source("Base", &key), Some(InfoSource::Volume));
     assert_eq!(
@@ -147,12 +143,12 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
     // A dial shows its information on its touch zone.
     ui.control_picker.set_selected(1);
     assert!(ui.info_toggle.is_visible(), "dials can show information");
+    while hardware.try_recv().is_ok() {}
     ui.action_picker.set_selected(1);
     ui.text_entry.set_text("true");
     ui.info_toggle.set_active(true);
     ui.info_source.set_selected(position(InfoSource::Cpu));
-    while hardware.try_recv().is_ok() {}
-    find("Save binding").emit_clicked();
+    commit_edits(ui);
     while requests.try_recv().is_ok() {}
     let zone = info_pictures(&hardware);
     assert!(
@@ -201,7 +197,7 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
     ui.info_source.set_selected(position(InfoSource::Weather));
     assert!(ui.info_location_row.is_visible());
     ui.info_location.set_text("Madrid");
-    find("Save binding").emit_clicked();
+    commit_edits(ui);
     assert_eq!(
         sdeck_plus::info::load_location(snapshot.root()).as_deref(),
         Some("Madrid")
@@ -228,12 +224,12 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
         ui.info_toggle.is_visible(),
         "a touch section can show information"
     );
+    while hardware.try_recv().is_ok() {}
     ui.action_picker.set_selected(1);
     ui.text_entry.set_text("true");
     ui.info_toggle.set_active(true);
     ui.info_source.set_selected(position(InfoSource::Clock));
-    while hardware.try_recv().is_ok() {}
-    find("Save binding").emit_clicked();
+    commit_edits(ui);
     while requests.try_recv().is_ok() {}
     let section = info_pictures(&hardware);
     assert!(
@@ -260,7 +256,7 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
         ui.text_entry.set_text(&format!("zone {zone}"));
         ui.info_toggle.set_active(true);
         ui.info_source.set_selected(position(InfoSource::Volume));
-        find("Save binding").emit_clicked();
+        commit_edits(ui);
         while requests.try_recv().is_ok() {}
     }
     for zone in 1..=4_u8 {
@@ -335,13 +331,6 @@ fn assert_now_playing_is_selectable_and_draws_its_three_states() {
             .filter(|_| picture.get_visible())
             .map(|paintable| (paintable.intrinsic_width(), paintable.intrinsic_height()))
     };
-    let mut buttons = Vec::new();
-    collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let save = buttons
-        .iter()
-        .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-        .unwrap()
-        .clone();
 
     // The settings list offers "Now playing" by its label.
     let ui = &widgets.binding_ui;
@@ -367,12 +356,10 @@ fn assert_now_playing_is_selectable_and_draws_its_three_states() {
         ui.info_toggle.set_active(true);
         ui.info_source.set_selected(u32::try_from(offered).unwrap());
         while hardware.try_recv().is_ok() {}
-        save.emit_clicked();
+        commit_edits(ui);
     };
     choose(&|| key_button(&widgets.key_labels[1]).emit_clicked());
-    let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
-        panic!("save must persist the binding");
-    };
+    let snapshot = last_save(&requests).expect("save must persist the binding");
     assert_eq!(
         snapshot.info_source("Base", &Trigger::KeyPress(2)),
         Some(InfoSource::NowPlaying)

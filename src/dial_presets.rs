@@ -153,75 +153,64 @@ pub(crate) fn connect(
         let widgets: Vec<_> = selected.iter().map(ObjectExt::downgrade).collect();
         // The first dial's widget follows every key and the strip.
         let dial_offset = preview::first_dial_widget(ui.model.get());
-        let guard_ui = ui.clone();
-        let guard_widgets = widgets.clone();
-        let apply: Assign = Rc::new(move |preset, dial| {
+        Rc::new(move |preset, dial| {
             let Some(preset) = presets.get(preset) else {
                 return false;
             };
             let number = (dial + 1) as u8;
+            // What was typed for the control shown now is saved to it before the preset.
+            ui.autosave.flush();
             let Some(layer) = dropdown_value(&ui.layer_model, ui.layer_picker.selected()) else {
                 ui.error("Select a profile or page.");
                 return false;
             };
-            // Bind on a copy so a failure never leaves a half-applied preset.
-            let mut next = layers.borrow().clone();
-            for (event, action) in &preset.events {
-                // A replaced event keeps no page return or live information.
-                let trigger = event.trigger(number);
-                if let Err(error) = next
-                    .set_return(&layer, &trigger, None)
-                    .and_then(|_| next.set_info(&layer, &trigger, None))
-                    .and_then(|_| next.bind(&layer, trigger, action.clone()))
-                {
-                    ui.error(&format!("Could not assign {}: {error}", preset.label));
-                    return false;
-                }
-            }
-            *layers.borrow_mut() = next.clone();
             if ui
                 .select_control(ControlKind::Encoder, Some(number), true)
                 .is_err()
             {
                 return false;
             }
+            // All or nothing: the events are bound on a copy of the store, which replaces it
+            // only when every one worked and the write was queued. A refusal (an import or a
+            // key swap is running) or a failed step leaves the store, and the message that says
+            // why, as they are.
+            let committed =
+                runtime.commit_recorded_edit(&layer, ControlKind::Encoder, number, |store| {
+                    for (event, action) in &preset.events {
+                        // A replaced event keeps no page return or live information.
+                        let trigger = event.trigger(number);
+                        store.set_return(&layer, &trigger, None)?;
+                        store.set_info(&layer, &trigger, None)?;
+                        store.bind(&layer, trigger, action.clone())?;
+                    }
+                    Ok(())
+                });
+            match committed {
+                Ok(((), id, edit)) => {
+                    ui.autosave.recorded(edit, id, false);
+                }
+                Err(feature_runtime::CommitError::Refused(refusal)) => {
+                    ui.error(refusal.message());
+                    return false;
+                }
+                Err(feature_runtime::CommitError::Invalid(error)) => {
+                    ui.error(&format!("Could not assign {}: {error}", preset.label));
+                    return false;
+                }
+            }
+            // The preset replaces what an unfinished form of this dial was for.
+            ui.autosave.discard_draft();
             let controls: Vec<_> = widgets.iter().filter_map(glib::WeakRef::upgrade).collect();
             set_selected_control(&controls, dial_offset + dial);
             heading.set_text(&control_heading(ControlKind::Encoder, Some(number)));
             ui.load_selected_binding(&layers);
-            if runtime.save_binding(next) {
-                ui.status.set_text(&format!(
-                    "Dial {number} set to {}; saving to disk…",
-                    preset.label
-                ));
-            } else {
-                ui.error("Could not save binding: saving worker is unavailable.");
-            }
+            ui.status.set_text(&format!(
+                "Dial {number} set to {}; saving to disk…",
+                preset.label
+            ));
             ui.refresh_summaries(&layers);
             artwork.refresh(true);
             true
-        });
-        Rc::new(move |preset, dial| {
-            // A draft on this very dial is replaced; one elsewhere asks first.
-            let same_dial = guard_ui.control_kind() == ControlKind::Encoder
-                && guard_ui.control_number() == Some((dial + 1) as u8);
-            if guard_ui.is_dirty() && !same_dial {
-                let anchor = guard_widgets
-                    .get(dial_offset + dial)
-                    .and_then(glib::WeakRef::upgrade)
-                    .and_then(|control| control.downcast::<Button>().ok());
-                if let Some(anchor) = anchor {
-                    let apply = apply.clone();
-                    confirm_discard(
-                        &anchor,
-                        Rc::new(move || {
-                            apply(preset, dial);
-                        }),
-                    );
-                    return true;
-                }
-            }
-            apply(preset, dial)
         })
     };
 

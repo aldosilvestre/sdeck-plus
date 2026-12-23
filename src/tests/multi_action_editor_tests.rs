@@ -106,16 +106,17 @@ impl Editor {
         assert_eq!(self.ui().control_number(), Some(number as u8));
     }
 
-    fn click(&self, caption: &str) {
-        find_button(self.widgets.root.upcast_ref(), caption).emit_clicked();
-    }
-
     fn save(&self) {
-        self.click("Save binding");
+        commit_edits(self.ui());
     }
 
     fn toast(&self) -> String {
         self.widgets.toast.label.text().to_string()
+    }
+
+    /// The line under the form.
+    fn line(&self) -> String {
+        self.ui().autosave.status().text().to_string()
     }
 
     fn summaries(&self) -> Vec<String> {
@@ -156,26 +157,6 @@ impl Editor {
         let reloaded = LayerStore::open_at(self.root.join("layers")).unwrap();
         reloaded.binding("Base", trigger)
     }
-}
-
-fn all_buttons(widget: &gtk::Widget, found: &mut Vec<Button>) {
-    if let Some(button) = widget.downcast_ref::<Button>() {
-        found.push(button.clone());
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        all_buttons(&current, found);
-        child = current.next_sibling();
-    }
-}
-
-fn find_button(widget: &gtk::Widget, caption: &str) -> Button {
-    let mut buttons = Vec::new();
-    all_buttons(widget, &mut buttons);
-    buttons
-        .into_iter()
-        .find(|button| button_caption(button).as_deref() == Some(caption))
-        .unwrap_or_else(|| panic!("missing button: {caption}"))
 }
 
 /// The texts of every label under `widget`, in order.
@@ -325,7 +306,7 @@ fn adding_an_action_step_and_a_wait_then_saving_stores_the_exact_multi_action() 
         };
         let ui = editor.ui();
         catalog_row(&editor.widgets, "Multi action").emit_clicked();
-        assert!(ui.is_dirty(), "a new multi action is a draft");
+        assert!(ui.is_dirty(), "a multi action with no steps is not saved");
         add_text_step(&editor, 1, "echo one");
         assert!(
             !editor.dialog().window.is_visible(),
@@ -344,20 +325,12 @@ fn adding_an_action_step_and_a_wait_then_saving_stores_the_exact_multi_action() 
             .map(|row| row.number.text().to_string())
             .collect();
         assert_eq!(numbers, ["1", "2", "3"]);
-        assert!(ui.is_dirty());
-        assert_eq!(
-            editor
-                .layers
-                .borrow()
-                .binding("Base", &Trigger::KeyPress(1)),
-            None
-        );
         let expected = multi(vec![
             step(Action::Command("echo one".into())),
             wait(2000),
             step(Action::Emit("lights".into())),
         ]);
-        editor.save();
+        // Each step is saved as it is added.
         assert_eq!(
             editor
                 .layers
@@ -409,7 +382,18 @@ fn up_down_and_remove_reorder_and_delete_steps() {
         }
         rows[0].down.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms", "Run a", "Run b"]);
-        assert!(ui.is_dirty(), "reordering is an unsaved edit");
+        assert_eq!(
+            editor
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(2)),
+            Some(multi(vec![
+                wait(100),
+                step(Action::Command("a".into())),
+                step(Action::Command("b".into())),
+            ])),
+            "reordering is saved at once"
+        );
         editor.list().rows()[2].up.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms", "Run b", "Run a"]);
         editor.list().rows()[0].remove.emit_clicked();
@@ -421,7 +405,6 @@ fn up_down_and_remove_reorder_and_delete_steps() {
             .map(|row| row.number.text().to_string())
             .collect();
         assert_eq!(numbers, ["1", "2"]);
-        editor.save();
         assert_eq!(
             editor.reloaded(&Trigger::KeyPress(2)),
             Some(multi(vec![
@@ -464,7 +447,7 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         dialog.primary.emit_clicked();
         assert!(!dialog.window.is_visible());
         assert_eq!(editor.summaries()[0], "Run echo two");
-        assert!(editor.ui().is_dirty(), "a step edit is an unsaved change");
+        assert!(!editor.ui().is_dirty(), "a step edit is saved at once");
         // A wait opens with its own number and unit.
         editor.list().rows()[1].edit.emit_clicked();
         let dialog = editor.dialog();
@@ -476,6 +459,12 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         dialog.wait_unit.set_selected(0);
         dialog.primary.emit_clicked();
         assert_eq!(editor.summaries()[1], "Wait 750 ms");
+        let edited = Some(multi(vec![
+            step(Action::Command("echo two".into())),
+            wait(750),
+            step(Action::Emit("lights".into())),
+        ]));
+        assert_eq!(editor.reloaded(&Trigger::KeyPress(2)), edited);
         // Cancel keeps the step as it was.
         editor.list().rows()[2].edit.emit_clicked();
         let dialog = editor.dialog();
@@ -484,15 +473,16 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         dialog.cancel.emit_clicked();
         assert!(!dialog.window.is_visible());
         assert_eq!(editor.summaries()[2], "Emit lights");
-        assert!(editor.commands().is_empty(), "editing steps sends nothing");
-        editor.save();
+        assert!(
+            editor.commands().is_empty(),
+            "a cancelled step sends nothing"
+        );
         assert_eq!(
-            editor.reloaded(&Trigger::KeyPress(2)),
-            Some(multi(vec![
-                step(Action::Command("echo two".into())),
-                wait(750),
-                step(Action::Emit("lights".into())),
-            ]))
+            editor
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(2)),
+            edited
         );
     });
 }
@@ -561,13 +551,22 @@ fn save_refuses_an_invalid_step_list_and_stores_nothing() {
         let ui = editor.ui();
         let original = Some(Action::Command("original".into()));
         catalog_row(&editor.widgets, "Multi action").emit_clicked();
-        editor.save();
-        assert_eq!(editor.toast(), "A multi action needs 1 to 16 steps");
-        add_wait(&editor, "500", false);
-        editor.save();
         assert_eq!(
-            editor.toast(),
-            "A multi action needs at least one action step"
+            editor.line(),
+            "Not saved yet: A multi action needs 1 to 16 steps"
+        );
+        add_wait(&editor, "500", false);
+        assert_eq!(
+            editor.line(),
+            "Not saved yet: A multi action needs at least one action step"
+        );
+        assert_eq!(
+            editor
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(1)),
+            original,
+            "the old binding stays until the list is valid"
         );
         editor.list().rows()[0].remove.emit_clicked();
         // Go to profile or page is offered, but only the last step may change the page.
@@ -581,19 +580,29 @@ fn save_refuses_an_invalid_step_list_and_stores_nothing() {
         );
         dialog.primary.emit_clicked();
         assert!(!dialog.window.is_visible(), "a page step is accepted here");
+        // One page step is a valid list: it is saved.
+        let page_only = Some(multi(vec![step(Action::SwitchLayer("Studio".into()))]));
+        assert_eq!(
+            editor
+                .layers
+                .borrow()
+                .binding("Base", &Trigger::KeyPress(1)),
+            page_only
+        );
+        editor.commands();
         add_text_step(&editor, 1, "after");
         assert_eq!(editor.summaries(), ["Go to Studio", "Run after"]);
-        editor.save();
         assert_eq!(
-            editor.toast(),
-            "Step 1: Go to profile or page can only be the last step"
+            editor.line(),
+            "Not saved yet: Step 1: Go to profile or page can only be the last step"
         );
         assert_eq!(
             editor
                 .layers
                 .borrow()
                 .binding("Base", &Trigger::KeyPress(1)),
-            original
+            page_only,
+            "an invalid list is never stored"
         );
         assert!(ui.is_dirty(), "the refused draft stays for correction");
         assert!(!editor
@@ -602,7 +611,6 @@ fn save_refuses_an_invalid_step_list_and_stores_nothing() {
             .any(|command| matches!(command, LayerCommand::SaveBinding(..))));
         // Moving the page change last makes it valid.
         editor.list().rows()[0].down.emit_clicked();
-        editor.save();
         assert_eq!(
             editor.reloaded(&Trigger::KeyPress(1)),
             Some(multi(vec![
@@ -833,10 +841,10 @@ fn a_step_key_name_error_names_the_step() {
         editor.save();
         assert!(
             editor
-                .toast()
-                .starts_with("Could not save binding: Step 2: Unsupported physical key"),
+                .line()
+                .starts_with("Not saved yet: Step 2: Unsupported physical key"),
             "{}",
-            editor.toast()
+            editor.line()
         );
         assert_eq!(
             editor
