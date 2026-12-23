@@ -5569,6 +5569,7 @@ mod tests {
     mod page_return_tests;
     mod page_ui_tests;
     mod parity_looks_tests;
+    mod parity_window_tests;
     mod plugin_add_ui_tests;
     mod plugin_image_tests;
     mod plugin_live_value_tests;
