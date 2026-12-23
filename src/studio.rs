@@ -38,6 +38,8 @@ pub(crate) mod guide;
 pub(crate) mod idle_panel;
 mod inspector;
 mod library;
+pub(crate) mod manage_plugins;
+pub(crate) mod obs_settings;
 pub(crate) mod page_minis;
 mod profiles;
 pub(crate) mod removal_summary;

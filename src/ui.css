@@ -1280,3 +1280,30 @@ dropdown.overlay-invalid > button, textview.overlay-invalid text {
 }
 .idle-step-title { font-size: 14px; font-weight: 700; }
 .idle-step-text { color: @desk_muted; font-size: 13px; }
+/* Sidebar footer popovers (guided workspace, T5/T10): Manage plugins and, on the same anatomy,
+   OBS settings. A plugin is a card with an even edge; tones colour words, never a side stripe. */
+.manage-plugin { padding: 8px 8px 8px 10px; border: 1px solid @desk_edge; border-radius: 10px; background-color: @desk_field; }
+.manage-plugin switch { margin-right: 2px; }
+.manage-plugin-tile { min-width: 28px; min-height: 28px; border-radius: 8px; background-color: @desk_selection; color: @desk_violet; font-size: 13px; font-weight: 700; }
+.manage-plugin-name { font-weight: 700; }
+.manage-muted, .manage-kind { color: @desk_muted; font-size: 13px; }
+.manage-kind { font-size: 12px; }
+.manage-fact { font-size: 13px; }
+.manage-group { color: @desk_muted; font-size: 11px; font-weight: 700; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.3px; }
+.manage-heading, .manage-folder, .manage-requirement { font-size: 13px; font-weight: 700; }
+.manage-folder, .manage-path { font-family: monospace; }
+.manage-path { font-size: 12px; }
+button.plugin-tool.plugin-warning { color: @desk_warning; }
+.manage-preset { min-height: 32px; }
+button.manage-preset-name { min-height: 20px; padding: 5px 6px; border-radius: 8px; font-size: 13px; font-weight: 400; }
+.manage-preset.off button.manage-preset-name, .manage-preset.unavailable button.manage-preset-name { color: @desk_muted; }
+.manage-preset.off .plugin-binding-icon, .manage-preset.unavailable .plugin-binding-icon { opacity: 0.45; }
+button.manage-apply { min-height: 20px; padding: 3px 10px; font-size: 13px; }
+button.manage-skipped { min-height: 22px; padding: 7px 10px; border-radius: 8px; font-size: 13px; font-weight: 400; }
+.manage-empty { padding: 14px 8px; }
+.manage-empty > image { color: @desk_muted; }
+.manage-empty-title { font-weight: 700; }
+.manage-pill { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.manage-pill.found { background-color: alpha(@desk_success, 0.16); color: @desk_success; }
+.manage-pill.missing { background-color: alpha(@desk_error, 0.16); color: @desk_error; }
+.manage-pill.unchecked { background-color: @desk_field; border: 1px solid @desk_edge; color: @desk_muted; }
