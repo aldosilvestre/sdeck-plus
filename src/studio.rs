@@ -29,6 +29,7 @@ mod canvas;
 pub(crate) mod guide;
 mod inspector;
 mod library;
+pub(crate) mod page_minis;
 mod profiles;
 pub(super) mod sidebar;
 pub(crate) mod steps;

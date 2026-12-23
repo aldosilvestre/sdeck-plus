@@ -3,6 +3,11 @@
 //! Bindings and artwork remain owned by their existing layer stores. Call
 //! `sync` after externally creating or removing a layer; persist both stores
 //! together. LayerStore's active key is the sole source of selection state.
+//!
+//! Every page, folder and removal operation exists twice: on the active page, and by layer key
+//! (`create_page_beside`, `rename_page_at`, `remove_folder_on`, ...) for a caller that names a
+//! page without showing it. The by-key ones leave the selection where it is, except when the
+//! selected page is among those removed.
 
 use crate::layers::LayerStore;
 use serde::{Deserialize, Serialize};
@@ -17,6 +22,7 @@ mod creation;
 mod navigation;
 mod ownership;
 mod preset;
+mod removal;
 mod storage;
 mod tree;
 pub use action::NavigationAction;
@@ -24,6 +30,7 @@ pub use preset::{
     describe_missing_controls, missing_preset_controls, preset_needs_touch_page, AppliedPreset,
     MissingControl, PresetPlan,
 };
+pub use removal::{RemovalPlan, RemovedPage};
 pub use tree::{Crumb, FocusRule, OrganizationTree, TreeFolder, TreePage, TreeProfile};
 
 #[cfg(test)]
@@ -36,6 +43,11 @@ mod folder_rename_tests;
 mod persistence_tests;
 #[cfg(test)]
 mod tests;
+
+/// Why an operation on a page that no longer exists is refused.
+const PAGE_GONE: &str = "The page is no longer available.";
+/// The same, for the page that holds the folder an operation names.
+const OWNER_GONE: &str = "The owning page is no longer available.";
 
 /// The active logical view, suitable for displaying in the UI.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -283,25 +295,42 @@ impl Organization {
             .collect()
     }
 
-    fn active_view(&self, layers: &LayerStore) -> View {
+    /// The page's metadata; a layer the organization has not adopted yet is its own root.
+    fn view_of(&self, key: &str) -> View {
         self.views
-            .get(layers.active())
+            .get(key)
             .cloned()
-            .unwrap_or_else(|| View::root(layers.active()))
+            .unwrap_or_else(|| View::root(key))
+    }
+
+    fn active_view(&self, layers: &LayerStore) -> View {
+        self.view_of(layers.active())
+    }
+
+    /// [`Self::view_of`] a page that must exist; `gone` says why when it does not.
+    fn page_view(&self, layers: &LayerStore, key: &str, gone: &str) -> io::Result<View> {
+        if layers.layers().contains_key(key) {
+            Ok(self.view_of(key))
+        } else {
+            Err(io::Error::new(io::ErrorKind::NotFound, gone))
+        }
+    }
+
+    /// The highest page number among the surviving pages of `view`'s folder.
+    fn highest_page(&self, layers: &LayerStore, view: &View) -> Option<u16> {
+        self.views
+            .iter()
+            .filter(|(key, candidate)| {
+                layers.layers().contains_key(*key) && candidate.same_folder(view)
+            })
+            .map(|(_, candidate)| candidate.page)
+            .max()
     }
 
     /// Describe selection, including an externally added layer before sync.
     pub fn current(&self, layers: &LayerStore) -> ViewInfo {
         let view = self.active_view(layers);
-        let page_count = self
-            .views
-            .iter()
-            .filter(|(key, candidate)| {
-                layers.layers().contains_key(*key) && candidate.same_folder(&view)
-            })
-            .map(|(_, candidate)| candidate.page)
-            .max()
-            .unwrap_or(view.page);
+        let page_count = self.highest_page(layers, &view).unwrap_or(view.page);
         ViewInfo {
             label: view.label(),
             page_name: view.page_name(),
@@ -327,6 +356,17 @@ impl Organization {
             ),
             None => Ok(()),
         }
+    }
+}
+
+/// A display name as it is stored.
+fn page_name(name: &str) -> io::Result<String> {
+    if storage::valid_name(name) {
+        Ok(name.trim().to_owned())
+    } else {
+        Err(invalid(
+            "page name must contain 1-64 bytes and no control characters",
+        ))
     }
 }
 
