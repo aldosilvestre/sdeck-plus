@@ -103,8 +103,8 @@ fn all_four_dials_keep_exact_precedence_and_blank_page_isolation() {
     }
     s.persist().unwrap();
     for (t, msg) in [
-        (Trigger::EncoderPress(0), "encoder index out of range"),
-        (Trigger::EncoderClockwise(5), "encoder index out of range"),
+        (Trigger::EncoderPress(0), "dial index out of range"),
+        (Trigger::EncoderClockwise(5), "dial index out of range"),
         (Trigger::Rotation(4, 0), "rotation ticks cannot be zero"),
     ] {
         let disk = fs::read(p.join("touchscreen.json")).unwrap();

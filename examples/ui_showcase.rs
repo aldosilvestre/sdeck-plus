@@ -52,12 +52,17 @@ fn main() -> glib::ExitCode {
         content.set_margin_end(24);
         content.add_css_class("app-shell");
         ui::track_motion(&content);
-        content.append(&ui::section_heading("input-gaming-symbolic", "Configure a control"));
-        content.append(&ui::helper("Choose an action, fill in its fields, and save. Testing is explicit."));
+        content.append(&ui::section_heading(
+            "input-gaming-symbolic",
+            "Configure a control",
+        ));
+        content.append(&ui::helper(
+            "Choose an action and fill in its fields: it is saved as you go. Testing is explicit.",
+        ));
         let actions = GtkBox::new(Orientation::Horizontal, 8);
-        let save = ui::button("document-save-symbolic", "Save binding");
-        save.add_css_class("suggested-action");
-        actions.append(&save);
+        let undo = ui::button("edit-undo-symbolic", "Undo");
+        undo.add_css_class("suggested-action");
+        actions.append(&undo);
         actions.append(&ui::button("media-playback-start-symbolic", "Test action"));
         let remove = ui::button("edit-delete-symbolic", "Remove binding");
         remove.add_css_class("destructive-action");
@@ -83,59 +88,72 @@ fn main() -> glib::ExitCode {
         let field_row = GtkBox::new(Orientation::Vertical, 4);
         field_row.append(&label);
         field_row.append(&field);
-        ui::field_help(&field_row, "Audio file help", "Choose a local audio file. Save stores its path; Test plays the file immediately.");
+        ui::field_help(
+            &field_row,
+            "Audio file help",
+            "Choose a local audio file. Its path is saved; Test action plays it immediately.",
+        );
         content.append(&field_row);
-        let success = ui::helper("Binding saved.");
+        let success = ui::helper("Autosaved");
         ui::feedback(&success, false);
         content.append(&success);
         let error = ui::helper("Choose an existing audio file before testing.");
         ui::feedback(&error, true);
         content.append(&error);
-        let help_body = ui::helper("Select a key or dial on the device preview. Save stores the action; Test runs it immediately.");
-        let help = ui::popover("Setup help", &ui::panel_body(&help_body));
-        ui::refine_popover_header(&help, "help-about-symbolic", "How to configure a control.");
-        content.append(&ui::menu_button("help-browser-symbolic", "Setup help", &help));
+        let commands = ui::command_menu(&[
+            ui::command_row("document-edit-symbolic", "Rename page\u{2026}"),
+            ui::command_row("folder-new-symbolic", "New folder on this page\u{2026}"),
+        ]);
+        content.append(&ui::menu_button(
+            "view-more-symbolic",
+            "Page options",
+            &commands,
+        ));
         let toast = ui::Toast::new();
         let saved = toast.clone();
-        save.connect_clicked(move |_| saved.show("Binding saved successfully.", false));
+        undo.connect_clicked(move |_| saved.show("Change undone.", false));
         window.set_child(Some(&toast.wrap(&content)));
         if let Some(directory) = directory.clone() {
-        let app = app.clone();
-        let failure = failure.clone();
-        let captured = Rc::new(Cell::new(false));
-        window.connect_map(move |window| {
-            let Some(clock) = window.frame_clock() else {
-                failure.set(true);
-                app.quit();
-                return;
-            };
             let app = app.clone();
-            let content = content.clone();
-            let directory = directory.clone();
             let failure = failure.clone();
-            let window = window.clone();
-            let captured = captured.clone();
-            clock.connect_after_paint(move |_| {
-                if captured.replace(true) {
+            let captured = Rc::new(Cell::new(false));
+            window.connect_map(move |window| {
+                let Some(clock) = window.frame_clock() else {
+                    failure.set(true);
+                    app.quit();
                     return;
-                }
-                let snapshot = gtk::Snapshot::new();
-                gtk::WidgetPaintable::new(Some(&content)).snapshot(
-                    &snapshot, f64::from(content.width()), f64::from(content.height()),
-                );
-                match (snapshot.to_node(), window.renderer()) {
-                    (Some(node), Some(renderer)) => {
-                        let texture = renderer.render_texture(&node, None);
-                        if let Err(error) = texture.save_to_png(directory.join("primitives.png")) {
-                            failure.set(true);
-                            eprintln!("Could not save primitive capture: {error}");
-                        }
+                };
+                let app = app.clone();
+                let content = content.clone();
+                let directory = directory.clone();
+                let failure = failure.clone();
+                let window = window.clone();
+                let captured = captured.clone();
+                clock.connect_after_paint(move |_| {
+                    if captured.replace(true) {
+                        return;
                     }
-                    _ => failure.set(true),
-                }
-                app.quit();
+                    let snapshot = gtk::Snapshot::new();
+                    gtk::WidgetPaintable::new(Some(&content)).snapshot(
+                        &snapshot,
+                        f64::from(content.width()),
+                        f64::from(content.height()),
+                    );
+                    match (snapshot.to_node(), window.renderer()) {
+                        (Some(node), Some(renderer)) => {
+                            let texture = renderer.render_texture(&node, None);
+                            if let Err(error) =
+                                texture.save_to_png(directory.join("primitives.png"))
+                            {
+                                failure.set(true);
+                                eprintln!("Could not save primitive capture: {error}");
+                            }
+                        }
+                        _ => failure.set(true),
+                    }
+                    app.quit();
+                });
             });
-        });
         }
         window.present();
     });

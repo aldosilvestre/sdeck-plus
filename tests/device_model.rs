@@ -956,7 +956,7 @@ fn editor_triggers_and_summaries_follow_the_model() {
         .bind("Base", Trigger::ZoneTap(6), emit("six"))
         .unwrap();
     let summary = control_summary(&store, "Base", ControlKind::Touch, 0);
-    assert!(summary.contains("Section 6 Tap"), "{summary}");
+    assert!(summary.contains("Touch section 6 Tap"), "{summary}");
 }
 
 #[test]

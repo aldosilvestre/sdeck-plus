@@ -76,17 +76,8 @@ impl Mounted {
 }
 
 /// Run the main loop until `done` holds, bounded.
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    super::harness::wait_within(what, Duration::from_secs(10), done);
 }
 
 /// Send Escape to `popover` as GTK would: its key controllers first, then its shortcut.
@@ -241,7 +232,7 @@ fn preset(id: &str, name: &str, outcome: PresetOutcome) -> PresetEntry {
         description: Some("Voice controls for a stream.".into()),
         outcome,
         binds: vec![
-            "Sections 1-2 become one section".into(),
+            "Touch sections 1-2 become one section".into(),
             "Key 1: Mute".into(),
             "Dial 1 turn: Volume".into(),
         ],
@@ -761,7 +752,7 @@ fn the_preset_page_lists_everything_and_applies_with_one_button() {
         assert_eq!(notes(&popover), [note("info", &creates("Streaming"))]);
         assert!(says(&popover, "It binds:"));
         for line in [
-            "Sections 1-2 become one section",
+            "Touch sections 1-2 become one section",
             "Key 1: Mute",
             "Dial 1 turn: Volume",
         ] {

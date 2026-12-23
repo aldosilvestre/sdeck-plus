@@ -10,7 +10,6 @@ use sdeck_plus::button_text::{
     ButtonText, HorizontalAlignment, TextOrientation, VerticalAlignment,
 };
 use sdeck_plus::device_model::{DeviceModel, MINI, PLUS};
-use std::time::Instant;
 
 const POSITION: &str = "text-options-position";
 const ALIGNMENT: &str = "text-options-alignment";
@@ -68,16 +67,7 @@ impl Drop for Stage {
 
 /// Runs the main loop until `done` holds; a wake-up source keeps it from blocking.
 fn pump_until(what: &str, done: impl Fn() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(10), || glib::ControlFlow::Continue);
-    let started = Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+    super::harness::wait_within(what, Duration::from_secs(10), done);
 }
 
 /// `root` and everything under it, in tree order.

@@ -31,7 +31,7 @@ fn scrollers_of(window: &gtk::Widget) -> Vec<(&'static str, gtk::ScrolledWindow)
     })
     .collect()
 }
-/// One interactive control, or one visible part of a control, of the library's list.
+/// One interactive control, or one visible part of a control, of the step panel.
 pub(super) struct Control {
     /// What it is: "action row", "action grip", "count capsule", "chevron", "plugin trash", ...
     pub kind: &'static str,

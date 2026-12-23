@@ -20,8 +20,6 @@ use std::{
 const IMPORT_DETAIL: &str = "Importing replaces profiles, actions, artwork assignments and \
     settings. Reference-only imports keep local files; missing files must be selected locally. \
     Your previous configuration will be retained as a backup.";
-/// Free space kept under the Menu, as the shared popovers keep it.
-const MARGIN: i32 = 8;
 
 /// What the Menu's popover shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,8 +52,6 @@ struct MenuState {
     page: Cell<Page>,
     /// The page the next opening shows.
     next: Cell<Page>,
-    /// What gets the focus back on close, when something beside the Menu opened it.
-    return_to: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     /// The setup help's steps, as the window built them.
     #[cfg(test)]
     help_body: GtkBox,
@@ -117,29 +113,6 @@ fn page_row(icon: &str, caption: &str) -> Button {
     button
 }
 
-/// Up and Down go round the rows, Home and End jump to the ends, as in the shared menus.
-fn move_with_arrows(container: &GtkBox, rows: [&Button; 4]) {
-    let rows = rows.map(|row| row.downgrade());
-    let keys = gtk::EventControllerKey::new();
-    keys.connect_key_pressed(move |_, key, _, _| {
-        let rows: Vec<Button> = rows.iter().filter_map(glib::WeakRef::upgrade).collect();
-        let Some(at) = rows.iter().position(|row| row.has_focus()) else {
-            return glib::Propagation::Proceed;
-        };
-        let last = rows.len() - 1;
-        let to = match key {
-            gtk::gdk::Key::Down => (at + 1) % rows.len(),
-            gtk::gdk::Key::Up => at.checked_sub(1).unwrap_or(last),
-            gtk::gdk::Key::Home => 0,
-            gtk::gdk::Key::End => last,
-            _ => return glib::Propagation::Proceed,
-        };
-        rows[to].grab_focus();
-        glib::Propagation::Stop
-    });
-    container.add_controller(keys);
-}
-
 /// A page of the Menu under its header.
 fn page_box() -> GtkBox {
     let page = GtkBox::new(Orientation::Vertical, 12);
@@ -172,7 +145,7 @@ impl ConfigurationMenu {
         rows.append(&gtk::Separator::new(Orientation::Horizontal));
         rows.append(&import);
         rows.append(&export);
-        move_with_arrows(&rows, [&help, &updates, &import, &export]);
+        menu::move_with_arrows(&rows);
         popover.frame.pin_top(&rows);
 
         let help_page = page_box();
@@ -198,7 +171,6 @@ impl ConfigurationMenu {
             back: back.clone(),
             page: Cell::default(),
             next: Cell::default(),
-            return_to: RefCell::default(),
             #[cfg(test)]
             help_body: help_body.clone(),
             update_actions: RefCell::default(),
@@ -209,7 +181,6 @@ impl ConfigurationMenu {
             virtual_deck: RefCell::new(None),
         }));
         menu.show_page(Page::Rows);
-        menu.give_focus_back_to_openers();
 
         let weak = Rc::downgrade(&menu.0);
         button.set_create_popup_func(move |_| {
@@ -290,7 +261,7 @@ impl ConfigurationMenu {
             .set_visible(page == Page::Updates && state.update_actions.borrow().is_some());
         self.sync_scroller();
         if state.popover.widget.is_visible() {
-            self.fit();
+            state.popover.refit();
             if let Some(focus) = self.initial_focus(page) {
                 focus.grab_focus();
             }
@@ -306,22 +277,6 @@ impl ConfigurationMenu {
                 .first_child()
                 .is_some_and(|section| section.get_visible());
         self.0.popover.frame.scroller.set_visible(details);
-    }
-
-    /// Bounds the scrolling body by the room under the Menu button, as opening it does.
-    fn fit(&self) {
-        let Some(window) = self.0.window.upgrade() else {
-            return;
-        };
-        let Some(bounds) = self.0.button.compute_bounds(&window) else {
-            return;
-        };
-        let room = window.height() - (bounds.y() + bounds.height()).ceil() as i32 - MARGIN;
-        // The popover's 1px edge is around the frame.
-        self.0
-            .popover
-            .frame
-            .fit(Width::Large.pixels() - 2, room - 2);
     }
 
     /// What has the focus when `page` shows.
@@ -364,30 +319,6 @@ impl ConfigurationMenu {
         }
     }
 
-    /// The shared popover gives the focus back to what had it, but takes GTK's own move to the
-    /// Menu button for another owner; an opener beside the button gets it here, after both.
-    fn give_focus_back_to_openers(&self) {
-        let weak = Rc::downgrade(&self.0);
-        self.0.popover.widget.connect_closed(move |_| {
-            let Some(state) = weak.upgrade() else { return };
-            let Some(opener) = state.return_to.take().and_then(|opener| opener.upgrade()) else {
-                return;
-            };
-            let button = state.button.downgrade();
-            glib::idle_add_local_once(move || {
-                let Some(window) = opener.root().and_downcast::<gtk::Window>() else {
-                    return;
-                };
-                let left_on_the_menu = gtk::prelude::GtkWindowExt::focus(&window)
-                    .zip(button.upgrade())
-                    .is_none_or(|(focus, button)| focus.is_ancestor(&button));
-                if left_on_the_menu {
-                    opener.grab_focus();
-                }
-            });
-        });
-    }
-
     fn back_to_rows(&self) {
         let opener = match self.0.page.get() {
             Page::Updates => self.0.updates.clone(),
@@ -406,10 +337,8 @@ impl ConfigurationMenu {
     /// actions form the page's action row and its badge sits on the Menu's Updates row.
     pub(crate) fn bind_updates(&self, panel: &update_check::Panel) {
         let weak = Rc::downgrade(&self.0);
-        panel.indicator.connect_clicked(move |indicator| {
+        panel.indicator.connect_clicked(move |_| {
             if let Some(state) = weak.upgrade() {
-                let opener = indicator.upcast_ref::<gtk::Widget>().downgrade();
-                state.return_to.replace(Some(opener));
                 Self(state).present_updates();
             }
         });

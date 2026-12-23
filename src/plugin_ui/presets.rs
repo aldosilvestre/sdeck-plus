@@ -126,17 +126,17 @@ fn created(plan: &PresetPlan) -> String {
     )
 }
 
-/// One line per merge and per binding: "Sections 1-2 become one section", "Key 1: Mute",
-/// "Dial 1 turn: Volume", "Sections 1-2 tap: Show".
+/// One line per merge and per binding: "Touch sections 1-2 become one section", "Key 1: Mute",
+/// "Dial 1 turn: Volume", "Touch sections 1-2 tap: Show".
 pub(super) fn binding_lines(manifest: &PluginManifest, preset: &PluginPreset) -> Vec<String> {
     let merges = preset.merges();
     let section = |n: u8| match merges.iter().find(|(first, _)| *first == n) {
-        Some((first, last)) => format!("Sections {first}-{last}"),
-        None => format!("Section {n}"),
+        Some((first, last)) => format!("Touch sections {first}-{last}"),
+        None => format!("Touch section {n}"),
     };
     let mut lines: Vec<String> = merges
         .iter()
-        .map(|(first, last)| format!("Sections {first}-{last} become one section"))
+        .map(|(first, last)| format!("Touch sections {first}-{last} become one section"))
         .collect();
     for (slot, binding) in preset.bindings(&manifest.id) {
         let place = match slot {

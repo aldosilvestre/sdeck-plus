@@ -3,6 +3,7 @@
 //! right-aligned action row of natural-width buttons, the dismissal (with its Esc hint) first.
 use super::tree_support;
 use super::ui_refresh_tests::{fixture, Fixture};
+use super::window_banner_tests::{banner_texts, banners};
 use super::*;
 
 fn all<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget) -> Vec<T> {
@@ -397,7 +398,7 @@ fn delete_and_other_confirmations_have_one_right_aligned_action_row() {
 }
 
 #[test]
-fn the_import_confirmation_and_artwork_error_follow_the_dialog_layout() {
+fn an_import_is_confirmed_in_a_dialog_and_an_artwork_error_is_a_banner() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-import", |_| {}) else {
             return;
@@ -422,14 +423,13 @@ fn the_import_confirmation_and_artwork_error_follow_the_dialog_layout() {
         assert!((x - 14.0).abs() <= 1.0, "14px padding, tile at {x}");
         dialog.response(ResponseType::Cancel);
         assert_eq!(names(&fixture), before);
+        // Nothing to decide: a banner in the window, not a dialog.
         show_artwork_error(&fixture.window, "Could not read the image.");
-        let error = visible_message_dialog().expect("artwork error dialog");
-        assert!(
-            error.has_css_class("confirm-dialog"),
-            "styled like the rest"
-        );
-        assert_single_action_row(error.upcast_ref(), &["Close"], true);
-        error.close();
+        assert!(visible_message_dialog().is_none());
+        assert_eq!(banner_texts(&fixture.window), ["Could not read the image."]);
+        let banner = banners(&fixture.window).remove(0);
+        assert_eq!(banner.accessible_role(), gtk::AccessibleRole::Alert);
+        assert!(banner.has_css_class("overlay-note") && banner.has_css_class("error"));
     });
 }
 

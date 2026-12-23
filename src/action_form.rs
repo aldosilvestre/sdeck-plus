@@ -34,7 +34,7 @@ pub(crate) fn guidance(kind: ActionKind) -> &'static str {
         ActionKind::MoveToLayer => "Switch to another profile or page when this control is used.",
         ActionKind::RunCommand => "Run a shell command with /bin/sh. Saving does not run it.",
         ActionKind::OpenApplication => "Enter the executable path and one argument per line.",
-        ActionKind::Shortcut => "Type a key or full chord. The checkboxes add modifiers.",
+        ActionKind::Shortcut => "Type a key or full chord. The modifier buttons add modifiers.",
         ActionKind::EmitLegacy => "Send a named internal event. Mainly used by older bindings.",
         ActionKind::Extended | ActionKind::Plugin => "",
     }
@@ -352,7 +352,7 @@ impl CoreFields {
             ActionKind::RunCommand | ActionKind::Shortcut | ActionKind::EmitLegacy
         ));
         self.text_entry.set_tooltip_text(Some(match kind {
-            ActionKind::Shortcut => "Type a full chord or one key; checkboxes add modifiers without duplicates. Win/Windows/Meta = SUPER; Enter/Return are aliases.",
+            ActionKind::Shortcut => "Type a full chord or one key; the modifier buttons add modifiers without duplicates. Win/Windows/Meta = SUPER; Enter/Return are aliases.",
             _ => "",
         }));
         self.text_entry.set_placeholder_text(Some(match kind {

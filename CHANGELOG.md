@@ -15,11 +15,11 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
   a panel that walks the selected control through **What it does**, **How it looks** and
   **When it runs** beside a large live preview.
 - **Search the actions where you assign them:** step 1 holds one searchable list of the built-in
-  actions, plugin actions and dial presets, filtered by category. An action that does not fit the
-  selected control says why.
-- **A guide on empty pages:** three short steps, worded for the connected model, with a few
-  actions to start with.
-- **Undo history:** the last 50 changes of the session (action, options, button text, picture and
+  actions, plugin actions and dial presets, filtered by category, with suggested and recent ones
+  first. An action that does not fit the selected control says why.
+- **A guide on empty pages:** three short steps, worded for the connected model, with quick starts
+  (**Play / pause**, **Mute**, **Switch scene**) on the first free key.
+- **Undo history:** the last 50 changes of the session (action, options, button text, pictures and
   **Remove**), from the **Undo** button, the *Saved* message or **Ctrl+Z** outside a text field.
   Undo never writes over a later change.
 
@@ -31,12 +31,25 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
 - **Button text is in plain sight** in step 2: position, alignment, orientation, font and size,
   beside the live preview, with no separate Save.
 - **The profile tabs, the Action library and the Inspector are gone.** Profiles, pages and folders
-  are managed from the sidebar, whose foot holds plugins, OBS Studio and the current device.
-- **One look for popovers, dialogs and messages:** only deleting or replacing something, and
-  adding a plugin, open a window of their own; the rest are popovers or messages in place. Multi
-  action steps and the shortcut key reference are popovers, the reference with a search box.
-  Notes no longer have a coloured stripe on one side.
+  are managed from the sidebar, whose foot holds plugins, OBS Studio and the current device; a
+  folder's menu also links it to the selected key.
+- **Connection and messages:** the header shows the connection badge, and clicking it says what it
+  means with the USB ids. A line above the deck shows what an action did and the running timer;
+  problems that need no decision are banners under the header, and a configuration that cannot be
+  opened fills the window with the file to repair.
+- **One look for popovers, dialogs and messages:** only deleting, replacing or losing something,
+  and adding a plugin, open a window of their own; the rest are popovers or messages in place.
+  Forms keep what you typed when you switch to another window. Multi action steps and the shortcut
+  key reference are popovers, the reference with a search box. Notes no longer have a coloured
+  stripe on one side.
 - **Delete confirmations name what they delete and count what goes with it.**
+- **One name for each control everywhere:** **Key**, **Dial**, **Touch section** and **Touch
+  strip**, in tooltips, screen-reader names, the picture list, messages and errors; no more
+  *Button*, *Encoder*, *Touch zone* or *Touchpad section*.
+- **Pages are shown by their own name** wherever they are chosen or named (Go to profile or page,
+  return destinations, summaries and messages), as *Base / Power Menu*, with the page number,
+  *Power Menu (2)*, when pages of a profile share a name. A renamed page no longer appears there
+  under the name it was created with.
 
 ### Fixed
 
@@ -50,6 +63,9 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
   complete is saved to the control it was typed for.
 - **Editing a dial or touch control no longer drops a setting written by a newer version** of
   sdeck-plus for the same control on the keypad page.
+- **Two writers of one configuration folder** (another copy of sdeck-plus, or an import) wait for
+  each other instead of mixing writes, and a leftover temporary file never blocks a save.
+- **A deck that connects gets each picture once**, and nothing is sent to one that was unplugged.
 
 ## [2.1.0] - 2026-12-22
 

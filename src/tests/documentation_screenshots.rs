@@ -1,9 +1,23 @@
-//! Explicitly opted-in native documentation captures; never starts device/action workers.
+//! Explicitly opted-in native documentation captures. No action worker or device is started:
+//! the queued saves of the editor are answered here, and nothing is ever run.
 use super::tree_support;
 use super::*;
 use sdeck_plus::{
-    button_text::ButtonText, features::FeatureAction, obs::ObsAction, preview_layout::ControlRef,
+    button_text::ButtonText,
+    desktop_actions::{DesktopAction, MediaCommand, VolumeDirection},
+    device_control::DeviceAction,
+    device_model::{DeviceModel, PLUS, PLUS_XL},
+    event_api::DeviceId,
+    features::FeatureAction,
+    obs::ObsAction,
+    preview_layout::ControlRef,
 };
+use std::path::{Path, PathBuf};
+
+/// The sound the missing-file capture names. The path is illustrative and must not exist.
+const MISSING_SOUND: &str = "/home/alex/Music/airhorn.mp3";
+/// The file the import confirmation names. It is never read: the question is cancelled.
+const IMPORT_FILE: &str = "/home/alex/Backups/stream-deck.sdeck-plus.json";
 
 fn descendants<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget) -> Vec<T> {
     let mut found = Vec::new();
@@ -18,11 +32,11 @@ fn descendants<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget
     found
 }
 
-/// The first widget of the window with `class`.
+/// The first shown widget of the window with `class`.
 fn classed(widgets: &MonitorWidgets, class: &str) -> gtk::Widget {
     descendants::<gtk::Widget>(widgets.root.upcast_ref())
         .into_iter()
-        .find(|widget| widget.has_css_class(class))
+        .find(|widget| widget.has_css_class(class) && widget.is_mapped())
         .unwrap_or_else(|| panic!("no .{class}"))
 }
 
@@ -47,6 +61,34 @@ fn open_step(widgets: &MonitorWidgets, title: &str) {
     wait_for_frame(&widgets.root);
 }
 
+/// Scrolls the step panel to its end (`true`) or its start.
+fn scroll_steps(widgets: &MonitorWidgets, end: bool) {
+    wait_for_frame(&widgets.root);
+    let adjustment = classed(widgets, "step-scroll")
+        .downcast::<gtk::ScrolledWindow>()
+        .expect("the panel's scroller")
+        .vadjustment();
+    adjustment.set_value(if end {
+        adjustment.upper() - adjustment.page_size()
+    } else {
+        0.0
+    });
+    wait_for_frame(&widgets.root);
+}
+
+/// Answers the queued saves as the layer worker would, and waits until the panel says so.
+fn settle(widgets: &MonitorWidgets) {
+    let runtime = widgets.feature_runtime.clone();
+    let status = widgets.binding_ui.autosave.status().clone();
+    super::harness::wait_within("the edit to save", Duration::from_secs(10), move || {
+        while runtime.writes_pending() {
+            runtime.binding_save_answered(Ok(()));
+        }
+        status.text() != "Saving…"
+    });
+    wait_for_frame(&widgets.root);
+}
+
 fn right_click(widget: &gtk::Widget) {
     let controllers = widget.observe_controllers();
     let gesture = (0..controllers.n_items())
@@ -61,7 +103,8 @@ fn right_click(widget: &gtk::Widget) {
     gesture.emit_by_name::<()>("pressed", &[&1i32, &30.0f64, &30.0f64]);
 }
 
-pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str) {
+/// `widget` as GTK draws it, at its own painted size.
+fn texture_of(widget: &gtk::Widget, name: &str) -> gtk::gdk::Texture {
     if !widget.is_mapped() {
         let main_loop = glib::MainLoop::new(None, false);
         let done = main_loop.clone();
@@ -86,7 +129,7 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
     for _ in 0..10 {
         wait_for_frame(widget);
         // At the paintable's own size: `width()` is the content box, so a padded widget (the
-        // step panel, the profile bar) drawn into it would come out squeezed.
+        // step panel, the sidebar) drawn into it would come out squeezed.
         let paintable = gtk::WidgetPaintable::new(Some(widget));
         let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
         let snapshot = gtk::Snapshot::new();
@@ -100,6 +143,10 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
     let texture = window.renderer().unwrap().render_texture(&node, None);
     assert!(texture.width() > 0 && texture.height() > 0);
     texture
+}
+
+fn write_png(directory: &Path, texture: &gtk::gdk::Texture, name: &str) {
+    texture
         .save_to_png(directory.join(format!("{name}.png")))
         .unwrap();
     eprintln!(
@@ -107,6 +154,11 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
         texture.width(),
         texture.height()
     );
+}
+
+pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str) {
+    let texture = texture_of(widget, name);
+    write_png(directory, &texture, name);
 }
 
 pub(super) fn menu(directory: &std::path::Path, button: &gtk::MenuButton, name: &str) {
@@ -117,17 +169,148 @@ pub(super) fn menu(directory: &std::path::Path, button: &gtk::MenuButton, name: 
     button.popdown();
 }
 
+/// An open `popover` drawn where it stands over `base`, cut to the left `width` × `height`.
+fn save_in_place(
+    directory: &Path,
+    base: &gtk::Widget,
+    popover: &gtk::Popover,
+    (width, height): (f32, f32),
+    name: &str,
+) {
+    let under = texture_of(base, name);
+    let over = texture_of(popover.upcast_ref(), name);
+    let window = base.root().unwrap().downcast::<gtk::Window>().unwrap();
+    let popup = popover
+        .surface()
+        .and_downcast::<gtk::gdk::Popup>()
+        .expect("an open popover");
+    let (window_x, window_y) = window.surface_transform();
+    let (popup_x, popup_y) = popover.surface_transform();
+    let origin = base
+        .compute_bounds(&window)
+        .expect("the base is in the window");
+    let x = f64::from(popup.position_x()) + popup_x - window_x - f64::from(origin.x());
+    let y = f64::from(popup.position_y()) + popup_y - window_y - f64::from(origin.y());
+    let snapshot = gtk::Snapshot::new();
+    let rect = |x: f32, y: f32, texture: &gtk::gdk::Texture| {
+        gtk::graphene::Rect::new(x, y, texture.width() as f32, texture.height() as f32)
+    };
+    snapshot.append_texture(&under, &rect(0.0, 0.0, &under));
+    snapshot.append_texture(&over, &rect(x as f32, y as f32, &over));
+    let node = snapshot.to_node().expect("the composed node");
+    let area = gtk::graphene::Rect::new(0.0, 0.0, width, height);
+    let texture = window
+        .renderer()
+        .unwrap()
+        .render_texture(&node, Some(&area));
+    write_png(directory, &texture, name);
+}
+
+/// A diagonal shade of `color` with a soft light, so keys look like pictures.
+fn picture(color: u32) -> gtk::gdk_pixbuf::Pixbuf {
+    const SIZE: i32 = 120;
+    let [red, green, blue, _] = color.to_be_bytes();
+    let mut bytes = Vec::with_capacity((SIZE * SIZE * 3) as usize);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let shade = 1.3 - 0.6 * f64::from(x + y) / f64::from(2 * SIZE);
+            let (dx, dy) = (f64::from(x - 34), f64::from(y - 26));
+            let light = (1.0 - (dx * dx + dy * dy).sqrt() / 76.0).max(0.0) * 34.0;
+            for channel in [red, green, blue] {
+                bytes.push((f64::from(channel) * shade + light).clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    gtk::gdk_pixbuf::Pixbuf::from_mut_slice(
+        bytes,
+        gtk::gdk_pixbuf::Colorspace::Rgb,
+        false,
+        8,
+        SIZE,
+        SIZE,
+        SIZE * 3,
+    )
+}
+
+fn media(command: MediaCommand) -> Action {
+    Action::Feature(FeatureAction::Desktop(DesktopAction::Media(command)))
+}
+
+fn brightness(step: i8) -> Action {
+    Action::Feature(FeatureAction::Device(DeviceAction::AdjustBrightness(step)))
+}
+
+fn microphone(direction: VolumeDirection) -> Action {
+    Action::Feature(FeatureAction::Desktop(DesktopAction::InputVolumeStep {
+        direction,
+        percent: 5,
+    }))
+}
+
+/// Two demo plugins on disk, one of them on, with a preset. Nothing ever runs them.
+fn write_plugins(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let action = |id: &str, name: &str, controls: &[&str]| serde_json::json!({"id": id, "name": name, "controls": controls});
+    for (id, name, actions, presets) in [
+        (
+            "desk-lights",
+            "Desk Lights",
+            vec![
+                action("toggle", "Toggle desk lamp", &["key", "dial_press"]),
+                action("warmer", "Warmer light", &["key", "dial_turn"]),
+            ],
+            serde_json::json!([{"id": "evening", "name": "Evening scene",
+                "keys": [{"key": 1, "action": "toggle"}, {"key": 2, "action": "warmer"}]}]),
+        ),
+        (
+            "meeting-tools",
+            "Meeting Tools",
+            vec![action("hand", "Raise hand", &["key"])],
+            serde_json::json!([]),
+        ),
+    ] {
+        let folder = root.join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let manifest = serde_json::json!({
+            "id": id, "version": "1.2.0", "protocol_version": 1, "name": name,
+            "executable": "run", "actions": actions, "presets": presets
+        });
+        std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(folder.join("run"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(folder.join("run"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+    sdeck_plus::plugins::PluginRegistry::open(root)
+        .set_enabled("desk-lights", true)
+        .unwrap();
+}
+
+/// Scratch roots for the parts of the window that are the app's, not a model's.
+fn roots_under(root: &Path) -> feature_runtime::SessionRoots {
+    feature_runtime::SessionRoots {
+        data_dir: root.join("data/sdeck-plus"),
+        preference: root.join("config/sdeck-plus/device.json"),
+    }
+}
+
+/// The header as it reads with `model` plugged in.
+fn show_connected(widgets: &MonitorWidgets, model: &'static DeviceModel) {
+    show_connection_state(
+        &widgets.status,
+        &widgets.connection_detail,
+        &ConnectionState::Connected {
+            device: DeviceId::from_path("/dev/hidraw0"),
+            model,
+        },
+        None,
+    );
+}
+
 fn dropdown(directory: &std::path::Path, picker: &gtk::DropDown, name: &str) {
     let panel = descendants::<gtk::Popover>(picker.upcast_ref())
         .into_iter()
         .next()
         .expect("production dropdown popup");
-    if name == "artwork-touch-zones" {
-        for scroller in descendants::<gtk::ScrolledWindow>(panel.upcast_ref()) {
-            scroller.set_max_content_height(600);
-            scroller.set_min_content_height(520);
-        }
-    }
     assert!(picker.activate(), "native dropdown activation");
     save(directory, panel.upcast_ref(), name);
     panel.popdown();
@@ -136,7 +319,7 @@ fn dropdown(directory: &std::path::Path, picker: &gtk::DropDown, name: &str) {
 #[test]
 fn regenerate_documentation_screenshots_when_explicitly_requested() {
     if std::env::var_os("STREAMDECK_DOC_SCREENSHOTS_DIR").is_some() {
-        gtk::test_synced(capture_documentation_screenshots);
+        gtk::test_synced(|| harness::checked(capture_documentation_screenshots));
     }
 }
 
@@ -154,44 +337,58 @@ fn capture_documentation_screenshots() {
     let original_dark = settings.is_gtk_application_prefer_dark_theme();
     let original_animations = settings.is_gtk_enable_animations();
     settings.set_gtk_enable_animations(false);
-    settings.set_gtk_theme_name(Some("Adwaita-dark"));
-    settings.set_gtk_application_prefer_dark_theme(true);
+    let dark = || {
+        settings.set_gtk_theme_name(Some("Adwaita-dark"));
+        settings.set_gtk_application_prefer_dark_theme(true);
+    };
+    let light = || {
+        settings.set_gtk_theme_name(Some("Adwaita"));
+        settings.set_gtk_application_prefer_dark_theme(false);
+    };
+    dark();
 
-    // Given: isolated, realistic profiles, bindings and app-owned artwork.
+    // Given: isolated, realistic profiles, pages, folders, bindings, pictures and plugins.
     let (root, mut store, mut images, source) = artwork_fixture("documentation");
     store.create("OBS").unwrap();
     store.select("Base");
     let mut organization = sdeck_plus::organization::Organization::in_memory(&store);
     organization.set_profile_application("OBS", "obs").unwrap();
+    organization
+        .set_profile_returns_to_previous("OBS", true)
+        .unwrap();
     organization.rename_page(&store, "Everyday").unwrap();
-    // A few page folders so the Page folders popover shows a real list.
-    for folder in ["Studio tools", "Audio mix", "Lighting"] {
-        organization.create_folder(&mut store, folder).unwrap();
+    for (folder, page) in [("Audio mix", "Mixer"), ("Lighting", "Scenes")] {
+        let key = organization.create_folder(&mut store, folder).unwrap();
+        organization.rename_page(&store, page).unwrap();
+        for (number, command) in [
+            (1, MediaCommand::VolumeUp),
+            (2, MediaCommand::VolumeDown),
+            (3, MediaCommand::Mute),
+        ] {
+            store
+                .bind(&key, Trigger::KeyPress(number), media(command))
+                .unwrap();
+        }
         store.select("Base");
     }
     organization
         .create_named_page(&mut store, "Production")
         .unwrap();
+    for (profile, page) in [("OBS", "Live show"), ("Studio", "Editing")] {
+        store.select(profile);
+        organization.rename_page(&store, page).unwrap();
+    }
     store.select("Base");
-    let labels = [
-        "Play", "Mute", "Scene", "Files", "Record", "Browser", "Next", "Studio",
-    ];
-    let colors = [
-        0x254b75ff, 0x5c3566ff, 0x245c58ff, 0x66462cff, 0x702f49ff, 0x3a457aff, 0x3a5b38ff,
-        0x55447aff,
+    let looks = [
+        (1, "Play", 0x254b75ff_u32),
+        (2, "Mute", 0x5c3566ff),
+        (3, "Scene", 0x245c58ff),
+        (4, "Files", 0x66462cff),
+        (8, "Studio", 0x55447aff),
     ];
     for profile in ["Base", "Studio", "OBS"] {
-        for (index, (label, color)) in labels.iter().zip(colors).enumerate() {
-            let key = u8::try_from(index + 1).unwrap();
-            // Keys 5 to 7 have no artwork: they show their binding icons.
-            if (5..=7).contains(&key) {
-                continue;
-            }
-            let pixbuf =
-                gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 120, 120)
-                    .unwrap();
-            pixbuf.fill(color);
-            pixbuf.savev(&source, "png", &[]).unwrap();
+        for (key, label, color) in looks {
+            picture(color).savev(&source, "png", &[]).unwrap();
             images
                 .assign_in_layer(profile, ArtworkTarget::Keypad(key), &source)
                 .unwrap();
@@ -200,94 +397,83 @@ fn capture_documentation_screenshots() {
                     profile,
                     ArtworkTarget::Keypad(key),
                     ButtonText {
-                        text: (*label).into(),
+                        text: label.into(),
                         font_size: 22,
                         ..ButtonText::default()
                     },
                 )
                 .unwrap();
         }
-        // Sections 2 and 3 have no artwork either.
-        for zone in [1, 4] {
+        // Sections 2 and 3 show their binding icons instead.
+        for (zone, color) in [(1, 0x2b3f6bff_u32), (4, 0x5a3b63ff)] {
+            picture(color).savev(&source, "png", &[]).unwrap();
             images
                 .assign_in_layer(profile, ArtworkTarget::EncoderZone(zone), &source)
                 .unwrap();
         }
-        store
-            .bind(
-                profile,
+        let obs = |action| Action::Feature(FeatureAction::Obs(action));
+        for (trigger, action) in [
+            (
                 Trigger::KeyPress(1),
                 Action::Shortcut {
                     modifiers: vec!["CTRL".into(), "ALT".into()],
                     key: "p".into(),
                 },
-            )
-            .unwrap();
-        for (key, action) in [
+            ),
+            (Trigger::KeyPress(2), media(MediaCommand::Mute)),
+            (Trigger::KeyPress(3), obs(ObsAction::Scene("Camera".into()))),
             (
-                5,
-                Action::Feature(FeatureAction::Obs(ObsAction::ToggleRecording)),
+                Trigger::KeyPress(4),
+                Action::Launch {
+                    executable: "/usr/bin/nautilus".into(),
+                    args: Vec::new(),
+                },
+            ),
+            (Trigger::KeyPress(5), obs(ObsAction::ToggleRecording)),
+            (
+                Trigger::KeyPress(6),
+                Action::Feature(FeatureAction::Desktop(DesktopAction::Website {
+                    url: "https://example.com".into(),
+                })),
+            ),
+            (Trigger::KeyPress(7), media(MediaCommand::Next)),
+            (Trigger::KeyPress(8), Action::SwitchLayer("Studio".into())),
+            (Trigger::ZoneTap(2), obs(ObsAction::Scene("Camera".into()))),
+            (Trigger::ZoneTap(3), media(MediaCommand::Mute)),
+            (Trigger::EncoderClockwise(1), media(MediaCommand::VolumeUp)),
+            (
+                Trigger::EncoderCounterClockwise(1),
+                media(MediaCommand::VolumeDown),
+            ),
+            (Trigger::EncoderPress(1), media(MediaCommand::Mute)),
+            (
+                Trigger::EncoderClockwise(2),
+                microphone(VolumeDirection::Up),
             ),
             (
-                6,
-                Action::Feature(FeatureAction::Desktop(
-                    sdeck_plus::desktop_actions::DesktopAction::Website {
-                        url: "https://example.com".into(),
-                    },
-                )),
+                Trigger::EncoderCounterClockwise(2),
+                microphone(VolumeDirection::Down),
             ),
             (
-                7,
-                Action::Feature(FeatureAction::Desktop(
-                    sdeck_plus::desktop_actions::DesktopAction::Media(
-                        sdeck_plus::desktop_actions::MediaCommand::Next,
-                    ),
-                )),
+                Trigger::EncoderPress(2),
+                Action::Feature(FeatureAction::Desktop(DesktopAction::ToggleInputMute)),
             ),
-        ] {
-            store.bind(profile, Trigger::KeyPress(key), action).unwrap();
-        }
-        store
-            .bind(
-                profile,
-                Trigger::ZoneTap(2),
-                Action::Feature(FeatureAction::Obs(ObsAction::Scene("Camera".into()))),
-            )
-            .unwrap();
-        store
-            .bind(
-                profile,
-                Trigger::ZoneTap(3),
-                Action::Feature(FeatureAction::Desktop(
-                    sdeck_plus::desktop_actions::DesktopAction::Media(
-                        sdeck_plus::desktop_actions::MediaCommand::Mute,
-                    ),
-                )),
-            )
-            .unwrap();
-        store
-            .bind(
-                profile,
-                Trigger::EncoderClockwise(1),
-                Action::Feature(FeatureAction::Desktop(
-                    sdeck_plus::desktop_actions::DesktopAction::Media(
-                        sdeck_plus::desktop_actions::MediaCommand::VolumeUp,
-                    ),
-                )),
-            )
-            .unwrap();
-        store
-            .bind(
-                profile,
+            (Trigger::EncoderClockwise(3), brightness(10)),
+            (Trigger::EncoderCounterClockwise(3), brightness(-10)),
+            (
                 Trigger::TouchSwipe(SwipeDirection::Left),
                 Action::Feature(FeatureAction::Navigation(
                     sdeck_plus::organization::NavigationAction::NextPage,
                 )),
-            )
-            .unwrap();
+            ),
+        ] {
+            store.bind(profile, trigger, action).unwrap();
+        }
     }
     store.persist().unwrap();
-    let configuration_root = store.root().to_path_buf();
+    let roots = roots_under(&root);
+    let plugins = roots.data_dir.join("plugins");
+    write_plugins(&plugins);
     let layers = Rc::new(RefCell::new(store));
     let (output, hardware_commands) = mpsc::channel();
     let artwork = ArtworkUi {
@@ -303,7 +489,7 @@ fn capture_documentation_screenshots() {
     };
     let window = ApplicationWindow::builder()
         .title(APP_NAME)
-        .default_width(1000)
+        .default_width(DEFAULT_WIDTH)
         .default_height(950)
         .build();
     install_style(&window);
@@ -313,17 +499,24 @@ fn capture_documentation_screenshots() {
     let (events, _events) = mpsc::channel();
     widgets.feature_runtime.configure(
         Ok(organization),
-        Ok(sdeck_plus::obs::ObsConfig::default()),
+        Ok(sdeck_plus::obs::ObsConfig {
+            endpoint: "ws://127.0.0.1:4455".into(),
+            password: "studio-demo".into(),
+        }),
         device,
         events,
     );
     widgets
         .binding_ui
         .refresh_layer_targets(&artwork.layers.borrow().names());
+    feature_runtime::PluginSidebars::new(&roots).attach(&widgets.binding_ui.plugins);
+    show_connected(&widgets, &PLUS);
     let stage = gtk::Fixed::new();
     widgets.root.set_size_request(DEFAULT_WIDTH, 950);
     stage.put(&widgets.root, 0.0, 0.0);
-    window.set_child(Some(&stage));
+    // The messages of the window lie over the content, as in the app.
+    let framed = widgets.toast.wrap(&stage);
+    window.set_child(Some(&framed));
     window.present();
     wait_for_frame(&window);
     artwork.refresh(false);
@@ -331,131 +524,57 @@ fn capture_documentation_screenshots() {
     // When: drive the same native controls as configuration, never Test action.
     // The setup above edits fields directly, so treat the editor as saved before navigating.
     widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[0]).emit_clicked();
+    let runtime = widgets.feature_runtime.clone();
+    let key = |number: usize| key_button(&widgets.key_labels[number - 1]).emit_clicked();
+    let dial = |number: usize| {
+        widgets.encoder_widgets[number - 1]
+            .clone()
+            .downcast::<Button>()
+            .unwrap()
+            .emit_clicked();
+    };
     let capture = |name: &str| save(&directory, widgets.root.upcast_ref(), name);
+    // Puts a binding in place without the editor, and shows it on the deck.
+    let bind = |trigger: Trigger, action: Action| {
+        artwork
+            .layers
+            .borrow_mut()
+            .bind("Base", trigger, action)
+            .unwrap();
+        widgets.binding_ui.load_selected_binding(&artwork.layers);
+        widgets.binding_ui.refresh_summaries(&artwork.layers);
+        artwork.refresh(true);
+    };
+    tree_support::expand(&runtime, "Everyday", true);
+    key(1);
+    open_step(&widgets, "What it does");
     capture("main-window");
-    settings.set_gtk_theme_name(Some("Adwaita"));
-    settings.set_gtk_application_prefer_dark_theme(false);
+    light();
     wait_for_frame(&widgets.root);
     capture("main-window-light");
-    settings.set_gtk_theme_name(Some("Adwaita-dark"));
-    settings.set_gtk_application_prefer_dark_theme(true);
-    // The picker of a dial, with its presets first, and step 3 of a key.
-    widgets.encoder_widgets[3]
-        .clone()
-        .downcast::<Button>()
-        .unwrap()
-        .emit_clicked();
-    wait_for_frame(&widgets.root);
-    capture("dials-tab");
-    key_button(&widgets.key_labels[0]).emit_clicked();
-    open_step(&widgets, "When it runs");
-    capture("binding-tab");
-    open_step(&widgets, "What it does");
-    key_button(&widgets.key_labels[7]).emit_clicked();
-    capture("default-none");
-    key_button(&widgets.key_labels[0]).emit_clicked();
-    widgets.binding_ui.return_toggle.set_active(true);
-    widgets.binding_ui.return_seconds.set_text("10");
-    assert!(widgets.binding_ui.return_model.n_items() > 0);
-    widgets.binding_ui.return_target.set_selected(0);
-    // The page-return fields are in step 3: scroll the panel to show them.
-    open_step(&widgets, "When it runs");
-    let form = classed(&widgets, "step-scroll")
-        .downcast::<gtk::ScrolledWindow>()
-        .expect("the panel's scroller");
-    let adjustment = form.vadjustment();
-    adjustment.set_value(adjustment.upper() - adjustment.page_size());
-    save(&directory, widgets.root.upcast_ref(), "page-return");
-    adjustment.set_value(0.0);
-    widgets.binding_ui.return_toggle.set_active(false);
-    // The picker every control takes its action from, on an empty dial.
-    widgets.binding_ui.mark_clean();
-    widgets.encoder_widgets[3]
-        .clone()
-        .downcast::<Button>()
-        .unwrap()
-        .emit_clicked();
-    open_step(&widgets, "What it does");
-    save(&directory, &classed(&widgets, "step-panel"), "action-types");
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[0]).emit_clicked();
-    widgets
-        .binding_ui
-        .populate_action(&Action::Feature(FeatureAction::Obs(ObsAction::Scene(
-            "Studio camera".into(),
-        ))));
-    widgets.scroller.vadjustment().set_value(0.0);
-    capture("more-actions-obs");
-    widgets
-        .binding_ui
-        .populate_action(&Action::Feature(FeatureAction::Desktop(
-            sdeck_plus::desktop_actions::DesktopAction::CycleAudioOutput,
-        )));
-    widgets.binding_ui.feature_editor.wait_for_audio_outputs();
-    capture("more-actions-audio-output");
-    widgets.binding_ui.mark_clean();
-    widgets.encoder_labels[0]
-        .ancestor(Button::static_type())
-        .unwrap()
-        .downcast::<Button>()
-        .unwrap()
-        .emit_clicked();
-    // A dial's events are segments under the preview.
-    save(
-        &directory,
-        &classed(&widgets, "step-panel"),
-        "encoder-events",
-    );
-    widgets.binding_ui.mark_clean();
-    widgets
-        .touch_status
-        .parent()
-        .unwrap()
-        .next_sibling()
-        .unwrap()
-        .downcast::<gtk::Overlay>()
-        .unwrap()
-        .child()
-        .unwrap()
-        .downcast::<Button>()
-        .unwrap()
-        .emit_clicked();
-    widgets.binding_ui.event_picker.set_selected(3);
-    widgets.scroller.vadjustment().set_value(0.0);
-    capture("touch-strip");
+    dark();
 
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[0]).emit_clicked();
-    open_step(&widgets, "How it looks");
-    // A draft with its position chosen.
-    let input = classed(&widgets, "text-options-input")
-        .downcast::<gtk::TextView>()
-        .unwrap();
-    input.buffer().set_text("Play\nNow");
-    classed(&widgets, "text-options-position")
-        .last_child()
-        .and_downcast::<gtk::ToggleButton>()
-        .unwrap()
-        .set_active(true);
-    wait_for_frame(&widgets.root);
-    save(
-        &directory,
-        &classed(&widgets, "step-panel"),
-        "button-text-editor",
+    // Autosave: a typed shortcut saves by itself and offers Undo.
+    widgets.binding_ui.text_entry.set_text("o");
+    settle(&widgets);
+    assert!(widgets.toast.offers_action(), "the Saved toast offers Undo");
+    save(&directory, framed.upcast_ref(), "autosave-undo");
+    bind(
+        Trigger::KeyPress(1),
+        Action::Shortcut {
+            modifiers: vec!["CTRL".into(), "ALT".into()],
+            key: "p".into(),
+        },
     );
-    // Touch sections keep their picture controls in the same step.
-    widgets.zone_widgets[0]
-        .clone()
-        .downcast::<Button>()
-        .unwrap()
-        .emit_clicked();
-    open_step(&widgets, "How it looks");
-    dropdown(&directory, &widgets.target_picker, "artwork-touch-zones");
+
+    // The picker of an empty dial, its presets first.
+    dial(4);
+    open_step(&widgets, "What it does");
+    capture("dials-tab");
 
     // Right-click menu of a key, and the event choice after dropping an action on a dial.
-    widgets.binding_ui.mark_clean();
     right_click(&widgets.key_widgets[1]);
+    wait_for_frame(&widgets.root);
     let key_menu = descendants::<gtk::Popover>(widgets.key_widgets[1].upcast_ref())
         .into_iter()
         .next()
@@ -473,9 +592,153 @@ fn capture_documentation_screenshots() {
         .expect("dial event choice");
     save(&directory, dial_choice.upcast_ref(), "dial-event-choice");
     dial_choice.popdown();
-    // The shortcut reference popover behind "Key names and aliases".
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[0]).emit_clicked();
+
+    // An empty page: its guide above the deck and step 1 of the chosen key.
+    tree_support::open_row(&runtime, "Production");
+    wait_for_frame(&widgets.root);
+    key(1);
+    open_step(&widgets, "What it does");
+    capture("default-none");
+    // The category chips over the grouped list.
+    let chip = |caption: &str| {
+        descendants::<gtk::ToggleButton>(widgets.root.upcast_ref())
+            .into_iter()
+            .find(|button| {
+                button.has_css_class("picker-chip") && button.label().as_deref() == Some(caption)
+            })
+            .unwrap_or_else(|| panic!("no chip {caption}"))
+            .set_active(true);
+    };
+    chip("Multimedia");
+    wait_for_frame(&widgets.root);
+    save(
+        &directory,
+        &classed(&widgets, "step-list"),
+        "more-actions-categories",
+    );
+    chip("All");
+    tree_support::open_row(&runtime, "Everyday");
+
+    // Step 3: return to a page afterwards.
+    key(1);
+    widgets.binding_ui.return_toggle.set_active(true);
+    widgets.binding_ui.return_seconds.set_text("10");
+    let studio = (0..widgets.binding_ui.return_model.n_items())
+        .find(|index| {
+            widgets
+                .binding_ui
+                .return_model
+                .string(*index)
+                .is_some_and(|name| name.starts_with("Studio"))
+        })
+        .expect("the Studio destination");
+    widgets.binding_ui.return_target.set_selected(studio);
+    settle(&widgets);
+    open_step(&widgets, "When it runs");
+    scroll_steps(&widgets, true);
+    capture("page-return");
+    scroll_steps(&widgets, false);
+    widgets.binding_ui.return_toggle.set_active(false);
+    settle(&widgets);
+
+    tree_support::choose_profile(&runtime, "OBS");
+    wait_for_frame(&widgets.root);
+    key(1);
+    open_step(&widgets, "What it does");
+    capture("application-profile-tab");
+    tree_support::choose_profile(&runtime, "Base");
+
+    key(3);
+    open_step(&widgets, "What it does");
+    capture("more-actions-obs");
+    key(2);
+    bind(
+        Trigger::KeyPress(2),
+        Action::Feature(FeatureAction::Desktop(DesktopAction::CycleAudioOutput)),
+    );
+    widgets.binding_ui.feature_editor.wait_for_audio_outputs();
+    capture("more-actions-audio-output");
+    bind(Trigger::KeyPress(2), media(MediaCommand::Mute));
+
+    // The whole strip, chosen with its caption line, with a swipe.
+    widgets
+        .preview
+        .control(ControlRef::Strip)
+        .unwrap_or_else(|| {
+            widgets
+                .touch_status
+                .parent()
+                .unwrap()
+                .next_sibling()
+                .unwrap()
+                .downcast::<gtk::Overlay>()
+                .unwrap()
+                .child()
+                .unwrap()
+        })
+        .downcast::<Button>()
+        .unwrap()
+        .emit_clicked();
+    widgets.binding_ui.event_picker.set_selected(3);
+    open_step(&widgets, "What it does");
+    capture("touch-strip");
+    // The pictures of the strip and its sections, in step 2.
+    widgets.zone_widgets[0]
+        .clone()
+        .downcast::<Button>()
+        .unwrap()
+        .emit_clicked();
+    open_step(&widgets, "How it looks");
+    dropdown(&directory, &widgets.target_picker, "artwork-touch-zones");
+
+    // A draft with its position chosen, then taken back.
+    key(1);
+    open_step(&widgets, "How it looks");
+    let input = classed(&widgets, "text-options-input")
+        .downcast::<gtk::TextView>()
+        .unwrap();
+    input.buffer().set_text("Play\nNow");
+    settle(&widgets);
+    classed(&widgets, "text-options-position")
+        .last_child()
+        .and_downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
+    settle(&widgets);
+    save(
+        &directory,
+        &classed(&widgets, "step-panel"),
+        "button-text-editor",
+    );
+    // Put the key's text back without an Undo, which the status line would report.
+    artwork
+        .store
+        .borrow_mut()
+        .as_mut()
+        .unwrap()
+        .set_button_text_in_layer(
+            "Base",
+            ArtworkTarget::Keypad(1),
+            ButtonText {
+                text: "Play".into(),
+                font_size: 22,
+                ..ButtonText::default()
+            },
+        )
+        .unwrap();
+    widgets._text_editor.load_context(true);
+    artwork.refresh(true);
+
+    // The shortcut reference popover behind "Key names and aliases", in a shorter
+    // window, so the list scrolls inside a popover that fits the page.
+    key(1);
+    open_step(&widgets, "What it does");
+    let resize = |height: i32| {
+        widgets.root.set_size_request(DEFAULT_WIDTH, height);
+        window.set_default_size(DEFAULT_WIDTH, height);
+        wait_for_frame(&widgets.root);
+    };
+    resize(640);
     assert!(widgets
         .binding_ui
         .action_guidance
@@ -484,21 +747,60 @@ fn capture_documentation_screenshots() {
         .expect("the reference popover");
     save(&directory, reference.upcast_ref(), "shortcut-reference");
     reference.popdown();
-    let runtime = &widgets.feature_runtime;
-    // Studio is the shown profile; its row is named in cyan and its page filled.
-    tree_support::choose_profile(runtime, "Studio");
-    wait_for_frame(&widgets.root);
-    save(
+    resize(950);
+
+    key(1);
+    set_pressed(&widgets.key_widgets[0], true);
+    set_pressed(&widgets.encoder_widgets[1], true);
+    // Refresh momentary feedback on the frame update signal, not a timer race.
+    let zones = widgets.zone_widgets.clone();
+    let turned = widgets.encoder_widgets[2].clone();
+    let clock = widgets.root.frame_clock().unwrap();
+    let feedback = clock.connect_update(move |_| {
+        flash_zones(&zones, 0, 199);
+        flash(&turned, "control-rotated");
+    });
+    clock.request_phase(gtk::gdk::FrameClockPhase::UPDATE);
+    capture("live-input-feedback");
+    clock.disconnect(feedback);
+    set_pressed(&widgets.key_widgets[0], false);
+    set_pressed(&widgets.encoder_widgets[1], false);
+    widgets.encoder_widgets[2].remove_css_class("control-rotated");
+    for zone in widgets.zone_widgets.iter() {
+        zone.remove_css_class("control-touched");
+    }
+
+    // The tree with its pages and folders, and a folder's menu beside its row.
+    tree_support::expand(&runtime, "OBS", true);
+    tree_support::expand(&runtime, "Audio mix", true);
+    let sidebar = runtime.sidebar_root().expect("the sidebar");
+    save(&directory, &sidebar, "profile-rail");
+    let folder_menu = tree_support::menu_of(&runtime, "Audio mix");
+    save_in_place(
         &directory,
-        &runtime.sidebar_root().expect("the sidebar"),
-        "profile-rail",
+        widgets.root.upcast_ref(),
+        &folder_menu,
+        (560.0, 560.0),
+        "page-folders",
     );
+    folder_menu.popdown();
+    tree_support::expand(&runtime, "Audio mix", false);
+    tree_support::expand(&runtime, "OBS", false);
+
     // Automatic switching is in the profile row's menu, a new profile in the New menu.
     let open_rule = || {
-        tree_support::run(runtime, "Studio", "Automatic switching\u{2026}");
+        tree_support::run(&runtime, "OBS", "Automatic switching\u{2026}");
         runtime.rule_form().popover().clone()
     };
+    // The rule's text shows as typed, not selected as on opening.
+    let deselect = |popover: &gtk::Popover| {
+        wait_for_frame(popover);
+        for entry in descendants::<Entry>(popover.upcast_ref()) {
+            entry.select_region(0, 0);
+        }
+    };
     let edit = open_rule();
+    deselect(&edit);
     save(&directory, edit.upcast_ref(), "organize-profiles-pages");
     // The information icon reveals its help on hover.
     let help_icon = descendants::<gtk::MenuButton>(edit.upcast_ref())
@@ -521,25 +823,30 @@ fn capture_documentation_screenshots() {
     save(&directory, help_tip.upcast_ref(), "field-help");
     hover.emit_by_name::<()>("leave", &[]);
     edit.popdown();
-    tree_support::run_new(runtime, "New profile\u{2026}");
+    tree_support::run_new(&runtime, "New profile\u{2026}");
     let new = runtime.new_profile_form().popover().clone();
+    let entries = tree_support::entries(&new);
+    entries[0].set_text("Music");
+    entries[1].set_text("spotify");
     save(&directory, new.upcast_ref(), "organize-new-profile");
     new.popdown();
-    settings.set_gtk_theme_name(Some("Adwaita"));
-    settings.set_gtk_application_prefer_dark_theme(false);
+    light();
     wait_for_frame(&widgets.root);
     let edit = open_rule();
+    deselect(&edit);
     save(&directory, edit.upcast_ref(), "organize-light-theme");
     edit.popdown();
-    settings.set_gtk_theme_name(Some("Adwaita-dark"));
-    settings.set_gtk_application_prefer_dark_theme(true);
-    tree_support::choose_profile(runtime, "OBS");
-    capture("application-profile-tab");
+    dark();
+
     runtime.obs_form().open();
     let obs = runtime.obs_form().popover().clone();
+    deselect(&obs);
     save(&directory, obs.upcast_ref(), "obs-settings");
     obs.popdown();
-    menu(&directory, &widgets.help_menu, "configuration-menu");
+    runtime.sidebar_footer().plugins_anchor().emit_clicked();
+    let manage = runtime.manage_plugins_popover().popover().clone();
+    save(&directory, manage.upcast_ref(), "plugins-popover");
+    manage.popdown();
     // The setup help is a page of the Menu: its row opens it there.
     let panel = widgets.help_menu.popover().unwrap();
     panel.set_autohide(false);
@@ -555,11 +862,9 @@ fn capture_documentation_screenshots() {
         .emit_clicked();
     save(&directory, panel.upcast_ref(), "setup-help");
     widgets.help_menu.popdown();
-    let bundle = root.join("stream-deck-configuration.sdeck-plus.json");
-    sdeck_plus::config_bundle::export(&configuration_root, &bundle).unwrap();
     widgets
         ._configuration_menu
-        .select_path_for_test(true, bundle);
+        .select_path_for_test(true, PathBuf::from(IMPORT_FILE));
     let confirmation = widgets._configuration_menu.confirmation_for_test().unwrap();
     save(
         &directory,
@@ -567,96 +872,120 @@ fn capture_documentation_screenshots() {
         "import-configuration",
     );
     confirmation.response(ResponseType::Cancel);
-    tree_support::choose_profile(runtime, "Base");
 
-    tree_support::run_new(runtime, "New page in Base");
-    let form = tree_support::name_form(runtime);
+    tree_support::run_new(&runtime, "New page in Base");
+    let form = tree_support::name_form(&runtime);
     tree_support::entries(&form)[0].set_text("Editing tools");
     save(&directory, form.upcast_ref(), "new-page-name");
     form.popdown();
-    let page = runtime
-        .organization_snapshot()
-        .current(&artwork.layers.borrow())
-        .page_name;
-    tree_support::run(runtime, &page, "Rename page\u{2026}");
-    let form = tree_support::name_form(runtime);
+    tree_support::run(&runtime, "Everyday", "Rename page\u{2026}");
+    let form = tree_support::name_form(&runtime);
     tree_support::entries(&form)[0].set_text("Everyday controls");
     save(&directory, form.upcast_ref(), "rename-page");
     form.popdown();
-    // Folders hang from their page in the tree; the page's menu creates one.
-    let page_menu = tree_support::menu_of(runtime, &page);
-    save(&directory, page_menu.upcast_ref(), "page-folders");
-    page_menu.popdown();
 
-    key_button(&widgets.key_labels[0]).emit_clicked();
-    widgets.scroller.vadjustment().set_value(0.0);
-    set_pressed(&widgets.key_widgets[0], true);
-    set_pressed(&widgets.encoder_widgets[1], true);
-    // Refresh momentary feedback on the frame update signal, not a timer race.
-    let zones = widgets.zone_widgets.clone();
-    let dial = widgets.encoder_widgets[2].clone();
-    let clock = widgets.root.frame_clock().unwrap();
-    let feedback = clock.connect_update(move |_| {
-        flash_zones(&zones, 0, 199);
-        flash(&dial, "control-rotated");
-    });
-    clock.request_phase(gtk::gdk::FrameClockPhase::UPDATE);
-    capture("live-input-feedback");
-    clock.disconnect(feedback);
-    set_pressed(&widgets.key_widgets[0], false);
-    set_pressed(&widgets.encoder_widgets[1], false);
-    widgets.encoder_widgets[2].remove_css_class("control-rotated");
-    for zone in widgets.zone_widgets.iter() {
-        zone.remove_css_class("control-touched");
-    }
+    // A key whose sound is gone shows a red cross behind its text.
     {
-        let mut layers = artwork.layers.borrow_mut();
-        for (key, source) in [
-            (1, sdeck_plus::info::InfoSource::Clock),
-            (2, sdeck_plus::info::InfoSource::Cpu),
-            (3, sdeck_plus::info::InfoSource::Memory),
-            (4, sdeck_plus::info::InfoSource::Temperature),
-            (5, sdeck_plus::info::InfoSource::Volume),
-        ] {
-            layers
-                .bind("Base", Trigger::KeyPress(key), Action::None)
-                .unwrap();
-            layers
-                .set_info("Base", &Trigger::KeyPress(key), Some(source))
-                .unwrap();
-        }
-        layers
-            .bind("Base", Trigger::EncoderPress(1), Action::None)
-            .unwrap();
-        layers
-            .set_info(
-                "Base",
-                &Trigger::EncoderPress(1),
-                Some(sdeck_plus::info::InfoSource::AudioDevice),
-            )
-            .unwrap();
-        layers
-            .bind("Base", Trigger::ZoneTap(2), Action::None)
-            .unwrap();
-        layers
-            .set_info(
-                "Base",
-                &Trigger::ZoneTap(2),
-                Some(sdeck_plus::info::InfoSource::Weather),
-            )
-            .unwrap();
-        layers
-            .bind("Base", Trigger::ZoneTap(4), Action::None)
-            .unwrap();
-        layers
-            .set_info(
-                "Base",
-                &Trigger::ZoneTap(4),
-                Some(sdeck_plus::info::InfoSource::NowPlaying),
-            )
-            .unwrap();
+        let root = artwork.layers.borrow().root().to_path_buf();
+        let missing = sdeck_plus::asset_links::link_action(
+            &root,
+            Action::Feature(FeatureAction::Desktop(DesktopAction::PlayAudio {
+                path: MISSING_SOUND.into(),
+            })),
+        )
+        .unwrap();
+        key(8);
+        bind(Trigger::KeyPress(8), missing);
+        open_step(&widgets, "What it does");
+        capture("missing-file");
     }
-    // Deterministic readings use the production renderer, not the host's data.
+
+    // Timer key: a short Start timer, an optional two-second Cancel timer hold,
+    // and the countdown drawn on the initiating key (no timer is started here).
+    bind(
+        Trigger::KeyPress(8),
+        Action::Feature(FeatureAction::Timer { seconds: 7200 }),
+    );
+    artwork
+        .layers
+        .borrow_mut()
+        .bind(
+            "Base",
+            Trigger::KeyHold(8),
+            Action::Feature(FeatureAction::CancelTimer),
+        )
+        .unwrap();
+    bind(
+        Trigger::KeyPress(8),
+        Action::Feature(FeatureAction::Timer { seconds: 7200 }),
+    );
+    widgets.binding_ui.hold_toggle.set_active(true);
+    open_step(&widgets, "What it does");
+    capture("key-hold-action");
+    widgets.binding_ui.hold_toggle.set_active(false);
+    artwork.start_key_countdown("Base".into(), 8, 7200);
+    wait_for_frame(&widgets.root);
+    capture("timer-countdown");
+    artwork.clear_countdown();
+    artwork
+        .layers
+        .borrow_mut()
+        .unbind("Base", &Trigger::KeyHold(8))
+        .unwrap();
+
+    // A four-step multi action on key 8, in the panel made tall enough for its steps.
+    {
+        use sdeck_plus::features::MultiStep;
+        let steps = vec![
+            MultiStep::Action(Action::Shortcut {
+                modifiers: vec!["CTRL".into()],
+                key: "S".into(),
+            }),
+            MultiStep::Wait { milliseconds: 500 },
+            MultiStep::Action(Action::Command("notify-send Saved".into())),
+            MultiStep::Action(Action::SwitchLayer("Studio".into())),
+        ];
+        bind(
+            Trigger::KeyPress(8),
+            Action::Feature(FeatureAction::Multi { steps }),
+        );
+    }
+    open_step(&widgets, "What it does");
+    let form = classed(&widgets, "step-scroll")
+        .downcast::<gtk::ScrolledWindow>()
+        .expect("the panel's scroller");
+    let hidden = form.vadjustment().upper() - form.vadjustment().page_size();
+    widgets
+        .root
+        .set_size_request(DEFAULT_WIDTH, 950 + hidden.max(0.0) as i32);
+    wait_for_frame(&widgets.root);
+    scroll_steps(&widgets, false);
+    save(
+        &directory,
+        &classed(&widgets, "step-panel"),
+        "multi-action-editor",
+    );
+    widgets.root.set_size_request(DEFAULT_WIDTH, 950);
+    bind(Trigger::KeyPress(8), Action::SwitchLayer("Studio".into()));
+
+    // Live information: deterministic readings through the production renderer.
+    {
+        use sdeck_plus::info::InfoSource;
+        let mut layers = artwork.layers.borrow_mut();
+        for (trigger, source) in [
+            (Trigger::KeyPress(1), InfoSource::Clock),
+            (Trigger::KeyPress(2), InfoSource::Cpu),
+            (Trigger::KeyPress(3), InfoSource::Memory),
+            (Trigger::KeyPress(4), InfoSource::Temperature),
+            (Trigger::KeyPress(5), InfoSource::Volume),
+            (Trigger::EncoderPress(1), InfoSource::AudioDevice),
+            (Trigger::ZoneTap(2), InfoSource::Weather),
+            (Trigger::ZoneTap(4), InfoSource::NowPlaying),
+        ] {
+            layers.bind("Base", trigger.clone(), Action::None).unwrap();
+            layers.set_info("Base", &trigger, Some(source)).unwrap();
+        }
+    }
     for (source, headline, detail, level) in [
         (
             sdeck_plus::info::InfoSource::Clock,
@@ -711,147 +1040,33 @@ fn capture_documentation_screenshots() {
             },
         );
     }
+    artwork.refresh(true);
+    key(1);
     widgets.binding_ui.load_selected_binding(&artwork.layers);
+    open_step(&widgets, "What it does");
     capture("live-information");
+    key(2);
+    open_step(&widgets, "How it looks");
+    scroll_steps(&widgets, true);
+    capture("binding-tab");
+    scroll_steps(&widgets, false);
+    key(1);
+    open_step(&widgets, "How it looks");
     widgets.binding_ui.info_source.set_selected(4);
     widgets.binding_ui.info_location.set_text("Mexico City");
-    open_step(&widgets, "How it looks");
+    settle(&widgets);
+    scroll_steps(&widgets, true);
     capture("live-information-settings");
-    open_step(&widgets, "What it does");
-    // A key whose sound is gone shows a red cross behind its text.
-    {
-        let root = artwork.layers.borrow().root().to_path_buf();
-        let missing = sdeck_plus::asset_links::link_action(
-            &root,
-            Action::Feature(FeatureAction::Desktop(
-                sdeck_plus::desktop_actions::DesktopAction::PlayAudio {
-                    path: root.join("airhorn.mp3"),
-                },
-            )),
-        )
-        .unwrap();
-        artwork
-            .layers
-            .borrow_mut()
-            .bind("Base", Trigger::KeyPress(8), missing)
-            .unwrap();
-    }
-    artwork.refresh(true);
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[7]).emit_clicked();
-    widgets.scroller.vadjustment().set_value(0.0);
-    capture("missing-file");
-    artwork
-        .layers
-        .borrow_mut()
-        .unbind("Base", &Trigger::KeyPress(8))
-        .unwrap();
-    artwork.refresh(true);
-
-    // Timer key: a short Start timer, an optional two-second Cancel timer hold,
-    // and the countdown drawn on the initiating key (no timer is started here).
-    {
-        let mut layers = artwork.layers.borrow_mut();
-        layers
-            .bind(
-                "Base",
-                Trigger::KeyPress(8),
-                Action::Feature(FeatureAction::Timer { seconds: 7200 }),
-            )
-            .unwrap();
-        layers
-            .bind(
-                "Base",
-                Trigger::KeyHold(8),
-                Action::Feature(FeatureAction::CancelTimer),
-            )
-            .unwrap();
-    }
-    artwork.refresh(true);
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[7]).emit_clicked();
-    widgets.scroller.vadjustment().set_value(0.0);
-    widgets.binding_ui.hold_toggle.set_active(true);
-    wait_for_frame(&widgets.root);
-    capture("key-hold-action");
-    widgets.binding_ui.hold_toggle.set_active(false);
-    artwork.start_key_countdown("Base".into(), 8, 7200);
-    wait_for_frame(&widgets.root);
-    capture("timer-countdown");
-    artwork.clear_countdown();
-    {
-        let mut layers = artwork.layers.borrow_mut();
-        layers.unbind("Base", &Trigger::KeyHold(8)).unwrap();
-        layers.unbind("Base", &Trigger::KeyPress(8)).unwrap();
-    }
-    artwork.refresh(true);
-
-    // A four-step multi action on key 8: the editor card with its numbered step list.
-    {
-        use sdeck_plus::features::MultiStep;
-        let steps = vec![
-            MultiStep::Action(Action::Shortcut {
-                modifiers: vec!["CTRL".into()],
-                key: "S".into(),
-            }),
-            MultiStep::Wait { milliseconds: 500 },
-            MultiStep::Action(Action::Command("notify-send Saved".into())),
-            MultiStep::Action(Action::SwitchLayer("Studio".into())),
-        ];
-        artwork
-            .layers
-            .borrow_mut()
-            .bind(
-                "Base",
-                Trigger::KeyPress(8),
-                Action::Feature(FeatureAction::Multi { steps }),
-            )
-            .unwrap();
-    }
-    artwork.refresh(true);
-    widgets.binding_ui.mark_clean();
-    key_button(&widgets.key_labels[7]).emit_clicked();
-    let step_list = widgets
-        .binding_ui
-        .feature_editor
-        .steps()
-        .expect("the binding editor owns a step list")
-        .root()
-        .clone();
-    let editor_card = std::iter::successors(step_list.parent(), |widget| widget.parent())
-        .find(|widget| widget.has_css_class("step-form"))
-        .expect("the action's form");
-    // The panel scrolls within the window height; a taller window lets it show
-    // every step for the capture. Restore the size after.
-    open_step(&widgets, "What it does");
-    let form = step_list
-        .ancestor(gtk::ScrolledWindow::static_type())
-        .expect("the panel's scroller");
-    wait_for_frame(&widgets.root);
-    let hidden = form.measure(Orientation::Vertical, form.width()).1 - form.height();
-    widgets
-        .root
-        .set_size_request(DEFAULT_WIDTH, 950 + hidden.max(0));
-    wait_for_frame(&widgets.root);
-    save(&directory, &editor_card, "multi-action-editor");
-    widgets.root.set_size_request(DEFAULT_WIDTH, 950);
-    wait_for_frame(&widgets.root);
-    artwork
-        .layers
-        .borrow_mut()
-        .unbind("Base", &Trigger::KeyPress(8))
-        .unwrap();
-    artwork.refresh(true);
 
     // Then: every documented artifact was rendered, with no dispatched action.
-    assert_eq!(widgets.status.text(), "Not connected");
+    assert_eq!(widgets.status.text(), "Connected");
     assert!(commands.try_iter().all(|command| !matches!(
         command,
         LayerCommand::Execute { .. } | LayerCommand::ExecuteStep { .. } | LayerCommand::ObsProbe(_)
     )));
     drop(hardware_commands);
     window.destroy();
-    capture_model_previews(&directory);
+    capture_model_previews(&directory, &roots);
     capture_two_device_window(&directory);
     settings.set_gtk_theme_name(original_theme.as_deref());
     settings.set_gtk_application_prefer_dark_theme(original_dark);
@@ -866,9 +1081,8 @@ fn capture_documentation_screenshots() {
 /// The preview of every supported model, rendered without a device, plus the
 /// full window for the Stream Deck + XL. A model that becomes supported gets
 /// its `preview-<id>.png` here with no change to this test.
-fn capture_model_previews(directory: &std::path::Path) {
+fn capture_model_previews(directory: &std::path::Path, roots: &feature_runtime::SessionRoots) {
     use super::preview_model_tests::{model_fixture, preview_of, render_preview};
-    use sdeck_plus::device_model::{DeviceModel, PLUS_XL};
 
     let colors = [
         0x254b75ff, 0x5c3566ff, 0x245c58ff, 0x66462cff, 0x702f49ff, 0x3a457aff, 0x3a5b38ff,
@@ -921,21 +1135,21 @@ fn capture_model_previews(directory: &std::path::Path) {
                     .unwrap();
             }
             let _ = std::fs::remove_file(&source);
-            let media = |command| {
-                Action::Feature(FeatureAction::Desktop(
-                    sdeck_plus::desktop_actions::DesktopAction::Media(command),
-                ))
-            };
-            use sdeck_plus::desktop_actions::MediaCommand::{Mute, Next, VolumeDown, VolumeUp};
-            for (key, action) in [(3, media(Mute)), (6, media(Next))] {
+            for (key, action) in [
+                (3, media(MediaCommand::Mute)),
+                (6, media(MediaCommand::Next)),
+            ] {
                 store.bind("Base", Trigger::KeyPress(key), action).unwrap();
             }
             // The "Volume" dial preset on the first dial, on models with dials.
             if model.dials > 0 {
                 for (trigger, action) in [
-                    (Trigger::EncoderClockwise(1), media(VolumeUp)),
-                    (Trigger::EncoderCounterClockwise(1), media(VolumeDown)),
-                    (Trigger::EncoderPress(1), media(Mute)),
+                    (Trigger::EncoderClockwise(1), media(MediaCommand::VolumeUp)),
+                    (
+                        Trigger::EncoderCounterClockwise(1),
+                        media(MediaCommand::VolumeDown),
+                    ),
+                    (Trigger::EncoderPress(1), media(MediaCommand::Mute)),
                 ] {
                     store.bind("Base", trigger, action).unwrap();
                 }
@@ -964,7 +1178,54 @@ fn capture_model_previews(directory: &std::path::Path) {
             model.id, rendered.width, rendered.height
         );
         if model.id == PLUS_XL.id {
-            // A dial and the strip, as a person configuring the XL sees them.
+            // A filled page of the XL, as a person configuring it sees it.
+            {
+                let mut layers = fixture.layers.borrow_mut();
+                let web = |url: &str| {
+                    Action::Feature(FeatureAction::Desktop(DesktopAction::Website {
+                        url: url.into(),
+                    }))
+                };
+                for (trigger, action) in [
+                    (Trigger::KeyPress(19), media(MediaCommand::Previous)),
+                    (Trigger::KeyPress(20), media(MediaCommand::PlayPause)),
+                    (Trigger::KeyPress(21), media(MediaCommand::Next)),
+                    (Trigger::KeyPress(23), web("https://example.com")),
+                    (
+                        Trigger::KeyPress(28),
+                        Action::Feature(FeatureAction::Obs(ObsAction::ToggleRecording)),
+                    ),
+                    (
+                        Trigger::KeyPress(29),
+                        Action::Feature(FeatureAction::Obs(ObsAction::ToggleStreaming)),
+                    ),
+                    (
+                        Trigger::EncoderClockwise(2),
+                        microphone(VolumeDirection::Up),
+                    ),
+                    (
+                        Trigger::EncoderCounterClockwise(2),
+                        microphone(VolumeDirection::Down),
+                    ),
+                    (Trigger::EncoderClockwise(3), brightness(10)),
+                    (Trigger::EncoderCounterClockwise(3), brightness(-10)),
+                    (Trigger::ZoneTap(4), media(MediaCommand::PlayPause)),
+                    (Trigger::ZoneTap(5), media(MediaCommand::Mute)),
+                ] {
+                    layers.bind("Base", trigger, action).unwrap();
+                }
+            }
+            feature_runtime::PluginSidebars::new(roots).attach(&fixture.widgets.binding_ui.plugins);
+            fixture
+                .widgets
+                .binding_ui
+                .load_selected_binding(&fixture.layers);
+            fixture
+                .widgets
+                .binding_ui
+                .refresh_summaries(&fixture.layers);
+            fixture.artwork.refresh(true);
+            show_connected(&fixture.widgets, &PLUS_XL);
             fixture.widgets.binding_ui.mark_clean();
             fixture
                 .widgets
@@ -974,6 +1235,15 @@ fn capture_model_previews(directory: &std::path::Path) {
                 .downcast::<Button>()
                 .unwrap()
                 .emit_clicked();
+            // The footer counts the plugins in an idle step.
+            let footer = fixture.widgets.root.clone();
+            super::harness::wait_within("the plugin count", Duration::from_secs(10), move || {
+                descendants::<Label>(footer.upcast_ref())
+                    .iter()
+                    .any(|label| {
+                        label.has_css_class("sidebar-plugins-detail") && label.text() == "1 on"
+                    })
+            });
             wait_for_frame(&fixture.widgets.root);
             save(
                 directory,
@@ -984,47 +1254,119 @@ fn capture_model_previews(directory: &std::path::Path) {
     }
 }
 
-/// The window with a Stream Deck + and a + XL connected, so the header shows
-/// the "Current" selector. Both devices are simulated and run through the real
-/// hub, as in the two-device tests; nothing reads or writes real data.
+/// The window with a Stream Deck + and a + XL connected, so the sidebar shows
+/// the "Current" selector, and the app's Menu with its Virtual Deck. Both devices
+/// are simulated and run through the real hub; nothing reads or writes real data.
 fn capture_two_device_window(directory: &std::path::Path) {
-    use super::two_device_tests::start_pair_with;
-    use sdeck_plus::desktop_actions::{DesktopAction, MediaCommand};
-    use sdeck_plus::device_model::{PLUS, PLUS_XL};
+    use super::model_session_tests::{roots_in, scratch, wait_until};
+    use super::two_device_tests::{PLUS_PATH, XL_PATH};
+    use sdeck_plus::event_api::test_support::{start_hub, SimBus, SimDevice};
 
-    let Some(pair) = start_pair_with("documentation-two-devices", |roots| {
-        for model in [&PLUS, &PLUS_XL] {
-            let mut store = LayerStore::open_at_model(roots.root_for(model), model).unwrap();
-            for (key, command) in [
-                (3, MediaCommand::Mute),
-                (4, MediaCommand::Next),
-                (5, MediaCommand::PlayPause),
-            ] {
-                let action = Action::Feature(FeatureAction::Desktop(DesktopAction::Media(command)));
-                store.bind("Base", Trigger::KeyPress(key), action).unwrap();
-            }
-            store.persist().unwrap();
+    let base = scratch("documentation-two-devices");
+    let roots = roots_in(&base);
+    let updates = base.join("config/sdeck-plus/updates.json");
+    std::fs::create_dir_all(updates.parent().unwrap()).unwrap();
+    // Automatic update checks are off: nothing may reach the network.
+    std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
+    for model in [&PLUS, &PLUS_XL] {
+        let data = roots.root_for(model);
+        std::fs::create_dir_all(&data).unwrap();
+        let mut store = LayerStore::open_at_model(&data, model).unwrap();
+        let mut images = ArtworkStore::open_at_for_layer_model(&data, Some("Base"), model).unwrap();
+        let source = base.join("picture.png");
+        for (key, label, color) in [
+            (1, "Play", 0x254b75ff_u32),
+            (2, "Chat", 0x5c3566ff),
+            (6, "Notes", 0x66462cff),
+        ] {
+            picture(color).savev(&source, "png", &[]).unwrap();
+            images
+                .assign_in_layer("Base", ArtworkTarget::Keypad(key), &source)
+                .unwrap();
+            images
+                .set_button_text_in_layer(
+                    "Base",
+                    ArtworkTarget::Keypad(key),
+                    ButtonText {
+                        text: label.into(),
+                        font_size: 22,
+                        ..ButtonText::default()
+                    },
+                )
+                .unwrap();
         }
-    }) else {
-        return;
+        for (trigger, action) in [
+            (Trigger::KeyPress(1), media(MediaCommand::PlayPause)),
+            (Trigger::KeyPress(3), media(MediaCommand::Mute)),
+            (Trigger::KeyPress(4), media(MediaCommand::Next)),
+            (
+                Trigger::KeyPress(5),
+                Action::Feature(FeatureAction::Obs(ObsAction::ToggleRecording)),
+            ),
+            (Trigger::EncoderClockwise(1), media(MediaCommand::VolumeUp)),
+            (
+                Trigger::EncoderCounterClockwise(1),
+                media(MediaCommand::VolumeDown),
+            ),
+            (Trigger::EncoderPress(1), media(MediaCommand::Mute)),
+            (
+                Trigger::ZoneTap(2),
+                Action::Feature(FeatureAction::Obs(ObsAction::Scene("Camera".into()))),
+            ),
+        ] {
+            store.bind("Base", trigger, action).unwrap();
+        }
+        store.persist().unwrap();
+    }
+    write_plugins(&roots.data_dir.join("plugins"));
+    let app = gtk::Application::new(
+        Some("dev.streamdeck.DocumentationPair"),
+        gtk::gio::ApplicationFlags::NON_UNIQUE,
+    );
+    app.register(None::<&gtk::gio::Cancellable>).unwrap();
+    let bus = SimBus::default();
+    let hub_bus = bus.clone();
+    let environment = AppEnvironment {
+        roots: Ok(roots.clone()),
+        start_monitor: Box::new(move |events| start_hub(&hub_bus, events)),
+        update_preference: Ok(updates),
+        observe_focus: false,
+        float_window: false,
     };
+    let registry = build_ui_in(&app, true, || environment).expect("the window opens");
+    let window = configuration_window(&app).unwrap();
     // A tiling compositor decides the window size; the content is pinned to the
     // default size instead, as for the other model captures.
-    let content = pair.window.child().expect("the window content");
-    pair.window.set_child(gtk::Widget::NONE);
+    let content = window.child().expect("the window content");
+    window.set_child(gtk::Widget::NONE);
     content.set_size_request(DEFAULT_WIDTH, DEFAULT_HEIGHT);
     let stage = gtk::Fixed::new();
     stage.put(&content, 0.0, 0.0);
-    pair.window.set_child(Some(&stage));
-    pair.plug_both();
-    pair.window.present();
-    pair.settle();
-    // The panels' frame never scrolls; keep it at its top all the same.
-    let page = descendants::<gtk::ScrolledWindow>(&content)
-        .into_iter()
-        .next()
-        .expect("the page viewport");
-    page.vadjustment().set_value(0.0);
+    window.set_child(Some(&stage));
+    let (plus, xl) = (SimDevice::new(&PLUS), SimDevice::new(&PLUS_XL));
+    bus.plug(PLUS_PATH, &plus);
+    bus.plug(XL_PATH, &xl);
+    {
+        let registry = registry.clone();
+        wait_until("the devices to connect", move || {
+            registry.device_count() == 2
+        });
+    }
+    window.present();
+    wait_for_frame(&content);
+    let first = registry
+        .runtime_of(&PLUS)
+        .expect("the + has a session")
+        .preview()
+        .and_then(|preview| preview.control(ControlRef::Key(1)))
+        .and_downcast::<Button>()
+        .expect("key 1");
+    first.emit_clicked();
     wait_for_frame(&content);
     save(directory, &content, "main-window-two-devices");
+    menu(directory, registry.menu().button(), "configuration-menu");
+    // Stops the hub and the workers, as closing does.
+    app.emit_by_name::<()>("shutdown", &[]);
+    window.destroy();
+    std::fs::remove_dir_all(base).unwrap();
 }

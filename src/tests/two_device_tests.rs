@@ -405,6 +405,8 @@ fn saving_in_the_shown_session_writes_only_that_models_root() {
             let root = plus_root.clone();
             move || stored_binding(&root, &PLUS, 5)
         });
+        // The binding's file is one of several the save writes.
+        drain_worker(&pair.runtime(&PLUS));
         assert_eq!(
             tree(&xl_root),
             xl_before,
@@ -418,6 +420,7 @@ fn saving_in_the_shown_session_writes_only_that_models_root() {
             let root = xl_root.clone();
             move || stored_binding(&root, &PLUS_XL, 20)
         });
+        drain_worker(&pair.runtime(&PLUS_XL));
         assert_eq!(
             tree(&plus_root),
             plus_before,

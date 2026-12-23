@@ -459,7 +459,7 @@ fn a_merge_that_removes_a_destination_names_it() {
             .map(|label| label.text().to_string())
             .collect();
         assert!(
-            words.contains(&"\u{2022} Section 2, tap: Go to Base / Power Menu".to_owned()),
+            words.contains(&"\u{2022} Touch section 2, tap: Go to Base / Power Menu".to_owned()),
             "{words:?}"
         );
         dialog.response(gtk::ResponseType::Cancel);

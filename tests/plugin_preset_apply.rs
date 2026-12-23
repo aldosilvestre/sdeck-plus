@@ -434,7 +434,7 @@ fn a_preset_the_model_cannot_hold_says_which_controls_and_changes_nothing() {
     );
     assert_eq!(
         describe_missing_controls(&missing_preset_controls(&PLUS, &wide)),
-        "key 36, dial 6 and sections 5-6"
+        "key 36, dial 6 and touch sections 5-6"
     );
     // The Neo's window takes no touch: touch content needs a touch strip.
     assert!(missing_preset_controls(&NEO, &wide).contains(&MissingControl::TouchStrip));
@@ -459,7 +459,7 @@ fn a_preset_the_model_cannot_hold_says_which_controls_and_changes_nothing() {
         (
             &PLUS,
             &wide,
-            "the preset needs controls the Stream Deck + lacks: key 36, dial 6 and sections 5-6",
+            "the preset needs controls the Stream Deck + lacks: key 36, dial 6 and touch sections 5-6",
         ),
     ] {
         let fixture = Fixture::new("missing");

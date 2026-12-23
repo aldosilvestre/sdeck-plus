@@ -3,6 +3,7 @@
 //! channels, so no device, layer worker or user file is involved. Controls are chosen on the
 //! deck, events on the segments under the large preview, actions in the inline picker, and text
 //! and pictures in step 2, all as a person would.
+use super::harness::on_cpu;
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;
 use sdeck_plus::{
@@ -57,14 +58,7 @@ pub(super) fn label_texts(within: &gtk::Widget) -> Vec<String> {
 
 /// Run the main loop until `done`, bounded.
 pub(super) fn run_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let context = glib::MainContext::default();
-    let pulse = glib::timeout_add_local(Duration::from_millis(5), || glib::ControlFlow::Continue);
-    while !done() {
-        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
-        context.iteration(true);
-    }
-    pulse.remove();
+    super::harness::wait_within(what, Duration::from_secs(5), done);
 }
 
 pub(super) fn click_control(f: &ModelFixture, control: ControlRef) {
@@ -345,15 +339,7 @@ fn each_control_shows_only_the_steps_and_events_it_has() {
                 &PLUS,
                 ControlRef::Zone(2),
                 &["What it does", "How it looks", "When it runs"],
-                &[
-                    "Tap",
-                    "Hold",
-                    "Flick",
-                    "Swipe left",
-                    "Swipe right",
-                    "Swipe up",
-                    "Swipe down",
-                ],
+                &["Tap", "Hold"],
             ),
             (
                 &PLUS,
@@ -1046,7 +1032,7 @@ fn an_event_with_no_binding_offers_none_first_and_keys_do_not() {
         // A dial lists its presets first; None leads what is suggested for it.
         click_control(&f, ControlRef::Dial(1));
         assert_eq!(section(&f, "SUGGESTED"), ["None"]);
-        click_control(&f, ControlRef::Zone(1));
+        click_control(&f, ControlRef::Strip);
         choose_segment(&f, "Swipe left");
         assert_eq!(rows(&f)[0].0, "None");
         choose(&f, "None");
@@ -1370,14 +1356,18 @@ fn events(model: &DeviceModel) -> Vec<(ControlRef, ControlKind, Option<&'static 
         }
     }
     if model.has_touch() {
-        for (control, tap, press) in [
-            (
-                ControlRef::Zone(2),
-                Trigger::ZoneTap(2),
-                Trigger::ZonePress(2),
-            ),
-            (ControlRef::Strip, Trigger::TouchTap, Trigger::TouchPress),
+        for (caption, trigger) in [
+            ("Tap", Trigger::ZoneTap(2)),
+            ("Hold", Trigger::ZonePress(2)),
         ] {
+            events.push((
+                ControlRef::Zone(2),
+                ControlKind::Touch,
+                Some(caption),
+                trigger,
+            ));
+        }
+        for (control, tap, press) in [(ControlRef::Strip, Trigger::TouchTap, Trigger::TouchPress)] {
             for (caption, trigger) in [
                 ("Tap", tap.clone()),
                 ("Hold", press.clone()),
@@ -1526,22 +1516,21 @@ fn every_catalogue_action_is_chosen_edited_and_stored_on_the_xl_mini_and_virtual
     });
 }
 
-/// Runs `batch` over and over and fails once it takes clearly longer than it did at first: what
-/// a list of a drop-down nobody opens keeps would make every later change slower.
+/// Runs `batch` over and over and fails once it takes clearly more work than it did at first:
+/// what a list of a drop-down nobody opens keeps would make every later change slower.
 fn stays_as_quick(what: &str, batch: impl Fn()) {
     let timed = || {
-        let started = std::time::Instant::now();
+        let started = on_cpu();
         batch();
-        let taken = started.elapsed();
+        let taken = on_cpu() - started;
         trace(&format!("30 {what} in {taken:?}"));
         taken
     };
-    let median = |mut times: [Duration; 3]| {
-        times.sort();
-        times[1]
-    };
+    // The quickest of a few: a slower processor at some moment only ever adds time, while
+    // what a change has kept makes every later one cost more, the quickest included.
+    let quickest = || (0..5).map(|_| timed()).min().expect("five batches");
     timed();
-    let first = median([timed(), timed(), timed()]);
+    let first = quickest();
     for _ in 0..20 {
         let now = timed();
         // Stop early: a slowdown that keeps growing would take many minutes to finish.
@@ -1550,7 +1539,7 @@ fn stays_as_quick(what: &str, batch: impl Fn()) {
             "30 {what} took {first:?} at first and already {now:?}"
         );
     }
-    let last = median([timed(), timed(), timed()]);
+    let last = quickest();
     eprintln!("30 {what}: {first:?} at first, {last:?} after 700 more");
     // A steady cost keeps the two within the noise of a busy machine.
     assert!(

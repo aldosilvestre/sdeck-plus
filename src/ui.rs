@@ -512,7 +512,6 @@ pub(crate) fn menu_button(icon: &str, caption: &str, panel: &Popover) -> gtk::Me
 }
 
 /// A frameless, left-aligned row of the compact command menu.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_row(icon: &str, caption: &str) -> Button {
     let row = button(icon, caption);
     row.add_css_class("command-row");
@@ -525,13 +524,11 @@ pub(crate) fn command_row(icon: &str, caption: &str) -> Button {
 }
 
 /// The compact Organize-style command menu: just rows, no header or forms.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_menu(rows: &[Button]) -> Popover {
     command_menu_sections(&[rows])
 }
 
 /// A command menu whose sections are divided by a hairline, as in the artboard.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_menu_sections(sections: &[&[Button]]) -> Popover {
     let panel = Popover::new();
     panel.set_halign(gtk::Align::End);
@@ -739,88 +736,4 @@ fn wrap_in_banner(label: &Label) -> Option<GtkBox> {
         .sync_create()
         .build();
     Some(banner)
-}
-
-/// A popover's body that scrolls past a bounded height.
-#[allow(dead_code)] // only the ui_showcase example, which mounts this file, uses it
-pub(crate) fn panel_body(body: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .propagate_natural_width(true)
-        .propagate_natural_height(true)
-        .min_content_width(300)
-        .max_content_width(560)
-        .max_content_height(288)
-        .child(body)
-        .build()
-}
-
-/// Give a titled popover an icon beside its title and a one-line subtitle under it.
-/// Only the `ui_showcase` example uses it; the form popovers pass their subtitle to
-/// [`form_popover`].
-#[allow(dead_code)]
-pub(crate) fn refine_popover_header(panel: &Popover, icon: &str, subtitle: &str) {
-    let Some(content) = panel.child().and_downcast::<GtkBox>() else {
-        return;
-    };
-    let Some(header) = content.first_child().and_downcast::<GtkBox>() else {
-        return;
-    };
-    let Some(title) = header.first_child() else {
-        return;
-    };
-    header.remove(&title);
-    let line = GtkBox::new(Orientation::Horizontal, 8);
-    let image = Image::from_icon_name(icon);
-    image.set_pixel_size(20);
-    image.add_css_class("popover-icon");
-    line.append(&image);
-    line.append(&title);
-    header.prepend(&line);
-    let note = helper(subtitle);
-    note.add_css_class("popover-subtitle");
-    header.append(&note);
-}
-
-/// A popover with a bold title line inside its body, like the help popover. It has no title bar
-/// and no Close button: Escape or a click outside dismisses it (GTK's default autohide).
-#[allow(dead_code)] // the ui_showcase example mounts this file and only uses `popover`
-pub(crate) fn form_popover(
-    title: &str,
-    subtitle: Option<&str>,
-    body: &impl IsA<gtk::Widget>,
-) -> Popover {
-    let panel = Popover::new();
-    panel.set_halign(gtk::Align::End);
-    panel.set_has_arrow(false);
-    panel.add_css_class("form-popover");
-    panel.update_property(&[gtk::accessible::Property::Label(title)]);
-    track_motion(&panel);
-    // The popover keeps its 6px padding; the form content sits 12px inside it.
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    let header = GtkBox::new(Orientation::Vertical, 2);
-    let heading = Label::new(Some(title));
-    heading.add_css_class("section-label");
-    heading.add_css_class("popover-title");
-    heading.set_xalign(0.0);
-    header.append(&heading);
-    if let Some(subtitle) = subtitle {
-        let note = helper(subtitle);
-        note.add_css_class("popover-subtitle");
-        header.append(&note);
-    }
-    content.append(&header);
-    content.append(body);
-    panel.set_child(Some(&content));
-    panel
-}
-
-#[allow(dead_code)] // only the ui_showcase example uses the subtitle-less form
-pub(crate) fn popover(title: &str, body: &impl IsA<gtk::Widget>) -> Popover {
-    form_popover(title, None, body)
 }

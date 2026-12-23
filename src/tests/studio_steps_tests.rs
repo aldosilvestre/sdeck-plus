@@ -7,7 +7,6 @@ use crate::studio::steps::{
     PICKER_LIST_HEIGHT,
 };
 use gtk::glib::translate::IntoGlib;
-use std::time::Instant;
 
 /// A window of a given size holding one widget, styled as the app styles its own.
 struct Stage(ApplicationWindow);
@@ -59,16 +58,7 @@ impl Drop for Stage {
 
 /// Runs the main loop until `done` holds; a wake-up source keeps it from blocking.
 fn pump_until(what: &str, done: impl Fn() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(10), || glib::ControlFlow::Continue);
-    let started = Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+    super::harness::wait_within(what, Duration::from_secs(10), done);
 }
 
 /// `root` and everything under it, in tree order.
@@ -1509,5 +1499,75 @@ fn step_panel_captures_when_a_qa_directory_is_set() {
             panel.set_step_open(Step::Timing, true);
             shot(&panel, "8-section-gestures", 340, 836);
         }
+    });
+}
+
+/// What one turn of the wheel over `widget` reaches: the scroll controllers from the window down
+/// to it (capture), then from it up, until one takes the turn.
+fn wheel(widget: &gtk::Widget, turn: f64) {
+    let mut chain = vec![widget.clone()];
+    while let Some(parent) = chain.last().and_then(|widget| widget.parent()) {
+        chain.push(parent);
+    }
+    let capture = chain.iter().rev().map(|widget| (widget, true));
+    let bubble = chain.iter().map(|widget| (widget, false));
+    for (widget, capturing) in capture.chain(bubble) {
+        let listed = widget.observe_controllers();
+        let taken = (0..listed.n_items())
+            .filter_map(|index| {
+                listed
+                    .item(index)
+                    .and_downcast::<gtk::EventControllerScroll>()
+            })
+            .filter(|controller| {
+                (controller.propagation_phase() == gtk::PropagationPhase::Capture) == capturing
+            })
+            .any(|controller| controller.emit_by_name::<bool>("scroll", &[&0.0f64, &turn]));
+        if taken {
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_wheel_over_the_pinned_preview_scrolls_the_steps() {
+    run_gtk_test(|| {
+        let panel = StepPanel::new();
+        let face = Label::new(Some("face"));
+        panel.set_preview(Some(face.upcast_ref()));
+        let tall = GtkBox::new(Orientation::Vertical, 0);
+        tall.set_size_request(-1, 900);
+        panel.content(Step::Action).append(&tall);
+        // A tall window: the preview stands above the scroller.
+        let stage = Stage::new(panel.widget(), 340, 700);
+        let pinned = |widget: &Label| {
+            std::iter::successors(widget.parent(), |parent| parent.parent())
+                .any(|parent| parent.has_css_class("step-pin"))
+        };
+        {
+            let face = face.clone();
+            pump_until("the preview to stand above", move || pinned(&face));
+        }
+        panel.set_step_open(Step::Action, true);
+        stage.settle();
+        let steps = one(panel.widget(), "step-scroll")
+            .downcast::<gtk::ScrolledWindow>()
+            .unwrap();
+        let place = steps.vadjustment();
+        {
+            let place = place.clone();
+            pump_until("the steps to overflow", move || {
+                place.upper() > place.page_size() + 1.0
+            });
+        }
+        stage.settle();
+        place.set_value(0.0);
+        wheel(face.upcast_ref(), 1.0);
+        assert!(
+            place.value() > 0.0,
+            "the wheel over the preview scrolls the steps"
+        );
+        wheel(face.upcast_ref(), -50.0);
+        assert_eq!(place.value(), 0.0, "and back, never past the top");
     });
 }

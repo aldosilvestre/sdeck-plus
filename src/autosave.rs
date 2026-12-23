@@ -165,7 +165,7 @@ pub(crate) struct Subject {
 }
 
 impl Subject {
-    /// "Key 1", "Dial 2", "Touchpad section 3".
+    /// "Key 1", "Dial 2", "Touch section 3".
     fn label(&self) -> String {
         control_heading(self.control, Some(self.number))
             .trim_start_matches("Configuring: ")

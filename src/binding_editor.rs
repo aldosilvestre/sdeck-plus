@@ -105,6 +105,14 @@ pub fn events_for_control(control: ControlKind) -> Vec<EventKind> {
     }
 }
 
+/// Whether control `number` of this kind has `event`. A touch section has Tap and Hold of its
+/// own; the flick and the swipes belong to the whole strip (number 0).
+pub fn control_has_event(control: ControlKind, number: u8, event: EventKind) -> bool {
+    let of_a_section = matches!(event, EventKind::TouchTap | EventKind::TouchPress);
+    events_for_control(control).contains(&event)
+        && (control != ControlKind::Touch || number == 0 || of_a_section)
+}
+
 /// Why `number` is no control of `model`, in the editor's words; `None` when
 /// the model has it (the strip, number 0, is a valid touch selection on every
 /// model with a touch strip). A model without dials or a touch strip refuses
@@ -122,12 +130,12 @@ pub fn control_number_error(
             Some(format!("The {} has no touch strip.", model.name))
         }
         ControlKind::Button if !model.is_valid_key(number) => Some(format!(
-            "Button {number} does not exist on the {}; its buttons are 1..={}.",
+            "Key {number} does not exist on the {}; its keys are 1..={}.",
             model.name,
             model.keys()
         )),
         ControlKind::Encoder if !model.is_valid_dial(number) => Some(format!(
-            "Encoder {number} does not exist on the {}; its encoders are 1..={}.",
+            "Dial {number} does not exist on the {}; its dials are 1..={}.",
             model.name, model.dials
         )),
         ControlKind::Touch if number > model.zones() => Some(format!(
@@ -439,7 +447,7 @@ pub fn control_summary(
                 ] {
                     if let Some(action) = bindings.get(&trigger) {
                         lines.push(format!(
-                            "Section {zone} {label}: {}",
+                            "Touch section {zone} {label}: {}",
                             action_summary(Some(action), &store.page_names())
                         ));
                     }
@@ -710,7 +718,7 @@ mod tests {
         }
         // Without a recognizable host the summary is kept.
         assert_eq!(caption_of(&website("not a url")), "Website not a url");
-        // The summary itself (inspector, tooltips) is unchanged.
+        // The summary itself (step panel, tooltips) is unchanged.
         assert_eq!(
             action_summary(Some(&website("https://example.com")), &PageNames::default()),
             "Website https://example.com"
@@ -802,7 +810,7 @@ mod tests {
             .bind("Base", Trigger::ZoneTap(2), Action::Command("run".into()))
             .unwrap();
         assert!(control_summary(&store, "Base", ControlKind::Touch, 0)
-            .ends_with("Swipe down: Unassigned\nSection 2 Tap: Run run"));
+            .ends_with("Swipe down: Unassigned\nTouch section 2 Tap: Run run"));
         assert_eq!(
             control_summary(&store, "Missing", ControlKind::Button, 1),
             "Press: Unassigned"
@@ -1048,7 +1056,7 @@ mod tests {
         assert!(control_number_error(&PLUS, ControlKind::Touch, 0).is_none());
         assert_eq!(
             control_number_error(&PLUS, ControlKind::Encoder, 5).unwrap(),
-            "Encoder 5 does not exist on the Stream Deck +; its encoders are 1..=4."
+            "Dial 5 does not exist on the Stream Deck +; its dials are 1..=4."
         );
     }
 

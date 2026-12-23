@@ -275,13 +275,13 @@ fn invalid_merges_keep_the_file_and_disable_writes() {
             "absorbed tap",
             plus,
             document(3, "[[1,3]]", r#"{"trigger":"ztap:2","action":"none"}"#),
-            "touch section 2 is merged into section 1",
+            "touch section 2 is merged into touch section 1",
         ),
         (
             "absorbed press",
             plus,
             document(3, "[[1,3]]", r#"{"trigger":"zpress:3","action":"none"}"#),
-            "touch section 3 is merged into section 1",
+            "touch section 3 is merged into touch section 1",
         ),
         (
             "no touch sections",
@@ -475,8 +475,8 @@ fn splitting_keeps_the_merged_bindings_and_picture_on_the_first_section() {
     let disk = fixture.file();
     let state = format!("{layers:?}");
     for (section, message) in [
-        (3, "no merged touch section starts at section 3"),
-        (1, "no merged touch section starts at section 1"),
+        (3, "no merge starts at touch section 3"),
+        (1, "no merge starts at touch section 1"),
     ] {
         assert_eq!(
             layers
@@ -530,11 +530,11 @@ fn binding_a_section_inside_a_merge_is_rejected() {
     for (trigger, message) in [
         (
             Trigger::ZoneTap(2),
-            "touch section 2 is merged into section 1",
+            "touch section 2 is merged into touch section 1",
         ),
         (
             Trigger::ZonePress(3),
-            "touch section 3 is merged into section 1",
+            "touch section 3 is merged into touch section 1",
         ),
     ] {
         let state = format!("{layers:?}");

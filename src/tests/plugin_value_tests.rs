@@ -559,8 +559,7 @@ impl Session {
 
     /// Runs the main loop until `target` shows `headline`, failing after a bounded wait.
     pub(super) fn await_headline(&self, target: ArtworkTarget, headline: &str) {
-        let wake =
-            glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
+        let _wake = super::harness::Wake::new();
         let started = std::time::Instant::now();
         while self
             .latest(target)
@@ -573,7 +572,6 @@ impl Session {
             );
             glib::MainContext::default().iteration(true);
         }
-        wake.remove();
     }
 }
 

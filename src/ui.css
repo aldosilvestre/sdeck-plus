@@ -565,6 +565,15 @@ button.plugin-tool:disabled { opacity: 0.5; }
 /* The banner over the editor while the window waits: opaque, above what it covers, and below
    where a toast still on screen sits. */
 .overlay-note.busy-banner { margin: 48px 16px 10px; background-color: @desk_surface; box-shadow: 0 8px 24px alpha(black, 0.25); }
+/* The window's banners are the same note, opaque and lifted since they can lie over the editor.
+   The start-up state is one card in the middle of the window. */
+.overlay-note.window-banner { background-color: @desk_surface; box-shadow: 0 4px 16px alpha(black, 0.2); }
+.overlay-note.window-banner.info { background-color: mix(@desk_surface, @desk_cyan, 0.08); }
+.overlay-note.window-banner.warning { background-color: mix(@desk_surface, @desk_warning, 0.08); }
+.overlay-note.window-banner.error { background-color: mix(@desk_surface, @desk_error, 0.08); }
+.startup-card { margin: 24px; padding: 20px; border-radius: 14px; background-color: @desk_surface; border: 1px solid @desk_edge; }
+.startup-title { font-size: 17px; font-weight: 700; }
+.startup-detail { font-size: 13px; }
 .overlay-note-icon { color: @desk_muted; }
 .info > .overlay-note-icon, .page-guide-icon { color: @desk_cyan; }
 .success > .overlay-note-icon { color: @desk_success; }
@@ -576,10 +585,6 @@ button.plugin-tool:disabled { opacity: 0.5; }
 .plugin-error-row:first-child label { font-weight: 600; }
 button.remove-binding image { color: @desk_error; }
 popover.organize-popover > contents, .form-popover > contents { border-radius: 12px; border: 1px solid @desk_edge; box-shadow: 0 8px 24px alpha(black, 0.45); }
-popover.organize-popover .popover-icon, .form-popover .popover-icon { color: @desk_violet; }
-/* Form popovers: a bold title and a muted subtitle head the body, like the help popover. */
-.form-popover .popover-title { font-weight: 700; }
-.form-popover .popover-subtitle { color: @desk_muted; }
 /* The help popover pads its own body (12px), so its contents add none. */
 .help-popover > contents { border-radius: 12px; border: 1px solid @desk_edge; box-shadow: 0 8px 24px alpha(black, 0.45); padding: 0; }
 popover.command-menu button.command-row { padding: 8px 10px; border-radius: 8px; min-width: 160px; border: 1px solid transparent; background-color: transparent; box-shadow: none; }

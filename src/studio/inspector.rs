@@ -32,7 +32,7 @@ impl Appearance {
         } else if model.has_keypad_background() {
             "Background picture"
         } else {
-            "Artwork and touch zones"
+            "Artwork and touch sections"
         }));
         heading.add_css_class("text-options-label");
         heading.set_xalign(0.0);

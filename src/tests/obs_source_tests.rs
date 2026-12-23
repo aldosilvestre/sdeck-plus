@@ -74,8 +74,7 @@ impl Window {
         wanted: impl Fn(&InfoValue) -> bool,
     ) -> InfoValue {
         let started = std::time::Instant::now();
-        let wake =
-            glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
+        let _wake = super::harness::Wake::new();
         while !self.latest(target).is_some_and(|value| wanted(&value)) {
             assert!(
                 started.elapsed() < Duration::from_secs(20),
@@ -84,7 +83,6 @@ impl Window {
             );
             glib::MainContext::default().iteration(true);
         }
-        wake.remove();
         self.latest(target).unwrap()
     }
 
@@ -94,7 +92,10 @@ impl Window {
 
     /// Opens the step titled `title` of the selected control.
     pub(super) fn open_step(&self, title: &str) {
-        super::studio_sidebar_tests::open_step_in(self.widgets.root.upcast_ref(), title);
+        assert!(
+            super::studio_sidebar_tests::open_step_in(self.widgets.root.upcast_ref(), title),
+            "the control shows no step {title}"
+        );
     }
 
     /// Opens step 2 "How it looks", where the information form lives.
@@ -160,6 +161,10 @@ pub(super) fn with_obs_window(
         info: Rc::default(),
     };
     let (commands, requests) = mpsc::channel();
+    // A step closes at once, so no test passes because a closing form is still on screen.
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
     let window = ApplicationWindow::builder()
         .default_width(1100)
         .default_height(900)
@@ -254,7 +259,7 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                 );
                 ui.info_kind.set_selected(2);
                 assert!(ui.info_obs.row().is_visible());
-                // The form is on the Binding tab: with the Actions tab open nobody looks at it,
+                // The form is in step 2: while that step is closed nobody looks at it,
                 // and OBS is not asked.
                 assert!(!ui.info_obs.row().is_mapped());
                 assert_eq!(obs.connections(), 0);
@@ -423,6 +428,8 @@ fn offline_the_dropdown_is_disabled_with_a_helper_and_a_saved_source_is_kept() {
                 window.open_binding_tab();
                 // Nothing saved: only the placeholder, disabled, with the helper line.
                 window.select_key(3);
+                // An empty key opens at step 1: go back to step 2, where the form is.
+                window.open_binding_tab();
                 ui.info_toggle.set_active(true);
                 ui.info_kind.set_selected(2);
                 window.await_reports(1);

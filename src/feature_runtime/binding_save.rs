@@ -198,7 +198,7 @@ pub(crate) struct SaveReport {
     pub(crate) rolled_back: Vec<SaveId>,
 }
 
-/// "Key 1", "Dial 2", "Touchpad section 3".
+/// "Key 1", "Dial 2", "Touch section 3".
 pub(super) fn control_label(control: ControlKind, number: u8) -> String {
     crate::control_heading(control, Some(number))
         .trim_start_matches("Configuring: ")

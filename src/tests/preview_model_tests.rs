@@ -997,10 +997,10 @@ fn dial_6_shows_its_action_caption_and_hover_summary_on_the_xl() {
         // The hover text names the control on the model's own numbering.
         assert_eq!(
             dial.tooltip_text().unwrap(),
-            format!("Encoder 6 · {}", summary.text().replace('\n', " · ")),
+            format!("Dial 6 · {}", summary.text().replace('\n', " · ")),
         );
         let key = f.widgets.preview.control(ControlRef::Key(30)).unwrap();
-        assert!(key.tooltip_text().unwrap().starts_with("Button 30 · "));
+        assert!(key.tooltip_text().unwrap().starts_with("Key 30 · "));
         assert!(key.tooltip_text().unwrap().contains("echo thirty"));
         // Unbinding clears the caption on the next refresh.
         f.layers
@@ -1159,7 +1159,7 @@ fn the_artwork_target_picker_and_clicks_follow_the_models_sections() {
         let artwork = h.session.runtime().artwork_ui().clone();
         let listed = names(&picker);
         assert_eq!(listed.len(), 7, "the strip and six sections");
-        assert_eq!(listed[6], "Touch zone 6");
+        assert_eq!(listed[6], "Touch section 6");
         // Clicking section 6 points the picker and the artwork target at it.
         preview
             .control(ControlRef::Zone(6))

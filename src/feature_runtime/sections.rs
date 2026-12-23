@@ -14,7 +14,7 @@ const SPLIT: &str = "Split";
 const SPLIT_NAME: &str = "Split section";
 
 /// The section row of the touch section editor: what the selected section
-/// is ("Section 2", "Sections 2–3"), then Merge with next and Split.
+/// is ("Touch section 2", "Touch sections 2–3"), then Merge with next and Split.
 #[derive(Clone)]
 pub(super) struct SectionControls {
     pub(super) root: GtkBox,
@@ -40,7 +40,7 @@ struct UnsavedMerge {
 impl SectionControls {
     pub(super) fn new() -> Self {
         let root = GtkBox::new(Orientation::Vertical, 4);
-        let label = Label::new(Some("Section"));
+        let label = Label::new(Some("Touch section"));
         label.set_xalign(0.0);
         let merge = crate::ui::button("insert-link-symbolic", MERGE);
         merge.update_property(&[gtk::accessible::Property::Label(MERGE_NAME)]);
@@ -121,9 +121,9 @@ impl FeatureRuntime {
         if let Some((_, span)) = selected {
             let zones = self.layers.borrow().model().zones();
             controls.label.set_text(&if span.is_merged() {
-                format!("Sections {}\u{2013}{}", span.first, span.last)
+                format!("Touch sections {}\u{2013}{}", span.first, span.last)
             } else {
-                format!("Section {}", span.first)
+                format!("Touch section {}", span.first)
             });
             let next = span.last < zones;
             controls.merge.set_sensitive(next);
@@ -201,9 +201,9 @@ impl FeatureRuntime {
             dialog.destroy();
         }
         let title = if merge.count() == 2 {
-            format!("Merge sections {} and {}?", merge.first, merge.last)
+            format!("Merge touch sections {} and {}?", merge.first, merge.last)
         } else {
-            format!("Merge sections {} to {}?", merge.first, merge.last)
+            format!("Merge touch sections {} to {}?", merge.first, merge.last)
         };
         let dialog = gtk::MessageDialog::builder()
             .transient_for(&parent)
@@ -212,7 +212,7 @@ impl FeatureRuntime {
             .message_type(gtk::MessageType::Question)
             .text(title)
             .secondary_text(format!(
-                "The merged section keeps the tap, hold and picture of section {}. Merging removes:",
+                "The merged section keeps the tap, hold and picture of touch section {}. Merging removes:",
                 merge.first
             ))
             .build();
@@ -283,13 +283,13 @@ impl FeatureRuntime {
             ] {
                 if loss.bindings.contains(&trigger) {
                     lines.push(format!(
-                        "\u{2022} Section {section}, {event}: {}",
+                        "\u{2022} Touch section {section}, {event}: {}",
                         caption(&trigger)
                     ));
                 }
             }
             if loss.artwork.contains(&section) {
-                lines.push(format!("\u{2022} Section {section}, picture"));
+                lines.push(format!("\u{2022} Touch section {section}, picture"));
             }
         }
         lines.join("\n")
@@ -344,7 +344,10 @@ impl FeatureRuntime {
         }
         self.sections_changed();
         self.ui.report(
-            &format!("Sections {}\u{2013}{} merged.", merge.first, merge.last),
+            &format!(
+                "Touch sections {}\u{2013}{} merged.",
+                merge.first, merge.last
+            ),
             false,
         );
     }
@@ -377,7 +380,7 @@ impl FeatureRuntime {
                 ""
             };
             self.ui.report(
-                &format!("The merge of sections {sections} was not saved: {error}.{kept}"),
+                &format!("The merge of touch sections {sections} was not saved: {error}.{kept}"),
                 true,
             );
             self.layer_save_failed(&error);
@@ -400,7 +403,7 @@ impl FeatureRuntime {
         if let Err(error) = cleared {
             self.ui.report(
                 &format!(
-                    "Sections {sections} merged. Their pictures could not be removed: {error}"
+                    "Touch sections {sections} merged. Their pictures could not be removed: {error}"
                 ),
                 true,
             );
@@ -432,7 +435,7 @@ impl FeatureRuntime {
         self.persist(self.layers.borrow().clone());
         self.sections_changed();
         self.ui.report(
-            &format!("Sections {}\u{2013}{} split.", span.first, span.last),
+            &format!("Touch sections {}\u{2013}{} split.", span.first, span.last),
             false,
         );
     }

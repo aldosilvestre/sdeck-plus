@@ -199,7 +199,7 @@ fn presets(hub: &PluginHub) -> BTreeMap<String, Preset> {
 }
 
 const WIDE_ON_PLUS: &str =
-    "Needs controls the Stream Deck + lacks: key 36, dial 6 and sections 5-6.";
+    "Needs controls the Stream Deck + lacks: key 36, dial 6 and touch sections 5-6.";
 
 /// layers.conf rows per layer (hex name), as written.
 fn rows_by_layer(text: &[u8]) -> BTreeMap<String, Vec<String>> {
@@ -345,14 +345,14 @@ fn a_presets_page_says_what_apply_would_create_and_binds_and_changes_nothing() {
     assert_eq!(
         listed["Streaming"].binds,
         [
-            "Sections 1-2 become one section",
+            "Touch sections 1-2 become one section",
             "Key 1: Mute",
             "Key 8: Mute",
             "Dial 1 turn: Volume",
             "Dial 1 press: Mute",
-            "Sections 1-2 tap: Show",
-            "Sections 1-2 press: Mute",
-            "Section 4 tap: Mute",
+            "Touch sections 1-2 tap: Show",
+            "Touch sections 1-2 press: Mute",
+            "Touch section 4 tap: Mute",
         ]
     );
     assert_eq!(session.files(), before, "looking changes nothing");

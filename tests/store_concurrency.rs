@@ -153,6 +153,11 @@ fn child_process() {
             halt();
             i32::from(layers.persist().is_err())
         }
+        // One open, traced by the parent: it repairs what a dead writer left.
+        "recover" => {
+            halt();
+            i32::from(LayerStore::open_at_model(&root, model).is_err())
+        }
         // Opens until the parent closes our input; 1 when a pair was ever mixed.
         "read" => read_until_closed(&root, model),
         other => panic!("unknown child job {other}"),
@@ -219,7 +224,7 @@ fn child_command(job: &str, root: &Path) -> Command {
     command
 }
 
-/// A child stopped before a save, run one system call at a time. All calls must come from the
+/// A child stopped before its job, run one system call at a time. All calls must come from the
 /// thread that spawned it, which is its tracer.
 struct Traced {
     child: Child,
@@ -232,7 +237,12 @@ struct Traced {
 impl Traced {
     /// `None` when this system does not let a process be traced.
     fn save(root: &Path) -> Option<Self> {
-        let mut child = child_command("save", root).spawn().unwrap();
+        Self::run("save", root)
+    }
+
+    /// [`Self::save`] for any of the child's jobs.
+    fn run(job: &str, root: &Path) -> Option<Self> {
+        let mut child = child_command(job, root).spawn().unwrap();
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let thread = loop {
             let mut line = String::new();
@@ -617,6 +627,80 @@ fn interrupted_root() -> Option<Scratch> {
     save.stop_half_published(&scratch.0);
     save.kill();
     Some(scratch)
+}
+
+#[test]
+fn a_recovery_killed_at_any_step_leaves_the_previous_configuration() {
+    for first in [true, false] {
+        let mut calls = 0;
+        loop {
+            // A save died with half of the pair published.
+            let scratch = root_before_a_save(first);
+            let Some(mut save) = Traced::save(&scratch.0) else {
+                return;
+            };
+            save.stop_half_published(&scratch.0);
+            save.kill();
+            let journal = scratch.0.join("touchscreen.save-journal");
+            assert!(journal.exists(), "there is something to recover");
+
+            let Some(mut recovery) = Traced::run("recover", &scratch.0) else {
+                return;
+            };
+            if !recovery.advance(calls) {
+                assert!(recovery.finish(), "the recovery failed");
+                assert!(!journal.exists(), "the recovery ran to its end");
+                break;
+            }
+            recovery.kill();
+
+            let step = format!("first save: {first}, recovery killed after {calls} calls");
+            let pair = read_generation(&scratch.0, &PLUS)
+                .unwrap_or_else(|error| panic!("{step}: {error}"));
+            assert_eq!(pair, before(first), "{step}");
+            assert!(!journal.exists(), "{step}: the next open repairs it");
+            let mut layers = prepare(&scratch.0, &PLUS);
+            save_generation(&mut layers, 3).unwrap_or_else(|error| panic!("{step}: {error}"));
+            assert_eq!(
+                read_generation(&scratch.0, &PLUS).unwrap(),
+                both(3),
+                "{step}"
+            );
+            calls += 1;
+        }
+        assert!(calls > 10, "the recovery was not traced: {calls}");
+    }
+}
+
+#[test]
+fn an_export_waits_for_a_save_in_progress() {
+    let scratch = root_before_a_save(false);
+    let Some(mut save) = Traced::save(&scratch.0) else {
+        return;
+    };
+    save.stop_half_published(&scratch.0);
+    let elsewhere = Scratch::new();
+    let bundle = elsewhere.0.join("bundle.sdeck-plus.json");
+
+    let (answer, answered) = mpsc::channel();
+    let (from, into) = (scratch.0.clone(), bundle.clone());
+    let export = thread::spawn(move || answer.send(export_for(&from, &into, &PLUS)));
+    let early = answered.recv_timeout(Duration::from_millis(300));
+    assert!(
+        early.is_err(),
+        "the export did not wait for the save: {early:?}"
+    );
+    assert!(!bundle.exists(), "nothing is written while the save runs");
+    assert!(save.finish(), "the save failed");
+    answered
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap()
+        .unwrap();
+    export.join().unwrap().unwrap();
+
+    let imported = elsewhere.0.join("imported");
+    import_for(&bundle, &imported, &PLUS).unwrap();
+    assert_eq!(read_generation(&imported, &PLUS).unwrap(), both(2));
 }
 
 #[test]

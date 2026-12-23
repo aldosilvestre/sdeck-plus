@@ -1205,6 +1205,8 @@ fn confirm_dialogs_read_left_aligned_and_their_cancel_button_shows_an_escape_hin
             captions,
             [Some("Keep".to_string()), Some("Esc".to_string())]
         );
+        // Never presented, and still GTK's until it is destroyed.
+        dialog.destroy();
     });
 }
 

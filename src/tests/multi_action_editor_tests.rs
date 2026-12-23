@@ -1456,7 +1456,7 @@ fn multi_action_editor_captures_when_explicitly_requested() {
     };
     let directory = std::path::PathBuf::from(directory);
     std::fs::create_dir_all(&directory).unwrap();
-    gtk::test_synced(move || {
+    run_gtk_test(move || {
         if !init_gtk_for_test() {
             return;
         }

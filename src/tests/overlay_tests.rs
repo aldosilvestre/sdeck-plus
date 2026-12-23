@@ -57,17 +57,8 @@ impl Mounted {
 }
 
 /// Run the main loop until `done` holds, bounded.
-pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+pub(super) fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    super::harness::wait_within(what, Duration::from_secs(10), done);
 }
 
 /// Another window takes the focus from `window`, as a file chooser does, until [`give_back`].
@@ -1122,7 +1113,7 @@ fn overlay_captures_when_explicitly_requested() {
     };
     let directory = std::path::PathBuf::from(directory);
     std::fs::create_dir_all(&directory).unwrap();
-    gtk::test_synced(move || {
+    run_gtk_test(move || {
         if !init_gtk_for_test() {
             return;
         }

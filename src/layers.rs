@@ -1174,7 +1174,7 @@ fn validate_trigger(model: &DeviceModel, t: &Trigger) -> io::Result<()> {
         | Trigger::EncoderCounterClockwise(n)
             if !model.is_valid_dial(*n) =>
         {
-            Err(invalid("encoder index out of range"))
+            Err(invalid("dial index out of range"))
         }
         Trigger::ZoneTap(n) | Trigger::ZonePress(n) if !model.is_valid_zone(*n) => {
             Err(invalid("touch section out of range"))
@@ -1412,13 +1412,11 @@ fn decode_trigger(model: &DeviceModel, s: &str) -> Result<Trigger, String> {
     let t = match p.as_slice() {
         ["k", n] => Trigger::KeyPress(n.parse().map_err(|_| "invalid key")?),
         ["kh", n] => Trigger::KeyHold(n.parse().map_err(|_| "invalid key")?),
-        ["b", n] => Trigger::EncoderPress(n.parse().map_err(|_| "invalid encoder")?),
-        ["r", n, "+"] => Trigger::EncoderClockwise(n.parse().map_err(|_| "invalid encoder")?),
-        ["r", n, "-"] => {
-            Trigger::EncoderCounterClockwise(n.parse().map_err(|_| "invalid encoder")?)
-        }
+        ["b", n] => Trigger::EncoderPress(n.parse().map_err(|_| "invalid dial")?),
+        ["r", n, "+"] => Trigger::EncoderClockwise(n.parse().map_err(|_| "invalid dial")?),
+        ["r", n, "-"] => Trigger::EncoderCounterClockwise(n.parse().map_err(|_| "invalid dial")?),
         ["r", n, ticks] => Trigger::Rotation(
-            n.parse().map_err(|_| "invalid encoder")?,
+            n.parse().map_err(|_| "invalid dial")?,
             ticks.parse().map_err(|_| "invalid ticks")?,
         ),
         ["tap"] => Trigger::TouchTap,
@@ -2756,6 +2754,13 @@ mod tests {
         assert!(decode_trigger(&PLUS, "r:1:-").is_ok());
         assert!(decode_trigger(&PLUS, "swipe:left").is_ok());
         assert!(decode_trigger(&PLUS, "swipe:diagonal").is_err());
+        for row in ["b:x", "r:x:+", "r:x:-", "r:x:2"] {
+            assert_eq!(
+                decode_trigger(&PLUS, row),
+                Err("invalid dial".into()),
+                "{row}"
+            );
+        }
     }
 
     #[test]

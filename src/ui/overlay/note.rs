@@ -24,6 +24,18 @@ impl Note {
         Self::build(tone, role, title, message)
     }
 
+    /// A window banner: a problem with nothing to decide, told until it is dismissed. Errors
+    /// and warnings are announced.
+    pub(crate) fn banner(tone: Tone, message: &str) -> Self {
+        let role = match tone {
+            Tone::Error | Tone::Warning => gtk::AccessibleRole::Alert,
+            _ => gtk::AccessibleRole::Status,
+        };
+        let note = Self::build(tone, role, None, message);
+        note.root.add_css_class("window-banner");
+        note
+    }
+
     /// A note about work in progress: a spinner in place of the icon.
     pub(crate) fn busy(message: &str) -> Self {
         let note = Self::build(Tone::Info, gtk::AccessibleRole::Status, None, message);

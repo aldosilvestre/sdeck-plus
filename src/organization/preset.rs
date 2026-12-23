@@ -90,8 +90,8 @@ pub fn describe_missing_controls(missing: &[MissingControl]) -> String {
             }),
         ),
         (
-            "section",
-            "sections",
+            "touch section",
+            "touch sections",
             numbers(|control| match control {
                 MissingControl::Section(n) => Some(n),
                 _ => None,

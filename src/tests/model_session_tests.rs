@@ -1,6 +1,7 @@
 //! In-process model sessions: startup, hardware changes, the 'Current' selector and the
 //! data each model keeps. No real device, HOME or network is involved: the
 //! window is built over scratch directories and a detached monitor.
+use super::window_banner_tests::banner_texts;
 use super::*;
 use feature_runtime::{FeatureRuntime, ModelSession, SessionRoots};
 use sdeck_plus::{
@@ -11,7 +12,6 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -71,26 +71,7 @@ pub(super) fn roots_in(base: &Path) -> SessionRoots {
 
 /// Run the main loop until `condition` holds, failing after a bounded wait.
 pub(super) fn wait_until(what: &str, condition: impl Fn() -> bool + 'static) {
-    if condition() {
-        return;
-    }
-    let main_loop = glib::MainLoop::new(None, false);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let satisfied = Rc::new(Cell::new(false));
-    let (quit, flag) = (main_loop.clone(), satisfied.clone());
-    glib::timeout_add_local(Duration::from_millis(5), move || {
-        if condition() {
-            flag.set(true);
-        }
-        if flag.get() || Instant::now() > deadline {
-            quit.quit();
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
-    main_loop.run();
-    assert!(satisfied.get(), "timed out waiting for {what}");
+    super::harness::wait_within(what, Duration::from_secs(20), condition);
 }
 
 /// Start the window over `roots` prepared by `prepare`; `None` without a display.
@@ -363,11 +344,11 @@ fn startup_with_a_damaged_preference_shows_the_plus_and_keeps_the_file() {
             std::fs::read(&harness.roots.preference).unwrap(),
             b"not json"
         );
-        let dialog = harness.dialogs();
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
         assert!(
-            dialog.iter().any(|dialog| dialog
-                .text()
-                .is_some_and(|text| text.contains("last-used device model"))),
+            banner_texts(&harness.window)
+                .iter()
+                .any(|text| text.contains("last-used device model")),
             "the damaged preference is reported"
         );
     });
@@ -620,9 +601,10 @@ fn a_failed_open_keeps_the_previous_session_and_sends_nothing_to_the_device() {
             !harness.roots.preference.exists(),
             "the model is not remembered after a failure"
         );
-        assert!(harness.dialogs().iter().any(|dialog| dialog
-            .text()
-            .is_some_and(|text| text.contains("Stream Deck + XL"))));
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
+        assert!(banner_texts(&harness.window)
+            .iter()
+            .any(|text| text.contains("Stream Deck + XL")));
 
         // The next connection event retries.
         fs_set_writable(&harness.roots.data_dir.join("devices")).unwrap();

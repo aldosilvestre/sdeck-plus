@@ -489,6 +489,6 @@ fn assert_panel_grouping() {
         .first_child()
         .and_downcast::<Label>()
         .expect("the heading");
-    assert_eq!(title.text(), "Artwork and touch zones");
+    assert_eq!(title.text(), "Artwork and touch sections");
     eprintln!("GTK panel grouping assertions executed");
 }

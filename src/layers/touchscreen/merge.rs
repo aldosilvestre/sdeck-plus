@@ -139,7 +139,7 @@ impl Layer {
             .find(|span| span.absorbed().contains(&section))
         {
             Some(span) => Err(invalid(&format!(
-                "touch section {section} is merged into section {}",
+                "touch section {section} is merged into touch section {}",
                 span.first
             ))),
             None => Ok(()),
@@ -334,11 +334,7 @@ impl LayerStore {
             .merged
             .iter()
             .position(|span| span.first == first)
-            .ok_or_else(|| {
-                invalid(&format!(
-                    "no merged touch section starts at section {first}"
-                ))
-            })?;
+            .ok_or_else(|| invalid(&format!("no merge starts at touch section {first}")))?;
         Ok(page.merged.remove(index))
     }
 
