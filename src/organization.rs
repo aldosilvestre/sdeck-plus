@@ -18,11 +18,13 @@ mod navigation;
 mod ownership;
 mod preset;
 mod storage;
+mod tree;
 pub use action::NavigationAction;
 pub use preset::{
     describe_missing_controls, missing_preset_controls, preset_needs_touch_page, AppliedPreset,
     MissingControl, PresetPlan,
 };
+pub use tree::{Crumb, FocusRule, OrganizationTree, TreeFolder, TreePage, TreeProfile};
 
 #[cfg(test)]
 mod failure_tests;
