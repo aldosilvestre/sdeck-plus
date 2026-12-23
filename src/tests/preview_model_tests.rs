@@ -567,51 +567,43 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
             );
             let chassis = chassis_of(&root);
             let scale = chassis.compute_transform(&bin).unwrap().to_2d().unwrap().0 as f32;
+            // The artboard's columns (sidebar 252, step panel 340) leave the deck 558 px of the
+            // default window: the + shows at 100% or more, the wider + XL just under it.
+            let least = if model == &PLUS { 1.0 } else { 0.97 };
             assert!(
-                (PREVIEW_MIN_SCALE as f32..=PREVIEW_MAX_SCALE as f32).contains(&scale),
-                "{}",
+                (least..=PREVIEW_MAX_SCALE as f32).contains(&scale),
+                "{}: {scale}",
                 model.id
             );
-            // Beside the sidebar and the 318 px right panel that replaces the library and the
-            // Inspector, the default window has room for the whole card at 100%.
-            let column = DEFAULT_WIDTH - crate::studio::sidebar::SIDEBAR_WIDTH - 318;
-            let natural = bin.measure(Orientation::Horizontal, -1).1;
-            assert!(
-                natural <= column,
-                "{}: the preview needs {natural} px of {column}",
-                model.id
-            );
+            eprintln!("GTK default window preview scale of {}: {scale}", model.id);
             let displayed = card.compute_bounds(&bin).unwrap();
             assert!((displayed.width() - card_bounds.width() * scale).abs() < 1.0);
             assert!((displayed.height() - card_bounds.height() * scale).abs() < 1.0);
-            // The preview sits beside the catalog, entirely inside the window.
+            // The preview sits beside the step panel, entirely inside the window.
             let window_bounds = bin
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(window_bounds.x() + window_bounds.width() <= DEFAULT_WIDTH as f32);
-            let sidebar = class_of(&root, "settings-sidebar");
-            let side = sidebar
+            let panel = class_of(&root, "studio-panel");
+            let side = panel
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(
-                window_bounds.x() + window_bounds.width() <= side.x(),
-                "{}: the catalog stays in its own column, right of the deck",
+                window_bounds.x() + window_bounds.width() <= side.x() + 0.5,
+                "{}: the panel stays in its own column",
                 model.id
             );
             assert!(
                 side.y() <= window_bounds.y()
                     && side.y() + side.height() >= window_bounds.y() + window_bounds.height(),
-                "{}: the library spans the full height of the preview",
+                "{}: the panel spans the full height of the preview",
                 model.id
             );
-            // Every control is a usable target and is not clipped. Its size is taken at the
-            // 100% the default window shows beside the new right panel (checked above); the
-            // old library and Inspector still squeeze the deck to less.
-            let shown = scale.min(1.0);
+            // Every control is a usable target and is not clipped.
             for button in controls_of(&chassis) {
                 let bounds = button.compute_bounds(&bin).unwrap();
                 assert!(
-                    bounds.width() / shown >= 24.0 && bounds.height() / shown >= 24.0,
+                    bounds.width() >= 24.0 && bounds.height() >= 24.0,
                     "{}",
                     model.id
                 );
@@ -1133,15 +1125,14 @@ fn the_artwork_target_picker_and_clicks_follow_the_models_sections() {
             return;
         };
         let root: gtk::Widget = h.window.clone().upcast();
-        // The shown session's picker; the expander keeps its content outside
-        // the widget chain while collapsed.
+        // The shown session's picker, in its step panel.
         let shown_picker = || {
-            let section = descendants_of::<gtk::Expander>(&root)
+            let page = descendants_of::<gtk::Stack>(&root)
                 .into_iter()
-                .find(|expander| expander.label().as_deref() == Some("Artwork and touch zones"))
-                .and_then(|expander| expander.child())
-                .expect("the artwork section");
-            descendants_of::<gtk::DropDown>(&section)
+                .find(|stack| stack.child_by_name(PLUS.id).is_some())
+                .and_then(|stack| stack.visible_child())
+                .expect("the shown session's page");
+            descendants_of::<gtk::DropDown>(&page)
                 .into_iter()
                 .find(|picker| picker.has_css_class("artwork-target"))
                 .expect("the artwork target picker")

@@ -516,6 +516,48 @@ fn a_folder_of_another_page_cannot_be_linked_and_says_why() {
     });
 }
 
+/// On an empty page reached by navigation no control is chosen and the deck rings none, so a
+/// folder link has nowhere to go until a control is.
+#[test]
+fn a_folder_link_waits_for_a_chosen_control_on_an_empty_page() {
+    run_gtk_test(|| {
+        let Some(f) = fixture("wiring-link-idle", |_| {}) else {
+            return;
+        };
+        let runtime = &f.widgets.feature_runtime;
+        tree_support::open_row(runtime, "New page");
+        tree_support::submit_name(runtime, "Other");
+        tree_support::run(runtime, "Other", "New folder on this page\u{2026}");
+        tree_support::submit_name(runtime, "Audio");
+        tree_support::expand(runtime, "Other", true);
+        let link = || {
+            let menu = tree_support::menu_of(runtime, "Audio");
+            let (caption, button) = tree_support::commands(&menu)
+                .into_iter()
+                .find(|(caption, _)| caption.starts_with("Link to "))
+                .expect("the folder's Link command");
+            let notes: Vec<String> = descendants_of::<Label>(menu.upcast_ref())
+                .into_iter()
+                .filter(|label| label.has_css_class("sidebar-menu-note"))
+                .map(|label| label.text().to_string())
+                .collect();
+            let sensitive = button.is_sensitive();
+            menu.popdown();
+            (caption, sensitive, notes)
+        };
+        assert_eq!(
+            link(),
+            (
+                "Link to the selected control".to_owned(),
+                false,
+                vec!["Select a control first.".to_owned()]
+            )
+        );
+        key_button(&f.widgets.key_labels[1]).emit_clicked();
+        assert_eq!(link(), ("Link to Key 2".to_owned(), true, Vec::new()));
+    });
+}
+
 #[test]
 fn the_footer_opens_obs_settings_and_says_what_was_tested() {
     run_gtk_test(|| {
@@ -562,7 +604,7 @@ fn the_footer_opens_obs_settings_and_says_what_was_tested() {
 }
 
 /// Installs a plugin with a one-key preset under `plugins`.
-fn write_plugin(plugins: &std::path::Path, id: &str, name: &str) {
+pub(super) fn write_plugin(plugins: &std::path::Path, id: &str, name: &str) {
     use std::os::unix::fs::PermissionsExt;
     let dir = plugins.join(id);
     std::fs::create_dir_all(&dir).unwrap();
@@ -644,7 +686,13 @@ fn the_footer_counts_plugins_and_manages_them_in_its_popover() {
             before + 1,
             "a new page"
         );
-        assert!(hub.preset_confirmation_for_test().is_none());
+        assert!(
+            !gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
+                .any(|dialog| dialog.is_visible()),
+            "the preset's page was the confirmation"
+        );
         // Remove asks first, from the footer.
         footer.emit_clicked();
         button("mp:remove:demo").emit_clicked();

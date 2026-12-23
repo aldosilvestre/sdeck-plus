@@ -86,7 +86,7 @@ impl StepList {
         icon.set_pixel_size(16);
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         heading_row.append(&icon);
-        heading_row.append(&inspector_heading("Steps"));
+        heading_row.append(&form_heading("Steps"));
         root.append(&heading_row);
         let list = GtkBox::builder()
             .orientation(Orientation::Vertical)

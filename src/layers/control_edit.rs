@@ -213,6 +213,12 @@ impl ControlSnapshot {
         self == now && self.stamp == now.stamp
     }
 
+    /// Whether both states store the same for the same control, whichever page each was asked
+    /// for on.
+    pub fn holds_the_same(&self, other: &Self) -> bool {
+        (self.control, self.number, &self.rows) == (other.control, other.number, &other.rows)
+    }
+
     /// The layer or page the control was asked for on.
     pub fn layer(&self) -> &str {
         &self.layer

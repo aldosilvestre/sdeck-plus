@@ -1,19 +1,16 @@
-//! Removing an installed plugin from its sidebar item (odd/tasks/plugin-remove.md S3, S7, S8).
-//! Every plugin item, enabled or not, has a quiet trash icon button in the error colour in the
-//! control row of its opened body, right after the Details button (odd/tasks/plugin-sidebar-style.md
-//! S3, S6, S9.4, L23; `plugin_ui::preface` lays it out); the plugin's header row has none. It asks
-//! first, naming the plugin folder, the config folder when there is one and the bindings that go with it
-//! on every model; only the confirmation removes anything. Then, holding the add/remove slot that
-//! every model's session shares (no install, replace or second removal meanwhile, from any
-//! session), every model's stores are checked before anything changes, the bindings are removed
-//! and saved, and only after every save succeeded are the plugin folder and its config folder
-//! deleted, on a worker thread. Afterwards every session rescans its plugins. The sessions'
-//! side is a [`Remover`] (`feature_runtime`).
+//! Removing an installed plugin (odd/tasks/plugin-remove.md S3, S7, S8), asked for from the
+//! plugin popover. It asks first, naming the plugin folder, the config folder when there is one
+//! and the bindings that go with it on every model; only the confirmation removes anything.
+//! Then, holding the add/remove slot that every model's session shares (no install, replace or
+//! second removal meanwhile, from any session), every model's stores are checked before anything
+//! changes, the bindings are removed and saved, and only after every save succeeded are the
+//! plugin folder and its config folder deleted, on a worker thread. Afterwards every session
+//! rescans its plugins. The sessions' side is a [`Remover`] (`feature_runtime`).
 
 use super::{HubState, PluginHub, SlotWork};
-use gtk::{glib, prelude::*, Button, ResponseType};
+use gtk::{glib, prelude::*, ResponseType};
 use sdeck_plus::layers::PluginBindingCounts;
-use sdeck_plus::plugins::{plugin_config_folder, PluginManifest, RemoveError, Removed};
+use sdeck_plus::plugins::{plugin_config_folder, RemoveError, Removed};
 use std::{
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -21,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-/// The first tooltip line of each plugin item's Remove button.
+/// The plugin popover's Remove button.
 pub(crate) const REMOVE: &str = "Remove plugin\u{2026}";
 
 /// How long the removal waits for one session's save before it keeps the plugin.
@@ -88,14 +85,13 @@ impl Host {
 }
 
 impl PluginHub {
-    /// The app side of removals; the sidebar offers Remove only once it has one. Items built
-    /// before it was set are built again (`PluginHub::attached`).
+    /// The app side of removals; Remove is offered only once it has one.
     pub(crate) fn set_removal_host(&self, host: Host) {
         *self.0.removal_host.borrow_mut() = Some(host);
         self.attached();
     }
 
-    pub(crate) fn removal_host(&self) -> Option<Host> {
+    pub(super) fn removal_host(&self) -> Option<Host> {
         self.0.removal_host.borrow().clone()
     }
 
@@ -229,32 +225,16 @@ fn bindings_message(name: &str, error: &BindingsError) -> String {
     }
 }
 
-/// The quiet trash icon button (the profile rows' icon, in the error colour, a 28px hit box) for
-/// a plugin item's control row, after Details; `None` while no session can remove plugins.
-pub(crate) fn button(hub: &PluginHub, manifest: &PluginManifest) -> Option<Button> {
-    hub.removal_host()?;
-    let remove = super::tool_button(
-        "user-trash-symbolic",
-        &format!(
-            "{REMOVE}\nDeletes this plugin, its config folder and every binding that uses it, on every Stream Deck. You confirm first."
-        ),
-        &format!("Remove plugin {}", manifest.name),
-    );
-    remove.add_css_class("destructive-action");
-    let (hub, id) = (hub.clone(), manifest.id.clone());
-    remove.connect_clicked(move |button| confirm(&hub, button, &id));
-    Some(remove)
-}
-
 /// The plugin's config folder when something is there (a symbolic link counts; it is never
 /// followed).
-pub(crate) fn existing_config_folder(host: &Host, id: &str) -> Option<PathBuf> {
+pub(super) fn existing_config_folder(host: &Host, id: &str) -> Option<PathBuf> {
     let folder = plugin_config_folder(&host.0.config_dir().ok()?, id);
     std::fs::symlink_metadata(&folder).ok().map(|_| folder)
 }
 
-/// Opens the single confirmation for plugin `id`; nothing changes until the user confirms.
-pub(crate) fn confirm(hub: &PluginHub, anchor: &Button, id: &str) {
+/// Opens the single confirmation for plugin `id` over `anchor`'s window; nothing changes until
+/// the user confirms.
+pub(super) fn confirm(hub: &PluginHub, anchor: &impl IsA<gtk::Widget>, id: &str) {
     let (Some(host), Some(root)) = (hub.removal_host(), hub.root()) else {
         return;
     };

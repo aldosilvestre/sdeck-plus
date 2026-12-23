@@ -44,7 +44,7 @@ fn held(layers: &Rc<RefCell<LayerStore>>) -> String {
 
 /// Run the main loop until `done` holds, with a watchdog that fails the test instead of
 /// hanging. The pause timer and the watchdog are what wake the loop.
-fn run_until(what: &str, done: impl Fn() -> bool) {
+pub(super) fn run_until(what: &str, done: impl Fn() -> bool) {
     let context = glib::MainContext::default();
     let expired = Rc::new(Cell::new(false));
     let flag = expired.clone();
@@ -69,14 +69,14 @@ struct Worked {
 
 /// The window over `catalog_fixture`'s stores (key 2 holds the command "original"), with the
 /// layer worker played by the test.
-struct Rig<'a> {
-    widgets: &'a MonitorWidgets,
-    layers: &'a Rc<RefCell<LayerStore>>,
-    requests: &'a mpsc::Receiver<LayerCommand>,
+pub(super) struct Rig<'a> {
+    pub(super) widgets: &'a MonitorWidgets,
+    pub(super) layers: &'a Rc<RefCell<LayerStore>>,
+    pub(super) requests: &'a mpsc::Receiver<LayerCommand>,
 }
 
 impl<'a> Rig<'a> {
-    fn new(
+    pub(super) fn new(
         widgets: &'a MonitorWidgets,
         layers: &'a Rc<RefCell<LayerStore>>,
         requests: &'a mpsc::Receiver<LayerCommand>,
@@ -88,19 +88,19 @@ impl<'a> Rig<'a> {
         }
     }
 
-    fn ui(&self) -> &BindingUi {
+    pub(super) fn ui(&self) -> &BindingUi {
         &self.widgets.binding_ui
     }
 
-    fn runtime(&self) -> &FeatureRuntime {
+    pub(super) fn runtime(&self) -> &FeatureRuntime {
         &self.widgets.feature_runtime
     }
 
-    fn toast(&self) -> &ui::Toast {
+    pub(super) fn toast(&self) -> &ui::Toast {
         &self.widgets.toast
     }
 
-    fn select_key(&self, number: u8) {
+    pub(super) fn select_key(&self, number: u8) {
         key_button(&self.widgets.key_labels[usize::from(number) - 1]).emit_clicked();
     }
 
@@ -154,12 +154,16 @@ impl<'a> Rig<'a> {
             .binding("Base", &Trigger::KeyPress(key))
     }
 
-    fn button(&self, caption: &str) -> Button {
+    pub(super) fn find_button(&self, caption: &str) -> Option<Button> {
         let mut buttons = Vec::new();
         collect_catalog_buttons(self.widgets.root.upcast_ref(), &mut buttons);
         buttons
             .into_iter()
             .find(|button| button_caption(button).as_deref() == Some(caption))
+    }
+
+    pub(super) fn button(&self, caption: &str) -> Button {
+        self.find_button(caption)
             .unwrap_or_else(|| panic!("{caption} button"))
     }
 
@@ -186,7 +190,7 @@ impl<'a> Rig<'a> {
     }
 
     /// The line under the form.
-    fn line(&self) -> String {
+    pub(super) fn line(&self) -> String {
         self.ui().autosave.status().text().to_string()
     }
 
@@ -206,19 +210,19 @@ impl<'a> Rig<'a> {
         assert_eq!(self.stored(1), before, "nothing is saved while typing");
     }
 
-    fn root(&self) -> std::path::PathBuf {
+    pub(super) fn root(&self) -> std::path::PathBuf {
         self.layers.borrow().root().to_path_buf()
     }
 
     /// The artwork half of the session, as its event handling sees it.
-    fn artwork(&self) -> ArtworkUi {
+    pub(super) fn artwork(&self) -> ArtworkUi {
         self.runtime().artwork().clone()
     }
 }
 
 /// Create the folder "Audio" on the page in view and return the folder menu's command that
 /// links it to the selected control.
-fn audio_folder(runtime: &FeatureRuntime) -> Button {
+pub(super) fn audio_folder(runtime: &FeatureRuntime) -> Button {
     let page = runtime
         .organization_snapshot()
         .current(&runtime.layers().borrow())
@@ -1156,7 +1160,7 @@ fn remove_acts_at_once_and_undo_goes_through_the_same_history() {
             rig.type_event("edited");
             ui.autosave.flush();
             rig.select_key(2);
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), None, "removed at once");
             assert_eq!(rig.steps(), 2, "the edit and the removal");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
@@ -1170,7 +1174,7 @@ fn remove_acts_at_once_and_undo_goes_through_the_same_history() {
             // A removal pending text is saved first: Remove acts on what is saved.
             rig.select_key(2);
             ui.text_entry.set_text("typed last");
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), None);
             ui.autosave.undo_button().emit_clicked();
             assert_eq!(rig.stored(2), Some(command("typed last")));
@@ -2254,7 +2258,7 @@ fn the_toasts_undo_takes_back_what_it_announced_and_nothing_else() {
             let rig = Rig::new(widgets, layers, requests);
             let ui = rig.ui();
             rig.select_key(2);
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
             // Something else is typed while that toast is still up.
             rig.select_key(3);
@@ -2276,7 +2280,7 @@ fn a_removal_is_refused_while_a_key_swap_runs() {
             rig.select_key(2);
             assert!(rig.runtime().swap_keys("Base", 3, 4));
             while requests.try_recv().is_ok() {}
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), Some(command("original")));
             assert!(requests.try_recv().is_err());
             assert!(rig.toast().label.text().contains("key swap is in progress"));
@@ -2326,13 +2330,13 @@ fn removing_the_background_is_refused_while_a_key_swap_runs() {
         let before = assigned();
         assert!(before.is_some());
         assert!(rig.runtime().swap_keys("Base", 1, 2));
-        rig.click("Remove binding");
+        rig.click("Remove");
         assert_eq!(assigned(), before, "the background stays");
         assert!(rig.toast().label.text().contains("key swap is in progress"));
         rig.runtime()
             .complete_key_swap("Base", 1, 2, Err("test".into()));
         // Its Undo is refused the same way, and stays on offer.
-        rig.click("Remove binding");
+        rig.click("Remove");
         assert_eq!(assigned(), None);
         assert!(rig.runtime().swap_keys("Base", 1, 2));
         rig.toast().action.emit_clicked();
@@ -2381,7 +2385,7 @@ fn removing_a_control_and_undoing_it_keeps_the_rows_of_newer_builds() {
         // Key 5 holds only a newer build's action.
         for key in [1, 5] {
             rig.select_key(key);
-            rig.click("Remove binding");
+            rig.click("Remove");
             let removed = write();
             let base = format!("\t42617365\tk:{key}\t");
             assert!(!removed.contains(&base), "{removed}");
@@ -2405,7 +2409,7 @@ fn undo_never_lands_on_a_page_that_reused_a_removed_pages_name() {
             assert_ne!(first, second);
             rig.type_event("on the second page");
             ui.autosave.flush();
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
             rig.click("Delete touchscreen page");
             rig.accept_confirmation();
@@ -2438,7 +2442,7 @@ fn removing_a_profile_or_importing_clears_the_history() {
             rig.select_key(1);
             ui.action_picker.set_selected(0);
             rig.answer();
-            rig.click("Remove binding");
+            rig.click("Remove");
             tree_support::run(runtime, "Studio", "Delete profile\u{2026}");
             rig.accept_confirmation();
             assert!(!layers.borrow().layers().contains_key("Studio"));
@@ -2700,8 +2704,10 @@ fn hiding_the_window_to_the_tray_saves_the_pending_edit() {
                 .binding("Base", &Trigger::KeyPress(2)),
             Some(emit("hidden"))
         );
-        let root = harness.root(&PLUS);
-        wait_until("the edit on disk", move || stored_binding(&root, &PLUS, 2));
+        // The layer worker's answer is the signal that it wrote the file: only then read it.
+        let answered = runtime.clone();
+        wait_until("the worker's answer", move || !answered.writes_pending());
+        assert!(stored_binding(&harness.root(&PLUS), &PLUS, 2), "on disk");
     });
 }
 
@@ -3341,5 +3347,841 @@ fn a_touch_page_switch_the_disk_refused_never_costs_the_shown_page_its_bindings(
             );
             assert_eq!(rig.layers.borrow().binding(&first, &press), None);
         });
+    });
+}
+
+// --- A failed write leaves the edit pending ---------------------------------------------------
+
+/// Key 3 typed as `text` and saved, with the disk refusing the write.
+fn lose_on_key_three(rig: &Rig<'_>, text: &str) {
+    rig.select_key(3);
+    rig.type_event(text);
+    rig.ui().autosave.flush();
+    let _disk = Blocked::layers(rig);
+    rig.answer();
+}
+
+#[test]
+fn an_edit_whose_write_failed_stays_pending_and_enter_saves_it() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-enter", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            lose_on_key_three(&rig, "lost");
+            assert_eq!(rig.stored(3), None, "taken back");
+            assert_eq!(rig.ui().text_entry.text(), "lost", "the form keeps it");
+            assert!(rig.ui().autosave.has_unsaved(), "and it is still pending");
+            assert!(!rig.ui().autosave.is_waiting(), "no timer retries it");
+            rig.ui().text_entry.emit_activate();
+            rig.answer();
+            assert_eq!(rig.stored(3), Some(emit("lost")));
+            assert_eq!(rig.on_disk(3), Some(emit("lost")));
+            assert_eq!(rig.line(), "Autosaved");
+            assert_eq!(rig.steps(), 1);
+        })
+    });
+}
+
+#[test]
+fn leaving_a_control_saves_again_the_edit_whose_write_failed() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-leave", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            lose_on_key_three(&rig, "lost");
+            rig.select_key(4);
+            rig.answer();
+            assert_eq!(rig.stored(3), Some(emit("lost")));
+            assert_eq!(rig.on_disk(3), Some(emit("lost")));
+            assert!(!rig.ui().autosave.has_unsaved());
+        })
+    });
+}
+
+#[test]
+fn test_action_saves_a_failed_edit_again_and_runs_what_is_shown() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-test", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(1);
+            rig.ui().text_entry.set_text("echo before");
+            rig.ui().autosave.flush();
+            rig.answer();
+            rig.ui().text_entry.set_text("echo shown");
+            rig.ui().autosave.flush();
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            assert_eq!(rig.stored(3), Some(command("echo before")));
+            rig.click("Test action");
+            let ran: Vec<Action> = requests
+                .try_iter()
+                .filter_map(|command| match command {
+                    LayerCommand::Execute { action, .. } => Some(action),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ran, [command("echo shown")]);
+            assert_eq!(rig.stored(3), Some(command("echo shown")));
+        })
+    });
+}
+
+#[test]
+fn test_action_runs_nothing_while_what_is_shown_cannot_be_saved() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-refused", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.type_event("before");
+            rig.ui().autosave.flush();
+            rig.answer();
+            // The weather location cannot be written, so nothing of the form is saved.
+            std::fs::create_dir(rig.root().join("info.json.tmp")).unwrap();
+            rig.ui().info_source.set_selected(weather_index());
+            rig.ui().info_location.set_text("Oslo");
+            rig.ui().info_toggle.set_active(true);
+            assert!(rig.line().contains("weather location"), "{}", rig.line());
+            assert!(rig.ui().autosave.has_unsaved(), "still pending");
+            rig.click("Test action");
+            assert!(rig.answer().executed.is_empty(), "nothing else ran");
+            assert!(rig.line().contains("weather location"), "{}", rig.line());
+            std::fs::remove_dir(rig.root().join("info.json.tmp")).unwrap();
+            rig.ui().autosave.flush();
+            assert_eq!(
+                layers.borrow().info_source("Base", &Trigger::KeyPress(3)),
+                Some(InfoSource::Weather),
+                "saved once the disk takes it"
+            );
+        })
+    });
+}
+
+#[test]
+fn a_failed_edit_is_not_saved_again_onto_the_key_a_swap_put_there() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-swap", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            rig.select_key(2);
+            rig.type_event("new");
+            rig.ui().autosave.flush();
+            let edit = requests.try_recv().expect("the edit is queued");
+            assert!(rig.runtime().swap_keys("Base", 2, 4));
+            let swap = requests.try_recv().expect("the swap is queued");
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.write(&rig, edit);
+            }
+            worker.write(&rig, swap);
+            while let Ok(command) = requests.try_recv() {
+                worker.write(&rig, command);
+            }
+            rig.ui().autosave.flush();
+            while let Ok(command) = requests.try_recv() {
+                worker.write(&rig, command);
+            }
+            assert_eq!(rig.stored(2), None, "key 2 is what key 4 was");
+            assert_memory_is_disk(&rig, &[2, 4]);
+            assert!(!rig.ui().autosave.has_unsaved());
+        })
+    });
+}
+
+#[test]
+fn the_form_follows_the_store_when_the_disk_refuses_a_removal_or_an_undo() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-reload-failed", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(2);
+            rig.click("Remove");
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            assert_eq!(rig.stored(2), Some(command("original")), "it came back");
+            assert_eq!(rig.ui().text_entry.text(), "original", "and is shown");
+            assert!(rig.line().starts_with("Could not save"), "{}", rig.line());
+            rig.answer();
+            rig.select_key(3);
+            rig.type_event("kept");
+            rig.ui().autosave.flush();
+            rig.answer();
+            rig.ui().autosave.undo();
+            assert_eq!(rig.ui().text_entry.text(), "");
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            assert_eq!(rig.stored(3), Some(emit("kept")), "it came back");
+            assert_eq!(rig.ui().text_entry.text(), "kept", "and is shown");
+        })
+    });
+}
+
+#[test]
+fn the_line_says_saving_until_the_last_queued_write_answers() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-line-pending", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            two_queued_writes(&rig);
+            worker.next(&rig, "the first write");
+            assert_eq!(rig.line(), "Saving…");
+            worker.next(&rig, "the second write");
+            assert_eq!(rig.line(), "Autosaved");
+        })
+    });
+}
+
+// --- Quitting ----------------------------------------------------------------------------------
+
+/// The application quits: each session saves what it must, and the worker, told to stop, gets
+/// what is still queued, `queued` first.
+fn quit(rig: &Rig<'_>, queued: Vec<LayerCommand>) {
+    rig.runtime().close_session();
+    let (commands, receiver) = mpsc::channel();
+    let (output, _events) = mpsc::channel();
+    for command in queued.into_iter().chain(rig.requests.try_iter()) {
+        commands.send(command).unwrap();
+    }
+    commands.send(LayerCommand::Shutdown).unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    std::thread::spawn(move || feature_runtime::run_worker(receiver, output, stop))
+        .join()
+        .unwrap();
+}
+
+/// Have the worker write `command` without the window hearing the answer.
+fn write_unheard(worker: &DiskWorker, command: LayerCommand) {
+    worker.commands.send(command).unwrap();
+    worker
+        .events
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the worker answers");
+}
+
+#[test]
+fn quitting_after_a_refused_write_does_not_save_what_was_taken_back() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-quit-taken-back", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            two_queued_writes(&rig);
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the first write");
+            }
+            assert_eq!(rig.stored(3), None, "taken back");
+            quit(&rig, Vec::new());
+            assert_eq!(rig.on_disk(3), None, "the file holds what was shown");
+            assert_memory_is_disk(&rig, &[3, 4]);
+        })
+    });
+}
+
+#[test]
+fn quitting_writes_again_what_an_unanswered_write_lost() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-quit-unanswered", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            {
+                let _disk = Blocked::layers(&rig);
+                write_unheard(&worker, requests.try_recv().expect("the write"));
+            }
+            quit(&rig, Vec::new());
+            assert_memory_is_disk(&rig, &[3]);
+            assert!(rig.on_disk(3).is_some());
+        })
+    });
+}
+
+#[test]
+fn quitting_during_a_key_swap_keeps_a_refused_edit_out_of_the_file() {
+    run_gtk_test(|| {
+        for swapped_before_quitting in [false, true] {
+            catalog_fixture("autosave-quit-swap", |widgets, layers, requests| {
+                let rig = Rig::new(widgets, layers, requests);
+                let worker = DiskWorker::start();
+                layers.borrow().persist().unwrap();
+                rig.select_key(3);
+                rig.ui().action_picker.set_selected(0);
+                let edit = requests.try_recv().expect("the edit is queued");
+                assert!(rig.runtime().swap_keys("Base", 2, 4));
+                let swap = requests.try_recv().expect("the swap is queued");
+                {
+                    let _disk = Blocked::layers(&rig);
+                    worker.write(&rig, edit);
+                }
+                assert_eq!(rig.stored(3), None, "taken back");
+                if swapped_before_quitting {
+                    write_unheard(&worker, swap);
+                    rig.runtime().close_session();
+                    for command in requests.try_iter() {
+                        worker.commands.send(command).unwrap();
+                    }
+                    drop(worker);
+                } else {
+                    quit(&rig, vec![swap]);
+                }
+                let disk = LayerStore::open_at(rig.root()).unwrap();
+                let key = |number| disk.binding("Base", &Trigger::KeyPress(number));
+                let case = swapped_before_quitting;
+                assert_eq!(key(3), None, "{case}: the refused edit stays out");
+                assert_eq!(key(2), None, "{case}: the keys are swapped");
+                assert_eq!(key(4), Some(command("original")), "{case}");
+            });
+        }
+    });
+}
+
+// --- History after a refused closing write -----------------------------------------------------
+
+#[test]
+fn undo_follows_the_file_after_a_refused_closing_write() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-history-disk", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            two_queued_writes(&rig);
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the first write");
+            }
+            worker.next(&rig, "the second write");
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the closing write");
+            }
+            assert!(rig.stored(3).is_some(), "the file holds the first edit");
+            assert_eq!(rig.steps(), 2, "so it can be undone");
+            rig.ui().autosave.undo();
+            rig.ui().autosave.undo();
+            assert_eq!([rig.stored(3), rig.stored(4)], [None, None]);
+        })
+    });
+}
+
+#[test]
+fn an_undo_the_file_holds_leaves_the_history() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-history-undone", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            worker.next(&rig, "the edit");
+            rig.ui().autosave.undo();
+            rig.select_key(4);
+            rig.ui().action_picker.set_selected(0);
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the undo");
+            }
+            assert!(rig.stored(3).is_some(), "the undo is taken back");
+            // This one carries the undo to the file.
+            worker.next(&rig, "the second edit");
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the closing write");
+            }
+            assert_eq!(rig.stored(3), None, "the file holds it undone");
+            assert_eq!(rig.steps(), 1, "only the second edit is left");
+            rig.ui().autosave.undo();
+            assert_eq!(rig.stored(4), None, "{}", rig.line());
+        })
+    });
+}
+
+// --- A held edit and an imported weather location ----------------------------------------------
+
+#[test]
+fn an_edit_held_during_an_import_keeps_the_location_the_import_brought() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-held-location", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let ui = rig.ui();
+            let runtime = rig.runtime();
+            let root = rig.root();
+            for (typed, applied) in [(None, true), (Some("Typed"), false)] {
+                sdeck_plus::info::save_location(&root, "Before").unwrap();
+                layers
+                    .borrow_mut()
+                    .bind("Base", Trigger::KeyPress(3), emit("named"))
+                    .unwrap();
+                layers
+                    .borrow_mut()
+                    .set_info("Base", &Trigger::KeyPress(3), Some(InfoSource::Weather))
+                    .unwrap();
+                rig.select_key(4);
+                rig.select_key(3);
+                runtime.import_configuration(root.join("bundle.sdeck-plus.json"));
+                while requests.try_recv().is_ok() {}
+                if let Some(typed) = typed {
+                    ui.info_location.set_text(typed);
+                }
+                ui.text_entry.set_text("mine");
+                assert_eq!(ui.autosave.flush(), Flush::Held);
+                // The import wrote its location, then failed: the bindings are as they were.
+                sdeck_plus::info::save_location(&root, "Imported").unwrap();
+                runtime.complete_configuration_import(&root, Err("no".into()));
+                assert_eq!(
+                    sdeck_plus::info::load_location(&root).as_deref(),
+                    Some("Imported"),
+                    "{typed:?}"
+                );
+                assert_eq!(
+                    rig.stored(3) == Some(emit("mine")),
+                    applied,
+                    "{typed:?}: {}",
+                    rig.line()
+                );
+                if !applied {
+                    assert!(rig.line().contains("location"), "{}", rig.line());
+                }
+                while requests.try_recv().is_ok() {}
+            }
+        })
+    });
+}
+
+#[test]
+fn undo_gives_up_an_edit_that_was_never_saved_and_takes_back_the_saved_one() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-retry-undo", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.type_event("saved");
+            rig.ui().autosave.flush();
+            rig.answer();
+            lose_on_key_three(&rig, "never");
+            rig.answer();
+            rig.ui().autosave.undo();
+            assert_eq!(rig.stored(3), None, "the saved edit is taken back");
+            assert_eq!(rig.ui().text_entry.text(), "", "the form shows it");
+            assert!(!rig.ui().autosave.has_unsaved());
+            rig.answer();
+            assert_eq!(rig.on_disk(3), None);
+        })
+    });
+}
+
+#[test]
+fn after_a_removal_the_form_shows_that_the_control_does_nothing() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-removed-form", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let ui = rig.ui();
+            rig.select_key(3);
+            ui.action_picker.set_selected(0);
+            rig.answer();
+            rig.click("Remove");
+            assert_eq!(rig.stored(3), None);
+            let shown = ui.binding_from_widgets(layers).map(|(_, _, action)| action);
+            assert_eq!(shown, Ok(Action::None), "the form shows what is stored");
+            assert_eq!(rig.toast().label.text(), "Control configuration removed.");
+            assert_eq!(ui.status.text(), "", "only the toast confirms it");
+        })
+    });
+}
+
+// --- One history over bindings, texts and pictures, and writes that fail -----------------------
+
+/// artwork.conf made unwritable while this lives: a folder stands where its temporary goes.
+struct BlockedArtwork(std::path::PathBuf);
+
+impl BlockedArtwork {
+    fn new(rig: &Rig<'_>) -> Self {
+        let root = rig
+            .artwork()
+            .store
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .root()
+            .to_path_buf();
+        let path = root.join("artwork.conf.tmp");
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for BlockedArtwork {
+    fn drop(&mut self) {
+        std::fs::remove_dir(&self.0).unwrap();
+    }
+}
+
+/// The button text field of step 2.
+fn text_field(rig: &Rig<'_>) -> gtk::TextView {
+    descendants_of::<gtk::TextView>(rig.widgets._text_editor.root.upcast_ref()).remove(0)
+}
+
+fn type_label(rig: &Rig<'_>, text: &str) {
+    text_field(rig).buffer().set_text(text);
+}
+
+fn shown_label(rig: &Rig<'_>) -> String {
+    let buffer = text_field(rig).buffer();
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), true)
+        .to_string()
+}
+
+/// The button text stored for `key` of the first page.
+fn label_of(rig: &Rig<'_>, key: u8) -> String {
+    rig.artwork()
+        .store
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .button_text_in_layer("Base", ArtworkTarget::Keypad(key))
+        .map(|value| value.text.clone())
+        .unwrap_or_default()
+}
+
+/// Wait for the pause of what was typed last.
+fn pause(rig: &Rig<'_>) {
+    let autosave = rig.ui().autosave.clone();
+    run_until("the pause", move || !autosave.is_waiting());
+}
+
+#[test]
+fn a_burst_whose_only_write_failed_does_not_join_an_earlier_step() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-burst-failed", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.ui().autosave.set_pause(Duration::from_millis(1));
+            rig.select_key(1);
+            rig.type_event("a");
+            rig.ui().autosave.flush();
+            rig.answer();
+            // Typing on: the one write of this burst fails and is taken back.
+            rig.ui().text_entry.set_text("ab");
+            pause(&rig);
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            rig.answer();
+            assert_eq!(rig.stored(1), Some(emit("a")));
+            let steps = rig.steps();
+            // Typing further leaves a step of its own, not part of the finished "a".
+            rig.ui().text_entry.set_text("abc");
+            pause(&rig);
+            rig.answer();
+            assert_eq!(rig.steps(), steps + 1);
+            rig.ui().autosave.undo();
+            assert_eq!(rig.stored(1), Some(emit("a")));
+        })
+    });
+}
+
+#[test]
+fn a_button_text_that_could_not_be_written_stays_in_its_field_and_saves_again() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-retry", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.ui().autosave.set_pause(Duration::from_millis(1));
+            rig.select_key(1);
+            type_label(&rig, "Old");
+            rig.ui().autosave.flush();
+            {
+                let _disk = BlockedArtwork::new(&rig);
+                type_label(&rig, "New");
+                pause(&rig);
+                assert!(
+                    rig.line().starts_with("Could not save text"),
+                    "{}",
+                    rig.line()
+                );
+                assert_eq!(label_of(&rig, 1), "Old");
+                assert_eq!(shown_label(&rig), "New", "what was typed stays");
+                assert!(rig.ui().autosave.has_unsaved());
+                assert!(!rig.ui().autosave.is_waiting(), "no pause tries it again");
+                assert_eq!(rig.ui().autosave.flush(), Flush::Dropped, "still failing");
+                assert_eq!(shown_label(&rig), "New");
+            }
+            assert_eq!(rig.ui().autosave.flush(), Flush::Saved);
+            assert_eq!(label_of(&rig, 1), "New");
+            assert_eq!(rig.line(), "Autosaved");
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 1), "Old");
+            assert_eq!(shown_label(&rig), "Old");
+        })
+    });
+}
+
+#[test]
+fn a_failed_button_text_is_given_up_with_a_message_when_another_key_is_shown() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-left", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(1);
+            type_label(&rig, "Old");
+            rig.ui().autosave.flush();
+            let _disk = BlockedArtwork::new(&rig);
+            type_label(&rig, "New");
+            rig.ui().autosave.flush();
+            rig.select_key(2);
+            let line = rig.line();
+            assert!(
+                line.starts_with("Not saved: ") && line.ends_with("Key 1 keeps its previous text."),
+                "{line}"
+            );
+            assert!(!rig.ui().autosave.has_unsaved());
+            assert_eq!(shown_label(&rig), "");
+            rig.select_key(1);
+            assert_eq!(shown_label(&rig), "Old", "the field shows what is stored");
+        })
+    });
+}
+
+/// A dial keeps the key's text form loaded: what was given up must not stay in it.
+#[test]
+fn a_failed_button_text_given_up_from_a_dial_is_not_left_in_the_keys_field() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-dial", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(1);
+            type_label(&rig, "Old");
+            rig.ui().autosave.flush();
+            let _disk = BlockedArtwork::new(&rig);
+            type_label(&rig, "New");
+            rig.ui().autosave.flush();
+            select_dial(&rig);
+            assert!(!rig.ui().autosave.has_unsaved());
+            rig.select_key(1);
+            assert_eq!(shown_label(&rig), "Old");
+        })
+    });
+}
+
+#[test]
+fn undo_gives_up_a_failed_button_text_and_takes_back_the_step_before_it() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-undo", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(1);
+            type_label(&rig, "Old");
+            rig.ui().autosave.flush();
+            {
+                let _disk = BlockedArtwork::new(&rig);
+                type_label(&rig, "New");
+                rig.ui().autosave.flush();
+            }
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 1), "", "not saved first and then undone");
+            assert_eq!(shown_label(&rig), "");
+            assert!(!rig.ui().autosave.has_unsaved());
+        })
+    });
+}
+
+#[test]
+fn choosing_a_picture_saves_a_failed_button_text_first() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-picture", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(1);
+            {
+                let _disk = BlockedArtwork::new(&rig);
+                type_label(&rig, "New");
+                rig.ui().autosave.flush();
+            }
+            let artwork = rig.artwork();
+            let picture = super::studio_step_panel_tests::picture_file("retry", 0xff00_00ff);
+            let owner = artwork.capture_owner();
+            artwork.import(&owner, &picture).unwrap();
+            std::fs::remove_file(picture).unwrap();
+            assert_eq!(label_of(&rig, 1), "New");
+            assert!(!rig.ui().autosave.has_unsaved());
+            // Two steps, the picture the latest.
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 1), "New");
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 1), "");
+        })
+    });
+}
+
+#[test]
+fn a_failed_none_chosen_over_nothing_is_saved_again() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-none-retry", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(4);
+            rig.ui().autosave.commit_none();
+            assert_eq!(rig.stored(4), Some(Action::None));
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            rig.answer();
+            assert_eq!(rig.stored(4), None, "taken back");
+            assert!(rig.ui().autosave.has_unsaved(), "and still pending");
+            rig.ui().autosave.flush();
+            rig.answer();
+            assert_eq!(rig.stored(4), Some(Action::None));
+            assert_eq!(rig.on_disk(4), Some(Action::None));
+        })
+    });
+}
+
+#[test]
+fn none_chosen_during_a_key_swap_is_stored_when_it_ends() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-none-held", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(4);
+            assert!(rig.runtime().swap_keys("Base", 1, 3));
+            rig.ui().autosave.commit_none();
+            assert_eq!(rig.stored(4), None, "held");
+            rig.runtime()
+                .complete_key_swap("Base", 1, 3, Err("test".into()));
+            assert_eq!(rig.stored(4), Some(Action::None));
+        })
+    });
+}
+
+#[test]
+fn autosaved_is_not_said_while_an_unfinished_command_waits() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-line-waits", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            rig.select_key(1);
+            rig.ui().action_picker.set_selected(1);
+            type_label(&rig, "Label");
+            rig.ui().autosave.flush();
+            assert_eq!(label_of(&rig, 1), "Label");
+            assert!(rig.line().starts_with("Not saved yet: "), "{}", rig.line());
+        })
+    });
+}
+
+#[test]
+fn a_step_put_back_after_a_failed_undo_keeps_its_place_in_the_history() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-undo-order", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            rig.answer();
+            rig.ui().autosave.undo();
+            // Edited before the disk answers the Undo, which then fails.
+            rig.select_key(1);
+            type_label(&rig, "Later");
+            rig.ui().autosave.flush();
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            rig.answer();
+            let bound = Some(Action::SwitchLayer("Base".into()));
+            assert_eq!(rig.stored(3), bound, "the Undo did not hold");
+            assert_eq!(rig.steps(), 2);
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 1), "", "the latest edit goes first");
+            assert_eq!(rig.stored(3), bound);
+            rig.ui().autosave.undo();
+            assert_eq!(rig.stored(3), None);
+        })
+    });
+}
+
+#[test]
+fn edits_held_during_a_key_swap_are_saved_in_the_order_made() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-held-order", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            assert!(rig.runtime().swap_keys("Base", 1, 3));
+            rig.select_key(4);
+            rig.ui().action_picker.set_selected(0);
+            rig.select_key(5);
+            type_label(&rig, "Text");
+            assert_eq!(rig.ui().autosave.flush(), Flush::Held);
+            rig.runtime()
+                .complete_key_swap("Base", 1, 3, Err("test".into()));
+            assert_eq!(label_of(&rig, 5), "Text");
+            rig.ui().autosave.undo();
+            assert_eq!(label_of(&rig, 5), "", "the text was typed last");
+            assert!(rig.stored(4).is_some());
+        })
+    });
+}
+
+/// Keys 1 and 3 hold the same artwork, none, so only the swap itself says that what was typed
+/// was for the key that is now third.
+#[test]
+fn a_key_swap_gives_up_a_button_text_that_could_not_be_written() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-text-swap", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            let worker = DiskWorker::start();
+            rig.select_key(1);
+            {
+                let _disk = BlockedArtwork::new(&rig);
+                type_label(&rig, "New");
+                rig.ui().autosave.flush();
+                assert!(rig.runtime().swap_keys("Base", 1, 3));
+            }
+            worker.next(&rig, "the swap");
+            assert!(!rig.ui().autosave.has_unsaved(), "given up with the swap");
+            assert_eq!(
+                label_of(&rig, 1),
+                "",
+                "nothing typed lands on the other key"
+            );
+            assert_eq!(label_of(&rig, 3), "");
+            assert_eq!(shown_label(&rig), "");
+        })
+    });
+}
+
+/// A page change that failed leaves the file behind the window; a button text is written apart
+/// from it, so saving one says nothing about that change until the file holds it too.
+#[test]
+fn autosaved_is_not_said_over_a_change_the_file_still_lacks() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-behind", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            // A change outside any edit of a control, whose write the disk refuses twice.
+            layers
+                .borrow_mut()
+                .bind("Base", Trigger::KeyPress(6), emit("page change"))
+                .unwrap();
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.runtime().layer_save_failed("No space");
+                rig.answer();
+            }
+            assert_eq!(rig.on_disk(6), None);
+            rig.select_key(1);
+            type_label(&rig, "Label");
+            rig.ui().autosave.flush();
+            assert_ne!(rig.line(), "Autosaved", "key 6 is not in the file yet");
+            rig.answer();
+            assert_eq!(rig.on_disk(6), Some(emit("page change")));
+            assert_eq!(rig.line(), "Autosaved");
+        })
     });
 }

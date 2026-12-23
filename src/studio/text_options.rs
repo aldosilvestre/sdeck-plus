@@ -18,16 +18,9 @@
 //!
 //! # Wiring
 //!
-//! Not connected to the window yet. It goes in `StepPanel::content(Step::Looks)`, for keys
-//! only, with one component per model (the overflow warning depends on the key size). The
-//! picture controls of today's editor are not part of it. The caller saves through
-//! `ArtworkStore::edit_control` (with `set_button_text_in_layer` inside), pushes the returned
-//! edit on the session's `UndoHistory`, and must save a pending value to the control it was
-//! typed for before it shows another one. There is no colour option: `ButtonText` stores none.
-
-// TEMPORARY (T7 wiring): the component is not used by the window yet. Remove this attribute when
-// the window is wired to it.
-#![allow(dead_code)]
+//! `button_text_editor` puts it in step 2 "How it looks" for keys, one component per model (the
+//! overflow warning depends on the key size), saves what it reports through the autosave and
+//! shows the draft on the deck. There is no colour option: `ButtonText` stores none.
 
 mod fonts;
 mod segmented;
@@ -430,6 +423,11 @@ impl TextOptions {
     /// The form, to put in step 2.
     pub(crate) fn widget(&self) -> &gtk::Widget {
         self.inner.root.upcast_ref()
+    }
+
+    /// Puts the cursor in the text field.
+    pub(crate) fn focus_text(&self) {
+        self.inner.input.grab_focus();
     }
 
     /// Loads a control's text and options, the defaults for a control without any. Reports

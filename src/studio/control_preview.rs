@@ -13,9 +13,6 @@
 //! The caller says what to show on every change of the selection, or of what [`Face`] carries
 //! besides the pictures (the hold badge, the legend, the merges).
 
-// TEMPORARY (T6 wiring): the window does not use this yet. Remove when it does.
-#![allow(dead_code)]
-
 use gtk::{gdk, glib, prelude::*, Box as GtkBox, Label, Orientation, Picture};
 use sdeck_plus::{
     binding_icons::{self, BindingIcon},
@@ -43,6 +40,7 @@ pub(crate) enum Art {
     #[default]
     Blank,
     /// A ready picture.
+    #[allow(dead_code)] // the window follows the deck; the component's own tests give pictures
     Paintable(gdk::Paintable),
     /// The deck preview's own picture widget: the preview shows what it shows, now and later,
     /// including that it shows nothing.

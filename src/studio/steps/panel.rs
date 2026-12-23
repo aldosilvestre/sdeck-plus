@@ -1,6 +1,8 @@
 //! The step panel: a live preview with its event selector, three collapsible steps and a footer.
+#[cfg(test)]
+use super::events::EventsLayout;
 use super::{
-    events::{EventChoice, EventSelector, EventsLayout},
+    events::{EventChoice, EventSelector},
     frame::WidthRange,
     scroll,
     step::{Step, StepRow, StepState},
@@ -46,11 +48,17 @@ pub(crate) enum StatusTone {
     Error,
 }
 
+/// The body's pages.
+const STEPS: &str = "steps";
+const IDLE: &str = "idle";
+
 /// What hears a step that opened (`true`) or closed.
 type Toggled = Rc<dyn Fn(Step, bool)>;
 
 struct Inner {
     frame: WidthRange,
+    /// The steps, or what the caller shows while no control is chosen.
+    body: gtk::Stack,
     scroll: gtk::ScrolledWindow,
     face: GtkBox,
     title: Label,
@@ -176,11 +184,18 @@ impl StepPanel {
         footer.append(&status_row);
         footer.append(&actions);
 
-        root.append(&scroll);
+        let body = gtk::Stack::builder()
+            .hhomogeneous(false)
+            .vhomogeneous(false)
+            .vexpand(true)
+            .build();
+        body.add_named(&scroll, Some(STEPS));
+        root.append(&body);
         root.append(&footer);
         let frame = WidthRange::new(&root, PANEL_MIN_WIDTH, PANEL_WIDTH);
         let inner = Rc::new(Inner {
             frame,
+            body,
             scroll,
             face,
             title,
@@ -213,6 +228,23 @@ impl StepPanel {
         self.inner.frame.upcast_ref()
     }
 
+    // --- With no control chosen ---
+
+    /// What stands in the steps' place while no control is chosen; the footer stays.
+    pub(crate) fn set_idle_view(&self, view: &gtk::Widget) {
+        if let Some(old) = self.inner.body.child_by_name(IDLE) {
+            self.inner.body.remove(&old);
+        }
+        self.inner.body.add_named(view, Some(IDLE));
+    }
+
+    /// Shows the idle view, or the control's preview and steps.
+    pub(crate) fn show_idle(&self, idle: bool) {
+        self.inner
+            .body
+            .set_visible_child_name(if idle { IDLE } else { STEPS });
+    }
+
     // --- The preview and its caption ---
 
     /// The large live preview: any widget, centred. `None` empties the slot.
@@ -232,6 +264,11 @@ impl StepPanel {
         self.inner.title.set_tooltip_text(Some(text));
     }
 
+    /// What the title says on hover, such as where the control is.
+    pub(crate) fn set_title_tooltip(&self, text: &str) {
+        self.inner.title.set_tooltip_text(Some(text));
+    }
+
     /// One line under the title: the event and what it does.
     pub(crate) fn set_summary(&self, text: &str) {
         self.inner.summary.set_text(text);
@@ -248,15 +285,18 @@ impl StepPanel {
     }
 
     /// Shows `id` as the chosen event, reporting nothing. `false` for an unknown event.
+    #[cfg(test)]
     pub(crate) fn set_active_event(&self, id: &str) -> bool {
         self.inner.events.set_active(id)
     }
 
+    #[cfg(test)]
     pub(crate) fn active_event(&self) -> Option<String> {
         self.inner.events.active()
     }
 
     /// How the events show now: segments, a drop-down when they do not fit, or not at all.
+    #[cfg(test)]
     pub(crate) fn events_layout(&self) -> EventsLayout {
         self.inner.events.layout()
     }
@@ -289,6 +329,7 @@ impl StepPanel {
     }
 
     /// The number a step's badge reads now.
+    #[cfg(test)]
     pub(crate) fn step_number(&self, step: Step) -> usize {
         self.inner.row(step).position()
     }
@@ -298,6 +339,7 @@ impl StepPanel {
         self.inner.row(step).set_summary(text);
     }
 
+    #[cfg(test)]
     pub(crate) fn step_summary(&self, step: Step) -> String {
         self.inner.row(step).summary()
     }
@@ -306,6 +348,7 @@ impl StepPanel {
         self.inner.row(step).set_state(state);
     }
 
+    #[cfg(test)]
     pub(crate) fn step_state(&self, step: Step) -> StepState {
         self.inner.row(step).state()
     }
@@ -317,6 +360,7 @@ impl StepPanel {
         self.inner.set_open(step, open);
     }
 
+    #[cfg(test)]
     pub(crate) fn is_step_open(&self, step: Step) -> bool {
         self.inner.row(step).is_open()
     }
@@ -331,6 +375,7 @@ impl StepPanel {
     }
 
     /// Reports a step that opened or closed, whether the user or the caller did it.
+    #[cfg(test)]
     pub(crate) fn connect_step_toggled(&self, handler: impl Fn(Step, bool) + 'static) {
         self.inner.toggled.borrow_mut().push(Rc::new(handler));
     }
@@ -370,6 +415,7 @@ impl StepPanel {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn status(&self) -> String {
         self.inner.status.text().to_string()
     }

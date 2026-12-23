@@ -691,11 +691,16 @@ fn the_contract_states_the_clone_and_address_limits() {
 fn the_sdk_page_documents_the_add_plugin_dialog() {
     let page = read(&format!("docs/{SDK_PAGE}"));
     let ui = read("src/plugin_add_ui.rs");
-    let sidebar = read("src/plugin_ui.rs");
-    assert!(
-        sidebar.contains("\"Add plugin\""),
-        "the button's accessible name moved: update the guard"
-    );
+    // The page's button at the foot of the sidebar, and the one of the Plugins popover.
+    for file in [
+        "src/studio/sidebar/footer.rs",
+        "src/studio/manage_plugins.rs",
+    ] {
+        assert!(
+            read(file).contains("\"Add plugin\""),
+            "the button's accessible name moved from {file}: update the guard"
+        );
+    }
     assert!(
         page.contains("<strong>Add plugin</strong>"),
         "no Add plugin button"

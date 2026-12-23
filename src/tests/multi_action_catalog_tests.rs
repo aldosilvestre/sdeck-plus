@@ -1,46 +1,17 @@
 //! The "Multi action" catalog row (feature task T6, L15 advisory): like an unfit plugin
 //! row it is dimmed while a dial or the touch strip is selected, and a drop on a dial is
 //! refused with an error toast. Nothing is stored, saved or run.
-use super::action_catalog_tests::{catalog_fixture, collect_catalog_buttons};
+use super::action_catalog_tests::catalog_fixture;
 use super::dial_action_tests::{choose_event, drop_on_dial};
 use super::*;
 
-const UNFIT: &str = "This action does not support the selected control.";
+const UNFIT: &str = "Multi action runs only from a key press or a key hold.";
 
-fn drag_tooltip(caption: &str) -> String {
-    format!("Drag {caption} onto a key or dial, or click to assign to the selected control.")
-}
-
-fn label_texts(widget: &gtk::Widget, found: &mut Vec<String>) {
-    if let Some(label) = widget.downcast_ref::<Label>() {
-        found.push(label.text().to_string());
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        label_texts(&current, found);
-        child = current.next_sibling();
-    }
-}
-
-/// The catalog row captioned `caption`, found by its text: a dimmed row's tooltip changes.
-fn row(widgets: &MonitorWidgets, caption: &str) -> Button {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .into_iter()
-        .filter(|button| button.has_css_class("catalog-action"))
-        .find(|button| {
-            let mut texts = Vec::new();
-            label_texts(button.upcast_ref(), &mut texts);
-            texts.iter().any(|text| text == caption)
-        })
-        .unwrap_or_else(|| panic!("no catalog row {caption}"))
-}
-
-/// Whether `row` can be assigned, and the tooltip it shows.
-fn state(row: &Button) -> (bool, String) {
+/// Whether the picker row `caption` can be assigned, and the tooltip it shows.
+fn state(widgets: &MonitorWidgets, caption: &str) -> (bool, String) {
+    let row = super::plugin_ui_tests::picker_row(widgets, caption);
     (
-        row.is_sensitive(),
+        !row.has_css_class("picker-disabled"),
         row.tooltip_text().map(String::from).unwrap_or_default(),
     )
 }
@@ -50,30 +21,30 @@ fn the_multi_action_row_is_dimmed_and_refused_for_dials_and_the_touch_strip() {
     run_gtk_test(|| {
         catalog_fixture("multi-catalog-unfit", |widgets, layers, requests| {
             let ui = &widgets.binding_ui;
-            let multi = row(widgets, "Multi action");
-            let media = row(widgets, "Play / pause");
-            let fits = (true, drag_tooltip("Multi action"));
-            let unfit = (false, UNFIT.to_owned());
+            let multi = || state(widgets, "Multi action");
+            let media = || state(widgets, "Play / pause");
+            let fits = (true, "Multi action".to_owned());
+            let unfit = (false, format!("Multi action\n{UNFIT}"));
             ui.select_control(ControlKind::Button, Some(1), true)
                 .unwrap();
-            assert_eq!(state(&multi), fits, "a key press takes it");
+            assert_eq!(multi(), fits, "a key press takes it");
             ui.hold_toggle.set_active(true);
-            assert_eq!(state(&multi), fits, "a key hold takes it");
+            assert_eq!(multi(), fits, "a key hold takes it");
             ui.hold_toggle.set_active(false);
             ui.select_control(ControlKind::Encoder, Some(1), true)
                 .unwrap();
             for event in 0..3 {
                 ui.event_picker.set_selected(event);
-                assert_eq!(state(&multi), unfit, "dial event {event}");
+                assert_eq!(multi(), unfit, "dial event {event}");
                 // Other built-in actions still fit a dial.
-                assert_eq!(state(&media), (true, drag_tooltip("Play / pause")));
+                assert_eq!(media(), (true, "Play / pause".to_owned()));
             }
             ui.select_control(ControlKind::Touch, Some(0), true)
                 .unwrap();
-            assert_eq!(state(&multi), unfit, "the touch strip");
+            assert_eq!(multi(), unfit, "the touch strip");
             ui.select_control(ControlKind::Button, Some(1), true)
                 .unwrap();
-            assert_eq!(state(&multi), fits, "back on a key");
+            assert_eq!(multi(), fits, "back on a key");
 
             // Dragged from the catalog onto a dial, it is refused like an unfit plugin action.
             while requests.try_recv().is_ok() {}

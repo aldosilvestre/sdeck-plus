@@ -1,7 +1,6 @@
-//! The action catalog stays beside the hardware preview at every window width,
-//! so an action can always be dragged from the catalog onto a key or dial.
-//! The panels never pan: the window cannot get narrower than the library, the
-//! shrunk preview and the inspector (L-sidebars).
+//! The picker, in the step panel, stays beside the hardware preview at every window width, so
+//! an action can always be dragged from it onto a key or dial. The panels never pan: the window
+//! cannot get narrower than the shrunk preview and the step panel (L-sidebars).
 use super::preview_model_tests::{class_of, model_fixture, preview_of};
 use super::*;
 use sdeck_plus::device_model::{DeviceModel, PLUS, PLUS_XL};
@@ -20,30 +19,23 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
     let card = class_of(&root, "studio-canvas")
         .compute_bounds(&content)
         .unwrap();
-    let side = class_of(&root, "settings-sidebar")
-        .compute_bounds(&content)
-        .unwrap();
-    let inspector = class_of(&root, "editor-card")
+    let panel = class_of(&root, "studio-panel")
         .compute_bounds(&content)
         .unwrap();
     assert!(
-        card.x() + card.width() <= side.x() && side.x() + side.width() <= inspector.x(),
-        "{} at {width}: expected canvas, library, inspector: {card:?}, {side:?}, {inspector:?}",
+        card.x() + card.width() <= panel.x() + 0.5,
+        "{} at {width}: expected canvas, panel: {card:?}, {panel:?}",
         model.id
     );
     assert!(
-        (side.y() - card.y()).abs() <= 1.0
-            && (card.y() - inspector.y()).abs() <= 1.0
-            && preview.y() >= card.y(),
-        "{} at {width}: the catalog shares the preview's top row: {side:?} vs {preview:?}",
+        (card.y() - panel.y()).abs() <= 1.0 && preview.y() >= card.y(),
+        "{} at {width}: the panel shares the preview's top row: {panel:?} vs {preview:?}",
         model.id
     );
-    let library = class_of(&root, "action-catalog");
-    let list = class_of(&root, "catalog-list")
+    let list = class_of(&root, "picker-list")
         .ancestor(gtk::ScrolledWindow::static_type())
         .unwrap();
-    assert!(list.height() >= 180, "actions remain visible at {width}");
-    assert!((library.compute_bounds(&content).unwrap().height() - side.height()).abs() <= 1.0);
+    assert!(list.height() >= 100, "actions remain visible at {width}");
     assert!((preview.x() + preview.width() / 2.0 - card.x() - card.width() / 2.0).abs() <= 1.0);
     let hadjustment = f.widgets.scroller.hadjustment();
     if width >= DEFAULT_WIDTH {
@@ -53,10 +45,10 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
             model.id
         );
     }
-    // The catalog never drops below its fixed width.
+    // The panel never drops below its narrowest width.
     assert!(
-        side.width() >= LIBRARY_WIDTH as f32,
-        "{} at {width}: {side:?}",
+        panel.width() >= studio::PANEL_MIN_WIDTH as f32,
+        "{} at {width}: {panel:?}",
         model.id
     );
     content.measure(Orientation::Horizontal, -1).0 as f64
@@ -108,10 +100,10 @@ fn catalog_beside_preview_captures_when_explicitly_requested() {
     });
 }
 
-/// The three panels never pan: the window's minimum width is theirs, and from it up to the
-/// default width nothing scrolls and the library keeps its `LIBRARY_WIDTH`.
+/// The panels never pan: the window's minimum width is theirs, and from it up to the default
+/// width nothing scrolls and the step panel keeps a width between its narrowest and widest.
 #[test]
-fn the_library_keeps_its_width_and_the_workspace_never_pans() {
+fn the_step_panel_keeps_its_width_and_the_workspace_never_pans() {
     run_gtk_test(|| {
         for model in [&PLUS, &PLUS_XL] {
             let Some(f) = model_fixture("shrink", model, |_, _| {}) else {
@@ -128,24 +120,29 @@ fn the_library_keeps_its_width_and_the_workspace_never_pans() {
             );
             for allocated in [width, DEFAULT_WIDTH] {
                 root.allocate(allocated, 700, -1, None);
-                let side = class_of(&root, "settings-sidebar");
+                let panel = class_of(&root, "studio-panel");
                 let adjustment = f.widgets.scroller.hadjustment();
                 assert!(
                     adjustment.upper() <= adjustment.page_size(),
                     "{} at {allocated}",
                     model.id
                 );
-                assert_eq!(side.width(), LIBRARY_WIDTH, "{} at {allocated}", model.id);
+                assert!(
+                    (studio::PANEL_MIN_WIDTH..=studio::PANEL_WIDTH).contains(&panel.width()),
+                    "{} at {allocated}: {}",
+                    model.id,
+                    panel.width()
+                );
             }
         }
     });
 }
 
-/// The catalog's horizontal minimum never depends on the height it is allocated: the content
-/// grid sizes its columns from it, so a height-dependent minimum made the catalog overhang its
-/// slot in one of two stable layouts (645px high wanted 505px, 657px high fit in 250px).
+/// The panel's horizontal minimum never depends on the height it is allocated: the content
+/// grid sizes its columns from it, so a height-dependent minimum would make a panel overhang
+/// its slot in one of two stable layouts.
 #[test]
-fn the_catalog_minimum_width_does_not_depend_on_its_height() {
+fn the_panel_minimum_width_does_not_depend_on_its_height() {
     run_gtk_test(|| {
         for model in [&PLUS, &PLUS_XL] {
             let Some(f) = model_fixture("height-free", model, |_, _| {}) else {
@@ -154,8 +151,8 @@ fn the_catalog_minimum_width_does_not_depend_on_its_height() {
             let root: gtk::Widget = f.widgets.root.clone().upcast();
             root.set_size_request(-1, -1);
             root.allocate(DEFAULT_WIDTH, 700, -1, None);
-            let side = class_of(&root, "settings-sidebar");
-            let minimum = |height: i32| side.measure(Orientation::Horizontal, height).0;
+            let panel = class_of(&root, "studio-panel");
+            let minimum = |height: i32| panel.measure(Orientation::Horizontal, height).0;
             let free = minimum(-1);
             for height in [645, 657, 700, 900] {
                 assert_eq!(
@@ -166,8 +163,8 @@ fn the_catalog_minimum_width_does_not_depend_on_its_height() {
                 );
             }
             assert!(
-                free <= LIBRARY_WIDTH,
-                "{}: the catalog minimum is {free}",
+                free <= studio::PANEL_WIDTH,
+                "{}: the panel minimum is {free}",
                 model.id
             );
         }
@@ -175,13 +172,13 @@ fn the_catalog_minimum_width_does_not_depend_on_its_height() {
 }
 
 #[test]
-fn inspector_tracks_the_specific_action_before_saving() {
+fn the_panel_tracks_the_specific_action_before_saving() {
     run_gtk_test(|| {
-        let Some(f) = model_fixture("inspector", &PLUS, |_, _| {}) else {
+        let Some(f) = model_fixture("tracks-action", &PLUS, |_, _| {}) else {
             return;
         };
         let ui = &f.widgets.binding_ui;
-        assert_eq!(ui.inspector_summary.text(), "Press · None");
+        assert_eq!(ui.selection_summary.text(), "Press · None");
         ui.action_picker.set_selected(5);
         for choice in [
             feature_editor::choice::Choice::Timer,
@@ -189,10 +186,14 @@ fn inspector_tracks_the_specific_action_before_saving() {
         ] {
             ui.feature_editor.select_catalog_choice(choice);
             assert_eq!(
-                ui.inspector_summary.text(),
+                ui.selection_summary.text(),
                 format!("Press · {}", choice.label())
             );
-            assert_eq!(ui.inspector_icon.widget_name(), choice.binding_icon().id());
+            let card = class_of(f.widgets.root.upcast_ref(), "action-card-icon");
+            assert_eq!(
+                card.first_child().expect("the card's icon").widget_name(),
+                choice.binding_icon().id()
+            );
         }
     });
 }

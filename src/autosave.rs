@@ -29,15 +29,28 @@
 //! drops the unfinished draft without a prompt, and says the previous binding stays. Leaving one
 //! of its fields, or the form, keeps it: it is the same control.
 //!
+//! A key's button text is typed the same way ([`Autosave::text_edited`]), and pictures are chosen
+//! or cleared through [`Autosave::edit_artwork`]; both are written to the artwork store as they
+//! are made ([`ArtworkStore::edit_control`]).
+//!
+//! An edit whose write failed stays pending while the form shows it: Enter, leaving the field or
+//! the control, Test action and everything else that flushes save it again, never the pause on
+//! its own, and only onto what the control held when the failure was taken back. Undo gives it
+//! up instead. A button text that could not be written stays in its field in the same way, and is
+//! given up, with a message, when another control is shown. A form that shows anything else than
+//! what is stored after a failure (a removal or an Undo that was refused) is loaded again.
+//!
 //! # History
 //!
-//! Each saved edit is one step of a session history of [`HISTORY_LIMIT`] steps. Typing a word is
-//! one step: the saves a pause makes in the middle of typing into one control join the step they
-//! continue, until Enter, leaving the field or any other edit ends it. A step is taken back by
-//! compare-and-swap ([`LayerStore::restore_control`]): only while the control still holds what
-//! the edit left, and no page it names has been removed. The weather location is stored once
-//! for the model, not in the control, so a step that changed it carries it and follows the same
-//! rule: it is put back only while it is still the one the step left. The Inspector's button and Ctrl+Z
+//! Each saved edit is one step of one session history of [`HISTORY_LIMIT`] steps, whether it
+//! changed a binding, a text or a picture, kept in the order the edits were made. Typing a word
+//! is one step: the saves a pause makes in the middle of typing into one control join the step
+//! they continue, until Enter, leaving the field or any other edit ends it. A step is taken back
+//! by compare-and-swap ([`LayerStore::restore_control`], [`ArtworkStore::restore_control`]):
+//! only while the control still holds what the edit left, and no page it names has been removed.
+//! The weather location is stored once for the model, not in the control, so a step that changed
+//! it carries it and follows the same rule: it is put back only while it is still the one the
+//! step left. The Inspector's button and Ctrl+Z
 //! outside a text field take back the latest step; the toast's button takes back the step it
 //! announced. A refused Undo (an import or a key swap is running) stays on offer. Saving and
 //! undoing never run an action.
@@ -48,6 +61,8 @@
 //! A write that fails is reported, never shown as saved. When it is taken back its step goes
 //! back to what the writes that stayed left, and goes away with its last one (see
 //! `feature_runtime::binding_save` for what keeps the app, the disk and the message agreeing).
+//! When the app ends up showing what the file holds, the history follows: a write that another
+//! one carried to the file after it was taken back can be undone again.
 use crate::{
     control_heading, dropdown_value,
     feature_runtime::{CommitError, FeatureRuntime, SaveId, SaveOutcome, SaveRefusal, SaveReport},
@@ -56,14 +71,20 @@ use crate::{
 use gtk::{glib, prelude::*, Button, Label};
 use sdeck_plus::{
     binding_editor::ControlKind,
+    button_text::ButtonText,
     info::InfoSource,
     layers::{
         Action, ControlEdit, ControlSnapshot, DisplayBinding, LayerStore, PageReturn, RestoreError,
         Trigger,
     },
+    local_artwork::{
+        control_exists, ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, ArtworkStore,
+        ArtworkTarget, UndoHistory, UndoStep,
+    },
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::VecDeque,
     io,
     rc::{Rc, Weak},
     time::Duration,
@@ -73,7 +94,7 @@ use std::{
 pub(crate) const PAUSE: Duration = Duration::from_millis(600);
 
 /// How many edits Undo can take back.
-pub(crate) const HISTORY_LIMIT: usize = 50;
+pub(crate) const HISTORY_LIMIT: usize = sdeck_plus::local_artwork::UNDO_STEPS;
 
 /// The status line before anything was saved.
 pub(crate) const READY: &str = "Autosave on";
@@ -97,10 +118,38 @@ pub(crate) enum Flush {
     Nothing,
     /// The edit was saved (the write may still be on its way to the disk).
     Saved,
-    /// The edit could not be saved and was dropped: the previous binding stays.
+    /// The edit could not be saved: the previous binding or text stays. An edit whose write
+    /// failed stays pending in its form.
     Dropped,
     /// An import or a key swap is running: the edit waits for it.
     Held,
+}
+
+impl Flush {
+    /// The outcome of two saves: what still waits, then what was dropped, then what was saved.
+    fn and(self, other: Self) -> Self {
+        [Self::Held, Self::Dropped, Self::Saved]
+            .into_iter()
+            .find(|outcome| self == *outcome || other == *outcome)
+            .unwrap_or(Self::Nothing)
+    }
+}
+
+/// Run one artwork edit of control `target` of `layer` on the session's store.
+fn write_artwork(
+    store: &RefCell<Option<ArtworkStore>>,
+    layer: &str,
+    target: ArtworkTarget,
+    apply: impl FnOnce(&mut ArtworkStore) -> io::Result<()>,
+) -> Result<ArtworkEdit, String> {
+    let mut store = store.borrow_mut();
+    let store = store
+        .as_mut()
+        .ok_or("Artwork storage is unavailable; repair it and restart.")?;
+    store
+        .edit_control(layer, target, apply)
+        .map(|((), edit)| edit)
+        .map_err(|error| error.to_string())
 }
 
 /// What an edit belongs to: the page it was made on, which control and event it is, and where
@@ -139,7 +188,7 @@ impl Subject {
 }
 
 /// A complete form, read when it was edited.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Form {
     subject: Subject,
     action: Action,
@@ -147,6 +196,9 @@ pub(crate) struct Form {
     info: Option<DisplayBinding>,
     /// The weather location, when the form shows the weather.
     location: Option<String>,
+    /// "None" was chosen from the picker: it is stored even where nothing is, since a stored
+    /// None differs from nothing (a swipe then no longer changes page).
+    explicit_none: bool,
 }
 
 impl Form {
@@ -154,6 +206,9 @@ impl Form {
     /// so a control that was only looked at is never rewritten, not even to canonicalise it.
     fn is_noop(&self, store: &LayerStore) -> bool {
         let Subject { layer, trigger, .. } = &self.subject;
+        if self.explicit_none && store.binding(layer, trigger).is_none() {
+            return false;
+        }
         let stored = store
             .binding(layer, trigger)
             .map(|action| sdeck_plus::asset_links::unlink_action(store.root(), &action))
@@ -164,6 +219,14 @@ impl Form {
             && self.location.as_deref().is_none_or(|location| {
                 sdeck_plus::info::load_location(store.root()).as_deref() == Some(location.trim())
             })
+    }
+
+    /// Whether both forms fill the same control the same way, however "None" was chosen.
+    fn says_the_same(&self, other: &Self) -> bool {
+        Self {
+            explicit_none: other.explicit_none,
+            ..self.clone()
+        } == *other
     }
 
     /// Whether the store would take the form, found out on a copy: what the store refuses
@@ -277,6 +340,7 @@ impl BindingUi {
                 page_return,
                 info,
                 location,
+                explicit_none: false,
             };
             // A form the store would refuse is one that is not finished yet.
             let store = layers.borrow();
@@ -298,22 +362,61 @@ enum Draft {
     Ready(Form),
     /// Cannot be saved yet: what is missing.
     Incomplete { subject: Subject, missing: String },
+    /// Complete, but its write failed. It saves again on Enter, on leaving the field or the
+    /// control and before whatever reads the stores, never on its own; and only onto what the
+    /// control held when the failure was taken back (`base`).
+    Retry {
+        form: Form,
+        base: ControlSnapshot,
+        error: String,
+    },
 }
 
 impl Draft {
     fn subject(&self) -> &Subject {
         match self {
-            Self::Ready(form) => &form.subject,
+            Self::Ready(form) | Self::Retry { form, .. } => &form.subject,
             Self::Incomplete { subject, .. } => subject,
         }
     }
 }
 
-/// A complete edit made while an import or a key swap ran. It saves when that ends if the
-/// control still holds what it held when the edit was refused, and is reported otherwise.
-struct Held {
+/// What a refusal holds back, made while an import or a key swap ran. It saves when that ends
+/// if its control still holds what it held when the edit was refused, and is reported otherwise.
+enum Held {
+    Binding(Box<HeldForm>),
+    Text(Box<HeldText>),
+}
+
+impl Held {
+    fn label(&self) -> String {
+        match self {
+            Self::Binding(held) => held.form.subject.label(),
+            Self::Text(held) => held.draft.label(),
+        }
+    }
+
+    fn refusal(&self) -> SaveRefusal {
+        match self {
+            Self::Binding(held) => held.refusal,
+            Self::Text(held) => held.refusal,
+        }
+    }
+}
+
+/// A complete form held back.
+struct HeldForm {
     form: Form,
     base: ControlSnapshot,
+    refusal: SaveRefusal,
+    /// When the edit changes the weather location: the location it changes.
+    location: Option<Option<String>>,
+}
+
+/// A text held back, with what the key held then.
+struct HeldText {
+    draft: TextDraft,
+    base: ArtworkSnapshot,
     refusal: SaveRefusal,
 }
 
@@ -325,20 +428,25 @@ struct Write {
     location: Option<String>,
 }
 
-/// One step of the history: what an edit (or the saves of a burst of typing) did to one control.
-struct Step {
-    /// Names the step, for the toast that offers to take it back.
-    id: u64,
+/// A write taken back from its step because it failed. A later write may carry it to the disk
+/// all the same, so it is kept until the disk is known to agree with the app again.
+struct Withdrawn {
+    step: u64,
+    before: ControlSnapshot,
+    removal: bool,
+    write: Write,
+}
+
+/// What a step did to a control's bindings.
+struct BindingChange {
     edit: ControlEdit,
     /// The weather location before the step. It is stored for the model, not in the control.
     location: Option<String>,
     /// The writes that carry this step to the disk, oldest first.
     writes: Vec<Write>,
-    /// A Remove: its messages say "removed", not "changed".
-    removal: bool,
 }
 
-impl Step {
+impl BindingChange {
     /// The weather location the step left.
     fn location_left(&self) -> Option<&String> {
         match self.writes.last() {
@@ -354,6 +462,101 @@ impl Step {
     }
 }
 
+/// What a step of the history changed.
+enum Change {
+    /// A control's bindings, carried to the disk by the layer worker.
+    Binding(Box<BindingChange>),
+    /// A control's text or picture, written as it was made.
+    Artwork(Box<ArtworkEdit>),
+}
+
+/// One step of the history: what an edit (or the saves of a burst of typing) did to one control.
+struct Step {
+    /// Names the step, for the toast that offers to take it back. Later steps have higher ones,
+    /// which keeps a step put back in its place.
+    id: u64,
+    change: Change,
+    /// A Remove: its messages say "removed", not "changed".
+    removal: bool,
+}
+
+impl Step {
+    fn binding(&self) -> Option<&BindingChange> {
+        match &self.change {
+            Change::Binding(change) => Some(change),
+            Change::Artwork(_) => None,
+        }
+    }
+
+    fn binding_mut(&mut self) -> Option<&mut BindingChange> {
+        match &mut self.change {
+            Change::Binding(change) => Some(change),
+            Change::Artwork(_) => None,
+        }
+    }
+
+    fn carries(&self, id: SaveId) -> bool {
+        self.binding()
+            .is_some_and(|change| change.writes.iter().any(|write| write.id == id))
+    }
+}
+
+impl UndoStep for Step {
+    fn retained_bytes(&self) -> usize {
+        match &self.change {
+            Change::Binding(change) => change.edit.retained_bytes(),
+            Change::Artwork(edit) => edit.retained_bytes(),
+        }
+    }
+
+    fn concerns(&self, layer: &str) -> bool {
+        match &self.change {
+            Change::Binding(change) => change.edit.concerns(layer),
+            Change::Artwork(edit) => edit.concerns(layer),
+        }
+    }
+}
+
+/// Where a step named `id` belongs in the history, which is in the order the edits were made.
+fn place_of(steps: &UndoHistory<Step>, id: u64) -> usize {
+    steps.iter().take_while(|step| step.id < id).count()
+}
+
+/// A button text typed and not saved yet, and the key it was typed for.
+#[derive(Clone, Debug)]
+struct TextDraft {
+    layer: String,
+    target: ArtworkTarget,
+    text: ButtonText,
+}
+
+impl TextDraft {
+    fn label(&self) -> String {
+        text_label(self.target)
+    }
+
+    fn same_target(&self, other: &Self) -> bool {
+        (&self.layer, self.target) == (&other.layer, other.target)
+    }
+}
+
+/// The button text that is not saved yet.
+struct Typed {
+    draft: TextDraft,
+    /// Set when its write failed: what the key held then, and why. It is saved again like a
+    /// failed binding: never by the pause, and only while the key still holds that.
+    failed: Option<(ArtworkSnapshot, String)>,
+}
+
+/// "Key 3".
+fn text_label(target: ArtworkTarget) -> String {
+    match target {
+        ArtworkTarget::Keypad(key) => format!("Key {key}"),
+        ArtworkTarget::EncoderZone(section) => format!("Touch section {section}"),
+        ArtworkTarget::TouchStripBackground => "The background".to_owned(),
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Tone {
     Neutral,
@@ -366,22 +569,30 @@ struct State {
     /// While above zero the form is being filled by code, not edited.
     quiet: Cell<u32>,
     draft: RefCell<Option<Draft>>,
-    /// What a refusal holds back, one edit for each place it is stored in.
+    /// The button text typed and waiting for its pause, or whose write failed.
+    text: RefCell<Option<Typed>>,
+    /// What a refusal holds back, one edit for each place it is stored in, in the order made.
     held: RefCell<Vec<Held>>,
     /// The selection the form was last filled for.
     filled: RefCell<Option<Selection>>,
     timer: RefCell<Option<glib::SourceId>>,
     pause: Cell<Duration>,
-    steps: RefCell<Vec<Step>>,
+    steps: RefCell<UndoHistory<Step>>,
     next_step: Cell<u64>,
     /// The toast message that last offered to take a step back.
     offered: Cell<u64>,
-    /// The control a burst of typing is in: its saves join one step until the burst ends.
-    burst: RefCell<Option<Subject>>,
+    /// The control a burst of typing is in, and the step its saves join until the burst ends.
+    burst: RefCell<Option<(Subject, u64)>>,
+    /// The key a burst of typing its button text is in.
+    text_burst: RefCell<Option<(String, ArtworkTarget)>>,
     /// The writes whose step is new: their "Saved" toast waits for the disk to confirm.
     announce: RefCell<Vec<SaveId>>,
     /// The writes of undos in flight, with the step each took back.
     undoing: RefCell<Vec<(SaveId, Step)>>,
+    /// The forms the latest writes saved, to keep one pending when its write fails.
+    sent: RefCell<VecDeque<(SaveId, Form)>>,
+    /// The writes taken back since the disk last agreed with the app, oldest first.
+    withdrawn: RefCell<Vec<Withdrawn>>,
     status: Label,
     undo: Button,
 }
@@ -421,16 +632,20 @@ impl Autosave {
             runtime: RefCell::new(None),
             quiet: Cell::new(0),
             draft: RefCell::new(None),
+            text: RefCell::new(None),
             held: RefCell::new(Vec::new()),
             filled: RefCell::new(None),
             timer: RefCell::new(None),
             pause: Cell::new(PAUSE),
-            steps: RefCell::new(Vec::new()),
+            steps: RefCell::new(UndoHistory::default()),
             next_step: Cell::new(0),
             offered: Cell::new(0),
             burst: RefCell::new(None),
+            text_burst: RefCell::new(None),
             announce: RefCell::new(Vec::new()),
             undoing: RefCell::new(Vec::new()),
+            sent: RefCell::default(),
+            withdrawn: RefCell::default(),
             status,
             undo,
         }));
@@ -478,13 +693,18 @@ impl Autosave {
         self.cancel_pause();
         // What an import or a key swap still holds back cannot be saved any more: say so.
         for held in self.0.held.borrow_mut().drain(..) {
+            let kept = match held {
+                Held::Binding(_) => "binding",
+                Held::Text(_) => "text",
+            };
             eprintln!(
-                "Not saved: {} keeps its previous binding; the window closed before the running \
+                "Not saved: {} keeps its previous {kept}; the window closed before the running \
                  operation ended.",
-                held.form.subject.label()
+                held.label()
             );
         }
         self.0.draft.borrow_mut().take();
+        self.0.text.borrow_mut().take();
         self.0.runtime.borrow_mut().take();
     }
 
@@ -522,10 +742,17 @@ impl Autosave {
             .is_none_or(|filled| *filled == ui.selection())
     }
 
+    /// Whether no edit waits to be saved (its pause, Enter, an import) and none failed.
+    fn nothing_waits(&self) -> bool {
+        self.0.draft.borrow().is_none()
+            && self.0.text.borrow().is_none()
+            && self.0.held.borrow().is_empty()
+    }
+
     /// Whether an edit waits to be saved (its pause, Enter, an import) or cannot be saved.
     #[cfg(test)]
     pub(crate) fn has_unsaved(&self) -> bool {
-        self.0.draft.borrow().is_some() || !self.0.held.borrow().is_empty()
+        !self.nothing_waits()
     }
 
     /// The edit waits for its pause, Enter or leaving the field.
@@ -538,6 +765,23 @@ impl Autosave {
     #[cfg(test)]
     pub(crate) fn history_len(&self) -> usize {
         self.0.steps.borrow().len()
+    }
+
+    /// The page and control of a button text whose write failed and is still pending.
+    #[cfg(test)]
+    pub(crate) fn failed_text(&self) -> Option<(String, ArtworkTarget)> {
+        self.0
+            .text
+            .borrow()
+            .as_ref()
+            .filter(|typed| typed.failed.is_some())
+            .map(|typed| (typed.draft.layer.clone(), typed.draft.target))
+    }
+
+    /// The names of the steps, oldest first.
+    #[cfg(test)]
+    pub(crate) fn history_ids(&self) -> Vec<u64> {
+        self.0.steps.borrow().iter().map(|step| step.id).collect()
     }
 
     fn say(&self, tone: Tone, text: &str) {
@@ -588,6 +832,8 @@ impl Autosave {
         if !self.shows_filled(runtime.ui()) {
             return;
         }
+        // Text typed before this edit is an earlier step.
+        self.commit_ready_text(true);
         let layers = runtime.layers().clone();
         match runtime.ui().read_form(&layers) {
             Reading::Unaddressed => {}
@@ -606,7 +852,7 @@ impl Autosave {
                     self.cancel_pause();
                     self.0.draft.borrow_mut().take();
                     runtime.ui().mark_clean();
-                    self.say(Tone::Neutral, AUTOSAVED);
+                    self.say_saved();
                     return;
                 }
                 match kind {
@@ -641,34 +887,20 @@ impl Autosave {
 
     /// A newer edit of the same place replaces the one held back for it.
     fn supersede(&self, subject: &Subject) {
-        self.0
-            .held
-            .borrow_mut()
-            .retain(|held| !held.form.subject.same_target(subject));
+        self.0.held.borrow_mut().retain(
+            |held| !matches!(held, Held::Binding(held) if held.form.subject.same_target(subject)),
+        );
     }
 
     fn pause_is_over(&self) {
-        let draft = self.0.draft.borrow_mut().take();
-        match draft {
-            // The burst goes on: more typing into the same field joins this step.
-            Some(Draft::Ready(form)) => {
-                self.commit(form, true);
-            }
-            other => *self.0.draft.borrow_mut() = other,
-        }
+        // The bursts go on: more typing into the same field joins the same step. What failed
+        // is not tried again by a pause.
+        self.commit_ready_draft(true);
+        self.commit_ready_text(true);
     }
 
-    fn end_burst(&self) {
-        self.0.burst.borrow_mut().take();
-    }
-
-    /// Save what is valid and pending now, to the control it was typed for: Enter, leaving a
-    /// field and everything that reads or replaces the stores call this. An unfinished form
-    /// stays as it is.
-    pub(crate) fn flush(&self) -> Flush {
-        self.cancel_pause();
-        // What was held back is older than the pending edit: it goes first.
-        let held = self.save_held();
+    /// Save the binding draft, if it is complete and has not failed.
+    fn commit_ready_draft(&self, typing: bool) {
         let form = {
             let mut draft = self.0.draft.borrow_mut();
             match draft.take() {
@@ -679,12 +911,339 @@ impl Autosave {
                 }
             }
         };
-        let outcome = form.map_or(held, |form| self.commit(form, true));
+        if let Some(form) = form {
+            self.commit(form, typing);
+        }
+    }
+
+    fn end_burst(&self) {
+        self.0.burst.borrow_mut().take();
+        self.0.text_burst.borrow_mut().take();
+    }
+
+    /// The form of button text reports a value for key `target` of page `layer`: free text is
+    /// saved after a pause, on Ctrl+Enter or on leaving the field; choices at once.
+    pub(crate) fn text_edited(
+        &self,
+        layer: &str,
+        target: ArtworkTarget,
+        text: ButtonText,
+        kind: EditKind,
+    ) {
+        if self.is_quiet() || self.host().is_none() {
+            return;
+        }
+        // A command still waiting for its pause was typed first: it is an earlier step.
+        self.commit_ready_draft(false);
+        let draft = TextDraft {
+            layer: layer.to_owned(),
+            target,
+            text,
+        };
+        let other = self
+            .0
+            .text
+            .borrow()
+            .as_ref()
+            .is_some_and(|typed| !typed.draft.same_target(&draft));
+        if other {
+            self.flush_text();
+        }
+        self.0
+            .held
+            .borrow_mut()
+            .retain(|held| !matches!(held, Held::Text(held) if held.draft.same_target(&draft)));
+        match kind {
+            EditKind::Choice => {
+                self.0.text.borrow_mut().take();
+                self.end_burst();
+                self.commit_text(draft, false);
+            }
+            EditKind::Text => {
+                self.say(Tone::Neutral, SAVING);
+                *self.0.text.borrow_mut() = Some(Typed {
+                    draft,
+                    failed: None,
+                });
+                self.arm_pause();
+            }
+        }
+    }
+
+    /// Save the typed button text, if any. One whose write failed is saved only while its key
+    /// still holds what it held then.
+    fn flush_text(&self) -> Flush {
+        let typed = self.0.text.borrow_mut().take();
+        let Some(Typed { draft, failed }) = typed else {
+            return Flush::Nothing;
+        };
+        let stale = failed.is_some_and(|(base, _)| {
+            self.artwork_state(&draft.layer, draft.target)
+                .is_some_and(|now| now != base && now.text() != Some(&draft.text))
+        });
+        if stale {
+            self.show_stored_text(&draft);
+            self.fail(&format!(
+                "Not saved: {} changed after that edit, so it was not applied.",
+                draft.label()
+            ));
+            return Flush::Dropped;
+        }
+        self.commit_text(draft, true)
+    }
+
+    /// Save the typed button text, unless its write failed.
+    fn commit_ready_text(&self, typing: bool) {
+        let ready = {
+            let mut text = self.0.text.borrow_mut();
+            match text.take() {
+                Some(typed) if typed.failed.is_none() => Some(typed.draft),
+                other => {
+                    *text = other;
+                    None
+                }
+            }
+        };
+        if let Some(draft) = ready {
+            self.commit_text(draft, typing);
+        }
+    }
+
+    /// Save one button text: one artwork edit, all or nothing.
+    fn commit_text(&self, draft: TextDraft, typing: bool) -> Flush {
+        let Some(runtime) = self.host() else {
+            return Flush::Nothing;
+        };
+        let artwork = runtime.artwork().clone();
+        if let Some(refusal) = runtime.binding_save_refusal() {
+            let base = self.artwork_state(&draft.layer, draft.target);
+            let (Some(base), false) = (base, refusal == SaveRefusal::WorkerUnavailable) else {
+                self.fail(refusal.message());
+                return Flush::Dropped;
+            };
+            let wait = match refusal {
+                SaveRefusal::Importing => "an import is running",
+                _ => "a key swap is running",
+            };
+            self.say(
+                Tone::Warning,
+                &format!("Not saved yet: {wait}. Your edit saves when it ends."),
+            );
+            self.0.held.borrow_mut().push(Held::Text(Box::new(HeldText {
+                draft,
+                base,
+                refusal,
+            })));
+            return Flush::Held;
+        }
+        let edited = write_artwork(&artwork.store, &draft.layer, draft.target, |store| {
+            store.set_button_text_in_layer(&draft.layer, draft.target, draft.text.clone())
+        });
+        match edited {
+            Ok(edit) if !edit.changed() => {
+                self.say_saved();
+                Flush::Nothing
+            }
+            Ok(edit) => {
+                let key = (draft.layer.clone(), draft.target);
+                let step = self.record_artwork(edit, typing.then_some(key));
+                self.say_saved();
+                self.show_artwork();
+                if let Some(step) = step {
+                    self.offer("Saved", step, false);
+                }
+                Flush::Saved
+            }
+            Err(error) => {
+                self.fail(&format!("Could not save text: {error}"));
+                self.keep_text(draft, error);
+                Flush::Dropped
+            }
+        }
+    }
+
+    /// The form keeps the text that was typed, and it stays pending: see [`Typed::failed`].
+    fn keep_text(&self, draft: TextDraft, error: String) {
+        // Without storage there is nothing to save it to later either.
+        let Some(base) = self.artwork_state(&draft.layer, draft.target) else {
+            return;
+        };
+        let mut text = self.0.text.borrow_mut();
+        if text.is_none() {
+            *text = Some(Typed {
+                draft,
+                failed: Some((base, error)),
+            });
+        }
+    }
+
+    /// What the artwork store holds for control `target` of `layer`.
+    fn artwork_state(&self, layer: &str, target: ArtworkTarget) -> Option<ArtworkSnapshot> {
+        let runtime = self.host()?;
+        let store = runtime.artwork().store.borrow();
+        store.as_ref()?.snapshot_control(layer, target).ok()
+    }
+
+    /// Change the picture or text of control `target` of `layer` with `apply`, as one step of
+    /// the history, offered in the toast as `message`. A `removal` says so if it cannot be
+    /// undone later. Returns whether it changed anything: then the window and the device show
+    /// it already.
+    ///
+    /// # Errors
+    /// An import or a key swap is running, the storage is unavailable, or `apply` failed;
+    /// nothing changed then.
+    pub(crate) fn edit_artwork(
+        &self,
+        layer: &str,
+        target: ArtworkTarget,
+        message: &str,
+        removal: bool,
+        apply: impl FnOnce(&mut ArtworkStore) -> io::Result<()>,
+    ) -> Result<bool, String> {
+        let Some(runtime) = self.host() else {
+            return Err("Artwork storage is unavailable.".into());
+        };
+        self.flush();
+        if let Some(refusal) = runtime.binding_save_refusal() {
+            return Err(refusal.message().to_owned());
+        }
+        let edit = write_artwork(&runtime.artwork().store, layer, target, apply)?;
+        if !edit.changed() {
+            return Ok(false);
+        }
+        let step = self.step_id();
+        self.0.steps.borrow_mut().push(Step {
+            id: step,
+            change: Change::Artwork(Box::new(edit)),
+            removal,
+        });
+        self.update_undo();
+        self.say_saved();
+        self.show_artwork();
+        self.offer(message, step, false);
+        Ok(true)
+    }
+
+    /// The window shows what the artwork store holds now.
+    fn show_artwork(&self) {
+        let Some(runtime) = self.host() else { return };
+        runtime.artwork().refresh(true);
+        runtime.ui().refresh_summaries(runtime.layers());
+    }
+
+    /// Add an artwork write to the history: a new step (returned), or the continuation of the
+    /// burst of typing it belongs to.
+    fn record_artwork(
+        &self,
+        edit: ArtworkEdit,
+        typing: Option<(String, ArtworkTarget)>,
+    ) -> Option<u64> {
+        let continues = typing.is_some() && *self.0.text_burst.borrow() == typing;
+        self.0.burst.borrow_mut().take();
+        let step = {
+            let mut steps = self.0.steps.borrow_mut();
+            let last = steps.len().checked_sub(1);
+            let joined = continues
+                .then(|| last.and_then(|last| steps.get_mut(last)))
+                .flatten()
+                .is_some_and(|step| match &mut step.change {
+                    Change::Artwork(earlier) if !step.removal => {
+                        earlier.then(&edit).is_some_and(|joined| {
+                            **earlier = joined;
+                            true
+                        })
+                    }
+                    _ => false,
+                });
+            (!joined).then(|| {
+                let id = self.step_id();
+                steps.push(Step {
+                    id,
+                    change: Change::Artwork(Box::new(edit)),
+                    removal: false,
+                });
+                id
+            })
+        };
+        *self.0.text_burst.borrow_mut() = typing;
+        self.update_undo();
+        step
+    }
+
+    /// Save what is valid and pending now, to the control it was typed for: Enter, leaving a
+    /// field and everything that reads or replaces the stores call this. An unfinished form
+    /// stays as it is.
+    pub(crate) fn flush(&self) -> Flush {
+        let (binding, text) = self.flush_each();
+        binding.and(text)
+    }
+
+    /// [`Self::flush`], with what became of the bindings apart from the button text.
+    fn flush_each(&self) -> (Flush, Flush) {
+        self.cancel_pause();
+        // What was held back is older than the pending edit: it goes first.
+        let held = self.save_held();
+        // A text whose write failed is older than a binding still waiting for its pause.
+        let failed_text = self
+            .0
+            .text
+            .borrow()
+            .as_ref()
+            .is_some_and(|typed| typed.failed.is_some());
+        let (binding, text) = if failed_text {
+            let text = self.flush_text();
+            (self.flush_binding(), text)
+        } else {
+            (self.flush_binding(), self.flush_text())
+        };
+        let binding = held.and(binding);
         // Enter, leaving the field and every other change end a burst of typing.
-        if outcome != Flush::Held {
+        if binding.and(text) != Flush::Held {
             self.end_burst();
         }
-        outcome
+        (binding, text)
+    }
+
+    /// Save the binding draft: a complete one, or one whose write failed.
+    fn flush_binding(&self) -> Flush {
+        let pending = {
+            let mut draft = self.0.draft.borrow_mut();
+            match draft.take() {
+                Some(unfinished @ Draft::Incomplete { .. }) => {
+                    *draft = Some(unfinished);
+                    None
+                }
+                other => other,
+            }
+        };
+        match pending {
+            Some(Draft::Ready(form)) => self.commit(form, true),
+            Some(Draft::Retry { form, base, .. }) => self.commit_again(form, &base),
+            _ => Flush::Nothing,
+        }
+    }
+
+    /// Save an edit whose write failed once more, unless its control has changed since.
+    fn commit_again(&self, form: Form, base: &ControlSnapshot) -> Flush {
+        let Some(runtime) = self.host() else {
+            return Flush::Nothing;
+        };
+        let stale = {
+            let layers = runtime.layers().borrow();
+            let subject = &form.subject;
+            let now = layers.snapshot_control(&subject.layer, subject.control, subject.number);
+            !form.is_noop(&layers) && !now.is_ok_and(|now| base.still_holds(&now))
+        };
+        if stale {
+            let message = format!(
+                "Not saved: {} changed after that edit, so it was not applied.",
+                form.subject.label()
+            );
+            self.say(Tone::Error, &message);
+            runtime.ui().error(&message);
+            return Flush::Dropped;
+        }
+        self.commit(form, true)
     }
 
     /// The form is about to show something else: save what is valid, and drop an unfinished
@@ -692,12 +1251,109 @@ impl Autosave {
     pub(crate) fn leave(&self) -> Flush {
         let outcome = self.flush();
         let draft = self.0.draft.borrow_mut().take();
-        match draft {
+        let outcome = match draft {
             Some(Draft::Incomplete { subject, missing }) => {
                 self.drop_draft(&subject, &missing);
                 Flush::Dropped
             }
+            // Saving it again was refused at once: it cannot stay with a form that goes.
+            Some(Draft::Retry { form, error, .. }) => {
+                self.drop_draft(&form.subject, &error);
+                Flush::Dropped
+            }
             _ => outcome,
+        };
+        // A text that could not be written stays only while its key is the one shown.
+        if self.give_up_failed_text(self.shown_key().as_ref()) {
+            return Flush::Dropped;
+        }
+        outcome
+    }
+
+    /// The keypad page and key the editor shows, when it shows a key.
+    fn shown_key(&self) -> Option<(String, ArtworkTarget)> {
+        let runtime = self.host()?;
+        if runtime.ui().control_kind() != ControlKind::Button {
+            return None;
+        }
+        let number = runtime.ui().control_number()?;
+        let page = runtime.layers().borrow().active().to_owned();
+        Some((page, ArtworkTarget::Keypad(number)))
+    }
+
+    /// A button text whose write failed is given up, with a message, unless `shown` is its
+    /// key. Whether one was.
+    pub(crate) fn give_up_failed_text(&self, shown: Option<&(String, ArtworkTarget)>) -> bool {
+        let typed = {
+            let mut text = self.0.text.borrow_mut();
+            match text.take() {
+                Some(typed)
+                    if typed.failed.is_some()
+                        && shown.is_none_or(|(layer, target)| {
+                            (&typed.draft.layer, typed.draft.target) != (layer, *target)
+                        }) =>
+                {
+                    typed
+                }
+                other => {
+                    *text = other;
+                    return false;
+                }
+            }
+        };
+        let error = typed.failed.map(|(_, error)| error).unwrap_or_default();
+        let message = format!(
+            "Not saved: {}. {} keeps its previous text.",
+            error.trim_end_matches('.'),
+            typed.draft.label()
+        );
+        self.show_stored_text(&typed.draft);
+        self.say(Tone::Warning, &message);
+        if let Some(runtime) = self.host() {
+            runtime.ui().status.set_text(&message);
+        }
+        true
+    }
+
+    /// The text form and the deck show what is stored for the key of `draft` again, while the
+    /// form still holds what was typed for it.
+    fn show_stored_text(&self, draft: &TextDraft) {
+        let Some(runtime) = self.host() else { return };
+        let artwork = runtime.artwork().clone();
+        let stored = self
+            .artwork_state(&draft.layer, draft.target)
+            .and_then(|now| now.text().cloned());
+        let editor = artwork.text_editor.borrow().upgrade();
+        if let Some(editor) = editor {
+            if editor.options.value().as_ref() == Some(&draft.text) {
+                editor.options.show(stored.as_ref());
+            }
+        }
+        if runtime.layers().borrow().active() == draft.layer {
+            artwork.restore_button_preview(&draft.target);
+        }
+    }
+
+    /// The text form was loaded again from the store: a text that could not be written stays
+    /// in the field of its key.
+    fn keep_failed_text_shown(&self) {
+        let failed = self
+            .0
+            .text
+            .borrow()
+            .as_ref()
+            .filter(|typed| typed.failed.is_some())
+            .map(|typed| typed.draft.clone());
+        let (Some(draft), Some(runtime)) = (failed, self.host()) else {
+            return;
+        };
+        if self.shown_key() != Some((draft.layer.clone(), draft.target)) {
+            return;
+        }
+        let editor = runtime.artwork().text_editor.borrow().upgrade();
+        if let Some(editor) = editor {
+            editor.options.show(Some(&draft.text));
+            editor.refresh_preview();
         }
     }
 
@@ -713,7 +1369,8 @@ impl Autosave {
         self.save_held();
     }
 
-    /// Save every held edit that still applies. Stays held while the refusal lasts.
+    /// Save every held edit that still applies, in the order made. Stays held while the refusal
+    /// lasts.
     fn save_held(&self) -> Flush {
         let Some(runtime) = self.host() else {
             return Flush::Nothing;
@@ -727,60 +1384,96 @@ impl Autosave {
         let held = std::mem::take(&mut *self.0.held.borrow_mut());
         // Every control is compared before anything is saved: the edits held for one control
         // (its press and its hold) do not make each other stale.
-        let held: Vec<_> = {
-            let layers = runtime.layers().borrow();
-            held.into_iter()
-                .map(|held| {
-                    let subject = &held.form.subject;
-                    let now =
-                        layers.snapshot_control(&subject.layer, subject.control, subject.number);
-                    let unchanged = now.is_ok_and(|now| held.base.still_holds(&now));
-                    (held, unchanged)
-                })
-                .collect()
-        };
+        let location = self.location();
+        let held: Vec<_> = held
+            .into_iter()
+            .map(|held| {
+                let (unchanged, moved) = match &held {
+                    Held::Binding(held) => {
+                        let subject = &held.form.subject;
+                        let now = runtime.layers().borrow().snapshot_control(
+                            &subject.layer,
+                            subject.control,
+                            subject.number,
+                        );
+                        let moved = held
+                            .location
+                            .as_ref()
+                            .is_some_and(|before| *before != location);
+                        (now.is_ok_and(|now| held.base.still_holds(&now)), moved)
+                    }
+                    Held::Text(held) => {
+                        let now = self.artwork_state(&held.draft.layer, held.draft.target);
+                        (now.is_some_and(|now| held.base.still_holds(&now)), false)
+                    }
+                };
+                (held, unchanged, moved)
+            })
+            .collect();
         let mut outcome = Flush::Nothing;
-        for (held, unchanged) in held {
-            if unchanged {
-                if self.commit(held.form, false) == Flush::Saved && outcome == Flush::Nothing {
-                    outcome = Flush::Saved;
-                }
+        let mut refused = Vec::new();
+        for (held, unchanged, moved) in held {
+            if unchanged && !moved {
+                outcome = outcome.and(match held {
+                    Held::Binding(held) => self.commit(held.form, false),
+                    Held::Text(held) => self.commit_text(held.draft, false),
+                });
                 continue;
             }
-            let what = match held.refusal {
+            let what = match held.refusal() {
                 SaveRefusal::Importing => "import",
                 SaveRefusal::SwappingKeys => "key swap",
                 SaveRefusal::WorkerUnavailable => "problem",
             };
-            let message = format!(
-                "Not saved: {} changed while the {what} ran, so your last edit was not applied.",
-                held.form.subject.label()
-            );
-            self.say(Tone::Error, &message);
-            runtime.ui().error(&message);
-            outcome = Flush::Dropped;
+            let label = held.label();
+            refused.push(if unchanged {
+                format!(
+                    "Not saved: the weather location changed while the {what} ran, so your last \
+                     edit of {label} was not applied."
+                )
+            } else {
+                format!(
+                    "Not saved: {label} changed while the {what} ran, so your last edit was not \
+                     applied."
+                )
+            });
+            outcome = outcome.and(Flush::Dropped);
+        }
+        // Said last, so that what was saved after does not cover it.
+        for message in refused {
+            self.fail(&message);
         }
         outcome
     }
 
     /// Keep `form` until the refusal ends. A later edit of the same place replaces the form
     /// and keeps what the control held when the first one was refused.
-    fn hold(&self, form: Form, base: ControlSnapshot, refusal: SaveRefusal) {
-        let mut held = self.0.held.borrow_mut();
-        match held
-            .iter_mut()
-            .find(|held| held.form.subject.same_target(&form.subject))
-        {
-            Some(earlier) => {
-                earlier.form = form;
-                earlier.refusal = refusal;
+    fn hold(&self, mut form: Form, base: ControlSnapshot, refusal: SaveRefusal) {
+        // A weather location the edit leaves as it is is not written when the edit is: what
+        // ran meanwhile may have brought another one.
+        let stored = self.location();
+        let location = match &form.location {
+            Some(typed) if stored.as_deref() == Some(typed.trim()) => {
+                form.location = None;
+                None
             }
-            None => held.push(Held {
-                form,
-                base,
-                refusal,
-            }),
-        }
+            Some(_) => Some(stored),
+            None => None,
+        };
+        let mut held = self.0.held.borrow_mut();
+        let earlier = held.iter().position(|held| {
+            matches!(held, Held::Binding(held) if held.form.subject.same_target(&form.subject))
+        });
+        let base = match earlier.map(|at| held.remove(at)) {
+            Some(Held::Binding(earlier)) => earlier.base,
+            _ => base,
+        };
+        held.push(Held::Binding(Box::new(HeldForm {
+            form,
+            base,
+            refusal,
+            location,
+        })));
     }
 
     /// An unfinished edit is dropped: the control keeps its previous binding.
@@ -807,7 +1500,7 @@ impl Autosave {
         let layers = runtime.layers().clone();
         if form.is_noop(&layers.borrow()) {
             ui.mark_clean();
-            self.say(Tone::Neutral, AUTOSAVED);
+            self.say_saved();
             return Flush::Nothing;
         }
         let subject = form.subject.clone();
@@ -821,6 +1514,7 @@ impl Autosave {
         match committed {
             Ok(((), id, edit)) => {
                 self.record(edit, location, id, typing.then_some(subject));
+                self.remember(id, form);
                 ui.mark_clean();
                 ui.status.set_text("Binding updated; saving to disk…");
                 self.say(Tone::Neutral, SAVING);
@@ -838,7 +1532,7 @@ impl Autosave {
                 match (refusal, base) {
                     (SaveRefusal::WorkerUnavailable, _) | (_, Err(_)) => {
                         self.fail(refusal.message());
-                        self.keep_unsaved(subject, refusal.message().to_owned());
+                        self.keep_unsaved(form, refusal.message().to_owned());
                         Flush::Dropped
                     }
                     (refusal, Ok(base)) => {
@@ -858,18 +1552,129 @@ impl Autosave {
             }
             Err(CommitError::Invalid(error)) => {
                 self.fail(&format!("Could not save binding: {error}"));
-                self.keep_unsaved(subject, error.to_string());
+                self.keep_unsaved(form, error.to_string());
                 Flush::Dropped
             }
         }
     }
 
-    /// The form keeps what was typed; another edit tries again. A pending edit of something
-    /// else stays as it is.
-    fn keep_unsaved(&self, subject: Subject, missing: String) {
+    /// The form keeps what was typed, and it stays pending: see [`Draft::Retry`]. A pending
+    /// edit of something else stays as it is.
+    fn keep_unsaved(&self, form: Form, error: String) {
+        let Some(runtime) = self.host() else { return };
+        let subject = &form.subject;
+        let base = runtime.layers().borrow().snapshot_control(
+            &subject.layer,
+            subject.control,
+            subject.number,
+        );
         let mut draft = self.0.draft.borrow_mut();
-        if draft.is_none() {
-            *draft = Some(Draft::Incomplete { subject, missing });
+        if draft.is_some() {
+            return;
+        }
+        *draft = Some(match base {
+            Ok(base) => Draft::Retry { form, base, error },
+            // There is no such control any more: nothing to save it to.
+            Err(_) => Draft::Incomplete {
+                subject: form.subject,
+                missing: error,
+            },
+        });
+    }
+
+    fn remember(&self, id: SaveId, form: Form) {
+        let mut sent = self.0.sent.borrow_mut();
+        sent.push_back((id, form));
+        if sent.len() > HISTORY_LIMIT {
+            sent.pop_front();
+        }
+    }
+
+    /// What became of the latest save: an edit that still waits is named, else "Autosaved"
+    /// once no write is on its way.
+    fn say_saved(&self) {
+        let draft = match self.0.draft.borrow().as_ref() {
+            Some(Draft::Ready(_)) => Some((Tone::Neutral, SAVING.to_owned())),
+            Some(Draft::Incomplete { missing, .. }) => {
+                Some((Tone::Warning, not_saved_yet(missing)))
+            }
+            Some(Draft::Retry { error, .. }) => Some((Tone::Error, not_saved_yet(error))),
+            None => None,
+        };
+        let waiting = draft.or_else(|| {
+            self.0
+                .text
+                .borrow()
+                .as_ref()
+                .map(|typed| match &typed.failed {
+                    Some((_, error)) => (Tone::Error, format!("Text not saved: {error}")),
+                    None => (Tone::Neutral, SAVING.to_owned()),
+                })
+        });
+        if let Some((tone, line)) = waiting {
+            self.say(tone, &line);
+            return;
+        }
+        // What is held back has the line: it saves when the operation ends.
+        if self.0.held.borrow().is_empty() {
+            let pending = self.host().is_some_and(|runtime| {
+                // "Autosaved" is not said over a change the file may still lack.
+                runtime.catch_up_disk();
+                runtime.writes_pending()
+            });
+            self.say(Tone::Neutral, if pending { SAVING } else { AUTOSAVED });
+        }
+    }
+
+    /// The writes `failed` were taken back, or a control was put back as the file holds it:
+    /// the form must not read as something else than what is stored unless that is pending.
+    pub(crate) fn recovered(&self, failed: &[SaveId], error: &str) {
+        let Some(runtime) = self.host() else { return };
+        let ui = runtime.ui().clone();
+        // A form that is being replaced is loaded from the store anyway.
+        if !self.shows_filled(&ui) {
+            return;
+        }
+        let layers = runtime.layers().clone();
+        let retried = match self.0.draft.borrow().as_ref() {
+            Some(Draft::Retry { form, .. }) => Some(form.clone()),
+            // Pending or unfinished: the user's own, over whatever is stored.
+            Some(_) => return,
+            None => None,
+        };
+        if let Some(form) = retried {
+            // The store changed under it by putting back what failed, not by the user.
+            self.0.draft.borrow_mut().take();
+            if !form.is_noop(&layers.borrow()) {
+                self.keep_unsaved(form, error.to_owned());
+            }
+            return;
+        }
+        match ui.read_form(&layers) {
+            Reading::Complete(form) => {
+                // The failed edit as it was sent: a "None" chosen over nothing reads here as
+                // no edit at all.
+                let failed_edit = self
+                    .0
+                    .sent
+                    .borrow()
+                    .iter()
+                    .find(|(id, sent)| failed.contains(id) && sent.says_the_same(&form))
+                    .map(|(_, sent)| sent.clone());
+                if failed_edit
+                    .as_ref()
+                    .unwrap_or(&form)
+                    .is_noop(&layers.borrow())
+                {
+                    return;
+                }
+                match failed_edit {
+                    Some(edit) => self.keep_unsaved(edit, error.to_owned()),
+                    None => ui.load_selected_binding(&layers),
+                }
+            }
+            Reading::Unaddressed => {}
+            Reading::Incomplete(..) => ui.load_selected_binding(&layers),
         }
     }
 
@@ -889,42 +1694,60 @@ impl Autosave {
         id: SaveId,
         typing: Option<Subject>,
     ) {
+        self.0.text_burst.borrow_mut().take();
+        // A burst joins only the step it wrote to last, never an earlier one that is the
+        // latest again because a failed write took that away.
+        let burst = self
+            .0
+            .burst
+            .borrow_mut()
+            .take()
+            .filter(|(subject, _)| Some(subject) == typing.as_ref())
+            .map(|(_, step)| step);
+        let mut written = burst;
         let left = self.location();
         // A write that only moved the weather location is a step as well.
         if edit.changed() || location != left {
-            let mut steps = self.0.steps.borrow_mut();
-            let joined = steps
-                .last()
-                .filter(|step| {
-                    !step.removal
-                        && typing.is_some()
-                        && *self.0.burst.borrow() == typing
-                        && step.location_left() == location.as_ref()
-                })
-                .and_then(|step| step.edit.then(&edit));
             let write = Write {
                 id,
                 after: edit.after.clone(),
                 location: left,
             };
-            if let (Some(joined), Some(step)) = (joined, steps.last_mut()) {
-                step.edit = joined;
-                step.writes.push(write);
-            } else {
+            let mut steps = self.0.steps.borrow_mut();
+            let last = steps.len().checked_sub(1);
+            let unjoined = match last.and_then(|last| steps.get_mut(last)) {
+                Some(Step {
+                    id: step,
+                    change: Change::Binding(change),
+                    removal: false,
+                }) if Some(*step) == burst && change.location_left() == location.as_ref() => {
+                    match change.edit.then(&edit) {
+                        Some(joined) => {
+                            change.edit = joined;
+                            change.writes.push(write);
+                            None
+                        }
+                        None => Some(write),
+                    }
+                }
+                _ => Some(write),
+            };
+            if let Some(write) = unjoined {
+                let step = self.step_id();
                 steps.push(Step {
-                    id: self.step_id(),
-                    edit,
-                    location,
-                    writes: vec![write],
+                    id: step,
+                    change: Change::Binding(Box::new(BindingChange {
+                        edit,
+                        location,
+                        writes: vec![write],
+                    })),
                     removal: false,
                 });
+                written = Some(step);
                 self.0.announce.borrow_mut().push(id);
-                if steps.len() > HISTORY_LIMIT {
-                    steps.remove(0);
-                }
             }
         }
-        *self.0.burst.borrow_mut() = typing;
+        *self.0.burst.borrow_mut() = typing.zip(written);
         self.update_undo();
     }
 
@@ -968,23 +1791,21 @@ impl Autosave {
         if edit.changed() {
             // Such an edit leaves the weather location as it is.
             let location = self.location();
-            let mut steps = self.0.steps.borrow_mut();
-            steps.push(Step {
+            self.0.steps.borrow_mut().push(Step {
                 id: step,
-                writes: vec![Write {
-                    id,
-                    after: edit.after.clone(),
-                    location: location.clone(),
-                }],
-                location,
-                edit,
+                change: Change::Binding(Box::new(BindingChange {
+                    writes: vec![Write {
+                        id,
+                        after: edit.after.clone(),
+                        location: location.clone(),
+                    }],
+                    location,
+                    edit,
+                })),
                 removal,
             });
             if !removal {
                 self.0.announce.borrow_mut().push(id);
-            }
-            if steps.len() > HISTORY_LIMIT {
-                steps.remove(0);
             }
         }
         self.update_undo();
@@ -994,12 +1815,24 @@ impl Autosave {
     /// Commit the form as it is now, as an assignment from the library does: valid, it saves at
     /// once; invalid, it stays a draft that says what is missing and saves once it is valid.
     pub(crate) fn commit_form(&self) {
+        self.commit_assigned(false);
+    }
+
+    /// [`Self::commit_form`] for "None" chosen from the picker: it is stored even on an event
+    /// that holds nothing, since a stored None differs from nothing (a swipe then no longer
+    /// changes page).
+    pub(crate) fn commit_none(&self) {
+        self.commit_assigned(true);
+    }
+
+    fn commit_assigned(&self, explicit_none: bool) {
         let Some(runtime) = self.host() else { return };
         if !self.shows_filled(runtime.ui()) {
             return;
         }
         let layers = runtime.layers().clone();
         self.discard_draft();
+        self.commit_ready_text(true);
         match runtime.ui().read_form(&layers) {
             Reading::Unaddressed => {}
             Reading::Incomplete(subject, missing) => {
@@ -1010,7 +1843,13 @@ impl Autosave {
             }
             Reading::Complete(form) => {
                 self.supersede(&form.subject);
-                self.commit(form, false);
+                self.commit(
+                    Form {
+                        explicit_none,
+                        ..form
+                    },
+                    false,
+                );
             }
         }
     }
@@ -1030,7 +1869,8 @@ impl Autosave {
             self.say(Tone::Warning, &message);
             return Err(message);
         }
-        match self.flush() {
+        // A button text that cannot be written does not stop the action from running.
+        match self.flush_each().0 {
             Flush::Held => Err(self
                 .host()
                 .map(|runtime| runtime.ui().status.text().to_string())
@@ -1040,11 +1880,39 @@ impl Autosave {
         }
     }
 
+    /// An edit whose write failed is given up, and the form shows what is stored again.
+    fn forget_failed(&self) {
+        let text = {
+            let mut text = self.0.text.borrow_mut();
+            match text.take() {
+                Some(typed) if typed.failed.is_some() => Some(typed.draft),
+                other => {
+                    *text = other;
+                    None
+                }
+            }
+        };
+        if let Some(draft) = text {
+            self.show_stored_text(&draft);
+        }
+        let failed = matches!(&*self.0.draft.borrow(), Some(Draft::Retry { .. }));
+        if !failed {
+            return;
+        }
+        self.0.draft.borrow_mut().take();
+        if let Some(runtime) = self.host() {
+            let layers = runtime.layers().clone();
+            runtime.ui().load_selected_binding(&layers);
+        }
+    }
+
     /// Take back the last saved edit, if its control still holds what the edit left.
     pub(crate) fn undo(&self) {
+        // An edit whose write failed was never saved: it is given up, not saved and undone.
+        self.forget_failed();
         // What is typed and pending belongs to the history before it is taken back.
         self.flush();
-        let last = self.0.steps.borrow().last().map(|step| step.id);
+        let last = self.0.steps.borrow().iter().next_back().map(|step| step.id);
         match last {
             Some(step) => self.undo_step(step),
             None => self.say(Tone::Neutral, "Nothing to undo."),
@@ -1062,17 +1930,63 @@ impl Autosave {
             self.say(Tone::Neutral, "Nothing to undo.");
             return;
         };
-        let step = self.0.steps.borrow_mut().remove(index);
+        let Some(step) = self.0.steps.borrow_mut().remove(index) else {
+            return;
+        };
         let latest = index == self.0.steps.borrow().len();
         self.update_undo();
         // A write still on its way must not offer to undo this step once it is taken back.
-        self.0
-            .announce
-            .borrow_mut()
-            .retain(|id| step.writes.iter().all(|write| write.id != *id));
+        self.0.announce.borrow_mut().retain(|id| !step.carries(*id));
+        match &step.change {
+            Change::Binding(_) => self.undo_binding(&runtime, step, index, latest),
+            Change::Artwork(_) => self.undo_artwork(&runtime, step, index, latest),
+        }
+    }
+
+    /// An import or a key swap is running: the step stays where it was, and Undo on offer.
+    fn undo_refused(&self, ui: &BindingUi, refusal: SaveRefusal, step: Step, index: usize) {
+        let id = step.id;
+        self.0.steps.borrow_mut().insert(index, step);
+        self.update_undo();
+        self.say(Tone::Error, refusal.message());
+        ui.status.set_text(refusal.message());
+        self.offer(refusal.message(), id, true);
+    }
+
+    /// The step can never be taken back: the latest goes, so the ones before it can; an earlier
+    /// one may still apply once the later ones are undone.
+    fn undo_impossible(
+        &self,
+        ui: &BindingUi,
+        message: &str,
+        step: Step,
+        index: usize,
+        latest: bool,
+    ) {
+        self.say(Tone::Error, message);
+        ui.error(message);
+        if !latest {
+            self.0.steps.borrow_mut().insert(index, step);
+            self.update_undo();
+        }
+    }
+
+    /// A toast still offering an edit that is taken back now closes; another offer is left
+    /// alone.
+    fn dismiss_offer(&self, ui: &BindingUi) {
+        if ui.toast.serial() == self.0.offered.get() {
+            ui.toast.dismiss_action();
+        }
+    }
+
+    fn undo_binding(&self, runtime: &FeatureRuntime, step: Step, index: usize, latest: bool) {
+        let Change::Binding(change) = &step.change else {
+            return;
+        };
+        let edit = &change.edit;
         let ui = runtime.ui().clone();
         let layers = runtime.layers().clone();
-        let before = &step.edit.before;
+        let before = &edit.before;
         let (control, number) = (before.control(), before.number());
         // Read the control where the step stored it, which may not be the touch page in view.
         let page = {
@@ -1088,7 +2002,7 @@ impl Autosave {
             .to_owned()
         };
         let _quiet = self.quiet();
-        let location = step.location_change();
+        let location = change.location_change();
         let moved = Cell::new(false);
         let committed = runtime.commit_recorded_edit(&page, control, number, |store| {
             let root = store.root().to_path_buf();
@@ -1099,7 +2013,7 @@ impl Autosave {
                 }
             }
             store
-                .restore_control(&step.edit.before, &step.edit.after)
+                .restore_control(&edit.before, &edit.after)
                 .map_err(|error| match error {
                     RestoreError::Conflict => {
                         io::Error::new(io::ErrorKind::AlreadyExists, error.to_string())
@@ -1122,21 +2036,12 @@ impl Autosave {
         });
         match committed {
             Ok(((), id, _)) => {
-                // A toast still offering an edit that is taken back now closes; another
-                // offer (a removed background's) is left alone.
-                if ui.toast.serial() == self.0.offered.get() {
-                    ui.toast.dismiss_action();
-                }
+                self.dismiss_offer(&ui);
+                let removal = step.removal;
                 self.0.undoing.borrow_mut().push((id, step));
                 ui.load_selected_binding(&layers);
                 ui.refresh_summaries(&layers);
                 runtime.artwork().refresh(true);
-                let removal = self
-                    .0
-                    .undoing
-                    .borrow()
-                    .last()
-                    .is_some_and(|(_, step)| step.removal);
                 ui.status.set_text(if removal {
                     "Binding restored; saving to disk…"
                 } else {
@@ -1152,18 +2057,8 @@ impl Autosave {
                     },
                 );
             }
-            Err(CommitError::Refused(refusal)) => {
-                // Nothing changed: the step stays where it was, and Undo stays on offer.
-                let id = step.id;
-                self.0.steps.borrow_mut().insert(index, step);
-                self.update_undo();
-                self.say(Tone::Error, refusal.message());
-                ui.status.set_text(refusal.message());
-                self.offer(refusal.message(), id, true);
-            }
+            Err(CommitError::Refused(refusal)) => self.undo_refused(&ui, refusal, step, index),
             Err(CommitError::Invalid(error)) => {
-                // The latest step can never be taken back: it goes, so the ones before it can.
-                // An earlier one may still apply once the later ones are undone.
                 let conflict = error.kind() == io::ErrorKind::AlreadyExists;
                 let message = match (conflict, step.removal) {
                     (true, _) if moved.get() => {
@@ -1178,12 +2073,61 @@ impl Autosave {
                     (false, true) => format!("Could not restore binding: {error}"),
                     (false, false) => format!("Could not undo: {error}"),
                 };
-                self.say(Tone::Error, &message);
-                ui.error(&message);
-                if !latest {
-                    self.0.steps.borrow_mut().insert(index, step);
-                    self.update_undo();
+                self.undo_impossible(&ui, &message, step, index, latest);
+            }
+        }
+    }
+
+    fn undo_artwork(&self, runtime: &FeatureRuntime, step: Step, index: usize, latest: bool) {
+        let Change::Artwork(edit) = &step.change else {
+            return;
+        };
+        let ui = runtime.ui().clone();
+        if let Some(refusal) = runtime.binding_save_refusal() {
+            self.undo_refused(&ui, refusal, step, index);
+            return;
+        }
+        let layers = runtime.layers().clone();
+        let restored = match runtime.artwork().store.borrow_mut().as_mut() {
+            None => Err(ArtworkRestoreError::Storage(io::Error::other(
+                "artwork storage is unavailable",
+            ))),
+            Some(store) => store.restore_control(&edit.before, &edit.after, |layer, target| {
+                control_exists(&layers.borrow(), layer, target)
+            }),
+        };
+        match restored {
+            Ok(()) => {
+                self.dismiss_offer(&ui);
+                self.show_artwork();
+                runtime.artwork().reload_editor();
+                self.keep_failed_text_shown();
+                if step.removal {
+                    // The background is restored on the page, not under the form: a toast
+                    // says so.
+                    self.say(Tone::Neutral, "Background restored.");
+                    ui.report("Background restored.", false);
+                } else {
+                    self.say(Tone::Neutral, "Undone.");
+                    ui.status.set_text("Change undone.");
                 }
+            }
+            Err(ArtworkRestoreError::Storage(error)) => {
+                // Writing failed; the step stays on offer.
+                self.0.steps.borrow_mut().insert(index, step);
+                self.update_undo();
+                self.fail(&format!("Could not undo: {error}"));
+            }
+            Err(ArtworkRestoreError::Conflict) => {
+                let message = if step.removal {
+                    "Cannot undo: the background was changed after it was removed."
+                } else {
+                    "Cannot undo: this control was changed after that edit."
+                };
+                self.undo_impossible(&ui, message, step, index, latest);
+            }
+            Err(error @ ArtworkRestoreError::PictureUnavailable) => {
+                self.undo_impossible(&ui, &format!("Cannot undo: {error}."), step, index, latest);
             }
         }
     }
@@ -1193,9 +2137,12 @@ impl Autosave {
     /// afterwards, found stale and reported (see [`Self::retry`]).
     pub(crate) fn forget_history(&self) {
         self.end_burst();
+        self.0.text.borrow_mut().take();
         self.0.steps.borrow_mut().clear();
         self.0.announce.borrow_mut().clear();
         self.0.undoing.borrow_mut().clear();
+        self.0.sent.borrow_mut().clear();
+        self.0.withdrawn.borrow_mut().clear();
         self.update_undo();
         if let Some(runtime) = self.host() {
             runtime.ui().toast.dismiss_action();
@@ -1206,13 +2153,35 @@ impl Autosave {
     /// go, and an Undo still offered in the toast is withdrawn.
     pub(crate) fn drop_layers(&self, removed: &[String]) {
         let gone = |layer: &str| removed.iter().any(|name| name == layer);
-        let concerns = |step: &Step| removed.iter().any(|layer| step.edit.concerns(layer));
+        let concerns = |step: &Step| removed.iter().any(|layer| step.concerns(layer));
+        let text_gone = self
+            .0
+            .text
+            .borrow()
+            .as_ref()
+            .is_some_and(|typed| gone(&typed.draft.layer));
+        if text_gone {
+            self.0.text.borrow_mut().take();
+        }
+        self.0
+            .held
+            .borrow_mut()
+            .retain(|held| !matches!(held, Held::Text(held) if gone(&held.draft.layer)));
         self.end_burst();
         self.0.steps.borrow_mut().retain(|step| !concerns(step));
         self.0
             .undoing
             .borrow_mut()
             .retain(|(_, step)| !concerns(step));
+        self.0.withdrawn.borrow_mut().retain(|taken| {
+            removed
+                .iter()
+                .all(|layer| taken.before.owner() != layer && taken.write.after.owner() != layer)
+        });
+        self.0
+            .sent
+            .borrow_mut()
+            .retain(|(_, form)| !gone(&form.subject.layer));
         let drafted = self
             .0
             .draft
@@ -1234,10 +2203,21 @@ impl Autosave {
         let Some(runtime) = self.host() else { return };
         let ui = runtime.ui().clone();
         let (message, failed) = report.message();
-        // The editor's own copy of the result; the window shows the toast and the line below.
-        ui.status.set_text(&message);
-        ui::feedback(&ui.status, failed);
+        // The closing write settled, or the app took what the file holds: what was taken back
+        // is history now.
+        if matches!(
+            report.outcome,
+            SaveOutcome::Settled | SaveOutcome::DiskRefuses | SaveOutcome::DiskBehind
+        ) {
+            self.0.withdrawn.borrow_mut().clear();
+        }
         if failed {
+            let failures: Vec<SaveId> = report
+                .id
+                .iter()
+                .chain(&report.rolled_back)
+                .copied()
+                .collect();
             if let Some(id) = report.id {
                 self.0
                     .announce
@@ -1245,6 +2225,13 @@ impl Autosave {
                     .retain(|announced| *announced != id);
             }
             self.rolled_back(&report.rolled_back);
+            let error = report.result.as_ref().err().cloned().unwrap_or_default();
+            self.recovered(&failures, &error);
+        }
+        // The editor's own copy of the result; the window shows the toast and the line below.
+        ui.status.set_text(&message);
+        ui::feedback(&ui.status, failed);
+        if failed {
             self.say(Tone::Error, &message);
             ui.toast.show(&message, true);
             return;
@@ -1255,15 +2242,15 @@ impl Autosave {
         }
         if report.outcome == SaveOutcome::Settled {
             // Everything failed writes left out is on the disk now.
-            if self.0.draft.borrow().is_none() {
-                self.say(Tone::Neutral, AUTOSAVED);
+            if self.nothing_waits() {
+                self.say_saved();
             }
             ui.toast.show_background(&message, false);
             return;
         }
         // Another edit was typed meanwhile: the line keeps saying so.
-        if self.0.draft.borrow().is_none() {
-            self.say(Tone::Neutral, AUTOSAVED);
+        if self.nothing_waits() {
+            self.say_saved();
         }
         let announced = report.id.and_then(|id| {
             let mut announce = self.0.announce.borrow_mut();
@@ -1276,7 +2263,7 @@ impl Autosave {
                 .steps
                 .borrow()
                 .iter()
-                .find(|step| step.writes.iter().any(|write| write.id == id))
+                .find(|step| step.carries(id))
                 .map(|step| step.id)
         });
         if let Some(step) = announced {
@@ -1300,25 +2287,126 @@ impl Autosave {
             };
             let mut steps = self.0.steps.borrow_mut();
             if let Some(step) = undone {
-                steps.push(step);
+                // Back where it was: edits made since it was taken back stay the latest.
+                let at = place_of(&steps, step.id);
+                steps.insert(at, step);
                 continue;
             }
-            let found = steps
-                .iter()
-                .position(|step| step.writes.iter().any(|write| write.id == id));
-            if let Some(index) = found {
-                let step = &mut steps[index];
-                step.writes.retain(|write| write.id != id);
-                match step.writes.last() {
-                    Some(last) => step.edit.after = last.after.clone(),
-                    None => {
-                        steps.remove(index);
-                    }
+            let found = steps.iter().position(|step| step.carries(id));
+            let Some(index) = found else { continue };
+            let Some(step) = steps.get_mut(index) else {
+                continue;
+            };
+            let (name, removal) = (step.id, step.removal);
+            let Some(change) = step.binding_mut() else {
+                continue;
+            };
+            if let Some(at) = change.writes.iter().position(|write| write.id == id) {
+                let mut withdrawn = self.0.withdrawn.borrow_mut();
+                withdrawn.push(Withdrawn {
+                    step: name,
+                    before: change.edit.before.clone(),
+                    removal,
+                    write: change.writes.remove(at),
+                });
+                if withdrawn.len() > HISTORY_LIMIT {
+                    withdrawn.remove(0);
+                }
+            }
+            match change.writes.last() {
+                Some(last) => change.edit.after = last.after.clone(),
+                None => {
+                    steps.remove(index);
                 }
             }
         }
         self.update_undo();
     }
+
+    /// The disk refuses, and the app now shows the controls `disk` as the file holds them: the
+    /// history follows. A step the file does not hold goes; a write taken back that the file
+    /// holds all the same, carried there by another write, can be undone again.
+    pub(crate) fn taken_from_disk(&self, disk: &[ControlSnapshot]) {
+        let location = self.location();
+        {
+            let mut steps = self.0.steps.borrow_mut();
+            let mut withdrawn = self.0.withdrawn.borrow_mut();
+            for disk in disk {
+                let same = |other: &ControlSnapshot| {
+                    other.owner() == disk.owner()
+                        && other.control() == disk.control()
+                        && other.number() == disk.number()
+                };
+                loop {
+                    // The latest step of the control, and whether the file holds what it left.
+                    let newest = steps
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(at, step)| {
+                            let after = &step.binding()?.edit.after;
+                            same(after).then(|| (at, after.holds_the_same(disk)))
+                        })
+                        .last();
+                    if newest.is_some_and(|(_, held)| held) {
+                        break;
+                    }
+                    let carried = withdrawn
+                        .iter()
+                        .filter(|taken| taken.write.after.holds_the_same(disk))
+                        .map(|taken| taken.write.id)
+                        .max();
+                    if let Some(last) = carried {
+                        // It and the writes of the control before it happened after all.
+                        let (mut back, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *withdrawn)
+                            .into_iter()
+                            .partition(|taken| same(&taken.write.after) && taken.write.id <= last);
+                        *withdrawn = rest;
+                        back.sort_by_key(|taken| taken.write.id);
+                        for taken in back {
+                            restore_withdrawn(&mut steps, taken, &location);
+                        }
+                        break;
+                    }
+                    let Some((at, _)) = newest else { break };
+                    steps.remove(at);
+                }
+            }
+        }
+        self.update_undo();
+    }
+}
+
+/// Put a write that was taken back into the history again. The weather location was put back
+/// with it, so it claims no change of it.
+fn restore_withdrawn(steps: &mut UndoHistory<Step>, taken: Withdrawn, location: &Option<String>) {
+    let mut write = taken.write;
+    let found = steps.iter().position(|step| step.id == taken.step);
+    if let Some(change) = found
+        .and_then(|at| steps.get_mut(at))
+        .and_then(Step::binding_mut)
+    {
+        write.location = change.location_left().cloned();
+        change.edit.after = write.after.clone();
+        change.writes.push(write);
+        return;
+    }
+    write.location.clone_from(location);
+    let at = place_of(steps, taken.step);
+    steps.insert(
+        at,
+        Step {
+            id: taken.step,
+            change: Change::Binding(Box::new(BindingChange {
+                edit: ControlEdit {
+                    before: taken.before,
+                    after: write.after.clone(),
+                },
+                location: location.clone(),
+                writes: vec![write],
+            })),
+            removal: taken.removal,
+        },
+    );
 }
 
 /// "Not saved yet: <what is missing>".

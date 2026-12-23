@@ -1,9 +1,7 @@
 //! Keeps what was just opened or made active inside its scroller.
 //!
-//! [`reveal_when_laid_out`] does for a step what the Action library does for an opened plugin item
-//! (`action_catalog::reveal_when_laid_out`, private there): it waits on the frame clock until the
-//! row has its final size, so it never relies on a delay. Neither function moves the keyboard
-//! focus.
+//! [`reveal_when_laid_out`] waits on the frame clock until the row has its final size, so it never
+//! relies on a delay. Neither function moves the keyboard focus.
 use gtk::{glib, prelude::*};
 use std::{cell::Cell, rc::Rc};
 

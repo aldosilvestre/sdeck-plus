@@ -29,4 +29,3 @@ popover.organize-popover > contents, .form-popover > contents { box-shadow: 0 8p
 /* The virtual deck's white QR square needs an edge on the white menu. */
 .virtual-deck-qr { border: 1px solid @desk_edge; }
 /* Plugin legend popovers set the dark shadow with a class selector, which outranks the rule above. */
-popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(@desk_ink, 0.18); }

@@ -56,6 +56,7 @@ impl FeatureRuntime {
         self.flush_autosave();
         let store = self.layers.borrow().clone();
         self.key_swap_pending.set(true);
+        *self.swapping.borrow_mut() = Some((layer.into(), first, second));
         if !self.submit(LayerCommand::SwapKeys {
             store,
             artwork_root,
@@ -94,8 +95,14 @@ impl FeatureRuntime {
                 .root()
                 .to_path_buf();
             let model = self.layers.borrow().model();
-            let artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
+            let mut artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
                 .map_err(|error| error.to_string())?;
+            // The same configuration: Undo steps of the keys that did not trade still apply.
+            if let Some(previous) = self.artwork.store.borrow().as_ref() {
+                artwork
+                    .continue_from(previous)
+                    .map_err(|error| error.to_string())?;
+            }
             self.layers
                 .borrow_mut()
                 .swap_keys(layer, first, second)
@@ -106,6 +113,8 @@ impl FeatureRuntime {
             if matches!(self.artwork.selected_target.get(),
                 sdeck_plus::local_artwork::ArtworkTarget::Keypad(key) if key == first || key == second)
             {
+                // A text that could not be written was for what the key held before.
+                self.ui.autosave.give_up_failed_text(None);
                 if let Some(editor) = self.artwork.text_editor.borrow().upgrade() {
                     editor.load_context(true);
                 }

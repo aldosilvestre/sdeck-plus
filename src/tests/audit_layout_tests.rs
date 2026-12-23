@@ -14,30 +14,32 @@ fn descendants(root: &gtk::Widget, found: &mut Vec<gtk::Widget>) {
 }
 
 /// The documentation screenshot `touch-strip.png`: the touch strip selected, Swipe left bound to
-/// More actions > Organization > Next page, with the form scrolled to its top.
+/// More actions > Organization > Next page, with the panel scrolled to its top and the step with
+/// the strip's pictures, touch pages and sections open.
 #[test]
 fn touch_strip_dropdowns_stay_clear_of_the_form_scrollbar() {
     run_gtk_test(|| {
-        let Some(f) = model_fixture("audit-strip", &PLUS, |_, _| {}) else {
+        let Some(f) = model_fixture("audit-strip", &PLUS, |store, images| {
+            let organization = sdeck_plus::organization::Organization::in_memory(store);
+            store
+                .initialize_touchscreens(&organization, images)
+                .unwrap();
+            store.create_touchscreen_page("Base").unwrap();
+        }) else {
             return;
         };
         f.widgets
-            .touch_status
-            .parent()
-            .unwrap()
-            .next_sibling()
-            .unwrap()
-            .downcast::<gtk::Overlay>()
-            .unwrap()
-            .child()
-            .unwrap()
+            .preview
+            .control(sdeck_plus::preview_layout::ControlRef::Strip)
+            .expect("the strip")
             .downcast::<Button>()
             .unwrap()
             .emit_clicked();
         f.widgets.binding_ui.event_picker.set_selected(3);
         f.widgets.binding_ui.action_picker.set_selected(5);
+        super::studio_sidebar_tests::open_step_in(f.widgets.root.upcast_ref(), "How it looks");
         wait_for_frame(&f.window);
-        let scroll = descendant_with_class(f.widgets.root.upcast_ref(), "settings-scroll")
+        let scroll = descendant_with_class(f.widgets.root.upcast_ref(), "step-scroll")
             .unwrap()
             .downcast::<gtk::ScrolledWindow>()
             .unwrap();
@@ -62,7 +64,11 @@ fn touch_strip_dropdowns_stay_clear_of_the_form_scrollbar() {
             .iter()
             .filter(|w| w.is::<gtk::DropDown>() && w.is_mapped())
             .collect();
-        assert!(dropdowns.len() >= 3, "event, category and action dropdowns");
+        assert!(
+            dropdowns.len() >= 2,
+            "the artwork target and touch page drop-downs: {}",
+            dropdowns.len()
+        );
         for dropdown in dropdowns {
             let bounds = dropdown.compute_bounds(&scroll).unwrap();
             let right = bounds.x() + bounds.width();

@@ -146,15 +146,18 @@ impl StepRow {
         self.shown.get()
     }
 
+    #[cfg(test)]
     pub(super) fn state(&self) -> StepState {
         self.state.get()
     }
 
     /// The number the badge shows: the step's place among the steps that are shown.
+    #[cfg(test)]
     pub(super) fn position(&self) -> usize {
         self.position.get()
     }
 
+    #[cfg(test)]
     pub(super) fn summary(&self) -> String {
         self.summary_text.borrow().clone()
     }

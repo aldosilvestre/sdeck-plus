@@ -23,7 +23,7 @@ pub(super) struct SectionControls {
     split: Button,
     /// The one open merge confirmation.
     confirmation: Rc<RefCell<Option<gtk::Dialog>>>,
-    /// The Appearance picker, which lists a merged section once.
+    /// The strip picture picker of step 2, which lists a merged section once.
     targets: Rc<RefCell<glib::WeakRef<gtk::DropDown>>>,
     /// Merges queued for saving whose taken-in sections hold pictures, in
     /// the order the worker saves them.
@@ -39,19 +39,18 @@ struct UnsavedMerge {
 
 impl SectionControls {
     pub(super) fn new() -> Self {
-        let root = GtkBox::new(Orientation::Horizontal, 4);
-        root.add_css_class("canvas-tools");
+        let root = GtkBox::new(Orientation::Vertical, 4);
         let label = Label::new(Some("Section"));
         label.set_xalign(0.0);
-        // "Sections 2–3" fits, so the buttons stay put as the text changes.
-        label.set_width_chars(10);
         let merge = crate::ui::button("insert-link-symbolic", MERGE);
         merge.update_property(&[gtk::accessible::Property::Label(MERGE_NAME)]);
         let split = crate::ui::button("edit-cut-symbolic", SPLIT);
         split.update_property(&[gtk::accessible::Property::Label(SPLIT_NAME)]);
         root.append(&label);
-        root.append(&merge);
-        root.append(&split);
+        let row = GtkBox::new(Orientation::Horizontal, 6);
+        row.append(&merge);
+        row.append(&split);
+        root.append(&row);
         root.set_visible(false);
         Self {
             root,
@@ -86,7 +85,7 @@ impl FeatureRuntime {
         &self.section_controls.root
     }
 
-    /// The Appearance picker follows the merges of the shown touch page.
+    /// The strip picture picker follows the merges of the shown touch page.
     pub(crate) fn attach_appearance_targets(&self, picker: &gtk::DropDown) {
         *self.section_controls.targets.borrow_mut() = picker.downgrade();
     }
@@ -114,7 +113,7 @@ impl FeatureRuntime {
     }
 
     /// Show the section row for a touch section, with what it can do there,
-    /// and keep the Appearance picker on the shown touch page's sections.
+    /// and keep the strip picture picker on the shown touch page's sections.
     pub(super) fn refresh_section_controls(&self) {
         let controls = &self.section_controls;
         let selected = self.selected_span();
@@ -439,7 +438,7 @@ impl FeatureRuntime {
 
     /// After a merge or split: the summaries, the whole strip on the device
     /// (the page is the same, so only a forced redraw sends it), the section
-    /// row and the Appearance picker.
+    /// row and the strip picture picker.
     fn sections_changed(&self) {
         self.ui.refresh_summaries(&self.layers);
         self.artwork.refresh(true);

@@ -364,6 +364,14 @@ impl FeatureRuntime {
 
     /// The control a folder link would be saved on.
     fn link_target(&self) -> LinkTarget {
+        let unchosen = self
+            .preview
+            .borrow()
+            .upgrade()
+            .is_some_and(|preview| !preview.shows_selection());
+        if unchosen {
+            return LinkTarget::Unavailable("Select a control first.");
+        }
         match (self.ui.control_kind(), self.ui.control_number()) {
             (ControlKind::Window, _) => LinkTarget::Unavailable("The info window takes no action."),
             (ControlKind::Background, _) => {

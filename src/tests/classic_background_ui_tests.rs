@@ -197,7 +197,12 @@ fn the_classic_background_is_a_named_control_after_the_keys_that_opens_its_appea
         assert!(!ui.info_toggle.is_visible());
         assert!(class_of(&root, "appearance-section").is_visible());
         assert_eq!(
-            f.widgets.artwork_section.label().as_deref(),
+            f.widgets
+                .artwork_section
+                .first_child()
+                .and_downcast::<Label>()
+                .map(|heading| heading.text().to_string())
+                .as_deref(),
             Some("Background picture")
         );
         assert_eq!(f.artwork.selected_target.get(), BACKGROUND);
@@ -408,7 +413,7 @@ fn removing_the_background_offers_undo_and_undo_refuses_after_a_later_change() {
         let toast = &f.widgets.toast;
         control(&f, ControlRef::Background).emit_clicked();
         sent(&f);
-        click(&f, "Remove binding");
+        click(&f, "Remove");
         assert_eq!(stored(&f, "Base"), None);
         assert!(!first.exists(), "the asset goes with it");
         assert!(toast.root.reveals_child());
@@ -431,11 +436,27 @@ fn removing_the_background_offers_undo_and_undo_refuses_after_a_later_change() {
         );
         assert!(!toast.action.is_visible(), "Undo runs once");
 
-        // Undo never replaces a background chosen after the removal.
-        click(&f, "Remove binding");
+        // Choosing a picture after the removal is its own step, with its own Undo.
+        click(&f, "Remove");
         assert_eq!(toast.label.text(), "Background removed.");
-        let undo = toast.action.clone();
         choose(&f, &blue);
+        assert_eq!(toast.label.text(), "Saved");
+        let chosen = stored(&f, "Base").unwrap();
+        toast.action.emit_clicked();
+        assert_eq!(stored(&f, "Base"), None, "only the choice is taken back");
+        assert!(!chosen.exists());
+
+        // Undo never replaces a background that changed since the removal.
+        choose(&f, &red);
+        click(&f, "Remove");
+        let undo = toast.action.clone();
+        f.artwork
+            .store
+            .borrow_mut()
+            .as_mut()
+            .unwrap()
+            .assign_in_layer("Base", BACKGROUND, &blue)
+            .unwrap();
         let later = stored(&f, "Base").unwrap();
         undo.emit_clicked();
         assert_eq!(stored(&f, "Base"), Some(later));
@@ -445,8 +466,8 @@ fn removing_the_background_offers_undo_and_undo_refuses_after_a_later_change() {
         );
 
         // A page without a background has nothing to remove.
-        click(&f, "Remove binding");
-        click(&f, "Remove binding");
+        click(&f, "Remove");
+        click(&f, "Remove");
         assert_eq!(toast.label.text(), "This page has no background.");
         assert!(!toast.action.is_visible());
     });

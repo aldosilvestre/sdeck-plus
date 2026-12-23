@@ -1,6 +1,7 @@
 //! The canvas: the breadcrumb, the guide of an empty page and the status line above the hardware
-//! preview, with the touch strip's and the sections' toolbars below it.
+//! preview.
 
+use super::{sidebar::SIDEBAR_WIDTH, steps::PANEL_MIN_WIDTH};
 use crate::{
     feature_runtime::FeatureRuntime,
     preview,
@@ -11,16 +12,21 @@ use gtk::{prelude::*, Box as GtkBox, Label, Orientation};
 use sdeck_plus::layers::LayerStore;
 use std::{cell::RefCell, rc::Rc};
 
+/// The smallest the deck's column gets: what is left of a 935x480 window beside the sidebar, the
+/// narrowest step panel and the header. The path with its position, the guide, the status line and
+/// the popovers keep their room in it, and the smallest window is the same for every model (S7).
+const MIN_WIDTH: i32 = 935 - SIDEBAR_WIDTH - PANEL_MIN_WIDTH;
+const MIN_HEIGHT: i32 = 425;
+
 pub(super) struct Canvas {
-    /// The page header, the status line, the preview and the strip's toolbars, one above the
-    /// other.
+    /// The page header, the status line and the preview, one above the other.
     pub(super) root: GtkBox,
     pub(super) preview: Rc<preview::PreviewView>,
 }
 
 impl Canvas {
-    /// The preview follows `heading`, which names the control the Inspector edits, and
-    /// the Appearance `target_picker`.
+    /// The preview follows `heading`, which names the control the step panel edits, and
+    /// the strip's picture `target_picker`.
     pub(super) fn new(
         layers: &Rc<RefCell<LayerStore>>,
         binding_ui: &BindingUi,
@@ -37,6 +43,7 @@ impl Canvas {
         let workspace = GtkBox::new(Orientation::Vertical, 8);
         workspace.add_css_class("studio-canvas");
         workspace.set_hexpand(true);
+        workspace.set_size_request(MIN_WIDTH, MIN_HEIGHT);
         for header in feature_runtime.page_header() {
             workspace.append(&header);
         }
@@ -45,15 +52,6 @@ impl Canvas {
             &feature_runtime.timer_status,
         ));
         workspace.append(preview.widget());
-        // These two toolbars act on the preview's touch strip and exceed
-        // the reading width of the inspector on small screens.
-        for tools in [
-            feature_runtime.touchscreen_controls(),
-            feature_runtime.section_controls(),
-        ] {
-            tools.set_halign(gtk::Align::Center);
-            workspace.append(tools);
-        }
         Self {
             root: workspace,
             preview,

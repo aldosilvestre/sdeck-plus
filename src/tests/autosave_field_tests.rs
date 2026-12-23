@@ -1,19 +1,20 @@
 //! Every editable widget of the binding form reaches autosave (odd/tasks/guided-workspace.md
 //! T3, S4). For every kind of action and option, each widget on screen is changed through its
 //! own signal and the stored control must follow, or the form must say what is missing. The
-//! widgets are found by walking the form and every popover a button of it opens, so one added
-//! later cannot be forgotten.
+//! widgets are found by walking the form, so one added later cannot be forgotten. Each widget
+//! is changed twice, so that one that reports only its first change is found too.
 use super::action_catalog_tests::catalog_fixture;
-use super::preview_model_tests::descendants_of;
+use super::preview_model_tests::{descendants_of, model_fixture};
 use super::*;
 use sdeck_plus::{
     desktop_actions::{DesktopAction, MediaCommand},
+    device_model::DeviceModel,
     features::{FeatureAction, MultiStep},
     info::InfoSource,
     layers::{DisplayBinding, PageReturn},
-    plugins::{PluginBinding, PluginRegistry, Settings},
+    plugins::{PluginBinding, PluginRegistry, PluginValueBinding, Settings},
 };
-use std::{collections::BTreeSet, os::unix::fs::PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 
 /// Two plugins with two actions each, one of them with every setting type and display values.
 /// Their executables would leave a marker if anything ran them.
@@ -121,7 +122,11 @@ impl Field {
             Self::Typed(entry) => entry.set_text(&other_text(entry)),
             Self::Number(spin) => {
                 let (min, max) = spin.range();
-                let value = f64::from(spin.value_as_int());
+                // What it shows, which is what is read: typing does not move its value yet.
+                let value = spin
+                    .text()
+                    .parse()
+                    .unwrap_or_else(|_| f64::from(spin.value_as_int()));
                 let next = if value < max { value + 1.0 } else { min };
                 spin.set_text(&next.to_string());
             }
@@ -153,6 +158,7 @@ fn other_text(entry: &Entry) -> String {
         .placeholder_text()
         .is_some_and(|hint| hint.contains('+'));
     match text.parse::<i64>() {
+        _ if chord && text == "ALT+B" => "ALT+C".into(),
         _ if chord => "ALT+B".into(),
         Ok(number) if number >= 2 => (number - 1).to_string(),
         Ok(number) => (number + 1).to_string(),
@@ -160,10 +166,17 @@ fn other_text(entry: &Entry) -> String {
     }
 }
 
-/// Buttons that open a file chooser or refresh a list: they change nothing by themselves, and
-/// what the chooser picks reaches the entry. A button that opens a popover needs no entry here:
-/// see [`Walk::check`].
-const NOT_EDITS: [&str; 3] = ["Refresh", "Choose file...", "Choose folder..."];
+/// Buttons that open a chooser or a dialog, or refresh a list: they change nothing by
+/// themselves. What the chooser picks reaches the entry, and what the step dialog adds the step
+/// list (see `multi_action_editor_tests`).
+const NOT_EDITS: [&str; 6] = [
+    "Refresh",
+    "Choose file...",
+    "Choose folder...",
+    "Add step",
+    "Add wait",
+    "Edit step",
+];
 
 /// What can be changed under `widget`, in tree order; `apart` are the parts that hold no
 /// binding of the control (the selection switches).
@@ -191,7 +204,12 @@ fn fields(widget: &gtk::Widget, apart: &[gtk::Widget], found: &mut Vec<Field>) {
         found.push(Field::Toggled(toggle.clone()));
     } else if let Some(button) = widget.downcast_ref::<Button>() {
         let caption = button_caption(button).unwrap_or_default();
-        if button.is_sensitive() && !NOT_EDITS.contains(&caption.as_str()) {
+        // A step of a multi action opens the step popover, walked on its own, or its menu,
+        // whose entries `multi_action_editor_tests` follow to the stored action.
+        let opens = ["multi-step-open", "multi-step-more"]
+            .iter()
+            .any(|class| button.has_css_class(class));
+        if button.is_sensitive() && !NOT_EDITS.contains(&caption.as_str()) && !opens {
             found.push(Field::Pressed(button.clone()));
         }
     } else {
@@ -283,6 +301,7 @@ fn cases() -> Vec<Case> {
         ..Case::action(Action::Command("true".into()))
     });
     for info in [
+        standalone_value("status"),
         DisplayBinding::Source(InfoSource::Clock),
         DisplayBinding::Source(InfoSource::Weather),
         DisplayBinding::Plugin(demo("ping")),
@@ -353,298 +372,24 @@ fn shown(
     Ok((action, page_return, info, location))
 }
 
-/// The popovers on screen.
-fn popovers(root: &gtk::Widget) -> Vec<gtk::Popover> {
-    descendants_of::<gtk::Popover>(root)
-        .into_iter()
-        .filter(WidgetExt::is_visible)
-        .collect()
+/// Which event of which control is walked.
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    control: ControlKind,
+    number: u8,
+    /// The row of the event picker.
+    event: u32,
+    hold: bool,
 }
 
-/// The primary button of a popover that keeps what its form holds until that is pressed; a
-/// menu has none.
-fn primary(popover: &gtk::Popover) -> Option<Button> {
-    descendant_with_class(popover.upcast_ref(), "suggested-action").and_downcast()
-}
-
-/// What a popover says is wrong.
-fn popover_error(popover: &gtk::Popover) -> Option<String> {
-    descendants_of::<Label>(popover.upcast_ref())
-        .into_iter()
-        .find(|label| label.accessible_role() == gtk::AccessibleRole::Alert && label.is_visible())
-        .map(|label| label.text().to_string())
-}
-
-fn footer(popover: &gtk::Popover) -> gtk::Widget {
-    descendant_with_class(popover.upcast_ref(), "overlay-footer").expect("an action row")
-}
-
-/// The walk over one control's form.
-struct Walk<'a> {
-    ui: &'a BindingUi,
-    /// The window's content, popovers included.
-    window: gtk::Widget,
-    layers: &'a Rc<RefCell<LayerStore>>,
-    requests: &'a mpsc::Receiver<LayerCommand>,
-    trigger: Trigger,
-    pristine: LayerStore,
-    /// The edits made through a popover, named by the buttons that led to each.
-    through_popovers: BTreeSet<String>,
-}
-
-/// Where a walk stands: the popover it opened, if any, what can be changed there, and the
-/// captions of the buttons pressed on the way.
-struct Place {
-    popover: Option<gtk::Popover>,
-    fields: Vec<Field>,
-    trail: Vec<String>,
-}
-
-impl Walk<'_> {
-    /// Show the control as `case` sets it up, with no popover open.
-    fn set_up(&self, case: &Case) {
-        let Self { ui, layers, .. } = *self;
-        let steps = ui.feature_editor.steps().expect("a step list");
-        if let Some(dialog) = steps.dialog() {
-            dialog.popover.close();
+impl Target {
+    fn new(control: ControlKind, number: u8) -> Self {
+        Self {
+            control,
+            number,
+            event: 0,
+            hold: false,
         }
-        for popover in popovers(&self.window) {
-            popover.popdown();
-        }
-        ui.autosave.discard_draft();
-        let root = self.pristine.root().to_path_buf();
-        sdeck_plus::info::save_location(&root, "Madrid").unwrap();
-        let mut store = self.pristine.clone();
-        store
-            .set_binding(
-                "Base",
-                &self.trigger,
-                case.action.clone(),
-                case.page_return.clone(),
-                case.info.clone(),
-            )
-            .unwrap_or_else(|error| panic!("{case:?}: {error}"));
-        *layers.borrow_mut() = store;
-        ui.load_selected_binding(layers);
-        ui.info_obs.list(&["Mic", "Desktop"]);
-        ui.feature_editor.obs_source().list(&["Mic", "Desktop"]);
-        ui.feature_editor.offer_audio_devices();
-        while self.requests.try_recv().is_ok() {}
-        assert!(popovers(&self.window).is_empty(), "{case:?}: a popover");
-    }
-
-    /// What can be changed in the control's form, or in `popover`.
-    fn fields_in(&self, popover: Option<&gtk::Popover>) -> Vec<Field> {
-        let mut found = Vec::new();
-        if let Some(popover) = popover {
-            // The action row is checked on its own.
-            let apart = [footer(popover)];
-            fields(&popover.child().expect("content"), &apart, &mut found);
-            return found;
-        }
-        let ui = self.ui;
-        let form = ui.action_guidance.parent().expect("the Inspector's form");
-        let options = ui.info_row.parent().expect("the Binding tab");
-        // They choose which event of the control is edited, not what it does.
-        let apart = [
-            ui.event_picker.clone().upcast::<gtk::Widget>(),
-            ui.hold_toggle.clone().upcast(),
-        ];
-        let appearance = descendant_with_class(&form, "appearance-section");
-        let apart: Vec<_> = apart.into_iter().chain(appearance).collect();
-        fields(&form, &apart, &mut found);
-        fields(&options, &apart, &mut found);
-        found
-    }
-
-    /// Set up `case` and press along `path`, each press opening the next popover.
-    fn open(&self, case: &Case, path: &[usize]) -> Place {
-        self.set_up(case);
-        let mut place = Place {
-            popover: None,
-            fields: self.fields_in(None),
-            trail: Vec::new(),
-        };
-        for &index in path {
-            let Field::Pressed(button) = &place.fields[index] else {
-                panic!("{case:?}: only a button opens a popover");
-            };
-            let button = button.clone();
-            let shown = popovers(&self.window);
-            place.trail.push(caption(&button));
-            button.emit_clicked();
-            let opened = popovers(&self.window)
-                .into_iter()
-                .find(|popover| !shown.contains(popover))
-                .unwrap_or_else(|| panic!("{case:?}: {:?} opened nothing", place.trail));
-            place.fields = self.fields_in(Some(&opened));
-            place.popover = Some(opened);
-        }
-        place
-    }
-
-    /// Press the primary of the form popover at `path`, after changing its field `index`, if
-    /// one is named. Returns what is stored then and what the popover says is wrong.
-    fn submit(
-        &mut self,
-        case: &Case,
-        path: &[usize],
-        index: Option<usize>,
-    ) -> (Stored, Option<String>) {
-        let place = self.open(case, path);
-        let popover = place.popover.expect("a popover");
-        let primary = primary(&popover).expect("a primary action");
-        // A new step is not complete until something is typed into it.
-        for field in &place.fields {
-            if let Field::Typed(entry) = field {
-                if entry.text().is_empty() {
-                    entry.set_text("K");
-                }
-            }
-        }
-        let name = index.map(|index| {
-            place.fields[index].change();
-            place.fields[index].name()
-        });
-        let what = format!("{case:?}: {:?}, {name:?}", place.trail);
-        let before = stored(self.layers, &self.trigger);
-        let done = caption(&primary);
-        primary.emit_clicked();
-        self.ui.autosave.flush();
-        let after = stored(self.layers, &self.trigger);
-        let error = popovers(&self.window)
-            .contains(&popover)
-            .then(|| popover_error(&popover).unwrap_or_else(|| panic!("{what}: open, no error")));
-        if error.is_some() {
-            assert_eq!(after, before, "{what}: refused, yet stored");
-        } else if after != before {
-            let form = shown(self.ui, self.layers, &self.trigger);
-            assert_eq!(form.as_ref(), Ok(&after), "{what}: did not reach autosave");
-            let trail = [place.trail, vec![done]].concat();
-            self.through_popovers.insert(trail.join(" > "));
-        }
-        (after, error)
-    }
-
-    /// Change field `index` of the place at `path` and check what came of it.
-    ///
-    /// In a form popover, which stores nothing until its primary is pressed, the field must
-    /// change what that press does. Anywhere else the change must reach autosave, or the form
-    /// must say what is missing. The one excuse for storing nothing is a button whose press
-    /// shows a popover, and then everything in that popover is walked in the same way, so no
-    /// field can be left out by being behind a button.
-    fn check(&mut self, case: &Case, path: &[usize], index: usize) {
-        let place = self.open(case, path);
-        if place.popover.as_ref().and_then(primary).is_some() {
-            let name = place.fields[index].name();
-            let untouched = self.submit(case, path, None);
-            let changed = self.submit(case, path, Some(index));
-            assert_ne!(
-                changed, untouched,
-                "{case:?}: {:?}: {name} changed nothing stored",
-                place.trail
-            );
-            return;
-        }
-        let field = &place.fields[index];
-        let name = field.name();
-        let before = stored(self.layers, &self.trigger);
-        assert_eq!(
-            shown(self.ui, self.layers, &self.trigger).as_ref(),
-            Ok(&before),
-            "{case:?}: the form shows what is stored"
-        );
-        let open_before = popovers(&self.window);
-        field.change();
-        self.ui.autosave.flush();
-        let opened = popovers(&self.window)
-            .into_iter()
-            .find(|popover| !open_before.contains(popover))
-            .filter(|_| matches!(field, Field::Pressed(_)));
-        match shown(self.ui, self.layers, &self.trigger) {
-            Ok(form) => {
-                let after = stored(self.layers, &self.trigger);
-                assert!(
-                    after != before || opened.is_some(),
-                    "{case:?}: {name} changed nothing stored"
-                );
-                assert_eq!(after, form, "{case:?}: {name} did not reach autosave");
-                if let (true, true, Field::Pressed(button)) =
-                    (after != before, place.popover.is_some(), field)
-                {
-                    let trail = [place.trail.clone(), vec![caption(button)]].concat();
-                    self.through_popovers.insert(trail.join(" > "));
-                }
-            }
-            Err(missing) => {
-                let line = self.ui.autosave.status().text().to_string();
-                assert!(
-                    self.ui.autosave.has_unsaved() && line.starts_with("Not saved yet: "),
-                    "{case:?}: {name} left the form incomplete ({missing}) unsaid: {line}"
-                );
-                assert_eq!(
-                    stored(self.layers, &self.trigger),
-                    before,
-                    "{case:?}: {name}"
-                );
-            }
-        }
-        if opened.is_some() {
-            self.walk_popover(case, &[path, &[index]].concat());
-        }
-    }
-
-    /// Walk everything in the popover that pressing along `path` shows.
-    fn walk_popover(&mut self, case: &Case, path: &[usize]) {
-        let place = self.open(case, path);
-        let popover = place.popover.expect("a popover");
-        let count = place.fields.len();
-        assert!(count > 0, "{case:?}: {:?}: an empty popover", place.trail);
-        if let Some(primary) = primary(&popover) {
-            // The action row holds the primary and Cancel, which changes nothing.
-            let buttons = descendants_of::<Button>(&footer(&popover));
-            let others: Vec<_> = buttons
-                .iter()
-                .filter(|button| **button != primary)
-                .collect();
-            let [cancel] = others[..] else {
-                panic!("{case:?}: {:?}: {} actions", place.trail, buttons.len());
-            };
-            let first = descendants_of::<Label>(cancel.upcast_ref()).remove(0);
-            assert_eq!(first.text(), "Cancel", "{case:?}: {:?}", place.trail);
-            let before = stored(self.layers, &self.trigger);
-            cancel.emit_clicked();
-            assert!(popovers(&self.window).is_empty());
-            assert_eq!(
-                stored(self.layers, &self.trigger),
-                before,
-                "{case:?}: Cancel"
-            );
-            // The primary as the form comes: a new step is added, an edited one stays.
-            self.submit(case, path, None);
-        }
-        for index in 0..count {
-            let again = self.open(case, path).fields.len();
-            assert_eq!(again, count, "{case:?}: the same popover");
-            self.check(case, path, index);
-        }
-    }
-
-    /// Walk the control's form for every case; returns the edits made through popovers.
-    fn run(mut self, cases: &[Case]) -> BTreeSet<String> {
-        for case in cases {
-            self.set_up(case);
-            let count = self.fields_in(None).len();
-            assert!(count > 0, "{case:?}: an empty form");
-            for index in 0..count {
-                self.set_up(case);
-                assert_eq!(self.fields_in(None).len(), count, "{case:?}: the same form");
-                self.check(case, &[], index);
-            }
-        }
-        self.ui.autosave.discard_draft();
-        *self.layers.borrow_mut() = self.pristine;
-        self.through_popovers
     }
 }
 
@@ -652,29 +397,111 @@ fn walk(
     widgets: &MonitorWidgets,
     layers: &Rc<RefCell<LayerStore>>,
     requests: &mpsc::Receiver<LayerCommand>,
-    control: ControlKind,
-    number: u8,
-    trigger: Trigger,
+    target: Target,
     cases: &[Case],
-) -> BTreeSet<String> {
+) {
     let ui = &widgets.binding_ui;
-    ui.select_control(control, Some(number), true).unwrap();
+    // Step 1's form, step 2's live information and step 3's return to a page.
+    let form = ui.action_guidance.parent().expect("step 1's form");
+    let options = ui.info_row.parent().expect("step 2's information");
+    let timing = ui.return_toggle.parent().expect("step 3");
+    // They choose which event of the control is edited, not what it does.
+    let apart = [
+        ui.event_picker.clone().upcast::<gtk::Widget>(),
+        ui.hold_toggle.clone().upcast(),
+    ];
+    let appearance = descendant_with_class(&form, "appearance-section");
+    let apart: Vec<_> = apart.into_iter().chain(appearance).collect();
+    ui.select_control(target.control, Some(target.number), true)
+        .unwrap();
+    ui.event_picker.set_selected(target.event);
+    ui.hold_toggle.set_active(target.hold);
+    let trigger = ui.selected_layer_and_trigger(layers).unwrap().1;
+    let root = layers.borrow().root().to_path_buf();
     let pristine = layers.borrow().clone();
-    Walk {
-        ui,
-        window: widgets.root.clone().upcast(),
-        layers,
-        requests,
-        trigger,
-        pristine,
-        through_popovers: BTreeSet::new(),
+    let on_screen = || {
+        let mut found = Vec::new();
+        fields(&form, &apart, &mut found);
+        fields(&options, &apart, &mut found);
+        fields(&timing, &apart, &mut found);
+        found
+    };
+    for case in cases {
+        let set_up = || {
+            ui.autosave.discard_draft();
+            sdeck_plus::info::save_location(&root, "Madrid").unwrap();
+            let mut store = pristine.clone();
+            store
+                .set_binding(
+                    "Base",
+                    &trigger,
+                    case.action.clone(),
+                    case.page_return.clone(),
+                    case.info.clone(),
+                )
+                .unwrap_or_else(|error| panic!("{case:?}: {error}"));
+            *layers.borrow_mut() = store;
+            ui.load_selected_binding(layers);
+            ui.info_obs.list(&["Mic", "Desktop"]);
+            ui.feature_editor.obs_source().list(&["Mic", "Desktop"]);
+            ui.feature_editor.offer_audio_devices();
+            while requests.try_recv().is_ok() {}
+        };
+        set_up();
+        let count = on_screen().len();
+        assert!(count > 0, "{case:?}: an empty form");
+        for index in 0..count {
+            set_up();
+            let found = on_screen();
+            assert_eq!(found.len(), count, "{case:?}: the same form");
+            let field = &found[index];
+            let name = field.name();
+            let before = stored(layers, &trigger);
+            assert_eq!(
+                shown(ui, layers, &trigger).as_ref(),
+                Ok(&before),
+                "{case:?}: the form shows what is stored"
+            );
+            // Once, then again when the widget is still there.
+            let mut previous = before;
+            let mut complete = true;
+            for time in ["", " again"] {
+                let widget = field.widget();
+                if !time.is_empty() && !(widget.is_mapped() && widget.is_sensitive()) {
+                    break;
+                }
+                field.change();
+                ui.autosave.flush();
+                match shown(ui, layers, &trigger) {
+                    Ok(form) => {
+                        let after = stored(layers, &trigger);
+                        // After an unfinished form, a choice may well be the stored one again.
+                        if complete {
+                            assert_ne!(
+                                after, previous,
+                                "{case:?}: {name}{time} changed nothing stored"
+                            );
+                        }
+                        assert_eq!(after, form, "{case:?}: {name}{time} did not reach autosave");
+                        previous = after;
+                        complete = true;
+                    }
+                    Err(missing) => {
+                        let line = ui.autosave.status().text().to_string();
+                        assert!(
+                            ui.autosave.has_unsaved() && line.starts_with("Not saved yet: "),
+                            "{case:?}: {name}{time} left the form incomplete ({missing}) unsaid: \
+                             {line}"
+                        );
+                        assert_eq!(stored(layers, &trigger), previous, "{case:?}: {name}{time}");
+                        complete = false;
+                    }
+                }
+            }
+        }
     }
-    .run(cases)
-}
-
-/// The caption of a button, for a trail to name it.
-fn caption(button: &Button) -> String {
-    button_caption(button).unwrap_or_default().to_string()
+    ui.autosave.discard_draft();
+    *layers.borrow_mut() = pristine;
 }
 
 fn descendant_with_class(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
@@ -697,37 +524,12 @@ fn every_editable_widget_of_a_keys_form_reaches_autosave() {
         catalog_fixture("autosave-key-fields", |widgets, layers, requests| {
             let plugins = Plugins::new();
             widgets.binding_ui.plugins.load(plugins.0.clone());
-            let through_popovers = walk(
+            walk(
                 widgets,
                 layers,
                 requests,
-                ControlKind::Button,
-                3,
-                Trigger::KeyPress(3),
+                Target::new(ControlKind::Button, 3),
                 &cases(),
-            );
-            // Only the multi action has popovers: these are the edits of its step list. A
-            // step or a row of a menu that the walk did not reach would be missing here.
-            let step_edits = [
-                "Add step > Add",
-                "Add wait > Add",
-                "Emit first > Save",
-                "Wait 100 ms > Save",
-                "Emit last > Save",
-                "Step 1 options > Move down",
-                "Step 1 options > Edit step > Save",
-                "Step 1 options > Remove step",
-                "Step 2 options > Move up",
-                "Step 2 options > Move down",
-                "Step 2 options > Edit step > Save",
-                "Step 2 options > Remove step",
-                "Step 3 options > Move up",
-                "Step 3 options > Edit step > Save",
-                "Step 3 options > Remove step",
-            ];
-            assert_eq!(
-                through_popovers,
-                BTreeSet::from(step_edits.map(String::from))
             );
         })
     });
@@ -763,11 +565,312 @@ fn every_editable_widget_of_a_dials_form_reaches_autosave() {
                 widgets,
                 layers,
                 requests,
-                ControlKind::Encoder,
-                1,
-                Trigger::EncoderPress(1),
+                Target::new(ControlKind::Encoder, 1),
                 &cases,
             );
+        })
+    });
+}
+
+// --- The other controls -------------------------------------------------------------------
+
+/// Actions of every basic kind and some more, each with and without a return to a page.
+fn action_cases() -> Vec<Case> {
+    let mut cases: Vec<Case> = [
+        Action::SwitchLayer("Base".into()),
+        Action::Command("true".into()),
+        Action::Launch {
+            executable: "/usr/bin/app".into(),
+            args: vec!["one".into()],
+        },
+        Action::Shortcut {
+            modifiers: Vec::new(),
+            key: "K".into(),
+        },
+        Action::Emit("name".into()),
+        Action::Feature(FeatureAction::Desktop(DesktopAction::Media(
+            MediaCommand::Mute,
+        ))),
+        Action::Feature(FeatureAction::Plugin(demo("send"))),
+    ]
+    .map(Case::action)
+    .into();
+    for action in [
+        Action::Command("true".into()),
+        Action::SwitchLayer("Base".into()),
+    ] {
+        cases.push(Case {
+            page_return: Some(PageReturn {
+                layer: "Studio".into(),
+                seconds: 30,
+            }),
+            ..Case::action(action)
+        });
+    }
+    cases
+}
+
+/// [`action_cases`] for the touch strip, where no plugin action is offered.
+fn strip_cases() -> Vec<Case> {
+    action_cases()
+        .into_iter()
+        .filter(|case| !matches!(case.action, Action::Feature(FeatureAction::Plugin(_))))
+        .collect()
+}
+
+/// A plugin's value shown on its own: no action of the plugin reports it.
+fn standalone_value(id: &str) -> DisplayBinding {
+    DisplayBinding::PluginValue(PluginValueBinding::new("demo", id, Settings::new()))
+}
+
+fn informations() -> Vec<DisplayBinding> {
+    vec![
+        DisplayBinding::Source(InfoSource::Clock),
+        DisplayBinding::Source(InfoSource::Weather),
+        DisplayBinding::Plugin(demo("ping")),
+        standalone_value("level"),
+        DisplayBinding::ObsMeter {
+            input: "Mic".into(),
+        },
+        DisplayBinding::ObsVolume {
+            input: "Mic".into(),
+        },
+    ]
+}
+
+/// Walk `targets` over the stores of `catalog_fixture`, with the plugins installed.
+fn walk_catalog(tag: &str, targets: &[Target], cases: &[Case]) {
+    catalog_fixture(tag, |widgets, layers, requests| {
+        let plugins = Plugins::new();
+        widgets.binding_ui.plugins.load(plugins.0.clone());
+        for target in targets {
+            walk(widgets, layers, requests, *target, cases);
+        }
+    });
+}
+
+/// Walk `targets` of `model`, with the plugins installed.
+fn walk_model(tag: &str, model: &'static DeviceModel, targets: &[Target], cases: &[Case]) {
+    let Some(mut fixture) = model_fixture(tag, model, |store, _| {
+        store.create("Studio").unwrap();
+        store.persist().unwrap();
+    }) else {
+        return;
+    };
+    let plugins = Plugins::new();
+    fixture.widgets.binding_ui.plugins.load(plugins.0.clone());
+    let requests = fixture.requests.take().unwrap();
+    for target in targets {
+        walk(&fixture.widgets, &fixture.layers, &requests, *target, cases);
+    }
+}
+
+#[test]
+fn every_editable_widget_of_a_key_holds_form_reaches_autosave() {
+    run_gtk_test(|| {
+        let target = Target {
+            hold: true,
+            ..Target::new(ControlKind::Button, 3)
+        };
+        walk_catalog("autosave-hold-fields", &[target], &action_cases());
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_touch_sections_form_reaches_autosave() {
+    run_gtk_test(|| {
+        let targets = [0, 1].map(|event| Target {
+            event,
+            ..Target::new(ControlKind::Touch, 1)
+        });
+        let mut cases = strip_cases();
+        cases.extend(informations().into_iter().map(Case::showing));
+        walk_catalog("autosave-section-fields", &targets, &cases);
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_whole_strip_gesture_reaches_autosave() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-strip-fields", |widgets, layers, requests| {
+            let plugins = Plugins::new();
+            widgets.binding_ui.plugins.load(plugins.0.clone());
+            let ui = &widgets.binding_ui;
+            ui.select_control(ControlKind::Touch, Some(0), true)
+                .unwrap();
+            let gestures = ui.event_model.n_items();
+            assert!(gestures >= 4, "tap, hold and swipes: {gestures}");
+            for event in 0..gestures {
+                let target = Target {
+                    event,
+                    ..Target::new(ControlKind::Touch, 0)
+                };
+                walk(widgets, layers, requests, target, &strip_cases());
+            }
+        })
+    });
+}
+
+#[test]
+fn every_editable_widget_of_a_neo_touch_buttons_form_reaches_autosave() {
+    run_gtk_test(|| {
+        walk_model(
+            "autosave-neo-button-fields",
+            &sdeck_plus::device_model::NEO,
+            &[Target::new(ControlKind::TouchButton, 1)],
+            &action_cases(),
+        );
+    });
+}
+
+#[test]
+fn every_editable_widget_of_the_neo_window_reaches_autosave() {
+    run_gtk_test(|| {
+        let cases: Vec<Case> = informations()
+            .into_iter()
+            .map(|info| Case {
+                info: Some(info),
+                ..Case::action(Action::None)
+            })
+            .collect();
+        walk_model(
+            "autosave-neo-window-fields",
+            &sdeck_plus::device_model::NEO,
+            &[Target::new(ControlKind::Window, 1)],
+            &cases,
+        );
+    });
+}
+
+/// The Classic's keypad background takes no binding and no information: the form offers
+/// nothing that would have to be saved.
+#[test]
+fn the_classic_keypad_background_offers_no_binding_field() {
+    run_gtk_test(|| {
+        let Some(fixture) = model_fixture(
+            "autosave-background-fields",
+            &sdeck_plus::device_model::CLASSIC,
+            |store, _| store.persist().unwrap(),
+        ) else {
+            return;
+        };
+        let ui = &fixture.widgets.binding_ui;
+        ui.select_control(ControlKind::Background, Some(1), true)
+            .unwrap();
+        ui.load_selected_binding(&fixture.layers);
+        let form = ui.action_guidance.parent().expect("the Inspector's form");
+        let apart: Vec<_> = [
+            ui.event_picker.clone().upcast::<gtk::Widget>(),
+            ui.hold_toggle.clone().upcast(),
+        ]
+        .into_iter()
+        .chain(descendant_with_class(&form, "appearance-section"))
+        .collect();
+        let mut found = Vec::new();
+        fields(&form, &apart, &mut found);
+        fields(&ui.info_row.parent().unwrap(), &apart, &mut found);
+        fields(&ui.return_toggle.parent().unwrap(), &apart, &mut found);
+        let names: Vec<_> = found
+            .iter()
+            .filter(|field| field.widget().is_mapped())
+            .map(Field::name)
+            .collect();
+        assert!(names.is_empty(), "{names:?}");
+    });
+}
+
+// --- The multi action step form -----------------------------------------------------------
+
+fn multi_steps(layers: &Rc<RefCell<LayerStore>>) -> Vec<MultiStep> {
+    match layers.borrow().binding("Base", &Trigger::KeyPress(3)) {
+        Some(Action::Feature(FeatureAction::Multi { steps })) => steps,
+        other => panic!("a multi action: {other:?}"),
+    }
+}
+
+/// What can be changed in the step dialog.
+fn dialog_fields(dialog: &multi_editor::StepDialog) -> Vec<Field> {
+    let mut found = Vec::new();
+    fields(dialog.form.root.upcast_ref(), &[], &mut found);
+    fields(dialog.wait_box.upcast_ref(), &[], &mut found);
+    found
+}
+
+/// Every widget of the dialog that edits a step: changed and saved there, the step list and
+/// with it the stored action follow.
+#[test]
+fn every_editable_widget_of_the_step_form_reaches_autosave() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-step-fields", |widgets, layers, _| {
+            let plugins = Plugins::new();
+            let ui = &widgets.binding_ui;
+            ui.plugins.load(plugins.0.clone());
+            let mut steps: Vec<MultiStep> = action_cases()
+                .into_iter()
+                .filter(|case| case.page_return.is_none())
+                .map(|case| MultiStep::Action(case.action))
+                .collect();
+            steps.push(MultiStep::Wait { milliseconds: 250 });
+            ui.select_control(ControlKind::Button, Some(3), true)
+                .unwrap();
+            let pristine = layers.borrow().clone();
+            let mut walked = 0;
+            for step in steps {
+                let set_up = || {
+                    ui.autosave.discard_draft();
+                    let mut store = pristine.clone();
+                    let action = Action::Feature(FeatureAction::Multi {
+                        // Last, where a change of page is allowed too.
+                        steps: vec![
+                            MultiStep::Action(Action::Emit("first".into())),
+                            step.clone(),
+                        ],
+                    });
+                    store.bind("Base", Trigger::KeyPress(3), action).unwrap();
+                    *layers.borrow_mut() = store;
+                    ui.load_selected_binding(layers);
+                    let list = ui.feature_editor.steps().expect("the step list");
+                    list.rows()[1].edit.emit_clicked();
+                    list.dialog().expect("the step dialog")
+                };
+                let count = dialog_fields(&set_up()).len();
+                assert!(count > 0, "{step:?}: an empty step form");
+                for index in 0..count {
+                    let dialog = set_up();
+                    let found = dialog_fields(&dialog);
+                    assert_eq!(found.len(), count, "{step:?}: the same form");
+                    let field = &found[index];
+                    let name = field.name();
+                    let before = multi_steps(layers);
+                    field.change();
+                    dialog.primary.emit_clicked();
+                    ui.autosave.flush();
+                    if dialog.popover.widget.is_visible() {
+                        // The popover refuses an unfinished step and says why.
+                        assert!(
+                            descendants_of::<Label>(dialog.popover.widget.upcast_ref())
+                                .iter()
+                                .any(
+                                    |label| label.accessible_role() == gtk::AccessibleRole::Alert
+                                        && label.is_visible()
+                                ),
+                            "{step:?}: {name} was refused without a word"
+                        );
+                        assert_eq!(multi_steps(layers), before, "{step:?}: {name}");
+                        dialog.popover.widget.popdown();
+                    } else {
+                        let after = multi_steps(layers);
+                        assert_ne!(after, before, "{step:?}: {name} did not reach autosave");
+                        assert_eq!(
+                            after,
+                            ui.feature_editor.steps().unwrap().steps(),
+                            "{step:?}: {name}: the list shows what is stored"
+                        );
+                    }
+                    walked += 1;
+                }
+            }
+            assert!(walked > 8, "{walked} widgets walked");
         })
     });
 }

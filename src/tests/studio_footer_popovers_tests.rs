@@ -948,6 +948,126 @@ fn the_plugins_popover_stays_inside_the_smallest_window_and_scrolls() {
     });
 }
 
+#[test]
+fn tab_goes_from_a_plugins_switch_to_its_details_and_then_its_remove() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let h = plugins_with((1150, 884), data());
+        h.open();
+        let popover = h.popover();
+        let switch: gtk::Widget = h.switch("Enable Discord").upcast();
+        let details: gtk::Widget = button(&popover, &details_name("Discord")).upcast();
+        let remove: gtk::Widget = button(&popover, "Remove plugin Discord").upcast();
+        assert!(switch.grab_focus());
+        for (direction, expected, step) in [
+            (gtk::DirectionType::TabForward, &details, "Tab to Details"),
+            (gtk::DirectionType::TabForward, &remove, "Tab to Remove"),
+            (
+                gtk::DirectionType::TabBackward,
+                &details,
+                "Shift+Tab to Details",
+            ),
+            (
+                gtk::DirectionType::TabBackward,
+                &switch,
+                "Shift+Tab to the switch",
+            ),
+        ] {
+            assert!(popover.child_focus(direction), "{step}");
+            assert!(
+                h.mounted.focus_is_on(expected),
+                "{step}, not {:?}",
+                h.mounted.focus()
+            );
+        }
+        assert_eq!(h.taken(), [], "moving the keyboard asks for nothing");
+    });
+}
+
+#[test]
+fn the_remove_button_is_a_quiet_28px_square_right_after_details_in_both_themes() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let h = plugins_with((1150, 884), data());
+        h.open();
+        for dark in [true, false] {
+            let _look = ExplicitLook::apply_with(dark);
+            h.settle();
+            let popover = h.popover();
+            for name in ["Discord", "Hello"] {
+                let remove = button(&popover, &format!("Remove plugin {name}"));
+                let details = button(&popover, &details_name(name));
+                assert_eq!(
+                    (remove.width(), remove.height()),
+                    (28, 28),
+                    "{name}, dark {dark}: a 28x28 hit box"
+                );
+                assert_eq!((details.width(), details.height()), (28, 28), "{name}");
+                assert!(!remove.has_css_class("suggested-action"));
+                assert_eq!(
+                    details.next_sibling(),
+                    Some(remove.clone().upcast()),
+                    "{name}: Remove follows Details"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_long_plugin_name_is_cut_and_leaves_every_tool_of_its_card_in_reach() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        // The longest name a manifest may carry, with nowhere to wrap.
+        let long = "Longplugin".repeat(8)[..64].to_owned();
+        let mut data = data();
+        data.plugins[0].name = long.clone();
+        let h = plugins_with(SMALL, data);
+        h.open();
+        let popover = h.popover();
+        let child = popover.child().expect("content");
+        let fits = |what: &str| {
+            assert_eq!(child.width() + 2, 400, "{what}: the name widens nothing");
+            for part in shown::<Button>(&popover) {
+                let bounds = part.compute_bounds(&child).unwrap();
+                assert!(
+                    bounds.x() >= 0.0 && bounds.x() + bounds.width() <= child.width() as f32,
+                    "{what}: a button is clipped sideways: {bounds:?}"
+                );
+            }
+        };
+        fits("list");
+        let name = shown::<Label>(&popover)
+            .into_iter()
+            .find(|label| label.has_css_class("manage-plugin-name") && label.text() == long)
+            .expect("the plugin's name");
+        assert!(
+            name.layout().is_ellipsized(),
+            "the name is cut with an ellipsis"
+        );
+        assert_eq!(name.tooltip_text().as_deref(), Some(long.as_str()));
+        let switch = h.switch(&format!("Enable {long}"));
+        let remove = button(&popover, &format!("Remove plugin {long}"));
+        let centre = |widget: &gtk::Widget| {
+            let bounds = widget.compute_bounds(&child).unwrap();
+            bounds.y() + bounds.height() / 2.0
+        };
+        assert!(
+            (centre(switch.upcast_ref()) - centre(remove.upcast_ref())).abs() <= 2.0,
+            "the switch and Remove stay on one row"
+        );
+        h.click(&format!("Details of {long}, a required command is missing"));
+        h.settle();
+        fits("details");
+    });
+}
+
 // --- OBS settings ---
 
 fn config(endpoint: &str, password: &str) -> ObsConfig {

@@ -139,7 +139,7 @@ fn press(widget: &impl IsA<gtk::Widget>, key: gtk::gdk::Key) -> bool {
     )
 }
 
-/// A column of `count` buttons, standing for a form of the Inspector.
+/// A column of `count` buttons, standing for a step's form.
 fn form(count: usize) -> GtkBox {
     let column = GtkBox::new(Orientation::Vertical, 8);
     for index in 0..count {

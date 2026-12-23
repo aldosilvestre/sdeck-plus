@@ -54,7 +54,7 @@ impl OutputPicker {
         crate::bound_layer_picker(&picker);
         picker.set_hexpand(true);
         let refresh = crate::ui::button("view-refresh-symbolic", "Refresh");
-        // Refresh sits under the picker, so both fit the narrow inspector.
+        // Refresh sits under the picker, so both fit the narrow step panel.
         refresh.set_halign(gtk::Align::Start);
         let controls = GtkBox::new(Orientation::Vertical, 8);
         controls.append(&picker);

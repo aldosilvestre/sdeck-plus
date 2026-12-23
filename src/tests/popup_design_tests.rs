@@ -177,46 +177,6 @@ fn with_studio(store: &mut LayerStore) {
     }
 }
 
-#[test]
-fn form_popovers_have_no_close_no_arrow_and_their_title_inside() {
-    run_gtk_test(|| {
-        let Some(fixture) = fixture("popup-forms", |_| {}) else {
-            return;
-        };
-        let widgets = &fixture.widgets;
-        let cases = [("Button text", widgets._text_editor.panel.clone())];
-        for (title, panel) in cases {
-            assert!(!panel.has_arrow(), "{title}: no arrow");
-            assert!(!panel.has_css_class("organize-popover"));
-            let content = panel.child().and_downcast::<gtk::Box>().expect(title);
-            assert_eq!(
-                (content.margin_top(), content.margin_start()),
-                (12, 12),
-                "{title}: 12px inner padding"
-            );
-            let heading = all::<Label>(content.upcast_ref())
-                .into_iter()
-                .find(|label| label.has_css_class("popover-title"))
-                .unwrap_or_else(|| panic!("{title}: title inside the body"));
-            assert_eq!(heading.text(), title);
-            let subtitle = all::<Label>(content.upcast_ref())
-                .into_iter()
-                .find(|label| label.has_css_class("popover-subtitle"))
-                .unwrap_or_else(|| panic!("{title}: muted subtitle"));
-            assert!(!subtitle.text().is_empty());
-            let closes: Vec<_> = all::<Button>(content.upcast_ref())
-                .into_iter()
-                .filter(|button| caption(button) == "Close")
-                .collect();
-            assert!(closes.is_empty(), "{title}: no Close button");
-            assert!(
-                heading.compute_bounds(&content).unwrap().y() <= 1.0,
-                "{title}: the title is the first line"
-            );
-        }
-    });
-}
-
 /// The sidebar's popovers share the guided overlay anatomy: a title, no arrow, no Close button,
 /// and they close on Escape or an outside click. A form does not autohide: it answers that click
 /// itself and keeps its text through a focus change (`form_popover_tests`).
@@ -276,22 +236,6 @@ fn assert_action_pair(popover: &gtk::Popover, primary: &str) {
         Some(confirm.upcast_ref()),
         "one row, the dismissal first"
     );
-}
-
-#[test]
-fn escape_closes_the_button_text_popover_without_saving() {
-    run_gtk_test(|| {
-        let Some(fixture) = fixture("popup-text-escape", |_| {}) else {
-            return;
-        };
-        let editor = &fixture.widgets._text_editor;
-        let before = names(&fixture);
-        key_button(&fixture.widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        assert!(escape_shortcut(&editor.panel), "Escape is handled");
-        assert!(!editor.panel.is_visible(), "Escape closes the popover");
-        assert_eq!(names(&fixture), before, "nothing was saved");
-    });
 }
 
 #[test]
@@ -372,13 +316,14 @@ fn dropdown_list_rows_are_38px() {
         let Some(fixture) = fixture("popup-dropdown-rows", |_| {}) else {
             return;
         };
-        // Keys hide the Action selector (their actions come from the catalog); dials show it.
-        fixture
-            .widgets
-            .binding_ui
-            .select_control(ControlKind::Encoder, Some(1), true)
-            .unwrap();
-        let picker = fixture.widgets.binding_ui.action_picker.clone();
+        // The live information source of step 2 is a plain drop-down.
+        fixture.widgets.binding_ui.info_toggle.set_active(true);
+        super::studio_sidebar_tests::open_step_in(
+            fixture.widgets.root.upcast_ref(),
+            "How it looks",
+        );
+        wait_for_frame(&fixture.window);
+        let picker = fixture.widgets.binding_ui.info_source.clone();
         let mut ancestor = picker.parent();
         while let Some(widget) = ancestor {
             if let Some(scroll) = widget.downcast_ref::<gtk::ScrolledWindow>() {
@@ -650,11 +595,6 @@ fn popups_capture() {
         let folders = tree_support::menu_of(runtime, "Studio");
         save("profile-menu", &folders);
         folders.popdown();
-        let editor = &widgets._text_editor;
-        key_button(&widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        save("button-text", &editor.panel);
-        editor.panel.popdown();
         let key = widgets.key_widgets[2].clone();
         let controllers = key.observe_controllers();
         let gesture = (0..controllers.n_items())

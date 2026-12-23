@@ -9,34 +9,10 @@
 //!
 //! # Wiring
 //!
-//! Neither component is connected to the window yet. When the window is wired to them, the
-//! existing widgets go in these slots (all of them already exist in the Inspector, the library
-//! and the canvas):
-//!
-//! | Slot | Existing widget |
-//! | --- | --- |
-//! | [`StepPanel::set_preview`] | the selected control's face, drawn as the deck draws it (the preview's key, section or dial), in a widget of its own |
-//! | [`StepPanel::set_title`] / [`StepPanel::set_summary`] | `Inspector::heading` text and `BindingUi::inspector_summary` |
-//! | [`StepPanel::set_events`] | `events_for_control` (`binding_editor`) in the order the event picker lists them; `connect_event_changed` sets `event_picker` |
-//! | `content(Step::Action)` | the [`ActionPicker`], then `binding_ui.layer_target_row`, the core fields, `feature_editor.root`, `plugin_editor` |
-//! | `content(Step::Looks)` | `ButtonTextEditor`, the artwork controls (`add_artwork_controls`), `SectionControls`, the touch page controls, `binding_ui.info_toggle` + `info_row` |
-//! | `content(Step::Timing)` | `binding_ui.hold_toggle`, `return_toggle` + `return_row` |
-//! | [`FooterSlot::Remove`] / [`FooterSlot::Test`] | the Inspector's `remove_binding` and `test_action` |
-//! | [`FooterSlot::Undo`] | a button doing what the toast's Undo does |
-//!
-//! The picker's entries come from the same sources as the Action library: its categories
-//! (`Choice::ALL` per `category()`, with [`EntryTone`] as the library colours them), the plugins'
-//! actions (`plugin_ui`), and `dial_presets::presets()` for a dial. A disabled entry's reason is
-//! what the library's dimmed rows say in their tooltip.
-//!
-//! One scroller carries the preview and the steps; the footer sits outside it, so it is always
-//! visible. The picker's list is the only other scroller, and its height is bounded. Keep the
-//! [`StepPanel`] and the [`ActionPicker`] in the caller's state: their widgets do not keep them
-//! alive.
-
-// TEMPORARY (T6 wiring): the components are not used by the window yet. Remove this attribute,
-// and the `unused_imports` ones below, when the window is wired to them.
-#![allow(dead_code)]
+//! `studio::panel` puts the control preview, the event segments and the existing forms into these
+//! slots and keeps both components alive. One scroller carries the preview and the steps; the
+//! footer sits outside it, so it is always visible. The picker's list is the only other scroller,
+//! and its height is bounded.
 
 mod events;
 mod frame;
@@ -46,15 +22,13 @@ mod scroll;
 mod step;
 mod wrap;
 
-#[allow(unused_imports)]
-pub(crate) use events::{EventChoice, EventsLayout};
-#[allow(unused_imports)]
+pub(crate) use events::EventChoice;
+#[cfg(test)]
+pub(crate) use events::EventsLayout;
 pub(crate) use panel::{FooterSlot, StatusTone, StepPanel};
-#[allow(unused_imports)]
 pub(crate) use picker::{
-    ActionPicker, Availability, DragProvider, EntryIcon, EntryTone, Group, PickerData, PickerEntry,
+    ActionPicker, DragProvider, EntryIcon, EntryTone, Group, PickerData, PickerEntry,
 };
-#[allow(unused_imports)]
 pub(crate) use step::{Step, StepState};
 
 /// The widest the panel gets: the artboard's right column (`minmax(0, 340px)`).

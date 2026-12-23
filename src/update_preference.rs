@@ -47,6 +47,11 @@ pub(crate) fn save(path: &Path, automatic_check: bool) -> io::Result<()> {
         .mode(0o700)
         .create(parent)?;
     let temporary = path.with_extension("json.tmp");
+    // One left behind by a crash or a full disk is removed, never written through.
+    match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

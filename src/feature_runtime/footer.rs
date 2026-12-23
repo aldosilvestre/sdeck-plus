@@ -2,22 +2,17 @@
 
 use super::FeatureRuntime;
 use crate::{
-    plugin_ui::{presets, remove},
+    plugin_ui::manage,
     studio::{
         manage_plugins::{
-            Activity, PluginEntry, PluginIntent, PluginsData, PresetEntry, PresetOutcome,
-            RequirementEntry, SkippedFolder,
+            Activity, PluginEntry, PluginIntent, PluginsData, RequirementEntry, SkippedFolder,
         },
         obs_settings::{ObsIntent, ObsOutcome},
     },
     LayerCommand,
 };
 use gtk::{glib, prelude::*};
-use sdeck_plus::{
-    obs::ObsConfig,
-    organization::missing_preset_controls,
-    plugins::{missing_commands, PluginManifest, PluginPreset},
-};
+use sdeck_plus::obs::ObsConfig;
 use std::rc::Rc;
 
 /// What the status line's OBS sentences mean for the OBS form; other messages mean nothing to it.
@@ -73,9 +68,9 @@ impl FeatureRuntime {
 
     pub(super) fn add_plugin(&self) {
         let ui = self.ui.clone();
-        crate::plugin_add_ui::open(
-            self.window().as_ref(),
+        manage::add(
             &self.ui.plugins,
+            self.window().as_ref(),
             Rc::new(move |message, failed| ui.report(message, failed)),
         );
     }
@@ -91,7 +86,7 @@ impl FeatureRuntime {
         let hub = self.ui.plugins.clone();
         match intent {
             PluginIntent::SetEnabled { id, enabled } => {
-                if let Err(error) = hub.set_enabled(&id, enabled) {
+                if let Err(error) = manage::set_enabled(&hub, &id, enabled) {
                     if let Some(navigation) = self.navigation() {
                         navigation
                             .plugins
@@ -101,12 +96,21 @@ impl FeatureRuntime {
                 }
             }
             // The preset's page listed everything it creates: it was the confirmation.
-            PluginIntent::ApplyPreset { plugin, preset } => presets::apply(&hub, &plugin, &preset),
+            PluginIntent::ApplyPreset { plugin, preset } => {
+                manage::apply_preset(&hub, &plugin, &preset);
+            }
             PluginIntent::AddPlugin => self.add_plugin(),
-            PluginIntent::UpdatePlugins => hub.rescan(),
+            PluginIntent::UpdatePlugins => {
+                manage::update(&hub);
+                if let Some(navigation) = self.navigation() {
+                    navigation
+                        .plugins
+                        .set_activity(Activity::Succeeded("Plugins updated.".into()));
+                }
+            }
             PluginIntent::Remove { id } => {
                 if let Some(navigation) = self.navigation() {
-                    remove::confirm(&hub, navigation.sidebar.footer().plugins_anchor(), &id);
+                    manage::remove(&hub, navigation.sidebar.footer().plugins_anchor(), &id);
                 }
             }
         }
@@ -134,86 +138,43 @@ impl FeatureRuntime {
         }
     }
 
-    /// The registry as the popover shows it. Reads only.
+    /// The installed plugins as the popover shows them. Lists and looks commands up again;
+    /// runs nothing.
     fn plugins_data(&self) -> PluginsData {
         let hub = &self.ui.plugins;
         let root = hub.root();
-        let removal = hub.removal_host();
         let plugins = hub
             .plugins()
             .into_iter()
-            .map(|(manifest, enabled)| {
-                let absent = missing_commands(&manifest.requirements);
-                PluginEntry {
-                    folder: root
-                        .as_ref()
-                        .map(|root| root.join(&manifest.id).display().to_string()),
-                    config_folder: removal
-                        .as_ref()
-                        .and_then(|host| remove::existing_config_folder(host, &manifest.id))
-                        .map(|folder| folder.display().to_string()),
-                    requirements: manifest
-                        .requirements
-                        .iter()
-                        .map(|requirement| RequirementEntry {
-                            requirement: requirement.clone(),
-                            missing: absent.contains(&requirement),
-                        })
-                        .collect(),
-                    presets: if hub.preset_host().is_some() {
-                        manifest
-                            .presets()
-                            .iter()
-                            .map(|preset| self.preset_entry(&manifest, preset))
-                            .collect()
-                    } else {
-                        Vec::new()
-                    },
-                    id: manifest.id,
-                    name: manifest.name,
-                    version: manifest.version,
-                    enabled,
-                }
+            .map(|(manifest, enabled)| PluginEntry {
+                folder: root
+                    .as_ref()
+                    .map(|root| root.join(&manifest.id).display().to_string()),
+                config_folder: manage::config_folder(hub, &manifest.id)
+                    .map(|folder| folder.display().to_string()),
+                requirements: manage::requirements(hub, &manifest.id)
+                    .into_iter()
+                    .map(|(requirement, missing)| RequirementEntry {
+                        requirement,
+                        missing,
+                    })
+                    .collect(),
+                presets: manage::presets(hub, &manifest.id),
+                id: manifest.id,
+                name: manifest.name,
+                version: manifest.version,
+                enabled,
             })
             .collect();
         PluginsData {
             plugins,
-            problems: hub.problems(),
-            skipped: hub
-                .skipped()
+            problems: manage::problems(hub),
+            skipped: manage::skipped(hub)
                 .into_iter()
                 .map(|(folder, reason)| SkippedFolder { folder, reason })
                 .collect(),
             root: root.map(|root| root.display().to_string()),
-            removable: removal.is_some(),
-        }
-    }
-
-    /// What one preset would do on the shown model, planned without changing anything.
-    fn preset_entry(&self, manifest: &PluginManifest, preset: &PluginPreset) -> PresetEntry {
-        let layers = self.layers.borrow();
-        let model = layers.model();
-        let missing = missing_preset_controls(model, preset);
-        let outcome = if missing.is_empty() {
-            match self.organization.borrow().as_ref() {
-                Some(organization) => match organization.plan_plugin_preset(&layers, preset) {
-                    Ok(plan) => PresetOutcome::Creates(presets::what_is_created(&plan)),
-                    Err(error) => PresetOutcome::Failed(error.to_string()),
-                },
-                None => PresetOutcome::Failed("Organization writes are disabled.".into()),
-            }
-        } else {
-            PresetOutcome::Lacks {
-                model: model.name.to_owned(),
-                reason: presets::unavailable(model, &missing),
-            }
-        };
-        PresetEntry {
-            id: preset.id.clone(),
-            name: preset.name.clone(),
-            description: preset.description.clone(),
-            outcome,
-            binds: presets::binding_lines(manifest, preset),
+            removable: manage::removable(hub),
         }
     }
 }

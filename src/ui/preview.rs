@@ -154,6 +154,8 @@ pub(crate) struct PreviewView {
     heading: Label,
     built: RefCell<Option<Built>>,
     selected: Cell<ControlRef>,
+    /// No ring while the step panel shows its guidance: no control is chosen.
+    selection_shown: Cell<bool>,
 }
 
 impl PreviewView {
@@ -183,7 +185,16 @@ impl PreviewView {
         bin.set_vexpand(true);
         bin.set_valign(gtk::Align::Center);
         bin.add_css_class("device-preview");
-        let touch_status = Label::new(Some(TOUCH_PLACEHOLDER));
+        // Over a touch strip the line is also how the whole strip is chosen: the sections lie
+        // over the strip itself.
+        let touch_status = if model.has_touch() {
+            Label::builder()
+                .label(TOUCH_PLACEHOLDER)
+                .accessible_role(gtk::AccessibleRole::Button)
+                .build()
+        } else {
+            Label::new(Some(TOUCH_PLACEHOLDER))
+        };
         touch_status.add_css_class("touch-display");
         touch_status.set_ellipsize(gtk::pango::EllipsizeMode::End);
         touch_status.set_max_width_chars(32);
@@ -202,7 +213,11 @@ impl PreviewView {
             heading: heading.clone(),
             built: RefCell::new(None),
             selected: Cell::new(ControlRef::Key(1)),
+            selection_shown: Cell::new(true),
         });
+        if model.has_touch() {
+            view.make_the_caption_choose_the_strip();
+        }
         view.install(model);
         // Catalogs and presets move the editor's selection themselves; the
         // heading they all update tells the preview where it went.
@@ -213,6 +228,59 @@ impl PreviewView {
             }
         });
         view
+    }
+
+    /// A click, Enter or Space on the strip's caption chooses the whole strip.
+    fn make_the_caption_choose_the_strip(self: &Rc<Self>) {
+        let caption = &self.touch_status;
+        caption.add_css_class("strip-caption");
+        caption.set_focusable(true);
+        caption.set_cursor_from_name(Some("pointer"));
+        let click = gtk::GestureClick::new();
+        let weak = Rc::downgrade(self);
+        click.connect_released(move |_, _, _, _| {
+            if let Some(view) = weak.upgrade() {
+                view.select(ControlRef::Strip);
+            }
+        });
+        caption.add_controller(click);
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, _| {
+            use gtk::gdk::Key;
+            let chooses = matches!(key, Key::Return | Key::KP_Enter | Key::space);
+            match weak.upgrade() {
+                Some(view) if chooses => {
+                    view.select(ControlRef::Strip);
+                    gtk::glib::Propagation::Stop
+                }
+                _ => gtk::glib::Propagation::Proceed,
+            }
+        });
+        caption.add_controller(keys);
+        if let Some(summary) = self.ui.summary(ControlRef::Strip) {
+            let describe = |text: &str| format!("Touch strip · {text}");
+            caption.set_tooltip_text(Some(&describe(&summary.text())));
+            let weak = caption.downgrade();
+            summary.connect_label_notify(move |summary| {
+                if let Some(caption) = weak.upgrade() {
+                    caption.set_tooltip_text(Some(&describe(&summary.text())));
+                }
+            });
+        }
+    }
+
+    /// Whether the selected control is ringed: on an empty page reached by navigation none is,
+    /// until one is chosen.
+    pub(crate) fn shows_selection(&self) -> bool {
+        self.selection_shown.get()
+    }
+
+    /// Show the ring on the selected control, or on none.
+    pub(crate) fn show_selection(&self, shown: bool) {
+        if self.selection_shown.replace(shown) != shown {
+            self.set_selected(self.selected.get());
+        }
     }
 
     /// The widget to place in the window.
@@ -336,14 +404,20 @@ impl PreviewView {
     /// Highlight `control`, and only it.
     fn set_selected(&self, control: ControlRef) {
         self.selected.set(control);
+        let shown_ring = self.selection_shown.get();
         if let Some(built) = self.built.borrow().as_ref() {
             for (shown, button) in &built.controls {
-                if *shown == control {
+                if shown_ring && *shown == control {
                     button.add_css_class("control-selected");
                 } else {
                     button.remove_css_class("control-selected");
                 }
             }
+        }
+        if shown_ring && control == ControlRef::Strip {
+            self.touch_status.add_css_class("strip-caption-selected");
+        } else {
+            self.touch_status.remove_css_class("strip-caption-selected");
         }
     }
 
@@ -356,6 +430,7 @@ impl PreviewView {
     }
 
     fn select(&self, control: ControlRef) {
+        let _batch = self.ui.batch();
         let (kind, number) = kind_and_number(control);
         if let Err(error) = self.ui.select_control(kind, Some(number), false) {
             self.ui.status.set_text(&error);
@@ -364,6 +439,7 @@ impl PreviewView {
         self.set_selected(control);
         self.heading.set_text(&control_heading(kind, Some(number)));
         self.ui.load_selected_binding(&self.layers);
+        self.ui.control_chosen();
     }
 
     fn build(self: &Rc<Self>, layout: PreviewLayout) -> Built {

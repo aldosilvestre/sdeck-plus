@@ -39,6 +39,7 @@ impl EventChoice {
 }
 
 /// How the selector shows the events right now.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EventsLayout {
     /// Fewer than two events: there is nothing to choose, so nothing is shown.
@@ -151,6 +152,7 @@ mod strip {
         }
 
         /// Whether the drop-down is showing instead of the segments.
+        #[cfg(test)]
         pub(super) fn dropped(&self) -> bool {
             self.imp().dropped.get()
         }
@@ -192,7 +194,6 @@ struct Inner {
     strip: strip::EventStrip,
     segments: GtkBox,
     dropdown: gtk::DropDown,
-    model: gtk::StringList,
     choices: RefCell<Vec<EventChoice>>,
     buttons: RefCell<Vec<gtk::ToggleButton>>,
     active: Cell<Option<usize>>,
@@ -216,8 +217,7 @@ impl EventSelector {
         segments.add_css_class("event-segments");
         segments.add_css_class("linked");
         segments.update_property(&[gtk::accessible::Property::Label("Event")]);
-        let model = gtk::StringList::new(&[]);
-        let dropdown = gtk::DropDown::new(Some(model.clone()), gtk::Expression::NONE);
+        let dropdown = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
         dropdown.set_factory(Some(&names()));
         dropdown.add_css_class("event-dropdown");
         dropdown.update_property(&[gtk::accessible::Property::Label("Event")]);
@@ -227,7 +227,6 @@ impl EventSelector {
             strip,
             segments,
             dropdown,
-            model,
             choices: RefCell::default(),
             buttons: RefCell::default(),
             active: Cell::new(None),
@@ -276,14 +275,27 @@ impl EventSelector {
     /// nothing, the first is. Nothing is reported: loading a control is not a change.
     pub(super) fn set_events(&self, choices: Vec<EventChoice>, active: Option<&str>) {
         let inner = &self.inner;
+        let current = active
+            .and_then(|id| choices.iter().position(|choice| choice.id == id))
+            .or((!choices.is_empty()).then_some(0));
+        // The same events again only need the chosen one shown.
+        if *inner.choices.borrow() == choices {
+            inner.active.set(current);
+            inner.apply();
+            return;
+        }
         inner.quiet.set(true);
         while let Some(child) = inner.segments.first_child() {
             inner.segments.remove(&child);
         }
-        inner.model.splice(0, inner.model.n_items(), &[]);
+        // A new list, not the old one rewritten: a drop-down that is never opened keeps every
+        // row its list dropped, so each rewrite would cost more than the last.
+        let labels: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+        inner
+            .dropdown
+            .set_model(Some(&gtk::StringList::new(&labels)));
         let mut buttons = Vec::with_capacity(choices.len());
         for (index, choice) in choices.iter().enumerate() {
-            inner.model.append(&choice.label);
             let button = gtk::ToggleButton::builder()
                 .accessible_role(gtk::AccessibleRole::Radio)
                 .hexpand(true)
@@ -318,9 +330,6 @@ impl EventSelector {
             inner.segments.append(&button);
             buttons.push(button);
         }
-        let current = active
-            .and_then(|id| choices.iter().position(|choice| choice.id == id))
-            .or((!choices.is_empty()).then_some(0));
         inner.strip.set_visible(choices.len() >= 2);
         *inner.choices.borrow_mut() = choices;
         *inner.buttons.borrow_mut() = buttons;
@@ -330,6 +339,7 @@ impl EventSelector {
     }
 
     /// Shows `id` as chosen, reporting nothing. `false` when there is no such event.
+    #[cfg(test)]
     pub(super) fn set_active(&self, id: &str) -> bool {
         let Some(index) = self
             .inner
@@ -345,6 +355,7 @@ impl EventSelector {
         true
     }
 
+    #[cfg(test)]
     pub(super) fn active(&self) -> Option<String> {
         let index = self.inner.active.get()?;
         self.inner
@@ -354,6 +365,7 @@ impl EventSelector {
             .map(|choice| choice.id.clone())
     }
 
+    #[cfg(test)]
     pub(super) fn layout(&self) -> EventsLayout {
         if self.inner.choices.borrow().len() < 2 {
             EventsLayout::Hidden

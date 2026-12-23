@@ -8,11 +8,12 @@ use std::{borrow::Cow, rc::Rc};
 pub(crate) enum EntryIcon {
     #[default]
     None,
+    #[allow(dead_code)] // for a caller with a themed icon; the window paints binding icons
     Named(String),
     Widget(Rc<dyn Fn() -> gtk::Widget>),
 }
 
-/// The colour family of an entry's icon, the same as in the Action library.
+/// The colour family of an entry's icon, the same as the deck's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EntryTone {
     /// The accent colour: Basic, Organization and everything else.
@@ -122,6 +123,7 @@ impl PickerEntry {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn keywords<S: Into<String>>(mut self, words: impl IntoIterator<Item = S>) -> Self {
         self.keywords = words.into_iter().map(Into::into).collect();
         self

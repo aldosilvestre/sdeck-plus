@@ -169,7 +169,8 @@ fn shown(widget: &impl IsA<gtk::Widget>) -> bool {
 fn section_label(f: &ModelFixture) -> String {
     button(f, MERGE)
         .parent()
-        .and_then(|row| row.first_child())
+        .and_then(|row| row.parent())
+        .and_then(|section| section.first_child())
         .and_downcast::<Label>()
         .expect("the section row's label")
         .text()

@@ -162,6 +162,12 @@ impl PartialEq for ArtworkSnapshot {
 }
 
 impl ArtworkSnapshot {
+    /// Whether `now` is this state still: the same, with its page not removed and the store not
+    /// opened again in between (see [`ArtworkStore::continue_from`]).
+    pub fn still_holds(&self, now: &Self) -> bool {
+        self == now && self.stamp == now.stamp
+    }
+
     /// The keypad page or touch page that stores the control.
     pub fn layer(&self) -> &str {
         &self.layer
@@ -335,6 +341,33 @@ impl<T: UndoStep> UndoHistory<T> {
     /// Take the newest step.
     pub fn pop(&mut self) -> Option<T> {
         self.steps.pop_back()
+    }
+
+    /// The steps, oldest first.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
+        self.steps.iter()
+    }
+
+    /// The step at `index`, to change what it holds (a burst of saves joining it).
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        self.steps.get_mut(index)
+    }
+
+    /// Take the step at `index` out, the others keeping their order.
+    pub fn remove(&mut self, index: usize) -> Option<T> {
+        self.steps.remove(index)
+    }
+
+    /// Put a step back at `index` (at the end when `index` is past it): a step taken out that
+    /// could not be undone now. Nothing else is dropped for it.
+    pub fn insert(&mut self, index: usize, step: T) {
+        let index = index.min(self.steps.len());
+        self.steps.insert(index, step);
+    }
+
+    /// Keep the steps `keep` accepts.
+    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        self.steps.retain(keep);
     }
 
     pub fn len(&self) -> usize {

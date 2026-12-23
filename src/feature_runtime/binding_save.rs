@@ -25,10 +25,15 @@
 //!   after it (a new edit, a page change) may still change the disk, so then the app keeps what
 //!   it shows and closes once more after that write.
 //!
+//! Quitting ([`FeatureRuntime::close_session`]): the worker writes only what it was last given,
+//! which may predate a failed edit being taken back, or follow a write whose failure was not
+//! heard yet. So while anything is unsettled, the store as shown is queued once more.
+//!
 //! An untracked write that fails ([`FeatureRuntime::layer_save_failed`]) is closed the same way.
 //! What it changed (a page, merged sections, a profile) stays in the app, so until a write that
 //! holds the whole store succeeds, a closing write that fails does not claim the app shows what
-//! the file holds. A plugin's removal is one tracked write ([`FeatureRuntime::save_removal`]):
+//! the file holds. Nothing is reported as saved meanwhile without the store being written once
+//! more (a button text or a picture is written apart from it). A plugin's removal is one tracked write ([`FeatureRuntime::save_removal`]):
 //! when it fails, the bindings come back.
 use super::*;
 use sdeck_plus::{
@@ -638,6 +643,7 @@ impl FeatureRuntime {
         self.disk_behind.set(true);
         let rolled_back = self.note_failure(error, Vec::new());
         self.ui.autosave.rolled_back(&rolled_back);
+        self.ui.autosave.recovered(&rolled_back, error);
         self.close_failures();
     }
 
@@ -764,6 +770,69 @@ impl FeatureRuntime {
         }
         if changed {
             self.show_layers();
+        }
+        let shown: Vec<ControlSnapshot> = {
+            let layers = self.layers.borrow();
+            on_disk
+                .iter()
+                .filter(|disk| {
+                    layers
+                        .snapshot_control(disk.layer(), disk.control(), disk.number())
+                        .is_ok_and(|now| now == **disk)
+                })
+                .cloned()
+                .collect()
+        };
+        self.ui.autosave.taken_from_disk(&shown);
+    }
+
+    /// About to report something saved while the file may still lack a change a failed write
+    /// held: queue the store as shown once more, so the report comes true or says it did not.
+    pub(crate) fn catch_up_disk(&self) {
+        if !self.disk_behind.get() || self.writes_pending() {
+            return;
+        }
+        self.recovery
+            .borrow_mut()
+            .get_or_insert_with(Recovery::default);
+        self.close_failures();
+    }
+
+    /// Whether a write is still to be answered.
+    pub(crate) fn writes_pending(&self) -> bool {
+        !self.pending_saves.borrow().is_empty()
+    }
+
+    /// The application is quitting: save what is typed, then, if the file may not come out as
+    /// the window shows it, give the worker the store once more. It writes it as it stops,
+    /// after what is queued: a write taken back may stand in a snapshot queued before, a write
+    /// not answered yet may have failed, and a key swap may be between the two.
+    pub(crate) fn close_session(&self) {
+        self.flush_autosave();
+        let unsettled = self.recovery.borrow().is_some()
+            || self.writes_pending()
+            || self.disk_behind.get()
+            || self.key_swap_pending.get();
+        if !unsettled {
+            return;
+        }
+        let store = self.layers.borrow().clone();
+        let organization = self.organization.borrow().clone().map(|mut organization| {
+            organization.sync(&store);
+            organization
+        });
+        let swap = self
+            .key_swap_pending
+            .get()
+            .then(|| self.swapping.borrow().clone())
+            .flatten();
+        let command = LayerCommand::CloseWrite {
+            store,
+            organization,
+            swap,
+        };
+        if let Err(error) = self.send_command(command) {
+            eprintln!("Could not save before closing: {error}");
         }
     }
 

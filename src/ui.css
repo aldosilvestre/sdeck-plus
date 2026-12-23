@@ -66,27 +66,12 @@ window, scrolledwindow, viewport, .app-shell {
     background-image: radial-gradient(circle, alpha(@desk_ink, 0.10) 0.7px, transparent 1px);
     background-size: 15px 15px;
 }
-.studio-canvas .navigation-card, .device-canvas {
+.device-canvas {
     background-color: transparent;
     border-color: transparent;
     box-shadow: none;
+    padding: 6px;
 }
-.studio-canvas .navigation-card { padding: 16px 14px 0; }
-.canvas-title { color: @desk_ink; font-size: 17px; font-weight: 700; }
-.model-name { color: @desk_muted; font-size: 11px; font-weight: 600; letter-spacing: 1.3px; }
-.device-canvas { padding: 6px; }
-.editor-card, .action-catalog { border-radius: 0; border: none; box-shadow: none; }
-.editor-card { padding: 14px 16px; border-left: 1px solid @desk_edge; }
-.inspector-selection {
-    border-top: 1px solid @desk_edge;
-    border-bottom: 1px solid @desk_edge;
-    padding: 18px 0;
-}
-.inspector-selection .binding-icon { color: @desk_cyan; }
-.inspector-selection .control-heading { font-size: 16px; }
-.inspector-actions button { min-height: 24px; border-radius: 6px; }
-.inspector-actions button.destructive-action { background-color: transparent; border-color: transparent; }
-.inspector-actions button.destructive-action:hover { background-color: alpha(@desk_error, 0.10); }
 .action-fields > flowboxchild { padding: 0; }
 button, dropdown > button, spinbutton, entry, textview, textview text {
     color: @desk_ink;
@@ -203,7 +188,6 @@ button.icon-only { min-width: 32px; min-height: 32px; padding: 0; }
    host-theme button padding and arrow material create a second inset frame. */
 menubutton.icon-action { padding: 0; }
 menubutton.icon-action > button > box { border-spacing: 0; }
-.page-folder-menu { padding: 0; }
 /* Linked groups (modifier toggles, source selector) read as one segmented control. */
 .linked > button { border-radius: 0; }
 .linked > button:first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
@@ -211,21 +195,14 @@ menubutton.icon-action > button > box { border-spacing: 0; }
 .linked > button:not(:first-child) { border-left-width: 0; }
 /* Page navigation: flat icon buttons ahead of the breadcrumb, not a linked group. */
 .page-navigation { border-spacing: 4px; }
-/* Secondary page edits and profile tools: frameless until hovered. */
-.page-edits button.flat, menubutton.icon-action > button.flat {
+/* Flat icon menu buttons: frameless until hovered. */
+menubutton.icon-action > button.flat {
     border-color: transparent;
     background-color: transparent;
 }
-.page-edits button.flat:hover, menubutton.icon-action > button.flat:hover,
+menubutton.icon-action > button.flat:hover,
 menubutton.icon-action > button.flat:checked { background-color: @desk_hover; }
-.page-edits button.flat:disabled { background-color: transparent; }
-/* Page folders popover: linked create row and a boxed folder list whose rows
-   carry frameless trailing actions. */
-.folder-create > entry {
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-}
-.folder-create > button { min-width: 22px; padding: 6px 10px; }
+/* A boxed list whose rows carry trailing actions (the Virtual Deck's viewers). */
 .folder-list {
     background-color: @desk_field;
     border: 1px solid @desk_edge;
@@ -244,12 +221,7 @@ menubutton.icon-action > button.flat:checked { background-color: @desk_hover; }
 }
 .folder-list > row.folder-row:hover { background-color: @desk_hover; }
 .folder-list > row.folder-row:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-.folder-row-icon { color: @desk_violet; }
 .folder-name { font-weight: 600; }
-.folder-row-actions button.flat { border-color: transparent; background-color: transparent; }
-.folder-row-actions button.flat:hover { background-color: alpha(@desk_ink, 0.08); }
-.folder-row-actions button.flat:disabled { background-color: transparent; }
-.folder-empty { padding: 20px 0 12px; }
 /* Multi action steps: a boxed, numbered list; each step opens it and carries one menu
    (design/guided-overlays). */
 .multi-step-list {
@@ -268,14 +240,13 @@ button.multi-step-open { min-height: 20px; padding: 4px; border-color: transpare
 button.multi-step-open:hover { background-color: alpha(@desk_ink, 0.08); }
 button.multi-step-more { min-width: 26px; min-height: 26px; padding: 0; border-color: transparent; background-color: transparent; }
 button.multi-step-more:hover { background-color: alpha(@desk_ink, 0.08); }
-.folder-empty image { color: @desk_muted; opacity: 0.6; }
 .field-help > button { min-height: 24px; min-width: 24px; padding: 0; border: none; background: none; box-shadow: none; }
 .field-help > button image { color: @desk_muted; }
 .field-help > button:hover image, .field-help > button:focus-visible image { color: @desk_cyan; }
 .field-help > button:hover, .field-help > button:active { background: none; }
 /* Dialogs: radius-12 surface, 14px padding (set on the content), 10px gap, title 16/700, muted
    body, one right-aligned action row of natural-width buttons. */
-window.popup-dialog, window.profile-dialog {
+window.popup-dialog {
     background-color: @desk_surface;
     border: 1px solid @desk_edge;
     border-radius: 12px;
@@ -391,32 +362,8 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 .toast label.feedback-error,
 .toast label.feedback-warning,
 .toast label.feedback-success { padding: 0; background-color: transparent; }
-.profile-tabs, .profile-tabs > stack { background-color: transparent; }
-.rail-badge { padding: 3px 8px; font-size: 12px; }
-.profile-tabs > header {
-    background-color: @desk_surface;
-    border-bottom: 1px solid @desk_edge;
-    padding: 5px 16px;
-}
-.profile-tabs > header tabs { border: none; }
-.profile-tabs > header tab {
-    background-color: transparent;
-    color: @desk_muted;
-    border: none;
-    border-radius: 8px;
-    box-shadow: none;
-    padding: 3px 8px;
-}
-.profile-tabs > header tab:hover { background-color: @desk_hover; color: @desk_ink; }
-.profile-tabs > header tab:checked {
-    background-color: @desk_selection;
-    color: @desk_cyan;
-    font-weight: 600;
-    box-shadow: inset 0 0 0 1px @desk_cyan;
-}
-.profile-tabs > header tab:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-/* Inspector sections (Options, Appearance): small ink headings. */
-.inspector-heading { color: @desk_ink; font-size: 13px; font-weight: 700; }
+/* Small ink headings inside a form (a multi action's "Steps"). */
+.form-heading { color: @desk_ink; font-size: 13px; font-weight: 700; }
 .appearance-section { margin-top: 4px; }
 /* Binding results read as content, not metadata; tones override the ink. */
 .binding-status { color: @desk_ink; font-size: 13px; font-weight: 600; }
@@ -430,22 +377,7 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 }
 /* Type text: the Insert key buttons are one compact linked row under the Text field. */
 .text-keys > button { min-height: 20px; min-width: 20px; padding: 4px 8px; }
-.artwork-controls button, .button-text-choices button { min-height: 20px; padding: 4px 8px; }
-.button-text-choices button { min-width: 28px; }
-.button-text-position button {
-    min-width: 24px;
-    min-height: 18px;
-    padding: 2px 4px;
-    border-radius: 6px;
-}
-.button-text-position button:checked {
-    background-color: @desk_selection;
-    color: @desk_ink;
-    box-shadow: inset 0 0 0 1px @desk_cyan;
-}
-.button-text-context { font-size: 13px; margin-bottom: 4px; }
-.button-text-unsaved { font-size: 13px; }
-.button-text-overflow { font-size: 13px; }
+.artwork-controls button { min-height: 20px; padding: 4px 8px; }
 
 .hardware-chassis {
     background: linear-gradient(135deg, #41424a, #25272e);
@@ -525,48 +457,11 @@ label.feedback-success { background-color: alpha(@desk_success, 0.16); }
 .control-tile { color: #c2ccdc; font-size: 11px; font-weight: 700; padding: 0; }
 .control-active { background: #174936; color: #9af2c4; }
 .swap-source { opacity: 0.55; }
-.action-catalog { border-right: 1px solid @desk_edge; padding: 14px 12px; }
-.action-catalog scrolledwindow, .action-catalog viewport { background-color: transparent; }
-.action-catalog .binding-icon { color: @desk_cyan; }
-.action-catalog .catalog-tone-media .binding-icon { color: @desk_violet; }
-.action-catalog .catalog-tone-system .binding-icon { color: @desk_warning; }
-.action-catalog .catalog-tone-obs .binding-icon { color: @desk_error; }
-.action-catalog .catalog-tone-device .binding-icon { color: @desk_success; }
-.action-catalog searchentry { margin: 2px 0 6px 0; }
-.catalog-list { padding: 0 2px; }
-.catalog-section { border-bottom: 1px solid alpha(@desk_edge, 0.6); padding-bottom: 6px; }
-.catalog-section:last-child { border-bottom: none; }
-.catalog-category { padding: 6px 8px; border-radius: 8px; min-height: 32px; border-color: transparent; background-color: transparent; }
-.catalog-category:hover { background-color: @desk_hover; }
-.catalog-category:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-.catalog-category-name { font-weight: 700; font-size: 13px; }
-.catalog-count { color: @desk_muted; font-size: 11px; padding: 1px 7px; border-radius: 999px; background-color: @desk_field; }
-.catalog-rows { padding: 2px 0; }
-.catalog-action { padding: 3px 6px; font-size: 13px; border-radius: 6px; border-color: transparent; background-color: transparent; min-height: 30px; }
-.catalog-action:hover { background-color: @desk_hover; border-color: @desk_edge; }
-.catalog-action:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-.catalog-icon { padding: 0; }
-.binding-toolbar { padding-bottom: 8px; border-bottom: 1px solid alpha(@desk_edge, 0.8); margin-bottom: 4px; }
-.plugin-heading { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 2px 8px 0 8px; }
-.plugin-heading-row { padding-right: 4px; }
-/* Plugin items (design/plugin-section/06-sidebar-groups.html): the header is a category row with
-   a muted name and "Off" while disabled and an amber mark while a required command is missing;
-   the body is indented 12px: one control row, the trust note while off, then the Actions and
-   Bindings groups. Legends live in popovers beside the library. */
-.catalog-category.plugin-off .catalog-category-name,
-.catalog-category.plugin-off .binding-icon { color: @desk_muted; }
-.plugin-off-mark { color: @desk_muted; font-size: 13px; }
+/* Plugin state in the management popover: "Off" reads muted, a missing required command is
+   marked amber. */
 .plugin-warning-mark { color: @desk_warning; }
-.catalog-rows.plugin-body { padding: 2px 0 4px 12px; }
-.plugin-controls { min-height: 34px; padding-left: 6px; }
-.plugin-controls switch { margin-right: 4px; }
 .plugin-state { font-size: 13px; }
 .plugin-state.off { color: @desk_muted; }
-.plugin-note { color: @desk_muted; font-size: 13px; padding: 0 6px 2px 6px; }
-.plugin-group { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 0 6px; margin: 8px 0 2px 0; }
-/* An action of a disabled plugin, or one that does not fit the selected control, reads dimmed. */
-.plugin-body .catalog-action:disabled .catalog-icon { opacity: 0.45; }
-.plugin-body .catalog-action:disabled .catalog-grip { opacity: 0.2; }
 /* Quiet 28px icon tools: muted until hovered, ink on hover, the selection ring while open. */
 button.plugin-tool, menubutton.plugin-tool > button {
     min-width: 28px;
@@ -586,62 +481,12 @@ menubutton.plugin-tool > button:checked {
 menubutton.plugin-tool.plugin-warning > button { color: @desk_warning; }
 button.plugin-tool.destructive-action { color: @desk_error; font-weight: inherit; }
 button.plugin-tool.destructive-action:hover:not(:disabled) { background-color: alpha(@desk_error, 0.12); color: @desk_error; }
-button.plugin-tool.plugin-apply { color: @desk_cyan; }
 button.plugin-tool:disabled, button.plugin-tool:disabled image { color: @desk_muted; background-color: transparent; }
 button.plugin-tool:disabled { opacity: 0.5; }
 /* A binding row: its name opens the popover, the Apply icon sits at its end. */
-.plugin-preset { min-height: 38px; padding-right: 5px; border-radius: 6px; }
-.plugin-preset:hover { background-color: @desk_hover; }
-menubutton.plugin-binding-name > button {
-    min-height: 36px;
-    padding: 0 6px 0 7px;
-    border-radius: 6px;
-    border-color: transparent;
-    background-color: transparent;
-    font-size: 13px;
-    font-weight: 400;
-}
-menubutton.plugin-binding-name > button:hover { background-color: transparent; }
-menubutton.plugin-binding-name > button:checked {
-    background-color: @desk_selection;
-    box-shadow: inset 0 0 0 1px @desk_cyan;
-}
 .plugin-binding-icon { color: @desk_cyan; }
 /* Only the row's own name dims: its popover is a child of the name button too. A row dims when
    its model lacks a control it needs, and every row of a plugin that is off. */
-.plugin-preset.unavailable menubutton.plugin-binding-name > button label,
-.plugin-preset.off menubutton.plugin-binding-name > button label { color: @desk_muted; }
-.plugin-preset.unavailable menubutton.plugin-binding-name > button .plugin-binding-icon,
-.plugin-preset.off menubutton.plugin-binding-name > button .plugin-binding-icon { opacity: 0.45; }
-/* Skipped plugin folders: one muted line after the items. */
-menubutton.plugin-skipped > button {
-    min-height: 32px;
-    padding: 0 8px;
-    border-radius: 8px;
-    border-color: transparent;
-    background-color: transparent;
-    color: @desk_muted;
-    font-size: 13px;
-    font-weight: 400;
-}
-menubutton.plugin-skipped > button:hover { background-color: @desk_hover; color: @desk_ink; }
-menubutton.plugin-skipped > button:checked {
-    background-color: @desk_selection;
-    color: @desk_ink;
-    box-shadow: inset 0 0 0 1px @desk_cyan;
-}
-/* Plugin legend popovers: a bold title over 13px lines; keys and statuses in their tones. */
-popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
-.plugin-popover label { font-size: 13px; }
-.plugin-popover label.plugin-popover-title { font-size: 14px; font-weight: 700; }
-.plugin-popover label.plugin-popover-heading { font-weight: 700; }
-.plugin-popover .plugin-legend-muted, .plugin-popover .plugin-about-key,
-.plugin-popover .plugin-requirement-kind { color: @desk_muted; }
-.plugin-popover .plugin-legend-icon { color: @desk_warning; }
-.plugin-popover .plugin-skipped-folder { font-weight: 700; }
-.plugin-requirement-status.found, .plugin-requirement-status.found label { color: @desk_success; }
-.plugin-requirement-status.missing, .plugin-requirement-status.missing label { color: @desk_error; font-weight: 700; }
-.plugin-requirement-status.unchecked label { color: @desk_muted; }
 /* Add plugin dialog, on the shared dialog anatomy: source selector and preview card. */
 .plugin-source-kind > button { min-height: 20px; padding: 5px 12px; color: @desk_muted; }
 .plugin-source-kind > button:hover { color: @desk_ink; }
@@ -729,7 +574,6 @@ popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
 .overlay-note-title { font-weight: 700; }
 .plugin-error-icon { color: @desk_error; margin-top: 1px; }
 .plugin-error-row:first-child label { font-weight: 600; }
-.binding-toolbar button.icon-only { min-width: 34px; min-height: 34px; padding: 0; }
 button.remove-binding image { color: @desk_error; }
 popover.organize-popover > contents, .form-popover > contents { border-radius: 12px; border: 1px solid @desk_edge; box-shadow: 0 8px 24px alpha(black, 0.45); }
 popover.organize-popover .popover-icon, .form-popover .popover-icon { color: @desk_violet; }
@@ -738,7 +582,6 @@ popover.organize-popover .popover-icon, .form-popover .popover-icon { color: @de
 .form-popover .popover-subtitle { color: @desk_muted; }
 /* The help popover pads its own body (12px), so its contents add none. */
 .help-popover > contents { border-radius: 12px; border: 1px solid @desk_edge; box-shadow: 0 8px 24px alpha(black, 0.45); padding: 0; }
-.organize-subtitle { color: @desk_muted; margin-top: -6px; }
 popover.command-menu button.command-row { padding: 8px 10px; border-radius: 8px; min-width: 160px; border: 1px solid transparent; background-color: transparent; box-shadow: none; }
 popover.command-menu button.command-row:hover { background-color: @desk_hover; }
 popover.command-menu button.command-row:checked { background-color: @desk_selection; box-shadow: inset 0 0 0 1px @desk_cyan; }
@@ -758,14 +601,6 @@ popover.command-menu button.command-row.destructive:disabled { opacity: 0.45; }
 /* Small chips in the reference popover, so three or four fit a line. */
 .shortcut-reference flowboxchild { padding: 0; }
 .shortcut-reference .reference-chip { font-size: 11px; padding: 1px 6px; }
-.catalog-subtitle { color: @desk_muted; font-size: 11px; }
-.sidebar-tabs, .popover-tabs { margin-bottom: 6px; }
-.sidebar-tabs > button, .popover-tabs > button { padding: 5px 4px; }
-.sidebar-tabs > button { min-width: 0; }
-.sidebar-tabs > button:checked, .popover-tabs > button:checked { background-color: @desk_selection; color: @desk_ink; font-weight: 700; }
-.catalog-grip { color: @desk_muted; opacity: 0.45; }
-.catalog-action:hover .catalog-grip { opacity: 1; }
-.catalog-empty { padding: 12px 8px; }
 .key-surface.action-drop-target {
     outline: 3px solid @desk_cyan;
     outline-offset: -4px;
@@ -787,12 +622,6 @@ popover.command-menu button.command-row.destructive:disabled { opacity: 0.45; }
 }
 
 /* Group sub-headings of the action catalog. */
-.catalog-group {
-    color: @desk_muted;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 8px 8px 2px 8px;
-}
 
 /* Keyboard hint after a button caption, as in "Keep editing  Esc". */
 .key-hint {
@@ -845,10 +674,6 @@ switch:disabled { opacity: 0.6; }
 .dial-event-choice button.flat:hover { background-color: @desk_hover; }
 .dial-event-choice button.flat:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
 
-
-/* The rail's tools line up with the profile names: same inner gap, frameless until hovered. */
-.profile-tabs > header.top menubutton.icon-action > button { padding: 6px 10px; }
-
 /* Toast and banner tone glyphs: the glyph carries the tone, the message stays in ink. */
 .toast-tone.feedback-success, .banner.feedback-success .banner-tone { color: @desk_success; }
 .toast-tone.feedback-error, .banner.feedback-error .banner-tone { color: @desk_error; }
@@ -861,23 +686,6 @@ switch:disabled { opacity: 0.6; }
 .banner label.feedback-error,
 .banner label.feedback-warning,
 .banner label.feedback-success { color: @desk_ink; padding: 0; background-color: transparent; }
-
-/* Rail sub-headings (TOOLS, PROFILES) and the compact New profile action beside PROFILES. */
-/* A plain label, dimmer and lighter than the controls beside it: only the + reads as a control. */
-.rail-heading { margin: 0 6px 0 0; font-size: 11px; font-weight: 400; letter-spacing: 1px; color: @desk_faint; }
-.profile-tabs > header.top button.rail-new-profile { min-height: 20px; padding: 4px 6px; margin-right: 12px; }
-/* The scrolling form shares the editor card's surface (the heading row above it is fixed). */
-scrolledwindow.settings-scroll, scrolledwindow.settings-scroll > viewport { background-color: transparent; }
-button.rail-new-profile.flat { border-color: transparent; background-color: transparent; color: @desk_ink; }
-button.rail-new-profile.flat:hover { background-color: @desk_hover; }
-
-/* Each profile row: the name, then small frameless Edit and Delete icons that fill on hover. */
-.profile-row button.rail-row-action { min-width: 18px; min-height: 18px; padding: 3px; margin: 0; border-radius: 6px; border-color: transparent; background-color: transparent; }
-.profile-row button.rail-row-action:hover { background-color: @desk_hover; }
-.profile-row button.rail-row-action.destructive-action:hover:not(:disabled) { background-color: alpha(@desk_error, 0.12); }
-.profile-row button.rail-row-action:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-.profile-row button.rail-row-action.destructive-action:disabled { background-color: transparent; border-color: transparent; }
-.profile-row button.rail-row-action:disabled image { background-color: transparent; }
 
 /* Guided workspace, centre column (design/ui-refresh-2026/03-guided-workspace.html): the page's
    breadcrumb and the guide of an empty page. */
@@ -1000,7 +808,8 @@ menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08
    overrides need nothing of their own. */
 .step-panel { background-color: @desk_surface; border-left: 1px solid @desk_edge; }
 .step-panel scrolledwindow, .step-panel viewport { background-color: transparent; }
-.step-flow { padding: 14px 14px 8px; }
+/* The right side leaves the panel scrollbar its column, so it never covers a control. */
+.step-flow { padding: 14px 18px 8px 14px; }
 .step-preview {
     padding: 14px 10px 12px;
     background-color: @desk_field;
@@ -1058,9 +867,11 @@ menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08
 .step-title { font-size: 14px; font-weight: 700; }
 .step-summary { color: @desk_muted; font-size: 12px; }
 .step-chevron { color: @desk_muted; }
-/* No deeper indent than this: the Inspector's forms need their 266px at the narrow width. */
+/* No deeper indent than this: the action forms need their 266px at the narrow width. */
 .step-body { padding: 4px 10px 14px; }
-.step-footer { border-top: 1px solid @desk_edge; padding: 8px 14px 10px; }
+.step-footer { border-top: 1px solid @desk_edge; padding: 8px 10px 10px; }
+/* The three buttons keep one line in the panel at its narrowest. */
+.step-footer .step-actions button { padding-left: 8px; padding-right: 8px; }
 .step-status-row { color: @desk_muted; font-size: 12px; padding: 0 2px 2px; }
 .step-status-row.step-status-ok image { color: @desk_success; }
 .step-status-row.step-status-warning { color: @desk_warning; }
@@ -1086,7 +897,7 @@ menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08
     border: 1px solid @desk_edge;
     border-radius: 10px;
 }
-list.picker-list { background-color: transparent; padding: 4px; }
+list.picker-list { background-color: transparent; padding: 4px 14px 4px 4px; }
 list.picker-list > row.picker-row {
     min-height: 28px;
     padding: 4px 8px;
@@ -1336,8 +1147,6 @@ button.connection-button:focus-visible { outline: 2px solid @desk_cyan; outline-
 .status-line-outcome.succeeded, .status-line-timer.succeeded { color: @desk_success; }
 .status-line-timer { color: @desk_ink; font-weight: 600; }
 /* The rows that act on the touch strip stay within the canvas column beside both side panels. */
-.canvas-tools button, .canvas-tools button.icon-action { padding: 4px 8px; }
-.canvas-tools button.icon-only { min-width: 26px; min-height: 26px; padding: 0; }
 /* The tree while organization.json cannot be used: the note and the page list in its place. */
 .sidebar-unavailable { padding: 0 12px 8px; }
 .sidebar-menu-detail { padding: 0 10px 4px 36px; font-size: 12px; }
