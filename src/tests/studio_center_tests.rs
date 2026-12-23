@@ -860,9 +860,49 @@ fn a_short_guide_keeps_the_quick_start_first_as_choices_then_as_a_menu() {
     });
 }
 
+/// The guide is one of the app's notes: its tone is a 16px symbolic icon at the left of its first
+/// line, not a stripe down its side.
+#[test]
+fn the_guide_carries_its_tone_on_a_16px_icon_left_of_its_title() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (guide, _) = guide(&PLUS, &choices());
+        guide.show(true, false);
+        let mounted = Mounted::new(DEFAULT_COLUMN.0, 400, &[guide.root().upcast_ref()]);
+        let card = one::<gtk::Widget>(guide.root(), "page-guide");
+        let icon = one::<gtk::Image>(guide.root(), "page-guide-icon");
+        assert!(icon.is_mapped());
+        assert_eq!(icon.pixel_size(), 16);
+        assert_eq!(
+            icon.icon_name().as_deref(),
+            Some("dialog-information-symbolic")
+        );
+        let title = one::<Label>(guide.root(), "page-guide-title");
+        let (mark, words) = (rect(&icon, &card), rect(&title, &card));
+        assert!(mark[2] < words[0], "left of the title: {mark:?} {words:?}");
+        let middle = |bounds: [f32; 4]| (bounds[1] + bounds[3]) / 2.0;
+        assert!(
+            (middle(mark) - middle(words)).abs() <= 1.5,
+            "on the first line: {mark:?} {words:?}"
+        );
+        let border = card.style_context().border();
+        assert_eq!(
+            [border.left(), border.right(), border.top(), border.bottom()],
+            [1; 4]
+        );
+        // It takes room from the title only: the guide still fits the smallest column.
+        mounted.resize(SMALL_COLUMN.0, SMALL_COLUMN.1);
+        assert!(icon.is_mapped() && title.is_mapped());
+        assert_inside_and_apart(&guide_parts(&guide), &mounted.column);
+    });
+}
+
 /// Everything the guide draws, for bounds checks.
 fn guide_parts(guide: &EmptyPageGuide) -> Vec<gtk::Widget> {
     let mut parts: Vec<gtk::Widget> = with_class::<gtk::Widget>(guide.root(), "page-guide-title");
+    parts.extend(with_class::<gtk::Widget>(guide.root(), "page-guide-icon"));
     parts.push(dismiss_button(guide).upcast());
     parts.extend(with_class::<gtk::Widget>(guide.root(), "page-guide-step"));
     parts.extend(with_class::<gtk::Widget>(

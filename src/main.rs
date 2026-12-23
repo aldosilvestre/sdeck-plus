@@ -5437,6 +5437,7 @@ mod tests {
     mod obs_source_tests;
     mod open_failure_message_tests;
     mod organize_popover_tests;
+    mod overlay_tests;
     mod page_return_tests;
     mod page_ui_tests;
     mod plugin_add_ui_tests;
