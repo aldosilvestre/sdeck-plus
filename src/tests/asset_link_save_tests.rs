@@ -7,6 +7,18 @@ fn desktop(action: DesktopAction) -> FeatureAction {
     FeatureAction::Desktop(action)
 }
 
+/// Type a path into the form's file field, the one hinting at `example`, as a user does.
+fn type_path(ui: &BindingUi, example: &str, path: &std::path::Path) {
+    let mut entries = Vec::new();
+    collect_entries(ui.feature_editor.root.upcast_ref(), &mut entries);
+    entries
+        .into_iter()
+        .find(|entry| entry.placeholder_text().as_deref() == Some(example))
+        .expect("the file field")
+        .set_text(&path.to_string_lossy());
+    commit_edits(ui);
+}
+
 #[test]
 fn saving_a_sound_stores_a_link_in_the_data_directory_and_the_editor_shows_the_real_file() {
     run_gtk_test(|| {
@@ -15,12 +27,7 @@ fn saving_a_sound_stores_a_link_in_the_data_directory_and_the_editor_shows_the_r
             std::fs::write(&original, b"audio").unwrap();
             let ui = &widgets.binding_ui;
             ui.action_picker.set_selected(6);
-            ui.update_action_visibility();
-            ui.feature_editor
-                .populate(&desktop(DesktopAction::PlayAudio {
-                    path: original.clone(),
-                }));
-            commit_edits(&widgets.binding_ui);
+            type_path(ui, "/home/user/Music/track.ogg", &original);
             let stored = layers.borrow().binding("Base", &Trigger::KeyPress(1));
             let Some(Action::Feature(FeatureAction::Desktop(DesktopAction::PlayAudio { path }))) =
                 stored
@@ -53,11 +60,8 @@ fn saving_a_file_to_open_stores_a_link_too() {
             std::fs::write(&original, b"x").unwrap();
             let ui = &widgets.binding_ui;
             ui.action_picker.set_selected(5);
-            ui.update_action_visibility();
-            ui.feature_editor.populate(&desktop(DesktopAction::Open {
-                target: original.to_string_lossy().into_owned(),
-            }));
-            commit_edits(&widgets.binding_ui);
+            ui.feature_editor.choose_label("Open file or folder");
+            type_path(ui, "/home/user/Documents/report.pdf", &original);
             let stored = layers.borrow().binding("Base", &Trigger::KeyPress(1));
             let Some(Action::Feature(FeatureAction::Desktop(DesktopAction::Open { target }))) =
                 stored
@@ -78,16 +82,12 @@ fn a_link_that_cannot_be_created_keeps_the_previous_binding_and_says_why() {
             // A regular file where the links directory must go blocks linking.
             std::fs::write(layers.borrow().root().join("links"), b"in the way").unwrap();
             let ui = &widgets.binding_ui;
-            // Code fills the form, which saves nothing until it is committed.
-            let filling = ui.autosave.quiet();
             ui.action_picker.set_selected(6);
-            ui.update_action_visibility();
-            ui.feature_editor
-                .populate(&desktop(DesktopAction::PlayAudio {
-                    path: "/tmp/anything.wav".into(),
-                }));
-            drop(filling);
-            commit_edits(&widgets.binding_ui);
+            type_path(
+                ui,
+                "/home/user/Music/track.ogg",
+                std::path::Path::new("/tmp/anything.wav"),
+            );
             assert_eq!(layers.borrow().binding("Base", &Trigger::KeyPress(1)), None);
             assert!(
                 ui.status.text().contains("Could not save binding"),

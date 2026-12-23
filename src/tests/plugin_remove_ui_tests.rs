@@ -2047,3 +2047,67 @@ fn removing_a_plugin_saves_the_edit_being_typed_before_it_counts_the_bindings() 
         );
     });
 }
+
+// A live model's save fails (odd/tasks/guided-workspace.md T3): its bindings were taken out of
+// memory to be saved without them, so they come back, and nothing claims they are gone.
+#[test]
+fn a_live_model_whose_save_fails_gets_its_bindings_back() {
+    run_gtk_test(|| {
+        let Some(harness) = fixture("plugin-remove-save-failure") else {
+            return;
+        };
+        let seen = Rc::new(RefCell::new(Vec::<String>::new()));
+        let log = seen.clone();
+        harness
+            .session
+            .runtime()
+            .binding_ui()
+            .status
+            .connect_label_notify(move |label| log.borrow_mut().push(label.text().to_string()));
+        let dialog = open(&harness, "Demo");
+        // layers.conf of the live model cannot be written.
+        let path = harness.roots.root_for(&PLUS).join("layers.conf");
+        let previous = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("sentinel"), b"keep").unwrap();
+        dialog.response(gtk::ResponseType::Accept);
+        let watched = seen.clone();
+        wait_until("the removal and the closing write to report", move || {
+            let seen = watched.borrow();
+            seen.iter()
+                .any(|message| message.starts_with("Could not remove"))
+                && seen
+                    .iter()
+                    .any(|message| message.contains("disk still refuses"))
+        });
+        std::fs::remove_dir_all(&path).unwrap();
+        std::fs::write(&path, previous).unwrap();
+        let removal = seen
+            .borrow()
+            .iter()
+            .find(|message| message.starts_with("Could not remove"))
+            .cloned()
+            .unwrap();
+        assert!(
+            removal.contains("saving the Stream Deck + configuration failed"),
+            "{removal}"
+        );
+        assert!(
+            removal.ends_with(
+                "Already removed: 1 binding and its steps in 1 multi action (Stream Deck Classic). Its folder and config folder were kept."
+            ),
+            "only what was saved counts as removed: {removal}"
+        );
+        assert_eq!(live(&harness, 1), Some(plugin(DEMO, "send")));
+        assert_eq!(live(&harness, 4), Some(multi(true)));
+        for key in [1, 2, 3, 4] {
+            assert_eq!(
+                stored(&harness, &PLUS, key),
+                live(&harness, key),
+                "key {key}"
+            );
+        }
+        assert!(plugins_root(&harness.roots).join(DEMO).exists());
+    });
+}

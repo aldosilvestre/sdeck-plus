@@ -947,6 +947,9 @@ fn a_step_key_name_error_names_the_step() {
                 key: "XF86Unsupported".into(),
             }),
         ]));
+        // Any edit of the list reads it whole: moving the step and back names it where it is.
+        editor.list().rows()[0].down.emit_clicked();
+        editor.list().rows()[1].up.emit_clicked();
         editor.save();
         assert!(
             editor

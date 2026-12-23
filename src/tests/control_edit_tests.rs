@@ -104,11 +104,12 @@ impl Drop for Fixture {
     }
 }
 
-/// Fill key 1's form with the text action `text` without saving it: code fills it (see
-/// `autosave`), and `commit_edits` then saves what it holds.
+/// Type the named event `text` on key 1 and leave it waiting: it is saved when the field is
+/// left, which `commit_edits` stands for.
 fn type_into_key_one(widgets: &MonitorWidgets, layers: &Rc<RefCell<LayerStore>>, text: &str) {
     let ui = &widgets.binding_ui;
-    let _filling = ui.autosave.quiet();
+    // Nothing but the test ends the wait.
+    ui.autosave.set_pause(Duration::from_secs(600));
     ui.select_control(ControlKind::Button, Some(1), true)
         .unwrap();
     ui.load_selected_binding(layers);
@@ -171,22 +172,25 @@ fn assert_an_edit_that_fails_midway_changes_nothing() {
     let layers = fixture.layers.clone();
     let ui = &widgets.binding_ui;
     let runtime = &widgets.feature_runtime;
-    type_into_key_one(&widgets, &layers, "midway");
-    {
-        let _filling = ui.autosave.quiet();
-        ui.return_toggle.set_active(true);
-        select_string(&ui.return_model, &ui.return_target, "Studio");
-        ui.info_toggle.set_active(true);
-        ui.info_kind.set_selected(0);
-        ui.info_source.set_selected(weather_position());
-        ui.info_location.set_text("Madrid");
-    }
+    ui.autosave.set_pause(Duration::from_secs(600));
+    ui.select_control(ControlKind::Button, Some(1), true)
+        .unwrap();
+    ui.load_selected_binding(&layers);
     // The page to return to goes away behind the form's back: the form cannot be saved, and
     // says so inline.
     layers.borrow_mut().remove("Studio").unwrap();
     let before = held(&layers);
     while requests.try_recv().is_ok() {}
     drained(&hardware);
+    // The name is typed last: without it, none of the choices is a complete form yet.
+    ui.action_picker.set_selected(4);
+    ui.return_toggle.set_active(true);
+    select_string(&ui.return_model, &ui.return_target, "Studio");
+    ui.info_toggle.set_active(true);
+    ui.info_kind.set_selected(0);
+    ui.info_source.set_selected(weather_position());
+    ui.info_location.set_text("Madrid");
+    ui.text_entry.set_text("midway");
     commit_edits(ui);
     assert_eq!(held(&layers), before, "nothing of the edit stays");
     assert!(requests.try_recv().is_err(), "nothing is queued to save");
@@ -203,8 +207,14 @@ fn assert_an_edit_that_fails_midway_changes_nothing() {
     let organization = format!("{:?}", runtime.organization_snapshot());
     let location = layers.borrow().root().join("info.json");
     drained(&hardware);
+    // A form that was incomplete is read again when the user changes something in it.
+    let retype = || {
+        ui.info_location.set_text("Madri");
+        ui.info_location.set_text("Madrid");
+        commit_edits(ui);
+    };
 
-    commit_edits(ui);
+    retype();
 
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::KeyPress(1)),
@@ -227,7 +237,7 @@ fn assert_an_edit_that_fails_midway_changes_nothing() {
 
     // Once the cause is gone the same form saves, whole.
     std::fs::remove_dir(&blocked).unwrap();
-    commit_edits(ui);
+    retype();
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::KeyPress(1)),
         Some(emit("midway"))
@@ -270,7 +280,6 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     let layers = fixture.layers.clone();
     let ui = &widgets.binding_ui;
     let runtime = &widgets.feature_runtime;
-    type_into_key_one(&widgets, &layers, "guarded");
     let store = held(&layers);
     let queued = || {
         requests
@@ -282,6 +291,7 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     runtime.import_configuration(fixture.root.join("bundle.sdeck-plus.json"));
     while requests.try_recv().is_ok() {}
     drained(&hardware);
+    type_into_key_one(&widgets, &layers, "guarded");
     commit_edits(ui);
     assert_eq!(
         queued(),
@@ -404,8 +414,15 @@ fn assert_a_failed_write_is_named_taken_back_and_leaves_the_form_unsaved() {
         "the device is shown the old binding"
     );
 
-    // With the disk back, the same form saves and reads as saved.
+    // The closing write is refused too; only then is the disk put back.
+    let status = ui.status.clone();
+    model_session_tests::wait_until("the closing write", move || {
+        status.text().contains("disk still refuses")
+    });
+    // With the disk back, editing the field again saves, and it reads as saved.
     std::fs::remove_dir_all(&path).unwrap();
+    ui.text_entry.set_text("will fai");
+    ui.text_entry.set_text("will fail");
     wait_for_toast(&toast, || commit_edits(&ui));
     assert!(!toast.tone.has_css_class("feedback-error"));
     assert!(!ui.is_dirty());

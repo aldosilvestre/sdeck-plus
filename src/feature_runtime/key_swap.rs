@@ -100,6 +100,8 @@ impl FeatureRuntime {
                 .borrow_mut()
                 .swap_keys(layer, first, second)
                 .map_err(|error| error.to_string())?;
+            // Writes still to be put right are now about the other key.
+            self.follow_key_swap(layer, first, second);
             *self.artwork.store.borrow_mut() = Some(artwork);
             if matches!(self.artwork.selected_target.get(),
                 sdeck_plus::local_artwork::ArtworkTarget::Keypad(key) if key == first || key == second)

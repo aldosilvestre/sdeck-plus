@@ -59,6 +59,8 @@ impl FeatureRuntime {
         }) {
             self.finish_configuration();
         } else {
+            // The export saves the store first: it is the last word on the disk so far.
+            self.overtake_closing();
             self.report("Exporting configuration...", false);
         }
     }

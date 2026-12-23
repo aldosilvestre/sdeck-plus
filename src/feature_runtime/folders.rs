@@ -1,4 +1,4 @@
-use super::{folder_panel::FolderCommand, pages::Removal, FeatureRuntime};
+use super::{folder_panel::FolderCommand, pages::Removal, CommitError, FeatureRuntime};
 use sdeck_plus::{features::FeatureAction, layers::Action, organization::NavigationAction};
 
 impl FeatureRuntime {
@@ -53,6 +53,8 @@ impl FeatureRuntime {
         result
     }
 
+    /// Link folder `name` to the selected control as one tracked edit of it, like any other:
+    /// Undo takes it back, and a write that fails does too.
     fn link_folder(&self, name: String) {
         // What was typed for the control is saved first, so the link is not overwritten by it.
         self.flush_autosave();
@@ -60,30 +62,40 @@ impl FeatureRuntime {
             self.ui.error(refusal.message());
             return;
         }
-        let result =
-            self.ui
-                .selected_layer_and_trigger(&self.layers)
-                .and_then(|(layer, trigger)| {
-                    let action = Action::Feature(FeatureAction::Navigation(
-                        NavigationAction::OpenFolder(name),
-                    ));
-                    let mut layers = self.layers.borrow_mut();
-                    layers
-                        .bind(&layer, trigger, action)
-                        .map_err(|error| error.to_string())?;
-                    Ok(layers.clone())
-                });
-        match result {
-            Ok(snapshot) => {
+        let selected = self
+            .ui
+            .selected_layer_and_control(&self.layers)
+            .and_then(|control| {
+                let trigger = self.ui.selected_layer_and_trigger(&self.layers)?;
+                Ok((control, trigger))
+            });
+        let ((page, control, number), (layer, trigger)) = match selected {
+            Ok(selected) => selected,
+            Err(message) => {
+                self.report(&format!("Could not link folder: {message}"), true);
+                return;
+            }
+        };
+        let action = Action::Feature(FeatureAction::Navigation(NavigationAction::OpenFolder(
+            name,
+        )));
+        let committed = self.commit_recorded_edit(&page, control, number, |store| {
+            store.bind(&layer, trigger, action)
+        });
+        match committed {
+            Ok(((), id, edit)) => {
                 // The link replaces what an unfinished form was for.
                 self.ui.autosave.discard_draft();
+                self.ui.autosave.recorded(edit, id, false);
                 self.ui.load_selected_binding(&self.layers);
                 self.ui.refresh_summaries(&self.layers);
-                if self.save_binding(snapshot) {
-                    self.report("Folder linked to the selected control; saving…", false);
-                }
+                self.artwork.refresh(true);
+                self.report("Folder linked to the selected control; saving…", false);
             }
-            Err(message) => self.report(&format!("Could not link folder: {message}"), true),
+            Err(CommitError::Refused(refusal)) => self.ui.error(refusal.message()),
+            Err(CommitError::Invalid(error)) => {
+                self.report(&format!("Could not link folder: {error}"), true);
+            }
         }
     }
 }

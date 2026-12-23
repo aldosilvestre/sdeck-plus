@@ -63,6 +63,36 @@ impl FeatureEditor {
         self.text_preview.clone()
     }
 
+    /// Give the audio device picker on screen two devices to choose from, once the host's
+    /// discovery it starts has answered.
+    pub(crate) fn offer_audio_devices(&self) {
+        use sdeck_plus::desktop_actions::audio_output::AudioOutput;
+        for picker in [&self.audio_output, &self.audio_input] {
+            if picker.root().is_mapped() {
+                picker.wait_until_loaded();
+                picker.set_outputs(
+                    ["speakers", "headphones"]
+                        .map(|name| AudioOutput {
+                            name: name.into(),
+                            description: name.into(),
+                        })
+                        .into(),
+                );
+            }
+        }
+    }
+
+    /// Lists the output device `name` and picks it in the dropdown, as a user does.
+    pub(crate) fn choose_audio_output(&self, name: &str) {
+        use sdeck_plus::desktop_actions::audio_output::AudioOutput;
+        self.audio_output.wait_until_loaded();
+        self.audio_output.set_outputs(vec![AudioOutput {
+            name: name.into(),
+            description: name.into(),
+        }]);
+        self.audio_output.pick(1);
+    }
+
     pub(crate) fn wait_for_audio_outputs(&self) {
         self.audio_output.wait_until_loaded();
     }
