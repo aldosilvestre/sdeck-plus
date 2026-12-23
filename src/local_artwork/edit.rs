@@ -12,18 +12,30 @@
 //! [`ArtworkStore::edit_control`] is the commit, all or nothing, and
 //! [`ArtworkStore::restore_control`] the compare-and-swap that takes it back.
 //!
+//! # When equal rows are not the same control
+//!
+//! Page names are reused, and no stored format gives a page an identity. So each snapshot also
+//! carries which opening of the store it came from and how often the store had removed its page
+//! ([`ArtworkStore::remove_layers`]). A step from before a removal, a reload or an import is
+//! refused, however the rows compare; [`ArtworkStore::continue_from`] carries the steps over a
+//! reload within one session.
+//!
 //! # What keeps a deleted picture
 //!
-//! The store deletes an asset once no control uses it. So that Undo can bring it back, an edit
-//! that changes a picture holds a copy of the file's bytes in memory, for both of its states;
-//! an edit that leaves the picture alone holds none. Nothing extra is ever written to disk, so
-//! no orphan file can remain. The copies are bounded: files above [`MAX_KEPT_PICTURE_BYTES`]
-//! are not copied ([`ArtworkEdit::can_undo`] is false then), and an [`UndoHistory`] keeps at
-//! most [`UNDO_STEPS`] steps and [`UNDO_BYTES`] of copies, dropping the oldest. A restored
-//! picture gets its own file name back, so older steps still compare equal.
+//! The store deletes an asset once no control uses it; [`ArtworkStore::edit_control`] holds that
+//! back until the edit is known to succeed. So that Undo can bring a picture back, an edit that
+//! changes it holds a copy of the file's bytes in memory, for both of its states; an edit that
+//! leaves the picture alone reads and holds none. Nothing extra is ever written to disk; only a
+//! failed edit whose rows cannot be written back leaves unused files, rather than lose one. The
+//! copies are bounded: files above [`MAX_KEPT_PICTURE_BYTES`] are not copied
+//! ([`ArtworkEdit::can_undo`] is false then), and an [`UndoHistory`] keeps at most
+//! [`UNDO_STEPS`] steps and [`UNDO_BYTES`] of copies, dropping the oldest. A restored picture
+//! gets its own file name back, so older steps still compare equal.
 
 use super::*;
+use crate::layers::LayerStore;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 /// Why [`ArtworkStore::restore_control`] refused with [`ArtworkRestoreError::Conflict`], in the
@@ -44,8 +56,8 @@ pub const UNDO_BYTES: usize = 2 * MAX_KEPT_PICTURE_BYTES;
 /// Why [`ArtworkStore::restore_control`] changed nothing.
 #[derive(Debug)]
 pub enum ArtworkRestoreError {
-    /// The control no longer holds what the edit left: it was changed again, or the page that
-    /// stored it is gone.
+    /// The control no longer holds what the edit left: it was changed again, it no longer exists
+    /// (its page was removed, or a merge took it in), or the store was opened again.
     Conflict,
     /// The earlier picture cannot be shown again: it was not kept (missing, unreadable or too
     /// large when the edit was made), or it is not a picture.
@@ -92,9 +104,47 @@ impl std::fmt::Debug for Picture {
     }
 }
 
+/// Which opening of a store this is, and the pages it has removed since.
+#[derive(Clone, Debug)]
+pub(super) struct Lineage {
+    opening: u64,
+    removals: HashMap<String, u32>,
+}
+
+impl Lineage {
+    /// The lineage of a store just opened, like no other.
+    pub(super) fn new() -> Self {
+        static OPENINGS: AtomicU64 = AtomicU64::new(0);
+        Self {
+            opening: OPENINGS.fetch_add(1, Ordering::Relaxed),
+            removals: HashMap::new(),
+        }
+    }
+
+    pub(super) fn note_removed(&mut self, layers: &[String]) {
+        for layer in layers {
+            *self.removals.entry(layer.clone()).or_default() += 1;
+        }
+    }
+
+    fn stamp(&self, layer: &str) -> Stamp {
+        Stamp {
+            opening: self.opening,
+            removals: self.removals.get(layer).copied().unwrap_or_default(),
+        }
+    }
+}
+
+/// The [`Lineage`] of one page at one moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    opening: u64,
+    removals: u32,
+}
+
 /// Everything the store holds for one control on one layer, as it was at one moment. Equality
-/// compares what is stored, not which copies are kept.
-#[derive(Clone, Debug, PartialEq)]
+/// compares what is stored, not which copies are kept or when it was read.
+#[derive(Clone, Debug)]
 pub struct ArtworkSnapshot {
     root: PathBuf,
     model: &'static str,
@@ -102,6 +152,13 @@ pub struct ArtworkSnapshot {
     target: ArtworkTarget,
     picture: Option<Picture>,
     text: Option<ButtonText>,
+    stamp: Stamp,
+}
+
+impl PartialEq for ArtworkSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.same_control(other) && self.picture == other.picture && self.text == other.text
+    }
 }
 
 impl ArtworkSnapshot {
@@ -184,10 +241,11 @@ impl ArtworkEdit {
 
     /// One step for a burst of saves: from the start of this edit to the end of `later`.
     ///
-    /// `None` when `later` does not start where this edit ended: it is of another control, or
-    /// something else changed the control in between, which one Undo must not take back too.
+    /// `None` when `later` does not start where this edit ended: it is of another control, the
+    /// page was removed or the store opened again in between, or something else changed the
+    /// control, which one Undo must not take back too.
     pub fn then(&self, later: &Self) -> Option<Self> {
-        if self.after != later.before {
+        if self.after != later.before || self.after.stamp != later.before.stamp {
             return None;
         }
         let mut before = self.before.clone();
@@ -210,15 +268,37 @@ impl ArtworkEdit {
     }
 }
 
-/// The bytes a history step keeps in memory.
-pub trait RetainedBytes {
+/// One step of an [`UndoHistory`].
+pub trait UndoStep {
+    /// The bytes the step keeps in memory.
     fn retained_bytes(&self) -> usize;
+
+    /// Whether undoing the step would put something back on the keypad page or touch page
+    /// `layer`.
+    fn concerns(&self, layer: &str) -> bool;
 }
 
-impl RetainedBytes for ArtworkEdit {
+impl UndoStep for ArtworkEdit {
     fn retained_bytes(&self) -> usize {
         self.before.kept_bytes() + self.after.kept_bytes()
     }
+
+    fn concerns(&self, layer: &str) -> bool {
+        self.before.layer == layer || self.after.layer == layer
+    }
+}
+
+/// What [`ArtworkStore::restore_control`] asks about a control, answered by `layers`: its page
+/// or touch page exists and, for a touch section, no merge has taken it in, where a picture put
+/// back would stay hidden until a split.
+pub fn control_exists(layers: &LayerStore, layer: &str, target: ArtworkTarget) -> bool {
+    layers.has_configuration_owner(layer)
+        && match target {
+            ArtworkTarget::EncoderZone(section) => {
+                layers.section_span(layer, section).first == section
+            }
+            ArtworkTarget::Keypad(_) | ArtworkTarget::TouchStripBackground => true,
+        }
 }
 
 /// A session's Undo steps, newest last: at most [`UNDO_STEPS`] of them keeping at most
@@ -237,7 +317,12 @@ impl<T> Default for UndoHistory<T> {
     }
 }
 
-impl<T: RetainedBytes> UndoHistory<T> {
+impl<T: UndoStep> UndoHistory<T> {
+    /// Drop every step of the page `layer`: for a removed page, whose steps only conflict.
+    pub fn drop_layer(&mut self, layer: &str) {
+        self.steps.retain(|step| !step.concerns(layer));
+    }
+
     pub fn push(&mut self, step: T) {
         self.steps.push_back(step);
         while self.steps.len() > 1
@@ -281,29 +366,22 @@ impl ArtworkStore {
         target: ArtworkTarget,
     ) -> io::Result<ArtworkSnapshot> {
         self.check_target(target)?;
-        let key = (layer.to_owned(), target);
-        let picture = self.assignments.get(&key).map(|name| Picture {
-            name: name.clone(),
-            copy: self.copy_of(name),
-        });
-        Ok(ArtworkSnapshot {
-            root: self.root.clone(),
-            model: self.model.id,
-            layer: key.0.clone(),
-            target,
-            picture,
-            text: self.button_texts.get(&key).cloned(),
-        })
+        let mut state = self.state_of(layer, target);
+        self.keep_copy(&mut state);
+        Ok(state)
     }
 
-    /// Change one control with `apply`, all or nothing: when `apply` fails, the steps it had
-    /// completed on this control are taken back. Returns what `apply` returned with the edit,
-    /// which [`Self::restore_control`] undoes. Only this control is compared and taken back, so
-    /// `apply` should change this control alone.
+    /// Change one control with `apply`, all or nothing: when `apply` fails, every row goes back
+    /// as it was, and no picture file it dropped has been deleted yet. Returns what `apply`
+    /// returned with the edit, which [`Self::restore_control`] undoes. The edit records this
+    /// control only, so `apply` should change this control alone.
+    ///
+    /// The picture is read only when `apply` changes it.
     ///
     /// # Errors
     /// An invalid store, targets the model lacks (`apply` does not run then) and whatever
-    /// `apply` returns.
+    /// `apply` returns. If the rows cannot be written back either, the error says so and every
+    /// picture file stays.
     pub fn edit_control<T>(
         &mut self,
         layer: &str,
@@ -311,21 +389,41 @@ impl ArtworkStore {
         apply: impl FnOnce(&mut Self) -> io::Result<T>,
     ) -> io::Result<(T, ArtworkEdit)> {
         self.check_mutation(layer)?;
-        let before = self.snapshot_control(layer, target)?;
-        match apply(self) {
+        self.check_target(target)?;
+        let mut before = self.state_of(layer, target);
+        let rows = (self.assignments.clone(), self.button_texts.clone());
+        // No file `apply` drops is deleted before the edit is known to hold.
+        let outermost = self.held_back.is_none();
+        self.held_back.get_or_insert_with(Vec::new);
+        let mut delete = true;
+        let result = match apply(self) {
             Ok(value) => {
-                let after = self.snapshot_control(layer, target)?;
+                let mut after = self.state_of(layer, target);
+                if before.picture != after.picture {
+                    // The replaced file is still there to be read.
+                    self.keep_copy(&mut before);
+                    self.keep_copy(&mut after);
+                }
                 Ok((value, ArtworkEdit::new(before, after)))
             }
-            // Each mutation commits by itself: take back the ones that went through.
-            Err(error) => Err(match self.put(&before) {
+            Err(error) => Err(match self.put_back(rows) {
                 Ok(()) => error,
-                Err(failed) => io::Error::new(
-                    error.kind(),
-                    format!("{error}; the control could not be put back: {failed}"),
-                ),
+                Err(failed) => {
+                    delete = false;
+                    io::Error::new(
+                        error.kind(),
+                        format!("{error}; the control could not be put back: {failed}"),
+                    )
+                }
             }),
+        };
+        if outermost {
+            let dropped = self.held_back.take().unwrap_or_default();
+            if delete {
+                self.delete_unused(dropped);
+            }
         }
+        result
     }
 
     /// Put the control back as `before` held it, only while it still holds `after`: the state an
@@ -333,9 +431,9 @@ impl ArtworkStore {
     /// meanwhile gets it back under its own name. All or nothing, and nothing is written when
     /// the two states are the same.
     ///
-    /// The store does not know which pages exist: `page_exists` answers for the layer of the
-    /// states ([`crate::layers::LayerStore::has_configuration_owner`]), so that nothing is put
-    /// onto a removed page.
+    /// The store does not know the pages: `still_there` answers for the states' layer and
+    /// target, so that nothing is put onto a removed page or a merged-away section. Pass
+    /// [`control_exists`] over the shown [`LayerStore`].
     ///
     /// # Errors
     /// [`ArtworkRestoreError`]; configuration and files are unchanged then.
@@ -343,7 +441,7 @@ impl ArtworkStore {
         &mut self,
         before: &ArtworkSnapshot,
         after: &ArtworkSnapshot,
-        page_exists: impl FnOnce(&str) -> bool,
+        still_there: impl FnOnce(&str, ArtworkTarget) -> bool,
     ) -> Result<(), ArtworkRestoreError> {
         if !before.same_control(after) || after.root != self.root || after.model != self.model.id {
             return Err(ArtworkRestoreError::Storage(io::Error::new(
@@ -353,10 +451,69 @@ impl ArtworkStore {
         }
         self.check_mutation(&after.layer)
             .map_err(ArtworkRestoreError::Storage)?;
-        if !page_exists(&after.layer) || !self.holds(after) {
+        let now = self.lineage.stamp(&after.layer);
+        if before.stamp != now
+            || after.stamp != now
+            || !still_there(&after.layer, after.target)
+            || !self.holds(after)
+        {
             return Err(ArtworkRestoreError::Conflict);
         }
         self.put(before)
+    }
+
+    /// Take up where `previous`, an earlier opening of the same configuration, left off: its
+    /// snapshots and the pages it removed count here too. For a reload within one session, such
+    /// as after a key swap; never after an import or any other replacement of the
+    /// configuration, whose equal rows say nothing about its pages.
+    ///
+    /// # Errors
+    /// `previous` is a store of another root or model.
+    pub fn continue_from(&mut self, previous: &Self) -> io::Result<()> {
+        if previous.root != self.root || previous.model.id != self.model.id {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "not an earlier opening of this store",
+            ));
+        }
+        let mut lineage = previous.lineage.clone();
+        for (layer, count) in &self.lineage.removals {
+            *lineage.removals.entry(layer.clone()).or_default() += count;
+        }
+        self.lineage = lineage;
+        Ok(())
+    }
+
+    /// What is stored for `target` on `layer`, without a copy of the picture.
+    fn state_of(&self, layer: &str, target: ArtworkTarget) -> ArtworkSnapshot {
+        let key = (layer.to_owned(), target);
+        ArtworkSnapshot {
+            root: self.root.clone(),
+            model: self.model.id,
+            picture: self.assignments.get(&key).map(|name| Picture {
+                name: name.clone(),
+                copy: None,
+            }),
+            text: self.button_texts.get(&key).cloned(),
+            stamp: self.lineage.stamp(layer),
+            layer: key.0,
+            target,
+        }
+    }
+
+    fn keep_copy(&self, state: &mut ArtworkSnapshot) {
+        if let Some(picture) = &mut state.picture {
+            picture.copy = self.copy_of(&picture.name);
+        }
+    }
+
+    /// Return to rows held a moment ago, whose files are all still there. Writes nothing when
+    /// they are the ones held now.
+    fn put_back(&mut self, (assignments, texts): (Assignments, ButtonTexts)) -> io::Result<()> {
+        if assignments == self.assignments && texts == self.button_texts {
+            return Ok(());
+        }
+        self.commit_with_text(assignments, texts)
     }
 
     /// A copy of the asset `name` while the store may delete its file. `None` for a portable

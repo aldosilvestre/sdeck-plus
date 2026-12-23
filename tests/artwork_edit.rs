@@ -8,8 +8,9 @@ use sdeck_plus::{
     device_model::{DeviceModel, CLASSIC, NEO, PLUS, XL},
     layers::LayerStore,
     local_artwork::{
-        ArtworkEdit, ArtworkRestoreError, ArtworkStore, ArtworkTarget, RetainedBytes, UndoHistory,
-        EDIT_CONFLICT, KEYPAD_BACKGROUND_FILE, MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
+        control_exists, ArtworkEdit, ArtworkRestoreError, ArtworkStore, ArtworkTarget, UndoHistory,
+        UndoStep, EDIT_CONFLICT, KEYPAD_BACKGROUND_FILE, MAX_KEPT_PICTURE_BYTES, UNDO_BYTES,
+        UNDO_STEPS,
     },
     organization::Organization,
 };
@@ -141,7 +142,7 @@ fn clear(store: &mut ArtworkStore, layer: &str, target: ArtworkTarget) -> Artwor
 }
 
 fn undo(store: &mut ArtworkStore, edit: &ArtworkEdit) -> Result<(), ArtworkRestoreError> {
-    store.restore_control(&edit.before, &edit.after, |_| true)
+    store.restore_control(&edit.before, &edit.after, |_, _| true)
 }
 
 fn is_conflict(result: Result<(), ArtworkRestoreError>) -> bool {
@@ -316,7 +317,7 @@ fn undoing_twice_is_a_conflict_and_the_swapped_states_redo() {
     assert_eq!(files(&scratch.root()), start);
 
     store
-        .restore_control(&edit.after, &edit.before, |_| true)
+        .restore_control(&edit.after, &edit.before, |_, _| true)
         .unwrap();
 
     assert_eq!(store.assigned_path_in_layer("Base", KEY), Some(green));
@@ -423,8 +424,8 @@ fn strip_and_section_pictures_are_undone_on_their_touch_page() {
         assert!(edit.before.has_picture() && !edit.after.has_picture());
 
         store
-            .restore_control(&edit.before, &edit.after, |name| {
-                layers.has_configuration_owner(name)
+            .restore_control(&edit.before, &edit.after, |layer, target| {
+                control_exists(&layers, layer, target)
             })
             .unwrap();
 
@@ -456,7 +457,7 @@ fn a_removed_page_is_a_conflict_and_gets_no_row_back() {
     store.remove_layer("Studio").unwrap();
     let held = files(&scratch.root());
 
-    let result = store.restore_control(&edit.before, &edit.after, |name| {
+    let result = store.restore_control(&edit.before, &edit.after, |name, _| {
         layers.has_configuration_owner(name)
     });
 
@@ -478,7 +479,7 @@ fn a_state_of_another_model_or_control_is_refused() {
     assert!(is_storage(classic.restore_control(
         &edit.after,
         &edit.after,
-        |_| true
+        |_, _| true
     )));
     assert!(is_storage(undo(&mut classic, &edit)));
     let other = plus
@@ -487,7 +488,7 @@ fn a_state_of_another_model_or_control_is_refused() {
     assert!(is_storage(plus.restore_control(
         &other,
         &edit.after,
-        |_| true
+        |_, _| true
     )));
     assert_eq!(files(&scratch.root()), held);
 }
@@ -529,6 +530,16 @@ fn only_asset(root: &Path) -> PathBuf {
     let asset = assets.next().unwrap();
     assert!(assets.next().is_none());
     asset
+}
+
+/// Make the file `bytes` long; sparse, so it only reports the size.
+fn pad(path: &Path, bytes: u64) {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(bytes)
+        .unwrap();
 }
 
 #[test]
@@ -585,13 +596,10 @@ fn a_picture_above_the_kept_size_is_not_copied() {
     let scratch = Scratch::new();
     let mut store = scratch.open();
     assign(&mut store, "Base", KEY, &scratch.red());
-    // Sparse: the file only reports the size.
-    fs::OpenOptions::new()
-        .write(true)
-        .open(only_asset(&scratch.root()))
-        .unwrap()
-        .set_len(MAX_KEPT_PICTURE_BYTES as u64 + 1)
-        .unwrap();
+    pad(
+        &only_asset(&scratch.root()),
+        MAX_KEPT_PICTURE_BYTES as u64 + 1,
+    );
 
     let edit = clear(&mut store, "Base", KEY);
 
@@ -781,7 +789,7 @@ fn a_burst_of_saves_merges_into_one_step_that_undoes_to_its_start() {
         assert_eq!(files(&scratch.root()), before, "picture {picture_first}");
         // Its other direction is kept too.
         store
-            .restore_control(&burst.after, &burst.before, |_| true)
+            .restore_control(&burst.after, &burst.before, |_, _| true)
             .unwrap();
         assert_eq!(store.button_text_in_layer("Base", KEY), Some(&text("Hel")));
     }
@@ -807,9 +815,13 @@ struct Step {
     bytes: usize,
 }
 
-impl RetainedBytes for Step {
+impl UndoStep for Step {
     fn retained_bytes(&self) -> usize {
         self.bytes
+    }
+
+    fn concerns(&self, _layer: &str) -> bool {
+        false
     }
 }
 
@@ -879,4 +891,302 @@ fn the_history_holds_edits_and_clears() {
     history.push(set_text(&mut store, "x"));
     history.clear();
     assert!(history.is_empty());
+}
+
+#[test]
+fn a_new_page_reusing_a_removed_name_gets_nothing_back() {
+    let scratch = Scratch::new();
+    let (mut layers, mut store) = with_touch_pages(&scratch.root(), &PLUS);
+    let zone = ArtworkTarget::EncoderZone(2);
+    let page = layers.create_touchscreen_page("Base").unwrap();
+    assign(&mut store, &page, zone, &scratch.red());
+    let edit = clear(&mut store, &page, zone);
+    layers.remove_touchscreen_page("Base", &page).unwrap();
+    store.remove_layers(std::slice::from_ref(&page)).unwrap();
+    let reused = layers.create_touchscreen_page("Base").unwrap();
+    assert_eq!(reused, page);
+    let result = store.restore_control(&edit.before, &edit.after, |name, _| {
+        layers.has_configuration_owner(name)
+    });
+    assert!(is_conflict(result));
+    assert_eq!(store.assigned_path_in_layer(&reused, zone), None);
+}
+
+#[test]
+fn a_new_keypad_page_reusing_a_removed_name_gets_nothing_back() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    let mut layers = LayerStore::open_at(scratch.root()).unwrap();
+    let (_, elsewhere) = assign(&mut store, "Base", KEY, &scratch.red());
+    layers.create("Studio").unwrap();
+    assign(&mut store, "Studio", KEY, &scratch.red());
+    let edit = clear(&mut store, "Studio", KEY);
+    assert!(layers.remove("Studio").unwrap());
+    // The page holds no artwork row by now; the store is told of the removal all the same.
+    assert!(store.snapshot_control("Studio", KEY).unwrap().is_empty());
+    store.remove_layer("Studio").unwrap();
+    layers.create("Studio").unwrap();
+    let held = files(&scratch.root());
+
+    let result = store.restore_control(&edit.before, &edit.after, |layer, target| {
+        control_exists(&layers, layer, target)
+    });
+
+    assert!(is_conflict(result));
+    assert_eq!(files(&scratch.root()), held);
+    // Only the removed page's steps are stale: others and the new page's own work.
+    undo(&mut store, &elsewhere).unwrap();
+    let (_, new_step) = assign(&mut store, "Studio", KEY, &scratch.green());
+    undo(&mut store, &new_step).unwrap();
+}
+
+#[test]
+fn a_removal_that_fails_leaves_the_steps_usable() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    let (_, edit) = assign(&mut store, "Studio", KEY, &scratch.red());
+    let block = scratch.root().join("artwork.conf.tmp");
+    fs::create_dir(&block).unwrap();
+    assert!(store.remove_layer("Studio").is_err());
+    fs::remove_dir(block).unwrap();
+
+    undo(&mut store, &edit).unwrap();
+
+    assert_eq!(store.assigned_path_in_layer("Studio", KEY), None);
+}
+
+#[test]
+fn a_burst_does_not_merge_across_a_removal_of_its_page() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    assign(&mut store, "Studio", KEY, &scratch.red());
+    // It ends empty, as the new page of the same name starts.
+    let first = clear(&mut store, "Studio", KEY);
+    store.remove_layer("Studio").unwrap();
+    let second = assign(&mut store, "Studio", KEY, &scratch.green()).1;
+    assert!(first.then(&second).is_none());
+}
+
+#[test]
+fn a_store_opened_again_refuses_earlier_steps_unless_it_continues_them() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    let (_, edit) = assign(&mut store, "Base", KEY, &scratch.red());
+    assign(&mut store, "Studio", KEY, &scratch.red());
+    let removed = clear(&mut store, "Studio", KEY);
+    store.remove_layer("Studio").unwrap();
+    let held = files(&scratch.root());
+
+    // An import or a reload opens the store anew: equal rows do not say nothing happened.
+    let mut reloaded = scratch.open();
+    assert!(is_conflict(undo(&mut reloaded, &edit)));
+    assert_eq!(files(&scratch.root()), held);
+
+    // A reload within one session takes the earlier steps up, removals included.
+    reloaded.continue_from(&store).unwrap();
+    assert!(is_conflict(undo(&mut reloaded, &removed)));
+    assert_eq!(files(&scratch.root()), held);
+    undo(&mut reloaded, &edit).unwrap();
+
+    let mut other = ArtworkStore::open_at_for_layer(scratch.0.join("other"), Some("Base")).unwrap();
+    assert_eq!(
+        other.continue_from(&store).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+}
+
+#[test]
+fn the_history_drops_every_step_of_a_layer() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    let mut history = UndoHistory::default();
+    for (layer, label) in [
+        ("Base", "a"),
+        ("Studio", "b"),
+        ("Base", "c"),
+        ("Studio", "d"),
+    ] {
+        let edit = store
+            .edit_control(layer, KEY, |store| {
+                store.set_button_text_in_layer(layer, KEY, text(label))
+            })
+            .unwrap()
+            .1;
+        history.push(edit);
+    }
+
+    history.drop_layer("Studio");
+
+    assert_eq!(history.len(), 2);
+    for label in ["c", "a"] {
+        assert_eq!(history.pop().unwrap().after.text(), Some(&text(label)));
+    }
+}
+
+#[test]
+fn a_section_merged_away_gets_no_hidden_picture_back() {
+    let scratch = Scratch::new();
+    let (mut layers, mut store) = with_touch_pages(&scratch.root(), &PLUS);
+    let zone = ArtworkTarget::EncoderZone(2);
+    let page = layers.artwork_owner("Base", zone).to_owned();
+    assign(&mut store, &page, zone, &scratch.red());
+    let edit = clear(&mut store, &page, zone);
+    let (_, leading) = assign(
+        &mut store,
+        &page,
+        ArtworkTarget::EncoderZone(1),
+        &scratch.green(),
+    );
+    layers.merge_sections(&page, 1, 2).unwrap();
+    let held = files(&scratch.root());
+
+    let result = store.restore_control(&edit.before, &edit.after, |layer, target| {
+        control_exists(&layers, layer, target)
+    });
+
+    assert!(is_conflict(result));
+    assert_eq!(files(&scratch.root()), held);
+    // The first section is the merged one: its steps still undo.
+    store
+        .restore_control(&leading.before, &leading.after, |layer, target| {
+            control_exists(&layers, layer, target)
+        })
+        .unwrap();
+    // Split again, the section is a control of its own.
+    layers.split_section(&page, 1).unwrap();
+    store
+        .restore_control(&edit.before, &edit.after, |layer, target| {
+            control_exists(&layers, layer, target)
+        })
+        .unwrap();
+    assert!(store.assigned_path_in_layer(&page, zone).is_some());
+}
+
+/// The ways a picture can be impossible to copy into a snapshot.
+type Damage = fn(&Path);
+const UNCOPYABLE: [(&str, Damage); 3] = [
+    ("too large", |asset| {
+        pad(asset, MAX_KEPT_PICTURE_BYTES as u64 + 1)
+    }),
+    ("corrupt", |asset| {
+        fs::write(asset, b"not a picture").unwrap()
+    }),
+    ("missing", |asset| fs::remove_file(asset).unwrap()),
+];
+
+#[test]
+fn a_failed_edit_keeps_a_picture_it_had_no_copy_of() {
+    for (name, damage) in UNCOPYABLE {
+        for replace in [false, true] {
+            let scratch = Scratch::new();
+            let mut store = scratch.open();
+            assign(&mut store, "Base", KEY, &scratch.red());
+            store
+                .set_button_text_in_layer("Base", KEY, text("kept"))
+                .unwrap();
+            damage(&only_asset(&scratch.root()));
+            let before = files(&scratch.root());
+            let green = scratch.green();
+
+            let result = store.edit_control("Base", KEY, |store| {
+                if replace {
+                    store.assign_in_layer("Base", KEY, &green)?;
+                } else {
+                    store.clear_in_layer("Base", KEY)?;
+                }
+                store.set_button_text_in_layer(
+                    "Base",
+                    KEY,
+                    ButtonText {
+                        font_size: 0,
+                        ..text("refused")
+                    },
+                )
+            });
+
+            // The step's own error: putting back did not fail.
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "button font size must be 6..=120 pixels",
+                "{name}, replace {replace}"
+            );
+            assert_eq!(files(&scratch.root()), before, "{name}, replace {replace}");
+        }
+    }
+}
+
+#[test]
+fn a_rollback_that_cannot_be_written_keeps_the_picture_file() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    assign(&mut store, "Base", KEY, &scratch.red());
+    let asset = only_asset(&scratch.root());
+    let bytes = fs::read(&asset).unwrap();
+    let block = scratch.root().join("artwork.conf.tmp");
+
+    let result = store.edit_control("Base", KEY, |store| {
+        store.clear_in_layer("Base", KEY)?;
+        fs::create_dir(&block)?;
+        Err::<(), _>(io::Error::other("a later step failed"))
+    });
+
+    let message = result.unwrap_err().to_string();
+    assert!(
+        message.starts_with("a later step failed; the control could not be put back: "),
+        "{message}"
+    );
+    assert_eq!(fs::read(&asset).unwrap(), bytes);
+}
+
+#[test]
+fn an_edit_of_several_steps_leaves_only_the_picture_in_use() {
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    assign(&mut store, "Base", KEY, &scratch.red());
+    let (green, blue) = (scratch.green(), scratch.picture("blue.png", 0x0000ffff));
+
+    let (last, edit) = store
+        .edit_control("Base", KEY, |store| {
+            store.assign_in_layer("Base", KEY, &green)?;
+            store.assign_in_layer("Base", KEY, &blue)
+        })
+        .unwrap();
+
+    assert_eq!(only_asset(&scratch.root()), last);
+    undo(&mut store, &edit).unwrap();
+    assert!(only_asset(&scratch.root()).is_file());
+}
+
+/// The bytes this thread has read from files so far (Linux task I/O accounting).
+#[cfg(target_os = "linux")]
+fn bytes_read() -> u64 {
+    fs::read_to_string("/proc/thread-self/io")
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("rchar: "))
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_picture_is_read_only_when_it_changes() {
+    const SIZE: u64 = 4 * 1024 * 1024;
+    let scratch = Scratch::new();
+    let mut store = scratch.open();
+    assign(&mut store, "Base", KEY, &scratch.red());
+    pad(&only_asset(&scratch.root()), SIZE);
+
+    let start = bytes_read();
+    let edit = set_text(&mut store, "typed");
+    undo(&mut store, &edit).unwrap();
+    let text_only = bytes_read() - start;
+    assert!(text_only < SIZE / 4, "{text_only} bytes read");
+
+    // A picture change needs one copy of the picture it replaces.
+    let start = bytes_read();
+    clear(&mut store, "Base", KEY);
+    let changed = bytes_read() - start;
+    assert!((SIZE..2 * SIZE).contains(&changed), "{changed} bytes read");
 }

@@ -11,8 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 mod edit;
 pub use edit::{
-    ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, RetainedBytes, UndoHistory, EDIT_CONFLICT,
-    MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
+    control_exists, ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, UndoHistory, UndoStep,
+    EDIT_CONFLICT, MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
 };
 
 const CONFIG_VERSION: &str = "streamdeck-artwork-v1";
@@ -147,6 +147,10 @@ pub struct ArtworkStore {
     legacy: bool,
     compatibility_layer: String,
     model: &'static DeviceModel,
+    /// Which opening this is and what it removed since, to refuse stale Undo steps.
+    lineage: edit::Lineage,
+    /// While [`Self::edit_control`] runs, the assets commits dropped: deleted when it ends.
+    held_back: Option<Vec<String>>,
 }
 
 impl ArtworkStore {
@@ -181,6 +185,8 @@ impl ArtworkStore {
             legacy,
             compatibility_layer,
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -231,6 +237,8 @@ impl ArtworkStore {
             legacy: false,
             compatibility_layer: active_layer.to_owned(),
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -523,7 +531,10 @@ impl ArtworkStore {
         next.retain(|(name, _), _| !layers.contains(name));
         let mut texts = self.button_texts.clone();
         texts.retain(|(name, _), _| !layers.contains(name));
-        self.commit_with_text(next, texts)
+        self.commit_with_text(next, texts)?;
+        // Noted for every page, rows or none: a new page may take its name.
+        self.lineage.note_removed(layers);
+        Ok(())
     }
 
     fn check_mutation(&self, layer: &str) -> io::Result<()> {
@@ -569,16 +580,25 @@ impl ArtworkStore {
             }
         }
         self.button_texts = texts;
-        let old = std::mem::replace(&mut self.assignments, next);
-        for name in old.values() {
-            if !self.assignments.values().any(|remaining| remaining == name) {
-                // Cleanup is best effort after the configuration commit, never before.
-                if !name.starts_with("./imagenes/") {
-                    let _ = fs::remove_file(self.root.join("assets").join(name));
-                }
-            }
+        let dropped = std::mem::replace(&mut self.assignments, next).into_values();
+        if let Some(held_back) = &mut self.held_back {
+            held_back.extend(dropped);
+        } else {
+            self.delete_unused(dropped);
         }
         Ok(())
+    }
+
+    /// Delete the owned assets among `names` that no assignment uses.
+    fn delete_unused(&self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            if !name.starts_with("./imagenes/")
+                && !self.assignments.values().any(|used| *used == name)
+            {
+                // Cleanup is best effort after the configuration commit, never before.
+                let _ = fs::remove_file(self.root.join("assets").join(name));
+            }
+        }
     }
 }
 
