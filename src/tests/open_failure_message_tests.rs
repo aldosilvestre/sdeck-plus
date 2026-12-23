@@ -188,7 +188,7 @@ fn a_store_another_process_is_saving_is_said_to_be_saving_not_broken() {
     let error = failure(&scratch);
     assert!(matches!(error, OpenError::Layers(_)), "{error:?}");
     let detail = error.to_string();
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, LAYERS_LABEL);
     assert_eq!(
         message,
@@ -200,7 +200,7 @@ fn a_store_another_process_is_saving_is_said_to_be_saving_not_broken() {
         std::io::ErrorKind::TimedOut,
         detail.clone(),
     ));
-    assert_eq!(open_failure_dialog(&error), (LAYERS_LABEL, message));
+    assert_eq!(open_failure_state(&error), (LAYERS_LABEL, message));
 }
 
 #[test]
