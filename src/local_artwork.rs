@@ -9,6 +9,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod edit;
+pub use edit::{
+    control_exists, ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, UndoHistory, UndoStep,
+    EDIT_CONFLICT, MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
+};
+
 const CONFIG_VERSION: &str = "streamdeck-artwork-v1";
 const LAYER_VERSION: &str = "streamdeck-artwork-v2";
 const TEXT_VERSION: &str = "streamdeck-artwork-v3";
@@ -141,6 +147,10 @@ pub struct ArtworkStore {
     legacy: bool,
     compatibility_layer: String,
     model: &'static DeviceModel,
+    /// Which opening this is and what it removed since, to refuse stale Undo steps.
+    lineage: edit::Lineage,
+    /// While [`Self::edit_control`] runs, the assets commits dropped: deleted when it ends.
+    held_back: Option<Vec<String>>,
 }
 
 impl ArtworkStore {
@@ -175,6 +185,8 @@ impl ArtworkStore {
             legacy,
             compatibility_layer,
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -225,6 +237,8 @@ impl ArtworkStore {
             legacy: false,
             compatibility_layer: active_layer.to_owned(),
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -331,8 +345,7 @@ impl ArtworkStore {
         extension: &str,
     ) -> io::Result<PathBuf> {
         self.check_assignable(layer, target)?;
-        Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        decode(bytes)?;
         self.adopt(layer, target, plain_extension(Some(extension)), |output| {
             output.write_all(bytes)
         })
@@ -340,13 +353,18 @@ impl ArtworkStore {
 
     fn check_assignable(&self, layer: &str, target: ArtworkTarget) -> io::Result<()> {
         self.check_mutation(layer)?;
+        self.check_target(target)?;
+        self.check_background(target)
+    }
+
+    fn check_target(&self, target: ArtworkTarget) -> io::Result<()> {
         if target.id_in(self.model).is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "unsupported artwork target",
             ));
         }
-        self.check_background(target)
+        Ok(())
     }
 
     /// A keypad background belongs to a page, so it needs layer-aware storage.
@@ -376,19 +394,7 @@ impl ArtworkStore {
         let name = format!("{}-{stamp}.{extension}", target.id_in(self.model));
         let assets = self.root.join("assets");
         let destination = assets.join(&name);
-        // Never overwrite an existing owned asset, even on a name collision.
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)?;
-        let copied = (|| {
-            copy(&mut output)?;
-            output.sync_all()
-        })();
-        if let Err(error) = copied {
-            let _ = fs::remove_file(&destination);
-            return Err(error);
-        }
+        create_asset(&destination, copy)?;
         let mut next = self.assignments.clone();
         next.insert((layer.to_owned(), target), name);
         if let Err(error) = self.commit(next) {
@@ -525,7 +531,10 @@ impl ArtworkStore {
         next.retain(|(name, _), _| !layers.contains(name));
         let mut texts = self.button_texts.clone();
         texts.retain(|(name, _), _| !layers.contains(name));
-        self.commit_with_text(next, texts)
+        self.commit_with_text(next, texts)?;
+        // Noted for every page, rows or none: a new page may take its name.
+        self.lineage.note_removed(layers);
+        Ok(())
     }
 
     fn check_mutation(&self, layer: &str) -> io::Result<()> {
@@ -571,17 +580,50 @@ impl ArtworkStore {
             }
         }
         self.button_texts = texts;
-        let old = std::mem::replace(&mut self.assignments, next);
-        for name in old.values() {
-            if !self.assignments.values().any(|remaining| remaining == name) {
-                // Cleanup is best effort after the configuration commit, never before.
-                if !name.starts_with("./imagenes/") {
-                    let _ = fs::remove_file(self.root.join("assets").join(name));
-                }
-            }
+        let dropped = std::mem::replace(&mut self.assignments, next).into_values();
+        if let Some(held_back) = &mut self.held_back {
+            held_back.extend(dropped);
+        } else {
+            self.delete_unused(dropped);
         }
         Ok(())
     }
+
+    /// Delete the owned assets among `names` that no assignment uses.
+    fn delete_unused(&self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            if !name.starts_with("./imagenes/")
+                && !self.assignments.values().any(|used| *used == name)
+            {
+                // Cleanup is best effort after the configuration commit, never before.
+                let _ = fs::remove_file(self.root.join("assets").join(name));
+            }
+        }
+    }
+}
+
+/// Write a new asset file with `copy`; no partial file stays on failure.
+fn create_asset(path: &Path, copy: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    // Never overwrite an existing owned asset, even on a name collision.
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let copied = (|| {
+        copy(&mut output)?;
+        output.sync_all()
+    })();
+    if copied.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    copied
+}
+
+/// Whether `bytes` are a picture.
+fn decode(bytes: &[u8]) -> io::Result<()> {
+    Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
+        .map(drop)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// `extension` when it is a short plain word, else `img`.
