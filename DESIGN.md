@@ -318,7 +318,7 @@ it.
 | Surface | Use | Size and behaviour |
 | --- | --- | --- |
 | Popover | menus, forms, lists, help | 260px menus, 340px forms, 400px lists and references; opens on the asked side when at least 260px are there, else the opposite; keeps 16px from the window edges; takes the focus, gives it back; Tab cycles inside; Escape closes |
-| Decision dialog | deleting, replacing, removing, merging with loss | 400px; icon tile, a title that names the target, what goes with it, "This cannot be undone."; focus and Enter on **Cancel**; the button repeats the verb |
+| Decision dialog | deleting, replacing, removing, merging with loss, closing with edits the disk did not take | 400px; icon tile, a title that names the target, what goes with it, "This cannot be undone."; focus and Enter on **Cancel**; the button repeats the verb |
 | Task window | Add plugin (code to review) | 560px, at most 640px tall |
 | Toast | the result of something done | top centre; see below |
 | Banner or note | a condition that lasts | in place until dismissed or fixed |
@@ -939,7 +939,8 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   steps. Events are a segmented radio group (key: **Press**, **Hold 2 seconds**; dial: **Press**,
   **Turn right**, **Turn left**; touch section: **Tap**, **Hold**; whole strip: Tap, Hold, Flick
   and the four swipes) that becomes a drop-down when the segments do not fit, as the whole strip's
-  never do; with fewer than two there is nothing to show. Steps: **1 What it does** (the chosen
+  never do; with fewer than two there is nothing to show. Flick and the swipes belong to the whole
+  strip alone: choosing a section while one is shown goes to **Tap**. Steps: **1 What it does** (the chosen
   action on a card with **Change**, or the picker; then the action's fields), **2 How it looks**
   (button text, picture, live information, touch page and merge/split), **3 When it runs** (when
   the chosen event runs in words, a dial's exact-tick note, return to a page, the profile's
@@ -970,7 +971,9 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   "Saving…", "Autosaved", "Not saved yet: <missing>"; leaving an unfinished control says "Not
   saved: <missing>. Key 1 keeps its previous binding." Edits made during an import or key swap are
   held and saved afterwards unless the control changed. A failed write is never shown as saved
-  ("Could not save binding: <error>. Key 1 keeps its previous settings."). Undo keeps 50 steps for
+  ("Could not save binding: <error>. Key 1 keeps its previous settings."); while the disk keeps
+  refusing, the message names what may not be in the file ("… The disk still refuses writes, so
+  these may not be in the file: the removal of page “Power Menu”."). Undo keeps 50 steps for
   the session (typing a word is one), from the footer button, the "Saved" toast or Ctrl+Z outside
   a text field; it restores a control only while it holds what the edit left ("Cannot undo: this
   control was changed after that edit.") and covers action, options (a weather location
@@ -978,7 +981,17 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   profile drops its steps; an import drops them all. **Remove** clears the whole selected control
   (a key's press and hold, a dial's press, turns and exact ticks, a touch area's gestures) with
   their page returns and live information, without asking; a key's text and picture stay. Its
-  toast reads "Control configuration removed." with **Undo**.
+  toast reads "Control configuration removed." with **Undo**. Undo of a weather location puts
+  the previous one back, or none; one that changed since refuses ("Cannot undo: the weather
+  location was changed after that edit."), and one that cannot be written ("Could not undo: the
+  weather location was not put back: <error>") leaves the step on offer.
+- **Closing with unsaved edits** (`src/close_guard.rs`): closing the window or quitting (tray
+  Quit and the restart after an update included) saves what is pending and waits for the writes
+  under way. If something is not in the file, a decision dialog titled "Close without saving?"
+  says "These are not in the file, so closing loses them:", lists it ("• your change of Key 3",
+  with the model's name once several have been shown) and ends "Cancel keeps the window open;
+  close it again once the disk takes writes." Buttons: **Cancel** (default) and **Close anyway**
+  (warning). It does not say "This cannot be undone.". A window that only hides asks nothing.
 - **Page return option:** in step 3, a "Return to a page afterwards"
   check button reveals a labeled destination selector (each page as in
   "Base / Power Menu", see Page names) and a seconds field. It is off by

@@ -41,8 +41,11 @@ impl Drop for Harness {
             }
         }
         self.window.destroy();
-        let _ = fs_set_writable(&self.roots.data_dir.join("devices"));
-        let _ = std::fs::remove_dir_all(&self.base);
+        // An empty base was handed to the app opened again over it.
+        if !self.base.as_os_str().is_empty() {
+            let _ = fs_set_writable(&self.roots.data_dir.join("devices"));
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
     }
 }
 
@@ -74,6 +77,15 @@ pub(super) fn wait_until(what: &str, condition: impl Fn() -> bool + 'static) {
     super::harness::wait_within(what, Duration::from_secs(20), condition);
 }
 
+impl Harness {
+    /// Quit the app, as closing it does, and open it again over the same folders.
+    pub(super) fn reopen(mut self) -> Harness {
+        let base = std::mem::take(&mut self.base);
+        drop(self);
+        start_over(base)
+    }
+}
+
 /// Start the window over `roots` prepared by `prepare`; `None` without a display.
 pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Harness> {
     if !init_gtk_for_test() {
@@ -89,6 +101,13 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
     // Automatic update checks are off: nothing may reach the network.
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     prepare(&roots);
+    Some(start_over(base))
+}
+
+/// The window over the folders `base` already holds.
+fn start_over(base: PathBuf) -> Harness {
+    let roots = roots_in(&base);
+    let updates = base.join("config/sdeck-plus/updates.json");
     let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let monitor = Rc::new(RefCell::new(None));
@@ -107,7 +126,7 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
     let session = build_ui_in(&app, true, || environment).expect("the window opens");
     let (events, artwork, controls) = monitor.borrow_mut().take().unwrap();
     let window = configuration_window(&app).unwrap();
-    Some(Harness {
+    Harness {
         base,
         roots,
         app,
@@ -116,7 +135,7 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
         events,
         artwork,
         _controls: controls,
-    })
+    }
 }
 
 impl Harness {

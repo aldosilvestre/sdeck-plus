@@ -269,11 +269,16 @@ fn assert_live_information_is_saved_drawn_on_keys_and_zones_and_updated_in_place
     ui.select_control(ControlKind::Touch, None, true).unwrap();
     ui.load_selected_binding(&layers);
     assert!(!ui.info_toggle.is_visible());
+    ui.event_picker.set_selected(2);
+    ui.load_selected_binding(&layers);
+    assert!(!ui.info_toggle.is_visible());
+    // A section has no gesture of the whole strip: asked for one, it shows its Tap.
     ui.select_control(ControlKind::Touch, Some(1), true)
         .unwrap();
     ui.event_picker.set_selected(2);
     ui.load_selected_binding(&layers);
-    assert!(!ui.info_toggle.is_visible());
+    assert_eq!(ui.event_picker.selected(), 0);
+    assert!(ui.info_toggle.is_visible());
     ui.select_control(ControlKind::Button, Some(1), true)
         .unwrap();
     ui.load_selected_binding(&layers);

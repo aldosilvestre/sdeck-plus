@@ -132,7 +132,8 @@ impl<'a> Rig<'a> {
                         .persist()
                         .and_then(|()| organization.map_or(Ok(()), |value| value.persist()))
                         .map_err(|error| error.to_string());
-                    self.runtime().closing_save_answered(result, Vec::new());
+                    self.runtime()
+                        .closing_save_answered(result, Vec::new(), None);
                 }
                 LayerCommand::Execute { binding_id, .. }
                 | LayerCommand::ExecuteStep { binding_id, .. } => worked.executed.push(binding_id),
@@ -2191,6 +2192,70 @@ fn a_location_stays_with_a_failed_edit_that_a_later_write_saves() {
 }
 
 #[test]
+fn a_refused_write_that_changed_nothing_claims_nothing_is_missing_from_the_file() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-nothing-missing", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            let worker = DiskWorker::start();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            worker.next(&rig, "a write that works");
+            {
+                let _disk = Blocked::layers(&rig);
+                let same = layers.borrow().clone();
+                rig.runtime().persist(same);
+                worker.next(&rig, "a write that changes nothing");
+                worker.next(&rig, "the closing write");
+                assert!(
+                    rig.line()
+                        .ends_with("so the app shows what the file holds."),
+                    "{}",
+                    rig.line()
+                );
+                assert_eq!(rig.runtime().lost_on_close(), Vec::<String>::new());
+                // Nothing is written again to make a later "Autosaved" true.
+                rig.select_key(4);
+                rig.ui().autosave.flush();
+                rig.runtime().catch_up_disk();
+                assert!(rig.requests.try_recv().is_err(), "nothing is behind");
+            }
+        })
+    });
+}
+
+#[test]
+fn two_refused_location_writes_go_back_to_what_was_there_before_the_first() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-location-two", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let ui = rig.ui();
+            layers.borrow().persist().unwrap();
+            let worker = DiskWorker::start();
+            rig.select_key(3);
+            choose_weather(ui, "Madrid");
+            rig.select_key(4);
+            choose_weather(ui, "Lima");
+            {
+                let _disk = Blocked::layers(&rig);
+                // The first failure waits: the later location stands on its location.
+                worker.next(&rig, "the first write");
+                worker.next(&rig, "the second write");
+                worker.next(&rig, "the closing write");
+            }
+            assert_eq!(location(&rig), None, "there was none before either");
+            for key in [3, 4] {
+                assert_eq!(
+                    layers.borrow().info_source("Base", &Trigger::KeyPress(key)),
+                    None,
+                    "key {key}"
+                );
+            }
+        })
+    });
+}
+
+#[test]
 fn a_location_written_for_a_save_that_cannot_be_queued_is_put_back() {
     run_gtk_test(|| {
         let file = newer_build_file();
@@ -4183,5 +4248,407 @@ fn autosaved_is_not_said_over_a_change_the_file_still_lacks() {
             assert_eq!(rig.on_disk(6), Some(emit("page change")));
             assert_eq!(rig.line(), "Autosaved");
         })
+    });
+}
+
+// --- Gestures of the whole strip, and the sections that do not have them ------------------------
+
+/// Select the strip (number 0) or one of its sections and choose `event`, as the picker does.
+fn choose_touch_event(rig: &Rig<'_>, number: u8, event: &str) {
+    rig.ui()
+        .select_control(ControlKind::Touch, Some(number), true)
+        .unwrap();
+    rig.ui().load_selected_binding(rig.layers);
+    let index = (0..rig.ui().event_model.n_items())
+        .find(|i| {
+            rig.ui()
+                .event_model
+                .string(*i)
+                .is_some_and(|name| name == event)
+        })
+        .expect("the event is offered");
+    rig.ui().event_picker.set_selected(index);
+}
+
+fn swipe_up() -> Trigger {
+    Trigger::TouchSwipe(sdeck_plus::layers::SwipeDirection::Up)
+}
+
+#[test]
+fn a_gesture_of_the_strip_is_its_own_undo_step() {
+    run_gtk_test(|| {
+        with_touch_pages("autosave-gesture-undo", |rig| {
+            rig.select_key(3);
+            rig.type_event("key three");
+            rig.ui().autosave.flush();
+            rig.answer();
+            choose_touch_event(rig, 0, "Swipe up");
+            rig.type_event("swiped");
+            rig.ui().autosave.flush();
+            rig.answer();
+            assert_eq!(rig.steps(), 2);
+            rig.ui().autosave.undo();
+            rig.answer();
+            assert_eq!(rig.stored(3), Some(emit("key three")));
+            assert_eq!(rig.layers.borrow().binding("Base", &swipe_up()), None);
+        })
+    });
+}
+
+#[test]
+fn a_refused_gesture_of_the_strip_is_told_truthfully() {
+    run_gtk_test(|| {
+        with_touch_pages("autosave-gesture-fail", |rig| {
+            let worker = DiskWorker::start();
+            rig.layers.borrow().persist().unwrap();
+            choose_touch_event(rig, 0, "Swipe up");
+            rig.ui().action_picker.set_selected(0);
+            {
+                let _disk = Blocked::layers(rig);
+                worker.next(rig, "the edit");
+                while let Ok(command) = rig.requests.try_recv() {
+                    worker.write(rig, command);
+                }
+            }
+            let disk = LayerStore::open_at(rig.layers.borrow().root()).unwrap();
+            assert_eq!(
+                rig.layers.borrow().binding("Base", &swipe_up()),
+                disk.binding("Base", &swipe_up()),
+                "{}",
+                rig.line()
+            );
+        })
+    });
+}
+
+#[test]
+fn remove_on_the_strip_takes_its_gestures_and_no_section_and_undo_brings_them_back() {
+    run_gtk_test(|| {
+        with_touch_pages("autosave-gesture-remove", |rig| {
+            choose_touch_event(rig, 2, "Tap");
+            rig.type_event("section two");
+            choose_touch_event(rig, 0, "Swipe up");
+            rig.type_event("swiped");
+            rig.ui().autosave.flush();
+            rig.answer();
+            rig.click("Remove");
+            rig.answer();
+            let tap = Trigger::ZoneTap(2);
+            assert_eq!(rig.layers.borrow().binding("Base", &swipe_up()), None);
+            assert_eq!(
+                rig.layers.borrow().binding("Base", &tap),
+                Some(emit("section two"))
+            );
+            rig.ui().autosave.undo();
+            rig.answer();
+            assert_eq!(
+                rig.layers.borrow().binding("Base", &swipe_up()),
+                Some(emit("swiped"))
+            );
+        })
+    });
+}
+
+#[test]
+fn a_section_never_takes_a_gesture_of_the_whole_strip() {
+    run_gtk_test(|| {
+        with_touch_pages("autosave-section-gesture", |rig| {
+            // However the event is chosen: by the picker while a section is shown, or by the
+            // section being chosen while a gesture of the strip is shown.
+            choose_touch_event(rig, 2, "Swipe up");
+            assert_eq!(
+                rig.ui()
+                    .event_model
+                    .string(rig.ui().event_picker.selected()),
+                Some("Tap".into())
+            );
+            choose_touch_event(rig, 0, "Swipe up");
+            rig.ui().control_number_picker.set_selected(3);
+            assert_eq!(
+                rig.ui()
+                    .event_model
+                    .string(rig.ui().event_picker.selected()),
+                Some("Tap".into())
+            );
+            rig.type_event("section three");
+            rig.ui().autosave.flush();
+            rig.answer();
+            assert_eq!(
+                rig.layers.borrow().binding("Base", &Trigger::ZoneTap(3)),
+                Some(emit("section three"))
+            );
+            assert_eq!(rig.layers.borrow().binding("Base", &swipe_up()), None);
+        })
+    });
+}
+
+#[test]
+fn a_commit_that_reaches_past_its_control_is_refused_and_queues_nothing() {
+    run_gtk_test(|| {
+        with_touch_pages("autosave-outside", |rig| {
+            let before = held(rig.layers);
+            let refused =
+                rig.runtime()
+                    .commit_recorded_edit("Base", ControlKind::Touch, 2, |store| {
+                        // What the edit wrote beside the store goes back too.
+                        sdeck_plus::info::save_location(store.root(), "Oslo")?;
+                        store.bind("Base", swipe_up(), emit("swipe"))
+                    });
+            assert_eq!(location(rig), None);
+            assert!(
+                matches!(refused, Err(feature_runtime::CommitError::Invalid(_))),
+                "{refused:?}"
+            );
+            assert_eq!(held(rig.layers), before);
+            assert!(rig.requests.try_recv().is_err(), "nothing was queued");
+        })
+    });
+}
+
+// --- The weather location, the file and the bundle ----------------------------------------------
+
+fn information_file(rig: &Rig<'_>) -> Option<String> {
+    std::fs::read_to_string(rig.root().join("info.json")).ok()
+}
+
+/// Export the session's stores and import the bundle into a fresh folder, which is returned.
+fn export_and_import(rig: &Rig<'_>, tag: &str) -> std::path::PathBuf {
+    let scratch = std::env::temp_dir().join(format!("sdeck-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(&scratch).unwrap();
+    let bundle = scratch.join("bundle.json");
+    sdeck_plus::config_bundle::export_for(&rig.root(), &bundle, rig.ui().model.get())
+        .expect("export works");
+    let imported = scratch.join("imported");
+    sdeck_plus::config_bundle::import_for(&bundle, &imported, rig.ui().model.get())
+        .expect("import works");
+    imported
+}
+
+#[test]
+fn export_works_after_the_first_weather_location_is_undone_or_fails() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-weather-export", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            let ui = rig.ui();
+            rig.select_key(3);
+            choose_weather(ui, "London");
+            ui.autosave.flush();
+            rig.answer();
+            ui.autosave.undo();
+            rig.answer();
+            assert_eq!(information_file(&rig), None, "there was no file before");
+            export_and_import(&rig, "v4-undo");
+            // The same after a failed write puts it back.
+            rig.select_key(4);
+            choose_weather(ui, "Lima");
+            ui.autosave.flush();
+            {
+                let _disk = Blocked::layers(&rig);
+                rig.answer();
+            }
+            rig.answer();
+            assert_eq!(location(&rig), None);
+            export_and_import(&rig, "v4-failed");
+        })
+    });
+}
+
+#[test]
+fn a_disk_left_behind_is_told_with_what_is_at_risk() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-at-risk", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            // A write the worker makes: it knows what the file holds from then on.
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            worker.next(&rig, "the edit");
+            let snapshot = {
+                let mut store = layers.borrow_mut();
+                store.create("Extra").unwrap();
+                store.clone()
+            };
+            rig.runtime().persist(snapshot);
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the page");
+                worker.next(&rig, "the closing write");
+            }
+            let message = rig.toast().label.text();
+            assert!(message.contains("may not be in the file"), "{message}");
+            // The page by its own name, not by the key it is stored under.
+            assert!(
+                message.contains("the new page \u{201c}Page 1\u{201d}"),
+                "{message}"
+            );
+            assert!(!message.contains("Key 3"), "it is in the file: {message}");
+        })
+    });
+}
+
+#[test]
+fn a_profile_the_disk_did_not_take_is_written_again_or_named() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-profile", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            let worker = DiskWorker::start();
+            layers.borrow().persist().unwrap();
+            rig.select_key(3);
+            rig.ui().action_picker.set_selected(0);
+            worker.next(&rig, "the edit");
+            let create = |name: &str| {
+                let snapshot = {
+                    let mut store = layers.borrow_mut();
+                    store.create(name).unwrap();
+                    store.clone()
+                };
+                rig.runtime().save_profile(snapshot);
+            };
+            let on_disk = |name: &str| {
+                LayerStore::open_at(rig.root())
+                    .unwrap()
+                    .names()
+                    .contains(&name.to_owned())
+            };
+            // The disk refuses once: the profile is written again.
+            create("Travel");
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the profile");
+            }
+            worker.next(&rig, "the write that closes it");
+            assert!(on_disk("Travel"), "{}", rig.line());
+            // It keeps refusing: what is only in the window is named.
+            create("Painting");
+            {
+                let _disk = Blocked::layers(&rig);
+                worker.next(&rig, "the profile");
+                worker.next(&rig, "the write that closes it");
+            }
+            let message = rig.toast().label.text();
+            assert!(message.contains("may not be in the file"), "{message}");
+            // Painting's page, by its own name; Travel is in the file and is not listed.
+            assert!(
+                message.ends_with("may not be in the file: the new page \u{201c}Page 1\u{201d}."),
+                "{message}"
+            );
+            assert_ne!(rig.line(), "Autosaved");
+        })
+    });
+}
+
+/// The folder of the session refuses new files and removals while this lives.
+struct ReadOnly(std::path::PathBuf);
+
+impl ReadOnly {
+    fn new(rig: &Rig<'_>) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let root = rig.root();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).unwrap();
+        Self(root)
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+    }
+}
+
+#[test]
+fn an_undo_whose_location_cannot_be_written_stays_on_offer() {
+    run_gtk_test(|| {
+        catalog_fixture("autosave-location-undo", |widgets, layers, requests| {
+            let rig = Rig::new(widgets, layers, requests);
+            layers.borrow().persist().unwrap();
+            let ui = rig.ui();
+            rig.select_key(3);
+            choose_weather(ui, "London");
+            ui.autosave.flush();
+            rig.answer();
+            {
+                let _disk = ReadOnly::new(&rig);
+                ui.autosave.undo();
+                assert!(rig.line().contains("Could not undo"), "{}", rig.line());
+                assert_eq!(rig.steps(), 1, "it is not lost");
+                assert_eq!(location(&rig).as_deref(), Some("London"));
+                assert_eq!(
+                    layers.borrow().info_source("Base", &Trigger::KeyPress(3)),
+                    Some(InfoSource::Weather)
+                );
+            }
+            ui.autosave.undo();
+            rig.answer();
+            assert_eq!(location(&rig), None);
+            assert_eq!(
+                layers.borrow().info_source("Base", &Trigger::KeyPress(3)),
+                None
+            );
+        })
+    });
+}
+
+#[test]
+fn whatever_event_is_chosen_the_form_edits_the_control_shown_on_every_model() {
+    run_gtk_test(|| {
+        for model in DeviceModel::connectable() {
+            let Some(fixture) = model_fixture("autosave-triggers", model, |store, images| {
+                let organization = sdeck_plus::organization::Organization::in_memory(store);
+                store
+                    .initialize_touchscreens(&organization, images)
+                    .unwrap();
+            }) else {
+                return;
+            };
+            let ui = &fixture.widgets.binding_ui;
+            let layers = &fixture.layers;
+            let mut controls: Vec<(ControlKind, u8)> = model
+                .key_numbers()
+                .map(|n| (ControlKind::Button, n))
+                .collect();
+            controls.extend(model.dial_numbers().map(|n| (ControlKind::Encoder, n)));
+            if model.has_touch() {
+                controls.push((ControlKind::Touch, 0));
+                controls.extend(model.zone_numbers().map(|n| (ControlKind::Touch, n)));
+            }
+            controls.extend(
+                model
+                    .touch_button_numbers()
+                    .map(|n| (ControlKind::TouchButton, n)),
+            );
+            if model.has_info_window() {
+                controls.push((ControlKind::Window, 1));
+            }
+            for (control, number) in controls {
+                ui.select_control(control, Some(number), true).unwrap();
+                ui.load_selected_binding(layers);
+                // Every entry of the list, offered for this control or not, and a key's hold.
+                for index in 0..ui.event_model.n_items() {
+                    for hold in [false, true] {
+                        ui.hold_toggle.set_active(hold);
+                        ui.event_picker.set_selected(index);
+                        let (_, trigger) = ui.selected_layer_and_trigger(layers).unwrap();
+                        let (page, kind, shown) = ui.selected_layer_and_control(layers).unwrap();
+                        assert_eq!((kind, shown), (control, number), "{}", model.id);
+                        let snapshot = sdeck_plus::binding_editor::control_triggers(
+                            &layers.borrow(),
+                            &page,
+                            kind,
+                            shown,
+                        )
+                        .unwrap();
+                        assert!(
+                            snapshot.contains(&trigger),
+                            "{}: {kind:?} {shown} would edit {trigger:?}",
+                            model.id
+                        );
+                    }
+                }
+            }
+        }
     });
 }

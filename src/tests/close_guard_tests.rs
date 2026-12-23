@@ -1,0 +1,366 @@
+//! Closing while the disk refuses writes: the user is told before anything is lost
+//! (odd/tasks/guided-workspace.md S4). The window, its sessions and the layer worker are the
+//! production ones; the disk refuses as a user's can, with a folder where layers.conf goes.
+use super::model_session_tests::{start, stored_binding, wait_until, Harness};
+use super::preview_model_tests::descendants_of;
+use super::*;
+use sdeck_plus::{
+    device_model::{PLUS, PLUS_XL},
+    organization::Organization,
+};
+
+const TITLE: &str = "Close without saving?";
+
+/// `layers.conf` made unwritable while this lives.
+struct Refusing {
+    path: std::path::PathBuf,
+    previous: Vec<u8>,
+}
+
+impl Refusing {
+    fn disk(harness: &Harness) -> Self {
+        let path = harness.root(&PLUS).join("layers.conf");
+        let previous = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("sentinel"), b"keep").unwrap();
+        Self { path, previous }
+    }
+}
+
+impl Drop for Refusing {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.path).unwrap();
+        std::fs::write(&self.path, &self.previous).unwrap();
+    }
+}
+
+/// The window with a first binding on the disk.
+fn saved(tag: &str) -> Option<Harness> {
+    let harness = start(tag, |_| {})?;
+    harness.bind_and_save(1);
+    let root = harness.root(&PLUS);
+    wait_until("the first save", move || stored_binding(&root, &PLUS, 1));
+    Some(harness)
+}
+
+fn type_command(harness: &Harness, key: u8, text: &str) {
+    let runtime = harness.session.runtime();
+    let ui = runtime.binding_ui();
+    ui.select_control(ControlKind::Button, Some(key), true)
+        .unwrap();
+    ui.load_selected_binding(runtime.layers());
+    ui.action_picker.set_selected(1);
+    ui.text_entry.set_text(text);
+}
+
+fn new_page(harness: &Harness, name: &str) {
+    let runtime = harness.session.runtime();
+    let snapshot = {
+        let mut layers = runtime.layers().borrow_mut();
+        layers.create(name).unwrap();
+        layers.clone()
+    };
+    runtime.persist(snapshot);
+}
+
+/// How the question names the page [`new_page`] makes: by its own name, not by its layer key.
+const NEW_PAGE: &str = "the new page \u{201c}Page 1\u{201d}";
+
+/// Base gets the pages "Power Menu" and two named "Music", under the layer keys "Base / Page 2"
+/// to "Base / Page 4".
+fn named_pages(roots: &feature_runtime::SessionRoots) {
+    let root = roots.root_for(&PLUS);
+    let mut layers = LayerStore::open_at(&root).unwrap();
+    let mut organization = Organization::open_at(&root, &layers).unwrap();
+    for name in ["Power Menu", "Music", "Music"] {
+        let key = organization
+            .create_page_beside(&mut layers, "Base", None)
+            .unwrap();
+        organization.rename_page_at(&layers, &key, name).unwrap();
+    }
+    layers.persist().unwrap();
+    organization.persist().unwrap();
+}
+
+fn question() -> Option<gtk::Dialog> {
+    gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|window| window.downcast::<gtk::Dialog>().ok())
+        .find(|dialog| dialog.is_visible() && dialog.title().is_some_and(|title| title == TITLE))
+}
+
+fn asked() -> gtk::Dialog {
+    wait_until("the question before closing", || question().is_some());
+    question().unwrap()
+}
+
+fn said(dialog: &gtk::Dialog) -> String {
+    descendants_of::<Label>(dialog.upcast_ref())
+        .iter()
+        .map(|label| label.text().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Run the main loop long enough for every answer on its way to arrive.
+fn settle() {
+    let done = Rc::new(Cell::new(false));
+    let flag = done.clone();
+    glib::timeout_add_local_once(Duration::from_millis(600), move || flag.set(true));
+    wait_until("the loop to settle", move || done.get());
+}
+
+/// Closing hides the window from here on, as with the tray's "keep running".
+fn keep_running(harness: &Harness) {
+    harness
+        .app
+        .add_action(&gtk::gio::SimpleAction::new_stateful(
+            "keep-running",
+            None,
+            &true.to_variant(),
+        ));
+}
+
+fn on_disk(harness: &Harness, key: u8) -> Option<Action> {
+    LayerStore::open_at(harness.root(&PLUS))
+        .unwrap()
+        .binding("Base", &Trigger::KeyPress(key))
+}
+
+#[test]
+fn closing_on_a_disk_that_refuses_writes_asks_and_cancel_keeps_the_edit() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-refused") else {
+            return;
+        };
+        {
+            let _disk = Refusing::disk(&harness);
+            type_command(&harness, 3, "make");
+            harness.window.close();
+            assert!(harness.window.is_visible(), "held open until it is known");
+            let dialog = asked();
+            assert!(said(&dialog).contains("Key 3"), "{}", said(&dialog));
+            dialog.response(ResponseType::Cancel);
+            settle();
+            assert!(harness.window.is_visible());
+            assert!(question().is_none());
+        }
+        // The disk works again: closing saves what the form still holds and asks nothing.
+        harness.window.close();
+        settle();
+        assert!(question().is_none());
+        assert_eq!(on_disk(&harness, 3), Some(Action::Command("make".into())));
+    });
+}
+
+#[test]
+fn close_anyway_closes_after_the_user_was_told() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-anyway") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        type_command(&harness, 3, "make");
+        harness.window.close();
+        let dialog = asked();
+        keep_running(&harness);
+        dialog.response(ResponseType::Accept);
+        let window = harness.window.clone();
+        wait_until("the window to close", move || !window.is_visible());
+        assert!(question().is_none());
+    });
+}
+
+#[test]
+fn quitting_after_hiding_asks_before_the_edit_is_lost() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-quit") else {
+            return;
+        };
+        keep_running(&harness);
+        let _disk = Refusing::disk(&harness);
+        type_command(&harness, 3, "make");
+        // Hiding loses nothing: the app keeps running.
+        harness.window.close();
+        assert!(!harness.window.is_visible());
+        settle();
+        assert!(question().is_none());
+        harness.app.activate_action("guarded-quit", None);
+        let dialog = asked();
+        assert!(harness.window.is_visible(), "shown under its question");
+        assert!(said(&dialog).contains("Key 3"), "{}", said(&dialog));
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_names_a_page_change_the_disk_did_not_take() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-page") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        new_page(&harness, "Extra");
+        settle();
+        harness.window.close();
+        let dialog = asked();
+        assert!(said(&dialog).contains(NEW_PAGE), "{}", said(&dialog));
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_names_the_model_whose_edit_is_at_risk_while_another_is_shown() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-other-model") else {
+            return;
+        };
+        harness.show_model(&PLUS);
+        let _disk = Refusing::disk(&harness);
+        type_command(&harness, 3, "make");
+        harness.show_model(&PLUS_XL);
+        settle();
+        harness.window.close();
+        let dialog = asked();
+        assert!(
+            said(&dialog).contains("Stream Deck +: "),
+            "{}",
+            said(&dialog)
+        );
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_right_after_a_page_change_waits_to_hear_whether_the_disk_took_it() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-page-unheard") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        new_page(&harness, "Extra");
+        // Closed before the worker's failure is heard: such a write answers only if it fails.
+        harness.window.close();
+        let dialog = asked();
+        assert!(said(&dialog).contains(NEW_PAGE), "{}", said(&dialog));
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_names_an_edit_whose_write_fails_after_another_key_is_shown() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-moved-on") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        type_command(&harness, 3, "make");
+        // Showing key 4 saves key 3; the answer arrives when its form is gone, so only the
+        // failed write itself can say what closing would lose.
+        let runtime = harness.session.runtime();
+        let ui = runtime.binding_ui();
+        ui.select_control(ControlKind::Button, Some(4), true)
+            .unwrap();
+        ui.load_selected_binding(runtime.layers());
+        harness.window.close();
+        let dialog = asked();
+        assert!(said(&dialog).contains("Key 3"), "{}", said(&dialog));
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_names_a_button_text_the_disk_did_not_take() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-text") else {
+            return;
+        };
+        // The artwork cannot be written: a folder stands where its temporary file goes.
+        std::fs::create_dir(harness.root(&PLUS).join("artwork.conf.tmp")).unwrap();
+        let runtime = harness.session.runtime();
+        let preview = runtime.preview().expect("the preview");
+        key_button(&preview.key_label(2).expect("key 3")).emit_clicked();
+        let editor = runtime.artwork().text_editor.borrow().upgrade();
+        let field =
+            descendants_of::<TextView>(editor.expect("the text form").root.upcast_ref()).remove(0);
+        field.buffer().set_text("label");
+        harness.window.close();
+        let dialog = asked();
+        assert!(
+            said(&dialog).contains("the button text of Key 3"),
+            "{}",
+            said(&dialog)
+        );
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_on_a_working_disk_asks_nothing() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-healthy") else {
+            return;
+        };
+        // A page change is written once more to be sure, then the window closes on its own.
+        new_page(&harness, "Extra");
+        type_command(&harness, 3, "make");
+        harness.window.close();
+        keep_running(&harness);
+        let window = harness.window.clone();
+        wait_until("the window to close", move || !window.is_visible());
+        assert!(question().is_none());
+        assert_eq!(on_disk(&harness, 3), Some(Action::Command("make".into())));
+    });
+}
+
+#[test]
+fn closing_names_removed_pages_by_their_own_names() {
+    run_gtk_test(|| {
+        let Some(harness) = start("close-page-names", named_pages) else {
+            return;
+        };
+        harness.bind_and_save(1);
+        let root = harness.root(&PLUS);
+        wait_until("the first save", move || stored_binding(&root, &PLUS, 1));
+        let _disk = Refusing::disk(&harness);
+        let runtime = harness.session.runtime();
+        let snapshot = {
+            let mut layers = runtime.layers().borrow_mut();
+            for key in ["Base / Page 2", "Base / Page 4"] {
+                assert!(layers.remove(key).unwrap(), "{key} is there");
+            }
+            layers.clone()
+        };
+        runtime.persist(snapshot);
+        harness.window.close();
+        let dialog = asked();
+        let said = said(&dialog);
+        // A name two pages share says which of them it is.
+        for name in ["Power Menu", "Music (4)"] {
+            let removal = format!("\u{2022} the removal of page \u{201c}{name}\u{201d}");
+            assert!(said.contains(&removal), "{removal}: {said}");
+        }
+        assert!(!said.contains("Base / Page"), "{said}");
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_names_the_keys_of_a_swap_the_disk_did_not_take() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-swap") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        assert!(harness.session.runtime().swap_keys("Base", 1, 2));
+        harness.window.close();
+        let dialog = asked();
+        assert!(
+            said(&dialog).contains("\u{2022} the swap of Key 1 and Key 2"),
+            "{}",
+            said(&dialog)
+        );
+        dialog.response(ResponseType::Cancel);
+    });
+}

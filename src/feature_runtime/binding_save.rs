@@ -29,12 +29,18 @@
 //! which may predate a failed edit being taken back, or follow a write whose failure was not
 //! heard yet. So while anything is unsettled, the store as shown is queued once more.
 //!
-//! An untracked write that fails ([`FeatureRuntime::layer_save_failed`]) is closed the same way.
-//! What it changed (a page, merged sections, a profile) stays in the app, so until a write that
-//! holds the whole store succeeds, a closing write that fails does not claim the app shows what
-//! the file holds. Nothing is reported as saved meanwhile without the store being written once
-//! more (a button text or a picture is written apart from it). A plugin's removal is one tracked write ([`FeatureRuntime::save_removal`]):
-//! when it fails, the bindings come back.
+//! An untracked write that fails ([`FeatureRuntime::layer_save_failed`]: a page, merged
+//! sections, a profile) is closed the same way. What it changed stays in the app, so until a
+//! write that holds the whole store succeeds, a closing write that fails does not claim the app
+//! shows what the file holds: it names what may not be in it. Nothing is reported as saved
+//! meanwhile without the store being written once more (a button text or a picture is written
+//! apart from it). A plugin's removal is one tracked write
+//! ([`FeatureRuntime::save_removal`]): when it fails, the bindings come back.
+//!
+//! Before the window closes or the app quits (see `close_guard`), [`FeatureRuntime::begin_close`]
+//! writes the store once more where the file may be behind (an untracked write not confirmed
+//! since, or one that failed), and [`FeatureRuntime::lost_on_close`] names what closing would
+//! lose.
 use super::*;
 use sdeck_plus::{
     binding_editor::ControlKind,
@@ -160,6 +166,33 @@ impl Recovery {
     }
 }
 
+/// What closing the window now could lose, beside the edits autosave still keeps.
+#[derive(Default)]
+pub(super) struct AtRisk {
+    /// The next write's id when a write that answers only if it fails was queued: a later
+    /// write that succeeds proves it is in the file.
+    pub(super) unconfirmed: Option<u64>,
+    /// The controls, in words, whose writes failed since closing was last asked for.
+    lost: Vec<String>,
+    /// What the file lacks beside those, as the worker last found; `None` when it cannot tell.
+    unwritten: Option<Vec<String>>,
+}
+
+impl AtRisk {
+    fn note_lost(&mut self, what: String) {
+        if !self.lost.contains(&what) {
+            self.lost.push(what);
+        }
+    }
+
+    /// The write `id` reached the file, and with it every change made before it was queued.
+    fn confirm(&mut self, id: Option<SaveId>) {
+        if id.is_some_and(|id| self.unconfirmed.is_some_and(|since| id.0 >= since)) {
+            self.unconfirmed = None;
+        }
+    }
+}
+
 /// What became of the in-memory edit once its write was answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SaveOutcome {
@@ -194,6 +227,8 @@ pub(crate) struct SaveReport {
     pub(crate) outcome: SaveOutcome,
     /// For a closing write: the controls that are back as they were before.
     pub(crate) kept: Vec<String>,
+    /// When the file may be behind the window: what it may lack, in words, if known.
+    pub(crate) at_risk: Vec<String>,
     /// The writes whose edits this answer took back, newest first.
     pub(crate) rolled_back: Vec<SaveId>,
 }
@@ -223,11 +258,15 @@ impl SaveReport {
             (SaveOutcome::DiskRefuses, _) => {
                 "The disk still refuses writes, so the app shows what the file holds.".into()
             }
-            (SaveOutcome::DiskBehind, _) => {
-                "The disk still refuses writes, so some changes shown in the app may not be in \
-                 the file."
+            (SaveOutcome::DiskBehind, _) if self.at_risk.is_empty() => {
+                "The disk still refuses writes, so changes to pages, profiles or folders shown \
+                 in the app may not be in the file."
                     .into()
             }
+            (SaveOutcome::DiskBehind, _) => format!(
+                "The disk still refuses writes, so these may not be in the file: {}.",
+                self.at_risk.join(", ")
+            ),
             (SaveOutcome::StillRefusing, _) => "The disk still refuses writes.".into(),
             (SaveOutcome::Settled, _) if self.kept.len() == 1 => {
                 format!("{} keeps its previous settings.", self.kept[0])
@@ -314,13 +353,22 @@ impl FeatureRuntime {
         }
         let root = self.layers.borrow().root().to_path_buf();
         let before = sdeck_plus::info::load_location(&root);
-        let (value, edit) = self
+        let committed = self
             .layers
             .borrow_mut()
-            .edit_control(layer, control, number, apply)
-            .map_err(CommitError::Invalid)?;
+            .edit_control(layer, control, number, apply);
         let after = sdeck_plus::info::load_location(&root);
         let location = (before != after).then_some(LocationChange { before, after });
+        let (value, edit) = match committed {
+            Ok(committed) => committed,
+            Err(error) => {
+                // The store is as it was; a location the edit had written goes back too.
+                if let Some(change) = &location {
+                    self.put_location_back(&root, change);
+                }
+                return Err(CommitError::Invalid(error));
+            }
+        };
         let store = self.layers.borrow().clone();
         match self.queue_binding_save(store, Some(edit.clone())) {
             Ok(id) => {
@@ -449,8 +497,9 @@ impl FeatureRuntime {
         &self,
         result: Result<(), String>,
         on_disk: Vec<ControlSnapshot>,
+        unwritten: Option<Vec<String>>,
     ) -> SaveReport {
-        let report = self.finish_closing_save(result, &on_disk);
+        let report = self.finish_closing_save(result, &on_disk, unwritten);
         self.ui.autosave.write_answered(&report);
         report
     }
@@ -493,6 +542,7 @@ impl FeatureRuntime {
                     recovery.failed.clear();
                 }
                 self.disk_behind.set(false);
+                self.at_risk.borrow_mut().confirm(id);
                 SaveOutcome::Saved
             }
             Err(error) => {
@@ -507,6 +557,13 @@ impl FeatureRuntime {
                         })
                         .collect()
                 });
+                let what = control.as_ref().map_or_else(
+                    || "a change".to_owned(),
+                    |(_, control, number)| {
+                        format!("your change of {}", control_label(*control, *number))
+                    },
+                );
+                self.at_risk.borrow_mut().note_lost(what);
                 rolled_back = self.note_failure(error, failed);
                 let standing = self.recovery.borrow().as_ref().is_some_and(|recovery| {
                     recovery.failed.iter().any(|failed| Some(failed.id) == id)
@@ -525,6 +582,7 @@ impl FeatureRuntime {
             result,
             outcome,
             kept: Vec::new(),
+            at_risk: Vec::new(),
             rolled_back,
         }
     }
@@ -533,6 +591,7 @@ impl FeatureRuntime {
         &self,
         result: Result<(), String>,
         on_disk: &[ControlSnapshot],
+        unwritten: Option<Vec<String>>,
     ) -> SaveReport {
         let pending = self.pending_saves.borrow_mut().pop_front();
         let (id, recovery) = match pending {
@@ -550,6 +609,20 @@ impl FeatureRuntime {
             .collect();
         if result.is_ok() {
             self.disk_behind.set(false);
+            let mut at_risk = self.at_risk.borrow_mut();
+            at_risk.confirm(id);
+            if kept.is_empty() {
+                at_risk.lost.clear();
+            }
+        } else {
+            // The worker knows whether anything but the failed edits is missing from the file.
+            let nothing = unwritten.as_ref().is_some_and(Vec::is_empty);
+            if nothing {
+                self.disk_behind.set(false);
+            } else if recovery.controls.is_empty() {
+                self.disk_behind.set(true);
+            }
+            self.at_risk.borrow_mut().unwritten = unwritten;
         }
         let (result, outcome) = match result {
             Ok(()) if kept.is_empty() => (Ok(()), SaveOutcome::Settled),
@@ -574,12 +647,17 @@ impl FeatureRuntime {
             }
         };
         self.close_failures();
+        let at_risk = match outcome {
+            SaveOutcome::DiskBehind => self.at_risk.borrow().unwritten.clone(),
+            _ => None,
+        };
         SaveReport {
             id,
             control: None,
             result,
             outcome,
             kept,
+            at_risk: at_risk.unwrap_or_default(),
             rolled_back: Vec::new(),
         }
     }
@@ -641,16 +719,12 @@ impl FeatureRuntime {
     /// the app shows, or the message says it refuses.
     pub(crate) fn layer_save_failed(&self, error: &str) {
         self.disk_behind.set(true);
+        // What the worker found before says nothing about this change.
+        self.at_risk.borrow_mut().unwritten = None;
         let rolled_back = self.note_failure(error, Vec::new());
         self.ui.autosave.rolled_back(&rolled_back);
         self.ui.autosave.recovered(&rolled_back, error);
         self.close_failures();
-    }
-
-    /// A profile could not be saved: until a write holds the whole store, a refusing disk does
-    /// not hold what the app shows. No write follows it on its own.
-    pub(crate) fn profile_save_failed(&self) {
-        self.disk_behind.set(true);
     }
 
     /// Add one failed write to the episode and take back what can be; returns the writes taken
@@ -798,6 +872,52 @@ impl FeatureRuntime {
         self.close_failures();
     }
 
+    /// The window is about to close: save what is pending and, where the file may be behind
+    /// the window, write it once more to find out.
+    pub(crate) fn begin_close(&self) {
+        self.at_risk.borrow_mut().lost.clear();
+        self.flush_autosave();
+        if self.disk_behind.get() || self.at_risk.borrow().unconfirmed.is_some() {
+            self.recovery
+                .borrow_mut()
+                .get_or_insert_with(Recovery::default);
+            self.close_failures();
+        }
+    }
+
+    /// Whether everything on its way to the disk has been answered.
+    pub(crate) fn settled_for_close(&self) -> bool {
+        !self.writes_pending() && self.binding_save_refusal().is_none()
+    }
+
+    /// What closing now would lose, in words; empty when the files hold what the window shows.
+    pub(crate) fn lost_on_close(&self) -> Vec<String> {
+        let mut lost = self.ui.autosave.unsaved_work();
+        let at_risk = self.at_risk.borrow();
+        let behind = self.disk_behind.get().then(|| {
+            at_risk
+                .unwritten
+                .clone()
+                .unwrap_or_else(|| vec!["changes to pages, profiles or folders".into()])
+        });
+        for what in at_risk
+            .lost
+            .iter()
+            .cloned()
+            .chain(behind.into_iter().flatten())
+        {
+            if !lost.contains(&what) {
+                lost.push(what);
+            }
+        }
+        lost
+    }
+
+    /// A change closing would lose was found outside the binding writes (a key swap).
+    pub(super) fn note_lost(&self, what: String) {
+        self.at_risk.borrow_mut().note_lost(what);
+    }
+
     /// Whether a write is still to be answered.
     pub(crate) fn writes_pending(&self) -> bool {
         !self.pending_saves.borrow().is_empty()
@@ -885,6 +1005,7 @@ impl FeatureRuntime {
     /// installed is what the disk holds, so no failed write is left to put right.
     pub(crate) fn forget_history(&self) {
         self.disk_behind.set(false);
+        *self.at_risk.borrow_mut() = AtRisk::default();
         self.recovery.borrow_mut().take();
         for pending in self.pending_saves.borrow_mut().iter_mut() {
             pending.location = None;

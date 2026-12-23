@@ -529,6 +529,54 @@ fn interrupted_paired_save_recovers_before_loading_either_store() {
     }
 }
 
+// A save is done once both files are in place. Reported as failed only because its journal
+// could not be removed, the window would take back what the files hold.
+#[test]
+fn a_paired_save_whose_journal_cannot_be_removed_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let (mut layers, organization, mut artwork) = fixture.stores();
+    layers
+        .initialize_touchscreens(&organization, &mut artwork)
+        .unwrap();
+    layers.persist().unwrap();
+    let key = Action::Emit("key".into());
+    let zone = Action::Emit("zone".into());
+    layers
+        .bind("Base", Trigger::KeyPress(1), key.clone())
+        .unwrap();
+    layers
+        .bind("Base", Trigger::ZoneTap(1), zone.clone())
+        .unwrap();
+    crate::layers::INTERRUPT_TOUCH_SAVE.with(|flag| flag.set(3));
+    let saved = layers.persist();
+    fs::set_permissions(&fixture.0, fs::Permissions::from_mode(0o700)).unwrap();
+    saved.unwrap();
+    for _ in 0..2 {
+        // As the app opens it: the touch pages belong to the profiles.
+        let mut reopened = LayerStore::open_at(&fixture.0).unwrap();
+        reopened
+            .initialize_touchscreens(&organization, &mut artwork)
+            .unwrap();
+        assert!(
+            reopened.diagnostics().is_empty(),
+            "{:?}",
+            reopened.diagnostics()
+        );
+        assert_eq!(
+            reopened.binding("Base", &Trigger::KeyPress(1)),
+            Some(key.clone())
+        );
+        assert_eq!(
+            reopened.binding("Base", &Trigger::ZoneTap(1)),
+            Some(zone.clone())
+        );
+    }
+    // The next save clears what was left.
+    layers.persist().unwrap();
+    assert!(!fixture.0.join("touchscreen.save-journal").exists());
+}
+
 #[test]
 fn failed_layers_save_does_not_poison_touchscreen_restart() {
     let fixture = Fixture::new();

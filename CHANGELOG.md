@@ -22,12 +22,18 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
 - **Undo history:** the last 50 changes of the session (action, options, button text, pictures and
   **Remove**), from the **Undo** button, the *Saved* message or **Ctrl+Z** outside a text field.
   Undo never writes over a later change.
+- **Closing asks before anything is lost:** if the disk did not take an edit, closing the window
+  or quitting asks **Close without saving?** and lists what is not in the file; **Cancel** keeps
+  the window open and **Close anyway** loses it. A window that only hides to the tray asks
+  nothing.
 
 ### Changed
 
 - **Autosave replaces Save binding.** Choices and switches save at once; typed text saves after a
   short pause, on Enter and when you leave the field. An unfinished form keeps the previous
   binding and says what is missing. Saving never runs an action; **Test action** still does.
+- **Whole-strip gestures belong to the strip:** a touch section offers **Tap** and **Hold**;
+  Flick and the swipes are set on the whole strip.
 - **Button text is in plain sight** in step 2: position, alignment, orientation, font and size,
   beside the live preview, with no separate Save.
 - **The profile tabs, the Action library and the Inspector are gone.** Profiles, pages and folders
@@ -56,7 +62,11 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
 - **A save that fails part-way no longer leaves half the change in place:** an edit is now all or
   nothing.
 - **A write the disk refuses is no longer treated as saved:** the message says so and the control
-  goes back to its previous settings, or the window shows what the file holds.
+  goes back to its previous settings, or the window shows what the file holds. While the disk
+  keeps refusing, the message names what may not be in the file.
+- **Undo of a weather location** puts the previous one back, or none, and stays on offer when it
+  cannot be written. Exports work after it: a configuration with no location set is exported
+  without one.
 - **A save made during a configuration import or a key swap** could write over what they were
   changing; the edit now waits, and is applied only if the control did not change meanwhile.
 - **An unsaved edit is no longer dropped silently** when you change event or page: what is

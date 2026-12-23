@@ -47,6 +47,9 @@ impl std::error::Error for RestoreError {}
 /// Why [`LayerStore::restore_control`] refused with [`RestoreError::Conflict`].
 pub const EDIT_CONFLICT: &str = "this control was changed after that edit";
 
+/// Why [`LayerStore::edit_control`] refused an edit that reaches past its control.
+pub const EDIT_OUTSIDE_CONTROL: &str = "the edit changes something outside the selected control";
+
 /// Which opening of a store this is, and the pages it has removed since.
 #[derive(Clone)]
 pub(super) struct Lineage {
@@ -532,14 +535,34 @@ impl LayerStore {
         self.put_all(&target).map_err(RestoreError::Invalid)
     }
 
+    /// Whether `next`, a copy of this store an edit was made on, differs anywhere but in the
+    /// control `of` describes: another control or event, another configuration, a page added
+    /// or removed, or a merge.
+    fn differs_outside(&self, next: &LayerStore, of: &ControlSnapshot) -> bool {
+        let shape = |store: &LayerStore| -> Vec<(String, Vec<SectionSpan>)> {
+            store
+                .configurations()
+                .map(|data| (data.name.clone(), data.merged.clone()))
+                .collect()
+        };
+        let own = (of.owner(), of.control, of.number);
+        shape(self) != shape(next)
+            || self
+                .changed_controls(next)
+                .iter()
+                .any(|edit| (edit.before.owner(), edit.before.control, edit.before.number) != own)
+    }
+
     /// Apply an edit of one control to a copy of the store, and swap the copy in only when every
     /// step succeeded: a failure midway leaves the store exactly as it was. Returns what `apply`
     /// returned with the control's state before and after, which [`Self::restore_control`] takes
-    /// back. Only this control is compared when restoring, so `apply` should edit this control.
-    /// In memory only: nothing is written.
+    /// back. Only this control is compared when restoring, so an `apply` that changes anything
+    /// else is refused: it could never be taken back. In memory only: nothing is written.
     ///
     /// # Errors
-    /// Unknown layers, control numbers the model lacks and whatever `apply` returns.
+    /// Unknown layers, control numbers the model lacks, whatever `apply` returns, and
+    /// [`EDIT_OUTSIDE_CONTROL`] (`ErrorKind::InvalidInput`) when `apply` changed more than the
+    /// control: a section does not own the whole strip's gestures, for one.
     pub fn edit_control<T>(
         &mut self,
         layer: &str,
@@ -551,6 +574,12 @@ impl LayerStore {
         let mut next = self.clone();
         let value = apply(&mut next)?;
         let after = next.snapshot_control(layer, control, number)?;
+        if self.differs_outside(&next, &before) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                EDIT_OUTSIDE_CONTROL,
+            ));
+        }
         *self = next;
         Ok((value, ControlEdit { before, after }))
     }

@@ -253,20 +253,27 @@ fn validate(stage: &Path, model: &'static DeviceModel) -> io::Result<LayerStore>
     layers.initialize_touchscreens(&organization, &mut artwork)?;
     ObsConfig::load_at(stage)?;
     if stage.join("info.json").exists() {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Info {
-            location: String,
-        }
-        let info: Info =
-            serde_json::from_slice(&read_regular(&stage.join("info.json"), MAX_CONFIG)?)
-                .map_err(|_| invalid("invalid information settings"))?;
-        let location = info.location.trim();
-        if location.is_empty() || location.len() > 100 || location.chars().any(char::is_control) {
-            return Err(invalid("invalid weather location"));
+        if let Some(location) =
+            weather_location(&read_regular(&stage.join("info.json"), MAX_CONFIG)?)?
+        {
+            crate::info::check_location(&location)
+                .map_err(|_| invalid("invalid weather location"))?;
         }
     }
     Ok(layers)
+}
+
+/// The weather location `info.json` holds. `None` when it says that none is set, which an
+/// earlier build wrote as an empty object.
+fn weather_location(bytes: &[u8]) -> io::Result<Option<String>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Info {
+        location: Option<String>,
+    }
+    let info: Info =
+        serde_json::from_slice(bytes).map_err(|_| invalid("invalid information settings"))?;
+    Ok(info.location)
 }
 
 /// Every binding of every configuration, with the name of its owner.
@@ -511,6 +518,12 @@ pub fn export_for(root: &Path, destination: &Path, model: &'static DeviceModel) 
         }
         materialize(&stage, &files)?;
         let mut layers = validate(&stage, model)?;
+        // Nothing set is left out: earlier versions refuse the file that says so.
+        if let Some(bytes) = files.get("info.json") {
+            if weather_location(bytes)?.is_none() {
+                files.remove("info.json");
+            }
+        }
         transform_files(&mut layers, &root, Some(&destination))?;
         persist_layers(&layers)?;
         // Strict artwork loading may migrate a legacy manifest in the snapshot.

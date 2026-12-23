@@ -69,6 +69,17 @@ pub(super) fn model_fixture(
     model: &'static DeviceModel,
     setup: impl FnOnce(&mut LayerStore, &mut ArtworkStore),
 ) -> Option<ModelFixture> {
+    model_fixture_at(tag, model, std::path::Path::new("layers"), setup)
+}
+
+/// [`model_fixture`] with its layer store in `folder` under the fixture's scratch directory:
+/// `devices/<id>` makes it that model's data folder, as in the app.
+pub(super) fn model_fixture_at(
+    tag: &str,
+    model: &'static DeviceModel,
+    folder: &std::path::Path,
+    setup: impl FnOnce(&mut LayerStore, &mut ArtworkStore),
+) -> Option<ModelFixture> {
     if !init_gtk_for_test() {
         return None;
     }
@@ -83,7 +94,7 @@ pub(super) fn model_fixture(
             .unwrap()
             .as_nanos()
     ));
-    let mut store = LayerStore::open_at_model(root.join("layers"), model).unwrap();
+    let mut store = LayerStore::open_at_model(root.join(folder), model).unwrap();
     let mut images =
         ArtworkStore::open_at_for_layer_model(root.join("artwork"), Some("Base"), model).unwrap();
     setup(&mut store, &mut images);

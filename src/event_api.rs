@@ -155,10 +155,13 @@ pub enum MonitorEvent {
     /// Result of one binding write, after persistence finishes.
     BindingSaveResult(Result<(), String>),
     /// Result of the write that closes an episode of failed writes. When it failed too,
-    /// `on_disk` is what the file holds for the controls the write asked about.
+    /// `on_disk` is what the file holds for the controls the write asked about, and
+    /// `unwritten` names, in words, what else the files lack of what the window shows
+    /// (`None` when the worker never wrote and cannot tell).
     Reconciled {
         result: Result<(), String>,
         on_disk: Vec<crate::layers::ControlSnapshot>,
+        unwritten: Option<Vec<String>>,
     },
     /// Result of an explicit profile save, after persistence finishes.
     ProfileSaveResult(Result<(), String>),

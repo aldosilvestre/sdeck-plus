@@ -169,18 +169,31 @@ pub(crate) fn run_worker_at(
                 organization,
                 controls,
             } => {
+                let shown = store.clone();
                 let result = persist_noting(store, organization.as_ref(), &mut disk)
                     .map_err(|error| error.to_string());
-                let on_disk = match (&result, &disk.written) {
-                    (Err(_), Some(disk)) => controls
-                        .iter()
-                        .filter_map(|(layer, control, number)| {
-                            disk.snapshot_control(layer, *control, *number).ok()
-                        })
-                        .collect(),
-                    _ => Vec::new(),
+                let (on_disk, unwritten) = match (&result, &disk.written) {
+                    (Err(_), Some(written)) => (
+                        controls
+                            .iter()
+                            .filter_map(|(layer, control, number)| {
+                                written.snapshot_control(layer, *control, *number).ok()
+                            })
+                            .collect(),
+                        Some(unwritten_changes(
+                            written,
+                            &shown,
+                            organization.as_ref(),
+                            &controls,
+                        )),
+                    ),
+                    _ => (Vec::new(), None),
                 };
-                Some(MonitorEvent::Reconciled { result, on_disk })
+                Some(MonitorEvent::Reconciled {
+                    result,
+                    on_disk,
+                    unwritten,
+                })
             }
             LayerCommand::SaveProfile(store, organization) => {
                 Some(MonitorEvent::ProfileSaveResult(
@@ -408,6 +421,81 @@ fn persist_snapshot(
     }
 }
 
+/// What `shown` and `organization` hold that the files do not, in words: what refused writes
+/// left only in the window. `written` is what layers.conf holds. The controls in `tracked` are
+/// left out: the window puts them back as the file holds them.
+fn unwritten_changes(
+    written: &LayerStore,
+    shown: &LayerStore,
+    organization: Option<&Organization>,
+    tracked: &[(String, sdeck_plus::binding_editor::ControlKind, u8)],
+) -> Vec<String> {
+    let merges = |store: &LayerStore| -> std::collections::BTreeMap<String, _> {
+        store
+            .configurations()
+            .map(|data| (data.name.clone(), data.merged.clone()))
+            .collect()
+    };
+    let (before, now) = (merges(written), merges(shown));
+    // Pages read by their own names: a new one as the window knows it, a removed one as the
+    // files do. Without an organization a page reads as its layer key.
+    let new_names = organization
+        .map(Organization::page_names)
+        .unwrap_or_default();
+    let old_names = organization
+        .and_then(|_| Organization::open_at(shown.root(), written).ok())
+        .map(|held| held.page_names())
+        .unwrap_or_default();
+    let mut lost = Vec::new();
+    for (name, merged) in &now {
+        match before.get(name) {
+            None if shown.layers().contains_key(name) => {
+                let page = new_names.name(name);
+                lost.push(format!("the new page \u{201c}{page}\u{201d}"));
+            }
+            None => lost.push("a new touch page".into()),
+            Some(earlier) if earlier != merged => lost.push("the merged touch sections".into()),
+            Some(_) => {}
+        }
+    }
+    for name in before.keys().filter(|name| !now.contains_key(*name)) {
+        lost.push(if written.layers().contains_key(name) {
+            let page = old_names.name(name);
+            format!("the removal of page \u{201c}{page}\u{201d}")
+        } else {
+            "the removal of a touch page".into()
+        });
+    }
+    for edit in written.changed_controls(shown) {
+        let (owner, control, number) = (
+            edit.after.owner(),
+            edit.after.control(),
+            edit.after.number(),
+        );
+        let put_back = tracked.iter().any(|(layer, kind, index)| {
+            (*kind, *index) == (control, number)
+                && shown
+                    .snapshot_control(layer, control, number)
+                    .is_ok_and(|snapshot| snapshot.owner() == owner)
+        });
+        if !put_back {
+            lost.push(format!(
+                "your change of {}",
+                binding_save::control_label(control, number)
+            ));
+        }
+    }
+    // What the profile file holds, read as the app would read it beside what is shown.
+    if let Some(organization) = organization {
+        let held = Organization::open_at(shown.root(), shown);
+        if !held.is_ok_and(|held| held.holds_the_same(organization)) {
+            lost.push("profile and folder settings".into());
+        }
+    }
+    lost.dedup();
+    lost
+}
+
 /// What the worker knows of the files.
 #[derive(Default)]
 struct Disk {
@@ -470,6 +558,8 @@ pub(crate) struct FeatureRuntime {
     /// A write outside any edit failed since a write last held the whole store: the file may
     /// lack a change the app shows.
     disk_behind: Rc<Cell<bool>>,
+    /// What closing the window now could lose.
+    at_risk: Rc<RefCell<binding_save::AtRisk>>,
     next_save: Rc<Cell<u64>>,
     key_swap_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
     /// The preview of the shown model; weak, because the preview's own
@@ -571,6 +661,7 @@ impl FeatureRuntime {
             pending_saves: Rc::default(),
             recovery: Rc::default(),
             disk_behind: Rc::default(),
+            at_risk: Rc::default(),
             next_save: Rc::new(Cell::new(0)),
             key_swap_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),
@@ -1007,9 +1098,25 @@ impl FeatureRuntime {
         if submitted {
             *self.organization.borrow_mut() = metadata;
             self.overtake_closing();
+            // Such a write answers only when it fails: closing checks the file once more.
+            self.at_risk.borrow_mut().unconfirmed = Some(self.next_save.get());
         }
         self.refresh_indicator();
         submitted
+    }
+
+    /// Whether no export or import is running.
+    #[cfg(test)]
+    pub(crate) fn configuration_idle(&self) -> bool {
+        self.configuration_operation.get().is_none()
+    }
+
+    /// Read the session's organization from its folder, as opening a session does.
+    #[cfg(test)]
+    pub(crate) fn load_organization_for_test(&self) {
+        let layers = self.layers.borrow().clone();
+        self.apply_organization(Organization::open_at(layers.root(), &layers), false);
+        self.refresh_selection();
     }
 
     #[cfg(test)]
