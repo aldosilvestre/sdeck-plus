@@ -750,3 +750,62 @@ fn the_miniatures_follow_the_artwork_without_a_save() {
         });
     });
 }
+
+/// Step 3's line about the shown profile's automatic switching: its value, its note and the
+/// link to the rule, each only while shown.
+fn switching_line(f: &Fixture) -> (String, Option<String>, Option<Button>) {
+    let within: gtk::Widget = f.widgets.root.clone().upcast();
+    let line = descendants_of::<gtk::Widget>(&within)
+        .into_iter()
+        .find(|widget| widget.has_css_class("profile-rule"))
+        .expect("step 3 has the switching line");
+    let label = |class: &str| {
+        descendants_of::<Label>(&line)
+            .into_iter()
+            .find(|label| label.has_css_class(class))
+            .filter(|label| label.get_visible())
+            .map(|label| label.text().to_string())
+    };
+    let link = descendants_of::<Button>(&line)
+        .into_iter()
+        .find(|button| button.has_css_class("profile-rule-link"))
+        .filter(|button| button.get_visible());
+    (
+        label("profile-rule-value").unwrap_or_default(),
+        label("profile-rule-note"),
+        link,
+    )
+}
+
+#[test]
+fn step_three_says_how_the_profile_switches_and_opens_its_rule() {
+    run_gtk_test(|| {
+        let Some(f) = fixture("wiring-step-rule", profiles) else {
+            return;
+        };
+        configure_rules(&f);
+        let runtime = &f.widgets.feature_runtime;
+        // Base takes no application rule: nothing to open.
+        let (value, note, link) = switching_line(&f);
+        assert_eq!(value, "Manual");
+        assert_eq!(note.as_deref(), Some("Base has no application rule."));
+        assert!(link.is_none());
+        tree_support::choose_profile(runtime, "Mixer");
+        let (value, note, link) = switching_line(&f);
+        assert_eq!((value.as_str(), note), ("Manual", None));
+        assert!(link.is_some());
+        tree_support::choose_profile(runtime, "Studio");
+        let (value, _, link) = switching_line(&f);
+        assert_eq!(value, "Auto \u{b7} obs");
+        // The link opens the same popover as the profile's row, for the shown profile.
+        link.expect("a link").emit_clicked();
+        let popover = runtime.rule_form().popover().clone();
+        assert!(popover.is_visible(), "the rule opens");
+        let application = tree_support::entries(&popover).remove(0);
+        assert_eq!(application.text(), "obs");
+        application.set_text("kitty");
+        tree_support::primary(&popover).emit_clicked();
+        assert_eq!(switching_line(&f).0, "Auto \u{b7} kitty");
+        assert_eq!(active(&f), "Studio", "the screen does not move");
+    });
+}

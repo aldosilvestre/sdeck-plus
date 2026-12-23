@@ -173,6 +173,13 @@ impl Popover {
         *self.state.initial.borrow_mut() = Some(widget.as_ref().downgrade());
     }
 
+    /// Bounds it by the room beside its anchor again, for content that changed while it is open.
+    pub(crate) fn refit(&self) {
+        if let Some(parent) = self.state.trigger.upgrade() {
+            place(&self.widget, &self.state, &parent);
+        }
+    }
+
     /// Opens beside the trigger, no taller than the room there, and takes the focus.
     pub(crate) fn open(&self) {
         let Some(parent) = self.state.trigger.upgrade() else {
@@ -257,6 +264,15 @@ impl State {
         }
     }
 
+    /// Whether `focus` is on the menu button that shows this popover: GTK moves it there as the
+    /// popover closes, which is no one else taking it.
+    fn on_menu_button(&self, focus: &gtk::Widget) -> bool {
+        self.trigger
+            .upgrade()
+            .filter(|trigger| trigger.is::<gtk::MenuButton>())
+            .is_some_and(|button| focus.is_ancestor(&button))
+    }
+
     fn notify_dismissed(&self) {
         let listeners = self.dismissed.borrow().clone();
         for notify in listeners {
@@ -272,7 +288,9 @@ fn closed_for_good(popover: &gtk::Popover, state: &Rc<State>) {
     // Closed by GTK (a click outside): should it leave the focus nowhere, after it has finished
     // moving it, it goes back.
     glib::idle_add_local_once(move || {
-        if !widget.get_visible() && focused(&widget).is_none_or(|f| inside(&f, &widget)) {
+        let nobody_took_it =
+            focused(&widget).is_none_or(|f| inside(&f, &widget) || state.on_menu_button(&f));
+        if !widget.get_visible() && nobody_took_it {
             give_focus_back(&widget, &state);
         }
     });

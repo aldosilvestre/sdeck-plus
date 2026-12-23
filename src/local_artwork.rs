@@ -59,7 +59,7 @@ impl ArtworkTarget {
         Self::EncoderZone(4),
     ];
 
-    /// Destinations offered by the Appearance picker; keys use their right-click menu.
+    /// Destinations offered by step 2's picture picker; keys use their own text and picture.
     pub const TOUCH: [Self; 5] = [
         Self::TouchStripBackground,
         Self::EncoderZone(1),
@@ -77,7 +77,7 @@ impl ArtworkTarget {
             .collect()
     }
 
-    /// The Appearance picker destinations of `model`: the strip (or the
+    /// The destinations of step 2's picture picker for `model`: the strip (or the
     /// window, or the keypad background), then its sections.
     pub fn touch_for(model: &DeviceModel) -> Vec<Self> {
         Self::TouchStripBackground

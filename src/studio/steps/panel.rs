@@ -54,6 +54,9 @@ pub(crate) enum StatusTone {
 /// it, the preview scrolls with them (the artboard's `@media (min-height: 640px)`).
 const PIN_PREVIEW_FROM: i32 = 640;
 
+/// How far one unit of a touchpad's scroll moves the steps, as a scrolled window moves.
+const SURFACE_STEP: f64 = 2.5;
+
 /// The body's pages.
 const STEPS: &str = "steps";
 const IDLE: &str = "idle";
@@ -174,6 +177,8 @@ impl StepPanel {
             .child(&viewport)
             .build();
         scroll.add_css_class("step-scroll");
+
+        forward_wheel(&pin_area, &scroll);
 
         // The footer: a status line above the caller's buttons, which end the line under it and
         // wrap when they do not fit.
@@ -573,6 +578,33 @@ impl Inner {
             row.set_position(index + 1, index + 1 == shown.len());
         }
     }
+}
+
+/// The pinned preview is outside what scrolls: a wheel turned over it scrolls the steps, as it
+/// does where the preview scrolls with them. In the rare window too short for the preview
+/// itself, the wheel scrolls the preview.
+fn forward_wheel(pinned: &gtk::ScrolledWindow, steps: &gtk::ScrolledWindow) {
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (pinned_weak, steps) = (pinned.downgrade(), steps.downgrade());
+    wheel.connect_scroll(move |wheel, _, turn| {
+        let (Some(pinned), Some(steps)) = (pinned_weak.upgrade(), steps.upgrade()) else {
+            return glib::Propagation::Proceed;
+        };
+        let own = pinned.vadjustment();
+        if own.upper() > own.page_size() + 0.5 {
+            return glib::Propagation::Proceed;
+        }
+        let place = steps.vadjustment();
+        // GTK's own step for a wheel click grows with the height scrolled.
+        let step = match wheel.unit() {
+            gtk::gdk::ScrollUnit::Surface => SURFACE_STEP,
+            _ => place.page_size().powf(2.0 / 3.0),
+        };
+        place.set_value(place.value() + turn * step);
+        glib::Propagation::Stop
+    });
+    pinned.add_controller(wheel);
 }
 
 /// Whether the window holding `widget` is tall enough to keep the preview in view.

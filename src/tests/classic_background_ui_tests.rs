@@ -1,6 +1,6 @@
 //! The Stream Deck Classic's keypad background (S6) in the window. The
 //! preview draws a "Background" bar under the 15 keys as a named, selectable
-//! control; selecting it shows its Appearance section, where the page's
+//! control; selecting it shows its picture controls in step 2, where the page's
 //! background is chosen like other artwork. Each keypad page has its own.
 //! The device gets the whole picture first (Update Full Screen Image) and then
 //! every key, a key without a picture of its own drawn over its share of the
@@ -191,7 +191,7 @@ fn the_classic_background_is_a_named_control_after_the_keys_that_opens_its_appea
         assert!(bar.has_css_class("control-selected"));
         assert_eq!(heading(&f), "Configuring: Background");
         // It runs nothing: no event, action, hold or live information; its
-        // picture is set in Appearance.
+        // picture is set in step 2.
         assert!(!ui.event_picker.is_mapped() && !ui.action_picker.is_mapped());
         assert!(!ui.hold_toggle.is_visible());
         assert!(!ui.info_toggle.is_visible());

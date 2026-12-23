@@ -1,4 +1,4 @@
-//! Autosave: the Inspector saves what is edited as it is edited, to the control it was typed
+//! Autosave: the window saves what is edited as it is edited, to the control it was typed
 //! for, and Undo takes it back (odd/tasks/guided-workspace.md T3, S4, S5, S8).
 //!
 //! The fixtures run the production window over scratch stores. [`Rig::answer`] stands in for
@@ -1421,7 +1421,7 @@ fn leaving_a_field_saves_it_without_waiting_for_the_pause() {
                 "{:?}",
                 rig.stored(3)
             );
-            // A live information field, in the Action library's Binding tab.
+            // A live information field, in step 2.
             rig.select_key(4);
             ui.info_toggle.set_active(true);
             let weather = InfoSource::ALL
@@ -1713,7 +1713,7 @@ fn an_undo_closes_the_toast_that_still_offered_it_and_no_other_offer() {
             ui.action_picker.set_selected(0);
             rig.answer();
             assert!(rig.toast().offers_action());
-            // The Inspector's button, with the "Saved" toast still up.
+            // The panel's button, with the "Saved" toast still up.
             ui.autosave.undo_button().emit_clicked();
             assert!(!rig.toast().offers_action(), "nothing stale is offered");
             assert!(!rig.toast().root.reveals_child());

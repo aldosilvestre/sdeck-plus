@@ -7,6 +7,7 @@
 //!
 //! [`EmptyPageGuide`] stores nothing: the caller says whether the page is empty and whether the
 //! guide was dismissed, and receives one [`GuideIntent`] per action.
+use super::steps::Step;
 use crate::{binding_icon::binding_icon, ui};
 use gtk::{glib, prelude::*, subclass::prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::{binding_icons::BindingIcon, device_model::DeviceModel};
@@ -136,7 +137,8 @@ fn step_texts(model: &DeviceModel) -> [String; 3] {
     };
     [
         format!("Click a {controls} on the deck"),
-        "Choose what it does".to_owned(),
+        // Named as the step panel names its first step.
+        format!("Choose an action in {}", Step::Action.title()),
         format!("{act} it on {place}"),
     ]
 }

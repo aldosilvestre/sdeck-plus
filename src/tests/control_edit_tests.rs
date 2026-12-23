@@ -1,4 +1,4 @@
-//! Committing an edit from the Inspector all or nothing, refusing it while an import or a key
+//! Committing an edit from the window all or nothing, refusing it while an import or a key
 //! swap runs, and what a failed write leaves behind (odd/tasks/guided-workspace.md T2, S4, S5,
 //! S8). Saving never runs an action: every test here queues writes and starts nothing.
 use super::*;

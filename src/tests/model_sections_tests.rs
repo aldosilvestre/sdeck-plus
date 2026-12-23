@@ -1,8 +1,8 @@
 //! The window of every model the app drives shows only the sections of the
 //! controls that model has. A Stream Deck Classic, XL or Mini has keys only and
 //! the Neo keys, two touch buttons and an information window: their action
-//! catalog serves the keys, and there is no Dials tab, no touchscreen page
-//! control, no strip appearance (the Neo's window has its own, see
+//! picker serves the keys, and there are no dial presets, no touchscreen page
+//! control, no strip picture (the Neo's window has its own, see
 //! neo_window_ui_tests) and no text that offers a dial or a touch strip. The
 //! Stream Deck + and + XL keep every section exactly as before. No device is
 //! involved: the window runs over scratch stores and a channel that stands in
@@ -124,9 +124,9 @@ pub(super) fn help_texts(help: &impl IsA<gtk::Widget>) -> Vec<String> {
 }
 
 const PLUS_SELECT_HELP: &str =
-    "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
-const PLUS_CONFIGURE_HELP: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose Press, Turn right or Turn left under the preview. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
-const TOUCH_PAGES_HELP: &str = "Touchscreen pages belong to the profile. Select the touch strip and open step 2, How it looks, to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else.";
+    "Click a key, dial or touch section on the deck. The line above the touch strip selects the whole strip. Dials have separate press and rotation events.";
+const PLUS_CONFIGURE_HELP: &str = "What it does, in the panel at the right, lists every action: search or pick one, or drag it onto a key or dial. For a key choose Press or Hold 2 seconds under the preview, for a dial Press, Turn right or Turn left. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. For touch events, choose the event under the preview.";
+const TOUCH_PAGES_HELP: &str = "Touchscreen pages belong to the profile. Select the touch strip and open How it looks to add or choose a Touch page. Swiping left or right changes page unless you bind Swipe left or Swipe right to something else.";
 const PLUS_INFO_TOOLTIP: &str = "Replaces the image with a live picture, such as the volume or the time. Dials, and a tap or hold on a touch section, draw it on that section.";
 
 #[test]
@@ -202,7 +202,7 @@ fn each_model_shows_the_sections_of_the_controls_it_has() {
             {
                 assert!(takes_catalog_drops(widget), "{id}");
             }
-            // Only the model's displays hold pictures, and the Appearance picker
+            // Only the model's displays hold pictures, and the picture picker
             // lists only its strip and sections (the Classic its keypad
             // background, the XL nothing).
             assert_eq!(
@@ -290,25 +290,25 @@ fn the_texts_of_each_model_name_only_its_own_controls() {
             (
                 &CLASSIC,
                 "New profile: add a profile with its own keys and pages.",
-                "Click a key or the background on the preview.",
+                "Click a key or the background on the deck.",
                 &[(ControlRef::Key(1), "Link to Key 1")][..],
             ),
             (
                 &XL,
                 "New profile: add a profile with its own keys and pages.",
-                "Click a key on the preview.",
+                "Click a key on the deck.",
                 &[(ControlRef::Key(32), "Link to Key 32")],
             ),
             (
                 &MINI,
                 "New profile: add a profile with its own keys and pages.",
-                "Click a key on the preview.",
+                "Click a key on the deck.",
                 &[(ControlRef::Key(6), "Link to Key 6")],
             ),
             (
                 neo(),
                 "New profile: add a profile with its own keys, pages and touch buttons.",
-                "Click a key, the info window or a touch button on the preview.",
+                "Click a key, the info window or a touch button on the deck.",
                 &[
                     (ControlRef::Key(1), "Link to Key 1"),
                     (ControlRef::TouchButton(2), "Link to Touch button 2"),

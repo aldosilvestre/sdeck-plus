@@ -97,6 +97,16 @@ pub(crate) fn kind_and_number(control: ControlRef) -> (ControlKind, u8) {
     }
 }
 
+/// The name of a deck control: the same as the step panel's title for it.
+fn name_of(control: ControlRef) -> String {
+    let (kind, number) = kind_and_number(control);
+    control_name(kind, Some(number))
+}
+
+fn label_control(button: &Button, control: ControlRef) {
+    button.update_property(&[gtk::accessible::Property::Label(&name_of(control))]);
+}
+
 /// Where the first dial sits in [`PreviewView::catalog_widgets`]: after every
 /// key, and after the touch strip when the model has one.
 pub(crate) fn first_dial_widget(model: &DeviceModel) -> usize {
@@ -149,7 +159,7 @@ pub(crate) struct PreviewView {
     ui: BindingUi,
     layers: Rc<RefCell<LayerStore>>,
     artwork: ArtworkUi,
-    /// The Appearance picker; clicking a key or section points it at that target.
+    /// Step 2's picture picker; clicking a key or section points it at that target.
     picker: gtk::DropDown,
     heading: Label,
     built: RefCell<Option<Built>>,
@@ -473,9 +483,7 @@ impl PreviewView {
             key.add_css_class("control-selectable");
             key.add_css_class("key-surface");
             key.set_overflow(gtk::Overflow::Hidden);
-            if let Some(name) = ControlRef::Key(number).accessible_name() {
-                key.update_property(&[gtk::accessible::Property::Label(&name)]);
-            }
+            label_control(&key, ControlRef::Key(number));
             key.set_size_request(rect.w, rect.h);
             let picture = artwork_picture();
             picture.set_visible(false);
@@ -505,13 +513,11 @@ impl PreviewView {
         if let Some(rect) = &layout.background {
             // The keypad background (the Classic's): a bar under the keys
             // with the page's picture beside its caption. The keys show their
-            // share of the picture; the bar selects it for Appearance.
+            // share of the picture; the bar selects it for step 2's picture controls.
             let bar = Button::new();
             bar.add_css_class("control-selectable");
             bar.add_css_class("background-surface");
-            if let Some(name) = ControlRef::Background.accessible_name() {
-                bar.update_property(&[gtk::accessible::Property::Label(&name)]);
-            }
+            label_control(&bar, ControlRef::Background);
             bar.set_size_request(rect.w, rect.h);
             let content = GtkBox::new(Orientation::Horizontal, 8);
             // The LCD's 480:272 shape at the bar's height. A picture's natural
@@ -545,8 +551,8 @@ impl PreviewView {
                 ArtworkTarget::TouchStripBackground,
                 &thumbnail,
             );
-            // The background is the Appearance picker's only target, so
-            // selecting it there changes nothing: point Appearance at it.
+            // The background is the picture picker's only target, so
+            // selecting it there changes nothing: point the artwork at it.
             let (picker, artwork) = (self.picker.clone(), self.artwork.clone());
             bar.connect_clicked(move |_| {
                 picker.set_selected(0);
@@ -613,8 +619,8 @@ impl PreviewView {
                     picture.set_visible(false);
                     visual.add_overlay(&picture);
                     zone_button.set_child(Some(&visual));
-                    zone_button
-                        .set_tooltip_text(ControlRef::Zone(zone).accessible_name().as_deref());
+                    zone_button.set_tooltip_text(Some(&name_of(ControlRef::Zone(zone))));
+                    label_control(&zone_button, ControlRef::Zone(zone));
                     zone_button.set_hexpand(true);
                     zone_button.set_vexpand(true);
                     register_picture(&self.artwork, ArtworkTarget::EncoderZone(zone), &picture);
@@ -628,6 +634,7 @@ impl PreviewView {
                     self.bind(&mut built, ControlRef::Zone(zone), zone_button);
                 }
                 overlay.add_overlay(&zones);
+                label_control(&button, ControlRef::Strip);
                 // The strip is selected before its sections, as it always was.
                 let strip_entry = built.controls.len() - strip.zones.len();
                 self.bind_at(&mut built, strip_entry, ControlRef::Strip, button);
@@ -638,9 +645,7 @@ impl PreviewView {
                 let button = Button::new();
                 button.add_css_class("control-selectable");
                 button.add_css_class("window-surface");
-                if let Some(name) = ControlRef::Window.accessible_name() {
-                    button.update_property(&[gtk::accessible::Property::Label(&name)]);
-                }
+                label_control(&button, ControlRef::Window);
                 // While it shows no picture, the empty window names itself on
                 // its caption line (the live status of a touch strip).
                 self.touch_status.set_valign(gtk::Align::Center);
@@ -654,8 +659,8 @@ impl PreviewView {
                 );
                 button.set_child(Some(&background_surface));
                 overlay.set_child(Some(&button));
-                // The window is the Appearance picker's only target, so
-                // selecting it there changes nothing: point Appearance at it.
+                // The window is the picture picker's only target, so
+                // selecting it there changes nothing: point the artwork at it.
                 let (picker, artwork) = (self.picker.clone(), self.artwork.clone());
                 button.connect_clicked(move |_| {
                     picker.set_selected(0);
@@ -681,9 +686,7 @@ impl PreviewView {
             let button = Button::new();
             button.add_css_class("control-selectable");
             button.add_css_class("touch-button");
-            if let Some(name) = ControlRef::TouchButton(number).accessible_name() {
-                button.update_property(&[gtk::accessible::Property::Label(&name)]);
-            }
+            label_control(&button, ControlRef::TouchButton(number));
             button.set_size_request(rect.w, rect.h);
             put(&chassis, &button, rect);
             self.bind(&mut built, ControlRef::TouchButton(number), button);
@@ -699,9 +702,7 @@ impl PreviewView {
                 let knob = Button::new();
                 knob.add_css_class("control-selectable");
                 knob.add_css_class("encoder");
-                if let Some(name) = ControlRef::Dial(number).accessible_name() {
-                    knob.update_property(&[gtk::accessible::Property::Label(&name)]);
-                }
+                label_control(&knob, ControlRef::Dial(number));
                 knob.set_size_request(rect.w, rect.h);
                 let label = Label::new(None);
                 label.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -747,17 +748,16 @@ impl PreviewView {
         });
         // Summaries stay available through tooltips, never underneath the front.
         if let Some(summary) = self.ui.summary(control) {
-            let tooltip = move |text: &str| {
-                match control {
-                ControlRef::Key(number) => format!(
-                    "Button {number} · {text}\nDrag onto another key to swap saved settings and artwork."
+            let name = name_of(control);
+            let tooltip = move |text: &str| match control {
+                ControlRef::Key(_) => format!(
+                    "{name} · {text}\nDrag onto another key to swap saved settings and artwork."
                 ),
-                ControlRef::Dial(number) => format!("Encoder {number} · {text}"),
-                ControlRef::TouchButton(number) => format!("Touch button {number} · {text}"),
                 ControlRef::Strip | ControlRef::Zone(_) => text.to_owned(),
-                ControlRef::Window => format!("Info window · {text}"),
-                ControlRef::Background => format!("Background · {text}"),
-            }
+                ControlRef::Dial(_)
+                | ControlRef::TouchButton(_)
+                | ControlRef::Window
+                | ControlRef::Background => format!("{name} · {text}"),
             };
             button.set_tooltip_text(Some(&tooltip(&summary.text())));
             let weak = button.downgrade();
@@ -837,7 +837,7 @@ mod placeholder_tests {
     fn touch_strips_keep_their_caption_and_an_empty_info_window_names_itself() {
         assert_eq!(placeholder(&PLUS), "Touch strip · waiting for input");
         assert_eq!(placeholder(&PLUS_XL), "Touch strip · waiting for input");
-        // The control's name everywhere else (heading, Appearance, tooltip).
+        // The control's name everywhere else (panel title, tooltip).
         assert_eq!(placeholder(&NEO), "Info window");
     }
 }

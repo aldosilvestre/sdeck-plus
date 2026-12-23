@@ -12,14 +12,16 @@ use super::{
 };
 use crate::{
     action_catalog::{self, NONE_PICKER},
-    autosave, button_text_editor, control_heading, dial_presets, event_label,
+    autosave, button_text_editor, control_name, dial_presets, event_label,
     feature_editor::choice::Choice,
     feature_runtime::FeatureRuntime,
     plugin_ui, preview, ui, ArtworkUi, BindingUi, EditorChange,
 };
 use gtk::{glib, prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::{
-    binding_editor::{control_summary, events_for_control, ControlKind, EventKind},
+    binding_editor::{
+        control_has_event, control_summary, events_for_control, ControlKind, EventKind,
+    },
     binding_icons::BindingIcon,
     key_hold_editor::{HOLD_HELP, HOLD_LABEL},
     layers::{Action, LayerStore, SectionSpan, Trigger},
@@ -141,6 +143,9 @@ impl Panel {
         timing.append(&exact_note);
         timing.append(&ui.return_toggle);
         timing.append(&ui.return_row);
+        if let Some(line) = parts.runtime.switching_line() {
+            timing.append(&line);
+        }
         timing.append(&ui::helper(NEVER_RUNS));
 
         steps.set_footer_widget(FooterSlot::Remove, Some(parts.remove.upcast_ref()));
@@ -189,10 +194,16 @@ impl Panel {
             let Some(panel) = weak.upgrade() else {
                 return false;
             };
-            if change == EditorChange::Chosen {
+            if change != EditorChange::Shown {
                 panel.chosen.set(true);
             }
+            if change == EditorChange::Asked {
+                panel.changing.set(false);
+            }
             panel.refresh();
+            if change == EditorChange::Asked {
+                panel.steps.set_step_open(Step::Action, true);
+            }
             true
         });
         let weak = Rc::downgrade(self);
@@ -316,7 +327,7 @@ impl Panel {
             self.picker.reset();
             self.follow_target(kind, number);
         }
-        let name = title(kind, number);
+        let name = control_name(kind, number);
         self.steps.set_title(&name);
         let context = self
             .parts
@@ -525,9 +536,11 @@ impl Panel {
             };
             (choices, active.to_owned())
         } else {
+            let number = ui.control_number().unwrap_or(0);
             (
                 events_for_control(kind)
                     .into_iter()
+                    .filter(|event| control_has_event(kind, number, *event))
                     .map(event_choice)
                     .collect(),
                 event_label(ui.event_kind()).to_owned(),
@@ -883,16 +896,6 @@ impl Panel {
         }
         ui.control_chosen();
     }
-}
-
-/// The control's name under the preview: "Key 1", "Dial 2", "Touch strip".
-fn title(kind: ControlKind, number: Option<u8>) -> String {
-    if kind == ControlKind::Touch && number == Some(0) {
-        return "Touch strip".to_owned();
-    }
-    control_heading(kind, number)
-        .trim_start_matches("Configuring: ")
-        .to_owned()
 }
 
 /// A segment of the event control.
