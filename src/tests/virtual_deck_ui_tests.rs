@@ -1144,6 +1144,164 @@ fn changing_the_password_warns_first_then_disconnects_every_viewer_once() {
     });
 }
 
+/// Everything assistive technology is told about `widget`: GTK 4.8 has no getter, but its own
+/// test check answers the value that differs from the one asked about.
+fn accessible_texts(widget: &gtk::Widget) -> Vec<String> {
+    use gtk::glib::translate::ToGlibPtr;
+    [
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_LABEL,
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER,
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_VALUE_TEXT,
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_KEY_SHORTCUTS,
+        gtk::ffi::GTK_ACCESSIBLE_PROPERTY_ROLE_DESCRIPTION,
+    ]
+    .into_iter()
+    .filter_map(|property| {
+        // SAFETY: `widget` is a live GtkAccessible for the whole call. Each property above
+        // takes exactly one variadic argument, a `const char *`: the literal is
+        // NUL-terminated. GTK returns NULL on a match, else a newly allocated string that is
+        // copied and freed with g_free here.
+        unsafe {
+            let actual = gtk::ffi::gtk_test_accessible_check_property(
+                widget.upcast_ref::<gtk::Accessible>().to_glib_none().0,
+                property,
+                c"nothing says this".as_ptr(),
+            );
+            if actual.is_null() {
+                return None;
+            }
+            let text = std::ffi::CStr::from_ptr(actual)
+                .to_string_lossy()
+                .into_owned();
+            gtk::glib::ffi::g_free(actual.cast());
+            Some(text)
+        }
+    })
+    .collect()
+}
+
+/// Every text `widget` and everything below it hold or are announced with: labels, typed text,
+/// tooltips and accessible texts, shown or not.
+fn every_text(widget: &gtk::Widget, found: &mut Vec<String>) {
+    if let Some(label) = widget.downcast_ref::<Label>() {
+        found.push(label.label().to_string());
+    }
+    if let Some(typed) = widget.downcast_ref::<gtk::Editable>() {
+        found.push(typed.text().to_string());
+    }
+    found.extend(widget.tooltip_markup().map(|tip| tip.to_string()));
+    found.extend(accessible_texts(widget));
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        every_text(&current, found);
+        child = current.next_sibling();
+    }
+}
+
+/// Every file below `directory`, with its bytes.
+fn every_file(directory: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            every_file(&path, found);
+        } else if path.is_file() {
+            let bytes = std::fs::read(&path).unwrap();
+            found.push((path, bytes));
+        }
+    }
+}
+
+/// The passwords typed in the first-time and the change form, as typed or in base64, are
+/// nowhere once the password is changed.
+#[test]
+fn the_typed_passwords_are_nowhere_after_a_change() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-password-nowhere", remember(port)) else {
+            return;
+        };
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        let _viewer = ViewerClient::connect(port, ANDROID_CHROME);
+        let heading = w.viewers_heading.clone();
+        wait_until("the viewer is listed", move || {
+            heading.text() == "Viewers (1)"
+        });
+        w.change.emit_clicked();
+        w.change_form.new.set_text(NEW_PASSWORD);
+        w.change_form.repeat.set_text(NEW_PASSWORD);
+        w.change_form.submit.emit_clicked();
+        let root = w.change_form.root.clone();
+        wait_until("the password is changed", move || !root.get_visible());
+        let watched = panel.clone();
+        wait_until("every worker is joined", move || watched.test_idle());
+        handle_pending_events();
+        assert!(login(port, NEW_PASSWORD).is_ok());
+        w.copy.emit_clicked();
+        let copied: Rc<RefCell<Option<String>>> = Rc::default();
+        let read = copied.clone();
+        w.copy
+            .clipboard()
+            .read_text_async(None::<&gtk::gio::Cancellable>, move |text| {
+                read.replace(Some(text.unwrap().unwrap_or_default().to_string()));
+            });
+        let read = copied.clone();
+        wait_until("the clipboard", move || read.borrow().is_some());
+        let copied = copied.take().unwrap();
+
+        let mut texts = Vec::new();
+        for window in gtk::Window::list_toplevels() {
+            every_text(&window, &mut texts);
+        }
+        let mut files = Vec::new();
+        every_file(&pair.base, &mut files);
+        let url = panel.test_url().unwrap();
+        // The search reads what it says it reads.
+        assert!(texts.contains(&url), "labels");
+        assert!(texts.contains(&format!("QR code of {url}")), "accessible");
+        assert!(
+            files.iter().any(|(path, _)| path.ends_with(FILE_NAME)),
+            "files"
+        );
+        assert_eq!(copied, url, "clipboard");
+
+        let mut found = Vec::new();
+        for password in [PASSWORD, NEW_PASSWORD] {
+            for secret in [password.to_string(), STANDARD.encode(password)] {
+                let held = |text: &str| text.contains(&secret);
+                found.extend(
+                    texts
+                        .iter()
+                        .filter(|text| held(text))
+                        .map(|text| format!("widget: {text}")),
+                );
+                for (place, text) in [
+                    ("clipboard", &copied),
+                    ("QR code", &w.qr.text()),
+                    ("Debug output", &panel.test_debug()),
+                ] {
+                    if held(text) {
+                        found.push(format!("{place}: {text}"));
+                    }
+                }
+                found.extend(
+                    files
+                        .iter()
+                        .filter(|(_, bytes)| {
+                            bytes
+                                .windows(secret.len())
+                                .any(|window| window == secret.as_bytes())
+                        })
+                        .map(|(path, _)| format!("file: {}", path.display())),
+                );
+            }
+        }
+        assert_eq!(found, Vec::<String>::new());
+    });
+}
+
 /// Turning the deck off abandons a password still being checked: it never reaches the session,
 /// even when the deck is on again by the time the check ends.
 #[test]
@@ -1171,6 +1329,30 @@ fn a_password_change_abandoned_by_turning_the_deck_off_changes_nothing() {
         handle_pending_events();
         assert!(login(port, PASSWORD).is_ok(), "the password it had");
         assert_eq!(login(port, NEW_PASSWORD), Err(401));
+    });
+}
+
+/// Change… does nothing while a submitted password is being checked: emptying the form then
+/// would silently drop it.
+#[test]
+fn change_pressed_again_while_checking_does_not_drop_the_new_password() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-password-repress", remember(port)) else {
+            return;
+        };
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        w.change.emit_clicked();
+        w.change_form.new.set_text(NEW_PASSWORD);
+        w.change_form.repeat.set_text(NEW_PASSWORD);
+        w.change_form.submit.emit_clicked();
+        w.change.emit_clicked();
+        let watched = panel.clone();
+        wait_until("workers joined", move || watched.test_idle());
+        handle_pending_events();
+        assert_eq!(login(port, PASSWORD), Err(401));
+        assert!(login(port, NEW_PASSWORD).is_ok());
     });
 }
 
@@ -1341,6 +1523,10 @@ fn a_password_confirmed_while_the_server_restarts_waits_then_reaches_the_new_ser
         hold.release();
         wait_port(&panel, second);
         assert!(
+            notes(&form.root, "error").is_empty(),
+            "on again: the form no longer says to wait"
+        );
+        assert!(
             login(second, PASSWORD).is_ok(),
             "the new server takes the session's password"
         );
@@ -1386,6 +1572,8 @@ fn a_new_password_is_refused_while_the_server_restarts() {
         assert!(notes(&w.running, "info").contains(&virtual_deck_ui::CHANGE_WAIT.to_string()));
         hold.release();
         wait_port(&panel, second);
+        let watched = panel.clone();
+        wait_until("the old server to stop", move || watched.test_idle());
         assert!(notes(&w.running, "info").is_empty(), "and leaves once on");
         w.change.emit_clicked();
         let form = &w.change_form;
@@ -1409,6 +1597,49 @@ fn a_new_password_is_refused_while_the_server_restarts() {
         // The session keeps the password it had.
         assert!(login(first, PASSWORD).is_ok());
         assert_eq!(login(first, NEW_PASSWORD), Err(401));
+        assert_port_only(&config.join(FILE_NAME), first);
+    });
+}
+
+/// Going straight back to the old port waits for the old server to stop instead of finding the
+/// port still in use.
+#[test]
+fn going_straight_back_to_the_old_port_waits_for_its_server_to_stop() {
+    run_gtk_test(|| {
+        let [first, second] = free_ports();
+        let Some(pair) = start_pair_with("virtual-port-back", remember(first)) else {
+            return;
+        };
+        let config = config_dir(&pair.roots);
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        // The old server's stop is held: it keeps listening on the first port.
+        let stops = Rc::new(panel.test_hold_stops());
+        w.port.set_text(&second.to_string());
+        w.port.emit_activate();
+        wait_port(&panel, second);
+        assert!(listening(first), "the old server still holds its port");
+        w.port.set_text(&first.to_string());
+        w.port.emit_activate();
+        let (watched, held) = (panel.clone(), stops.clone());
+        wait_until(
+            "the restart to wait for the old server, or end",
+            move || held.is_awaited() || watched.test_phase() == Phase::On,
+        );
+        assert_eq!(
+            panel.test_phase(),
+            Phase::Restarting,
+            "it waits for the old server: {:?}",
+            w.port_feedback.text()
+        );
+        stops.release();
+        wait_port(&panel, first);
+        assert!(!w.port_feedback.get_visible());
+        assert_eq!(w.port.text(), first.to_string());
+        let watched = panel.clone();
+        wait_until("every worker is joined", move || watched.test_idle());
+        assert!(login(first, PASSWORD).is_ok());
+        assert!(!listening(second), "the second server stopped");
         assert_port_only(&config.join(FILE_NAME), first);
     });
 }
