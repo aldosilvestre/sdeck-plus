@@ -42,6 +42,16 @@ impl Drop for Editor {
 }
 
 pub(super) fn editor(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<Editor> {
+    editor_sized(tag, (DEFAULT_WIDTH, DEFAULT_HEIGHT), setup)
+}
+
+/// [`editor`] in a window that opens at `size`: a Wayland compositor that has configured a
+/// window ignores a smaller default size asked for later.
+fn editor_sized(
+    tag: &str,
+    size: (i32, i32),
+    setup: impl FnOnce(&mut LayerStore),
+) -> Option<Editor> {
     if !init_gtk_for_test() {
         return None;
     }
@@ -66,8 +76,8 @@ pub(super) fn editor(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<E
     };
     let (commands, requests) = mpsc::channel();
     let window = ApplicationWindow::builder()
-        .default_width(DEFAULT_WIDTH)
-        .default_height(DEFAULT_HEIGHT)
+        .default_width(size.0)
+        .default_height(size.1)
         .build();
     install_style(&window);
     let widgets = build_widgets(window.clone(), layers.clone(), artwork.clone(), commands);
@@ -152,6 +162,22 @@ impl Editor {
             .rows()
             .iter()
             .map(|row| row.summary.text().to_string())
+            .collect()
+    }
+
+    /// What the store holds for `trigger` now.
+    pub(super) fn stored(&self, trigger: &Trigger) -> Option<Action> {
+        self.layers.borrow().binding("Base", trigger)
+    }
+
+    /// The binding of `trigger` in each save sent since the last call, oldest first.
+    pub(super) fn saves(&self, trigger: &Trigger) -> Vec<Option<Action>> {
+        self.commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                LayerCommand::SaveBinding(snapshot, _) => Some(snapshot.binding("Base", trigger)),
+                _ => None,
+            })
             .collect()
     }
 
@@ -1113,11 +1139,10 @@ fn selecting_another_control_closes_the_step_popover_without_a_change() {
 #[test]
 fn the_step_popover_fits_the_smallest_window_and_hosts_the_key_reference() {
     run_gtk_test(|| {
-        let Some(editor) = editor("multi-small", |_| {}) else {
+        let Some(editor) = editor_sized("multi-small", (935, 480), |_| {}) else {
             return;
         };
         catalog_row(&editor.widgets, "Multi action").emit_clicked();
-        editor.window.set_default_size(935, 480);
         for _ in 0..10 {
             wait_for_frame(&editor.window);
         }
@@ -1193,10 +1218,24 @@ fn add_step_again_keeps_the_open_form_and_focuses_it() {
         assert_eq!(dialog.form.picker.selected(), 3);
         assert_eq!(dialog.form.core.text_entry.text(), "");
 
-        // Opening the step being edited again keeps the change too; another step replaces it.
+        // Opening, typing in and cancelling a step form write nothing.
         dialog.cancel.emit_clicked();
+        let key = Trigger::KeyPress(1);
+        assert!(editor.commands().is_empty());
+        assert_eq!(editor.stored(&key), None);
+
+        // Each step is saved once, as it is added.
         add_text_step(&editor, 1, "one");
         add_text_step(&editor, 1, "two");
+        let one = step(Action::Command("one".into()));
+        let added = Some(multi(vec![
+            one.clone(),
+            step(Action::Command("two".into())),
+        ]));
+        assert_eq!(editor.saves(&key), [Some(multi(vec![one])), added.clone()]);
+        assert_eq!(editor.stored(&key), added);
+
+        // Opening the step being edited again keeps the change too; another step replaces it.
         let open = |index: usize| step_button(&editor.list().rows()[index], "multi-step-open");
         open(0).emit_clicked();
         dialog.form.core.text_entry.set_text("changed");
@@ -1205,7 +1244,8 @@ fn add_step_again_keeps_the_open_form_and_focuses_it() {
         open(1).emit_clicked();
         assert_eq!(dialog.form.core.text_entry.text(), "two");
         assert_eq!(editor.summaries(), ["Run one", "Run two"]);
-        assert!(editor.commands().is_empty());
+        assert!(editor.commands().is_empty(), "no Save was pressed");
+        assert_eq!(editor.stored(&key), added);
     });
 }
 
@@ -1225,29 +1265,50 @@ fn an_open_edit_follows_its_step_when_the_list_changes() {
             return;
         };
         editor.select_key(2);
+        let key = Trigger::KeyPress(2);
+        let command = |name: &str| step(Action::Command(name.into()));
         editor.list().rows()[2].edit.emit_clicked();
         let dialog = editor.dialog();
         dialog.form.core.text_entry.set_text("changed");
+        // Removing and moving steps save at once, without what the open form holds.
         editor.list().rows()[0].remove.emit_clicked();
         assert!(editor.open_popover().is_some());
         assert_eq!(
             dialog.subtitle.text(),
             "Changes step 2. Saving it here does not run it."
         );
+        assert_eq!(
+            editor.saves(&key),
+            [Some(multi(vec![wait(100), command("c")]))]
+        );
         editor.list().rows()[1].up.emit_clicked();
         assert_eq!(
             dialog.subtitle.text(),
             "Changes step 1. Saving it here does not run it."
         );
+        assert_eq!(
+            editor.saves(&key),
+            [Some(multi(vec![command("c"), wait(100)]))]
+        );
         dialog.primary.emit_clicked();
         assert_eq!(editor.summaries(), ["Run changed", "Wait 100 ms"]);
+        let saved = Some(multi(vec![command("changed"), wait(100)]));
+        assert_eq!(editor.saves(&key), std::slice::from_ref(&saved));
+        assert_eq!(editor.stored(&key), saved);
 
-        // Removing the step being edited closes its form, and a late Save changes nothing.
+        // Removing the step being edited closes its form, and a late Save changes nothing. A
+        // list with no action left is unfinished: the previous binding stays.
         editor.list().rows()[0].edit.emit_clicked();
         editor.list().rows()[0].remove.emit_clicked();
         assert!(editor.open_popover().is_none());
         dialog.primary.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms"]);
+        assert_eq!(
+            editor.line(),
+            "Not saved yet: A multi action needs at least one action step"
+        );
+        assert!(editor.commands().is_empty());
+        assert_eq!(editor.stored(&key), saved);
 
         // A form that adds a step counts the steps that are left.
         editor.list().add_step.emit_clicked();
@@ -1256,7 +1317,12 @@ fn an_open_edit_follows_its_step_when_the_list_changes() {
             dialog.subtitle.text(),
             "Step 1 starts after the step before it finishes. Adding it does not run it."
         );
+        assert_eq!(
+            editor.line(),
+            "Not saved yet: A multi action needs 1 to 16 steps"
+        );
         assert!(editor.commands().is_empty());
+        assert_eq!(editor.stored(&key), saved);
     });
 }
 

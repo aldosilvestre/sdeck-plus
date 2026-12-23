@@ -13,6 +13,7 @@ use super::multi_action_editor_tests::{editor, Editor};
 use super::overlay_tests::{wait_until, Mounted};
 use super::*;
 use crate::ui::overlay::{Popover, Width};
+use sdeck_plus::features::{FeatureAction, MultiStep};
 
 const SIZE: (i32, i32) = (935, 480);
 
@@ -154,6 +155,13 @@ fn a_step_form_survives_another_window_and_still_adds_its_step() {
         assert_eq!(dialog.form.core.text_entry.text(), "echo typed");
         dialog.primary.emit_clicked();
         assert_eq!(editor.summaries(), ["Run echo typed"]);
+        // The step is saved as it is added.
+        let added = Some(Action::Feature(FeatureAction::Multi {
+            steps: vec![MultiStep::Action(Action::Command("echo typed".into()))],
+        }));
+        let key = Trigger::KeyPress(1);
+        assert_eq!(editor.saves(&key), std::slice::from_ref(&added));
+        assert_eq!(editor.stored(&key), added);
     });
 }
 
@@ -166,9 +174,17 @@ fn a_step_form_dismissed_before_another_control_is_chosen_stays_closed() {
         let (editor, popover) = step_form("wayland-step-away");
         let other = take_focus(&editor.window);
         dismissed(&popover);
-        editor.ui().mark_clean();
+        // Another control is chosen at once: the unfinished multi action is dropped, said so,
+        // and nothing is saved.
         editor.select_key(2);
+        assert_eq!(
+            editor.ui().autosave.status().text(),
+            "Not saved: A multi action needs 1 to 16 steps. Key 1 keeps its previous binding."
+        );
         give_back(&editor.window, &other);
         assert!(editor.open_popover().is_none());
+        let key = Trigger::KeyPress(1);
+        assert!(editor.saves(&key).is_empty());
+        assert_eq!(editor.stored(&key), None);
     });
 }
