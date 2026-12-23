@@ -52,6 +52,16 @@ impl Drop for Scratch {
     }
 }
 
+/// Tells a stress test's sender threads to stop however the test ends: scoped
+/// threads that never stop would turn a failed wait into a hang.
+pub(super) struct StopOnDrop<'a>(pub(super) &'a std::sync::atomic::AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
 pub(super) fn is_red(image: &Pixbuf, x: i32, y: i32) -> bool {
     let at = (y * image.rowstride() + x * image.n_channels()) as usize;
     let pixels = image.read_pixel_bytes();

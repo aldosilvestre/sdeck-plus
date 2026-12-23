@@ -38,12 +38,20 @@ pub(super) struct DeviceWorker<D> {
     pub(super) ended: Arc<AtomicBool>,
 }
 
+/// Why a worker stopped serving its device.
+enum Ended {
+    /// A stop was requested; the device is still there.
+    Stopped,
+    /// The device went: a read failed.
+    Unplugged,
+}
+
 impl<D: Device> DeviceWorker<D> {
     /// Serve the device until it goes or stop is requested. Only a requested
-    /// stop blanks the device, and only this one; an unplugged one is left alone.
+    /// stop blanks the device, and only this one; an unplugged one is left alone,
+    /// also when a stop arrives just after it went.
     pub(super) fn run(mut self) {
-        self.serve();
-        let unplugged = self.stop.live();
+        let unplugged = matches!(self.serve(), Ended::Unplugged);
         if !unplugged {
             blank_device(self.model, &self.device);
         }
@@ -71,7 +79,7 @@ impl<D: Device> DeviceWorker<D> {
         ended.store(true, Ordering::Release);
     }
 
-    fn serve(&mut self) {
+    fn serve(&mut self) -> Ended {
         let model = self.model;
         let mut buffer = vec![0u8; model.input_report_len];
         // Scrolling titles belong to this connection; a reconnect redraws.
@@ -81,7 +89,7 @@ impl<D: Device> DeviceWorker<D> {
             // A heartbeat detects consumer loss even when there is no input.
             if self.sender.send(MonitorEvent::Heartbeat).is_err() {
                 self.stop.request();
-                return;
+                return Ended::Stopped;
             }
             self.controls
                 .drain(&self.stop, &self.sender, Some(&self.device));
@@ -102,7 +110,7 @@ impl<D: Device> DeviceWorker<D> {
                 |report| self.device.write(report),
             );
             if !self.stop.live() {
-                return;
+                return Ended::Stopped;
             }
             match self.device.read(&mut buffer) {
                 Ok(0) => {}
@@ -115,7 +123,7 @@ impl<D: Device> DeviceWorker<D> {
                         };
                         if self.sender.send(input).is_err() {
                             self.stop.request();
-                            return;
+                            return Ended::Stopped;
                         }
                     }
                 }
@@ -127,9 +135,10 @@ impl<D: Device> DeviceWorker<D> {
                                 model,
                                 reason: format!("HID read ended: {error}"),
                             }));
-                    return;
+                    return Ended::Unplugged;
                 }
             }
         }
+        Ended::Stopped
     }
 }

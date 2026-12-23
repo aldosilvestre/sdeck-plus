@@ -6,7 +6,7 @@
 use super::sim_device::{
     encoder_button_report, key_report, quick, rotation_report, touch_report, Bus, Rig, SimDevice,
 };
-use super::sim_tests::Scratch;
+use super::sim_tests::{Scratch, StopOnDrop};
 use super::*;
 use crate::device_model::PLUS_XL;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +20,17 @@ fn up(path: &str, model: &'static DeviceModel) -> ConnectionState {
         device: id(path),
         model,
     }
+}
+
+/// Wait for all of `wanted` in any order: the hub may list the bus between two
+/// plugs, so devices plugged together need not connect in path order.
+fn all_up(rig: &mut Rig, mut wanted: Vec<ConnectionState>) {
+    rig.wait_event(|event| {
+        if let MonitorEvent::Connection(state) = event {
+            wanted.retain(|want| want != state);
+        }
+        wanted.is_empty().then_some(())
+    });
 }
 
 fn gone(rig: &mut Rig) {
@@ -221,13 +232,17 @@ fn p4_a_new_path_without_a_live_peer_gets_the_whole_picture_once_and_the_brightn
 fn p5_a_mirror_attaching_during_artwork_ends_identical_to_its_peer() {
     let scratch = Scratch::new("probe-late");
     let flow = scratch.marker("flow.png", (120, 120), false);
-    let last = scratch.marker("last.png", (120, 120), true);
+    // The final picture alternates, so the one left over from the round before
+    // cannot pass for this round's.
+    let finals = [("even.png", 120), ("odd.png", 100)]
+        .map(|(name, side)| scratch.marker(name, (side, side), true));
     let first = SimDevice::new(&PLUS);
     let mut rig = Rig::empty();
     rig.bus.plug("/a", &first);
     rig.wait_connection(up("/a", &PLUS));
-    let expected = jpeg_of(&PLUS, 1, &last);
     for round in 0..20 {
+        let last = &finals[round % 2];
+        let expected = jpeg_of(&PLUS, 1, last);
         let late = SimDevice::new(&PLUS);
         rig.bus.plug("/b", &late);
         for _ in 0..5 {
@@ -238,7 +253,7 @@ fn p5_a_mirror_attaching_during_artwork_ends_identical_to_its_peer() {
         }
         rig.send_artwork(
             &PLUS,
-            ArtworkCommand::Replace(vec![assign(&last, 1), assign(&last, 2)]),
+            ArtworkCommand::Replace(vec![assign(last, 1), assign(last, 2)]),
         );
         rig.wait_connection(up("/b", &PLUS));
         for device in [&first, &late] {
@@ -286,7 +301,9 @@ fn p6_replugs_faster_than_the_cadence_and_shuffled_listings_stay_single_open() {
     }
     let last = SimDevice::new(&PLUS_XL);
     rig.bus.plug("/p", &last);
-    rig.wait_connection(up("/p", &PLUS_XL));
+    // Some of the earlier ones may have connected first: wait for this one.
+    let connected = MonitorEvent::Connection(up("/p", &PLUS_XL));
+    rig.wait_event(|event| (*event == connected && last.opened() > 0).then_some(()));
     assert!(devices.iter().all(|device| device.opened() <= 1));
     assert_eq!(last.opened(), 1);
     rig.stop();
@@ -331,9 +348,10 @@ fn p8_shutdown_blanks_each_live_device_exactly_once_and_not_an_unplugged_one() {
     for (path, device) in [("/p", &plus), ("/x", &xl), ("/l", &lost)] {
         rig.bus.plug(path, device);
     }
-    for (path, model) in [("/l", &PLUS), ("/p", &PLUS), ("/x", &PLUS_XL)] {
-        rig.wait_connection(up(path, model));
-    }
+    all_up(
+        &mut rig,
+        vec![up("/l", &PLUS), up("/p", &PLUS), up("/x", &PLUS_XL)],
+    );
     rig.bus.unplug("/l");
     gone(&mut rig);
     rig.stop();
@@ -396,6 +414,7 @@ fn p10_concurrent_senders_under_repeated_plugging_stay_consistent() {
     let stop = AtomicBool::new(false);
     let mut devices = Vec::new();
     thread::scope(|scope| {
+        let _stopping = StopOnDrop(&stop);
         for lane in 0..4u8 {
             let handle = rig.handle();
             let (artwork, controls) = (rig.artwork.clone(), rig.controls.clone());
@@ -419,22 +438,25 @@ fn p10_concurrent_senders_under_repeated_plugging_stay_consistent() {
             let (plus, xl) = (SimDevice::new(&PLUS), SimDevice::new(&PLUS_XL));
             rig.bus.plug("/p", &plus);
             rig.bus.plug("/x", &xl);
-            rig.wait_connection(up("/p", &PLUS));
-            rig.wait_connection(up("/x", &PLUS_XL));
+            all_up(&mut rig, vec![up("/p", &PLUS), up("/x", &PLUS_XL)]);
             rig.bus.unplug("/p");
             rig.bus.unplug("/x");
             gone(&mut rig);
             gone(&mut rig);
             devices.extend([plus, xl]);
         }
-        stop.store(true, Ordering::Release);
     });
     let (plus, xl) = (SimDevice::new(&PLUS), SimDevice::new(&PLUS_XL));
+    // One after the other: the adapter then addresses the +, the first one up.
     rig.bus.plug("/p", &plus);
-    rig.bus.plug("/x", &xl);
     rig.wait_connection(up("/p", &PLUS));
+    rig.bus.plug("/x", &xl);
     rig.wait_connection(up("/x", &PLUS_XL));
-    rig.send_artwork(&PLUS, ArtworkCommand::Replace(vec![assign(&last, 1)]));
+    // The + picture goes through the adapter, behind whatever a lane left
+    // queued there; sent straight to the hub it could be overtaken by it.
+    rig.artwork
+        .send(ArtworkCommand::Replace(vec![assign(&last, 1)]))
+        .unwrap();
     rig.send_artwork(&PLUS_XL, ArtworkCommand::Replace(vec![assign(&last, 1)]));
     wait_last(&plus, 0, &jpeg_of(&PLUS, 1, &last));
     wait_last(&xl, 0, &jpeg_of(&PLUS_XL, 1, &last));
