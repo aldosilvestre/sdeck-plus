@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+  Source of docs/social-card.png, the picture shown when the site is shared (1200 x 630).
+  It draws the real window capture and the app icon with the tokens of design/system.md.
+  Render it from the repository root with no display:
+
+    env -u DISPLAY -u WAYLAND_DISPLAY chromium --headless --hide-scrollbars \
+      --force-device-scale-factor=1 --window-size=1200,630 --user-data-dir="$(mktemp -d)" \
+      --screenshot="$PWD/docs/social-card.png" "file://$PWD/design/social-card/index.html"
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>sdeck-plus social card</title>
+<style>
+  :root {
+    --desk-bg: #111419;
+    --desk-edge: #343b45;
+    --desk-ink: #f1f4f7;
+    --desk-muted: #b0bac6;
+    --desk-cyan: #85dce8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1200px;
+    height: 630px;
+    overflow: hidden;
+    background: var(--desk-bg);
+    color: var(--desk-ink);
+    font-family: "Adwaita Sans", system-ui, sans-serif;
+  }
+  .about {
+    position: absolute;
+    left: 48px;
+    top: 0;
+    bottom: 0;
+    width: 432px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  /* The icon's drawing starts 14/256 inside its box: pull it back to the text edge. */
+  .icon { width: 128px; height: 128px; margin-left: -7px; margin-bottom: 16px; }
+  h1 { font-size: 76px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+  .purpose {
+    margin-top: 24px;
+    font-size: 38px;
+    line-height: 1.25;
+    font-weight: 700;
+    color: var(--desk-cyan);
+  }
+  .detail { margin-top: 24px; font-size: 26px; line-height: 1.4; color: var(--desk-muted); }
+  /* The whole 1150 x 950 capture, scaled to the card's height less two margins. */
+  .window {
+    position: absolute;
+    right: 40px;
+    top: 40px;
+    width: 666px;
+    height: 550px;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--desk-edge), 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+</style>
+</head>
+<body>
+  <div class="about">
+    <img class="icon" src="../../docs/icon.svg" alt="">
+    <h1>sdeck-plus</h1>
+    <p class="purpose">Native Stream Deck<br>control desk for Linux</p>
+    <p class="detail">Keys, dials, touch strip,<br>profiles and OBS Studio</p>
+  </div>
+  <img class="window" src="../../docs/screenshots/main-window.png" alt="The sdeck-plus window">
+</body>
+</html>
