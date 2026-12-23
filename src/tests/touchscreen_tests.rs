@@ -464,9 +464,8 @@ fn assert_profile_owner() {
         &widgets.binding_ui.event_picker,
         "Press",
     );
-    widgets
-        .binding_ui
-        .populate_action(&Action::Emit("second dial".into()));
+    widgets.binding_ui.action_picker.set_selected(4);
+    widgets.binding_ui.text_entry.set_text("second dial");
     commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::EncoderPress(1)),
@@ -500,7 +499,11 @@ fn assert_profile_owner() {
         &widgets.binding_ui.event_picker,
         "Swipe right",
     );
-    widgets.binding_ui.populate_action(&previous);
+    widgets.binding_ui.action_picker.set_selected(5);
+    widgets
+        .binding_ui
+        .feature_editor
+        .choose_label("Previous touchscreen page");
     commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers
@@ -514,7 +517,11 @@ fn assert_profile_owner() {
         &widgets.binding_ui.event_picker,
         "Swipe left",
     );
-    widgets.binding_ui.populate_action(&next);
+    widgets.binding_ui.action_picker.set_selected(5);
+    widgets
+        .binding_ui
+        .feature_editor
+        .choose_label("Next touchscreen page");
     commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers

@@ -67,9 +67,9 @@ impl FeatureRuntime {
     }
 
     /// Removes every binding of plugin `id` in memory, refreshes the editor, preview and device
-    /// and saves through the layer worker, which answers on the returned receiver. `None` when
-    /// the session had none.
-    fn remove_plugin_bindings(
+    /// and saves through the layer worker, which answers on the returned receiver; a save that
+    /// fails puts them back. `None` when the session had none.
+    pub(crate) fn remove_plugin_bindings(
         &self,
         id: &str,
     ) -> Result<Option<(PluginBindingCounts, Saved)>, String> {
@@ -81,6 +81,8 @@ impl FeatureRuntime {
         if counts.is_empty() {
             return Ok(None);
         }
+        // What each control held, to put it back if the save fails.
+        let removed = self.layers.borrow().changed_controls(&layers);
         self.cancel_key_holds();
         *self.layers.borrow_mut() = layers;
         self.refresh_selection();
@@ -88,13 +90,7 @@ impl FeatureRuntime {
         let (done, saved) = mpsc::channel();
         let store = self.layers.borrow().clone();
         // When the worker is gone `done` is dropped unanswered, and the removal stops there.
-        self.persist_with_feedback(store, move |store, organization| {
-            LayerCommand::PersistReported {
-                store,
-                organization,
-                done,
-            }
-        });
+        self.save_removal(store, removed, done);
         Ok(Some((counts, saved)))
     }
 }

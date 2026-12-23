@@ -99,13 +99,18 @@ fn preference_default_roundtrip_and_invalid_original_preserved() {
     assert!(!current.get());
     assert!(!crate::update_preference::load(&path).unwrap());
     let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, b"other writer").unwrap();
+    // A folder where the temporary goes: the write fails and nothing changes.
+    std::fs::create_dir(&temporary).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert!(crate::update_preference::apply(&path, &current, true).is_err());
     assert!(!current.get());
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    assert_eq!(std::fs::read(&temporary).unwrap(), b"other writer");
-    std::fs::remove_file(temporary).unwrap();
+    std::fs::remove_dir(&temporary).unwrap();
+    // One left behind by a crash does not block the next save.
+    std::fs::write(&temporary, b"cut short").unwrap();
+    crate::update_preference::apply(&path, &current, true).unwrap();
+    assert!(current.get());
+    assert!(!temporary.exists());
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,

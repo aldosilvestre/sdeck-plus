@@ -393,34 +393,59 @@ fn remove(hub: &PluginHub, id: &str) {
     };
     let id = id.to_owned();
     glib::timeout_add_local(POLL, move || {
-        let outcome = match receiver.try_recv() {
+        let (outcome, not_saved) = match receiver.try_recv() {
             Err(mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-            Ok(outcome) => Some(outcome),
-            Err(mpsc::TryRecvError::Disconnected) => None,
+            Ok((outcome, not_saved)) => (Some(outcome), not_saved),
+            Err(mpsc::TryRecvError::Disconnected) => (None, Vec::new()),
         };
         if let Some(worker) = worker.take() {
             // It has reported (or ended), so this returns at once.
             let _ = worker.join();
         }
         host.0.finished(&id);
+        // What could not be saved is not counted as removed: it is back.
+        let removed: Vec<_> = removed
+            .iter()
+            .filter(|model| !not_saved.contains(&model.model))
+            .cloned()
+            .collect();
         let (message, failed) = finished_message(&name, outcome, &removed);
         host.0.report(&message, failed);
         glib::ControlFlow::Break
     });
 }
 
-/// The worker: waits for every live session's save, then deletes the plugin's files.
-fn delete_after_saves(id: &str, root: &Path, config_dir: &Path, saving: Saving) -> Outcome {
+/// The worker: waits for every live session's save, then deletes the plugin's files. With the
+/// outcome come the models whose save failed: their bindings are put back.
+fn delete_after_saves(
+    id: &str,
+    root: &Path,
+    config_dir: &Path,
+    saving: Saving,
+) -> (Outcome, Vec<&'static str>) {
+    let mut first = None;
+    let mut not_saved = Vec::new();
     for (model, saved) in saving {
         let error = match saved.recv_timeout(SAVE_WAIT) {
             Ok(Ok(())) => continue,
-            Ok(Err(error)) => error,
+            Ok(Err(error)) => {
+                not_saved.push(model);
+                error
+            }
+            // Not answered yet, so what becomes of it is not known.
             Err(mpsc::RecvTimeoutError::Timeout) => "the save did not finish in time".to_owned(),
-            Err(mpsc::RecvTimeoutError::Disconnected) => "the save was not made".to_owned(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                not_saved.push(model);
+                "the save was not made".to_owned()
+            }
         };
-        return Outcome::NotSaved { model, error };
+        first.get_or_insert((model, error));
     }
-    Outcome::Files(sdeck_plus::plugins::remove(id, root, config_dir))
+    let outcome = match first {
+        Some((model, error)) => Outcome::NotSaved { model, error },
+        None => Outcome::Files(sdeck_plus::plugins::remove(id, root, config_dir)),
+    };
+    (outcome, not_saved)
 }
 
 /// The status line after the worker ended (`None`: it stopped without a word).

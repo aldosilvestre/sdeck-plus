@@ -74,6 +74,11 @@ fn write(path: &Path, preference: &Preference) -> io::Result<()> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing config directory"))?;
     fs::create_dir_all(parent)?;
     let temporary = path.with_extension("json.tmp");
+    // One left behind by a crash or a full disk is removed, never written through.
+    match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -163,11 +168,24 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_temporary_file_fails_the_save_without_changing_the_preference() {
+    fn a_temporary_file_left_behind_does_not_block_the_save() {
+        let root = scratch();
+        let path = root.join("device.json");
+        let temporary = root.join("device.json.tmp");
+        save_to(&path, &PLUS_XL).unwrap();
+        fs::write(&temporary, b"cut short").unwrap();
+        save_to(&path, &PLUS).unwrap();
+        assert_eq!(load_from(&path).unwrap().id, PLUS.id);
+        assert!(!temporary.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_save_that_fails_keeps_the_preference() {
         let root = scratch();
         let path = root.join("device.json");
         save_to(&path, &PLUS_XL).unwrap();
-        fs::write(root.join("device.json.tmp"), b"stale").unwrap();
+        fs::create_dir(root.join("device.json.tmp")).unwrap();
         assert!(save_to(&path, &PLUS).is_err());
         assert_eq!(load_from(&path).unwrap().id, PLUS_XL.id);
         fs::remove_dir_all(root).unwrap();

@@ -213,6 +213,12 @@ impl ControlSnapshot {
         self == now && self.stamp == now.stamp
     }
 
+    /// Whether both states store the same for the same control, whichever page each was asked
+    /// for on.
+    pub fn holds_the_same(&self, other: &Self) -> bool {
+        (self.control, self.number, &self.rows) == (other.control, other.number, &other.rows)
+    }
+
     /// The layer or page the control was asked for on.
     pub fn layer(&self) -> &str {
         &self.layer
@@ -237,6 +243,23 @@ impl ControlSnapshot {
     /// Whether the control stores nothing: no action, return, information or kept row.
     pub fn is_empty(&self) -> bool {
         self.rows.iter().all(|row| *row == row.emptied())
+    }
+}
+
+/// The control a trigger belongs to.
+fn control_of(trigger: &Trigger) -> (ControlKind, u8) {
+    match *trigger {
+        Trigger::KeyPress(key) | Trigger::KeyHold(key) => (ControlKind::Button, key),
+        Trigger::EncoderPress(dial)
+        | Trigger::Rotation(dial, _)
+        | Trigger::EncoderClockwise(dial)
+        | Trigger::EncoderCounterClockwise(dial) => (ControlKind::Encoder, dial),
+        Trigger::TouchTap | Trigger::TouchPress | Trigger::TouchFlick | Trigger::TouchSwipe(_) => {
+            (ControlKind::Touch, 0)
+        }
+        Trigger::ZoneTap(section) | Trigger::ZonePress(section) => (ControlKind::Touch, section),
+        Trigger::TouchButton(number) => (ControlKind::TouchButton, number),
+        Trigger::Window => (ControlKind::Window, 1),
     }
 }
 
@@ -385,6 +408,86 @@ impl LayerStore {
             }
         }
         Some(rows)
+    }
+
+    /// What `next`, a copy of this store that a bulk change was made on, stores differently:
+    /// each control as the edit from this store's state to `next`'s, which
+    /// [`Self::restore_control`] takes back on `next`. The rows are compared where they are
+    /// stored, the dial and section rows a keypad page keeps under its touch pages included;
+    /// each edit is asked for on the page that stores it.
+    pub fn changed_controls(&self, next: &LayerStore) -> Vec<ControlEdit> {
+        let owners = self
+            .layers
+            .values()
+            .chain(self.touchscreens.all_pages())
+            .map(|data| data.name.as_str());
+        let mut edits = Vec::new();
+        for owner in owners {
+            // Every trigger with something stored in either state, by the control it is of. A
+            // dial's press is always listed: its exact ticks are found beside it.
+            let mut controls: Vec<(ControlKind, u8, Vec<Trigger>)> = Vec::new();
+            for trigger in self
+                .stored_triggers(owner)
+                .chain(next.stored_triggers(owner))
+            {
+                let (control, number) = control_of(&trigger);
+                let at = controls
+                    .iter()
+                    .position(|(kind, index, _)| (*kind, *index) == (control, number))
+                    .unwrap_or_else(|| {
+                        let press = (control == ControlKind::Encoder)
+                            .then_some(Trigger::EncoderPress(number));
+                        controls.push((control, number, press.into_iter().collect()));
+                        controls.len() - 1
+                    });
+                let triggers = &mut controls[at].2;
+                if !triggers.contains(&trigger) {
+                    triggers.push(trigger);
+                }
+            }
+            for (control, number, triggers) in controls {
+                let read = |store: &LayerStore| {
+                    let rows = triggers
+                        .iter()
+                        .map(|trigger| store.read_rows(owner, trigger))
+                        .collect::<Option<Vec<_>>>()?;
+                    let stamp = store.lineage.stamp(&rows);
+                    Some(ControlSnapshot {
+                        layer: owner.to_owned(),
+                        control,
+                        number,
+                        rows,
+                        stamp,
+                    })
+                };
+                if let (Some(before), Some(after)) = (read(self), read(next)) {
+                    if before != after {
+                        edits.push(ControlEdit { before, after });
+                    }
+                }
+            }
+        }
+        edits
+    }
+
+    /// The triggers the configuration `owner` stores anything for.
+    fn stored_triggers<'a>(&'a self, owner: &'a str) -> impl Iterator<Item = Trigger> + 'a {
+        let data = self.owner_data(owner).into_iter().flat_map(|data| {
+            data.bindings
+                .keys()
+                .chain(data.returns.keys())
+                .chain(data.displays.keys())
+                .cloned()
+        });
+        let kept = self
+            .kept
+            .iter()
+            .filter(move |row| row.layer == owner)
+            .filter_map(|row| match &row.control {
+                KeptControl::Known(trigger) => Some(trigger.clone()),
+                _ => None,
+            });
+        data.chain(kept)
     }
 
     /// Put the control back as `before` held it, only while it still equals `after`: the state

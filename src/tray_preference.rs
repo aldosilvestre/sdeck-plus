@@ -85,6 +85,11 @@ fn write(path: &Path, preference: &Preference) -> io::Result<()> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing config directory"))?;
     fs::create_dir_all(parent)?;
     let temporary = path.with_extension("json.tmp");
+    // One left behind by a crash or a full disk is removed, never written through.
+    match fs::remove_file(&temporary) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -162,13 +167,16 @@ mod tests {
         assert!(!load(&path).unwrap());
         let original = fs::read(&path).unwrap();
         let temporary = path.with_extension("json.tmp");
-        fs::write(&temporary, b"another writer").unwrap();
+        // A folder where the temporary goes: the write fails and keeps the original.
+        fs::create_dir(&temporary).unwrap();
         assert!(save(&path, true).is_err());
         assert_eq!(fs::read(&path).unwrap(), original);
-        assert_eq!(fs::read(&temporary).unwrap(), b"another writer");
-        fs::remove_file(&temporary).unwrap();
+        fs::remove_dir(&temporary).unwrap();
+        // One left behind by a crash does not block the next save.
+        fs::write(&temporary, b"cut short").unwrap();
         save(&path, true).unwrap();
         assert!(load(&path).unwrap());
+        assert!(!temporary.exists());
         for malformed in [
             b"not json".as_slice(),
             b"{}",

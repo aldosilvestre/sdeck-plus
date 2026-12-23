@@ -56,6 +56,7 @@ impl FeatureRuntime {
         self.flush_autosave();
         let store = self.layers.borrow().clone();
         self.key_swap_pending.set(true);
+        *self.swapping.borrow_mut() = Some((layer.into(), first, second));
         if !self.submit(LayerCommand::SwapKeys {
             store,
             artwork_root,
@@ -106,10 +107,14 @@ impl FeatureRuntime {
                 .borrow_mut()
                 .swap_keys(layer, first, second)
                 .map_err(|error| error.to_string())?;
+            // Writes still to be put right are now about the other key.
+            self.follow_key_swap(layer, first, second);
             *self.artwork.store.borrow_mut() = Some(artwork);
             if matches!(self.artwork.selected_target.get(),
                 sdeck_plus::local_artwork::ArtworkTarget::Keypad(key) if key == first || key == second)
             {
+                // A text that could not be written was for what the key held before.
+                self.ui.autosave.give_up_failed_text(None);
                 if let Some(editor) = self.artwork.text_editor.borrow().upgrade() {
                     editor.load_context(true);
                 }

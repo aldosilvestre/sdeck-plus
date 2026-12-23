@@ -162,6 +162,12 @@ impl PartialEq for ArtworkSnapshot {
 }
 
 impl ArtworkSnapshot {
+    /// Whether `now` is this state still: the same, with its page not removed and the store not
+    /// opened again in between (see [`ArtworkStore::continue_from`]).
+    pub fn still_holds(&self, now: &Self) -> bool {
+        self == now && self.stamp == now.stamp
+    }
+
     /// The keypad page or touch page that stores the control.
     pub fn layer(&self) -> &str {
         &self.layer

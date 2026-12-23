@@ -83,7 +83,8 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             .binding("Base", &Trigger::KeyHold(1))
             .is_none());
 
-        ui.populate_action(&Action::Feature(FeatureAction::Timer { seconds: 45 }));
+        dial_action_tests::catalog_row(widgets, "Start timer").emit_clicked();
+        ui.feature_editor.set_step("45");
         ui.info_toggle.set_active(true);
         ui.info_source.set_selected(
             InfoSource::ALL
@@ -102,7 +103,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             fixture.requests.try_recv().is_err(),
             "toggling never saves or executes"
         );
-        ui.populate_action(&Action::Feature(FeatureAction::CancelTimer));
+        dial_action_tests::catalog_row(widgets, "Cancel timer").emit_clicked();
         ui.return_toggle.set_active(true);
         ui.return_seconds.set_text("90");
         assert_eq!(

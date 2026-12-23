@@ -445,6 +445,16 @@ fn offline_the_dropdown_is_disabled_with_a_helper_and_a_saved_source_is_kept() {
                         input: "Mic/Aux".into()
                     })
                 );
+                // Another kind and back: both are saved, with the name OBS does not list.
+                ui.info_kind.set_selected(3);
+                assert_eq!(
+                    window
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(volume("Mic/Aux"))
+                );
+                ui.info_kind.set_selected(2);
                 commit_edits(window.ui());
                 assert_eq!(
                     window

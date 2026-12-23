@@ -480,11 +480,12 @@ fn a_binding_for_a_missing_plugin_is_kept_verbatim_through_edit_and_save() {
             );
             assert!(!ui.is_dirty());
             assert_eq!(ui.binding_from_widgets(layers).unwrap().2, ghost);
+            // Another option of the key saves it again, with the binding kept as it was.
+            ui.return_toggle.set_active(true);
             save_binding(widgets);
-            assert_eq!(
-                layers.borrow().binding("Base", &Trigger::KeyPress(3)),
-                Some(ghost)
-            );
+            let store = layers.borrow();
+            assert!(store.page_return("Base", &Trigger::KeyPress(3)).is_some());
+            assert_eq!(store.binding("Base", &Trigger::KeyPress(3)), Some(ghost));
         })
     });
 }
