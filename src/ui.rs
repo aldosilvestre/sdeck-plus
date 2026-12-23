@@ -892,6 +892,8 @@ fn wrap_in_banner(label: &Label) -> Option<GtkBox> {
     Some(banner)
 }
 
+/// A popover's body that scrolls past a bounded height.
+#[allow(dead_code)] // only the ui_showcase example, which mounts this file, uses it
 pub(crate) fn panel_body(body: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)

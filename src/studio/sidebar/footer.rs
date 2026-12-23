@@ -10,6 +10,15 @@ use std::{
     rc::Rc,
 };
 
+/// The footer's device row and its selector, as tests read them.
+#[cfg(test)]
+#[derive(Clone)]
+pub(crate) struct DeviceSelector {
+    pub(crate) root: GtkBox,
+    pub(crate) dropdown: gtk::DropDown,
+    pub(crate) names: gtk::StringList,
+}
+
 /// What the window last learned about OBS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ObsState {
@@ -39,6 +48,8 @@ impl ObsState {
 #[derive(Clone)]
 pub(crate) struct Footer {
     pub(super) root: GtkBox,
+    #[cfg(test)]
+    device: GtkBox,
     plugins: Button,
     plugins_detail: Label,
     obs: Button,
@@ -198,6 +209,8 @@ impl Footer {
         }
         let footer = Self {
             root,
+            #[cfg(test)]
+            device,
             plugins,
             plugins_detail,
             obs,
@@ -216,15 +229,17 @@ impl Footer {
 
     /// How many of the installed plugins are on.
     pub(crate) fn set_plugins(&self, enabled: usize, installed: usize) {
-        let detail = if installed == 0 {
-            "None installed".to_owned()
+        // The row is narrow beside its two tools: the accessible name says it whole.
+        let (detail, spoken) = if installed == 0 {
+            ("None".to_owned(), "None installed".to_owned())
         } else {
-            format!("{enabled} on")
+            let on = format!("{enabled} on");
+            (on.clone(), on)
         };
         self.plugins_detail.set_text(&detail);
         self.plugins
             .update_property(&[gtk::accessible::Property::Label(&format!(
-                "Plugins. {detail}"
+                "Plugins. {spoken}"
             ))]);
     }
 
@@ -259,8 +274,33 @@ impl Footer {
         self.filling.set(false);
         let choice = connected.len() > 1;
         self.picker.set_visible(choice);
+        self.picker.set_focusable(choice);
         self.device_name.set_visible(!choice);
         self.device_name.set_text(shown.name);
+    }
+
+    /// Whether the keyboard is on the device selector.
+    pub(crate) fn picker_has_focus(&self) -> bool {
+        self.picker
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| {
+                focus == *self.picker.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.picker)
+            })
+    }
+
+    /// Takes the keyboard to the device selector.
+    pub(crate) fn focus_picker(&self) {
+        self.picker.grab_focus();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn device_selector(&self) -> DeviceSelector {
+        DeviceSelector {
+            root: self.device.clone(),
+            dropdown: self.picker.clone(),
+            names: self.names.clone(),
+        }
     }
 
     /// Where a popover of the plugins' management opens from.

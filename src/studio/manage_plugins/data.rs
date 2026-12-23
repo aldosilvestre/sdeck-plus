@@ -102,6 +102,8 @@ pub(crate) enum Activity {
     Idle,
     /// Update plugins is reading the folder again.
     Updating,
+    /// The window has no such sentence to say yet: the old Update button said nothing.
+    #[cfg_attr(not(test), allow(dead_code))]
     Succeeded(String),
     Failed(String),
 }

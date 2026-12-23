@@ -145,7 +145,9 @@ fn entries(pair: &Pair) -> Vec<String> {
 }
 
 fn detail(pair: &Pair) -> String {
-    header_label(&pair.window, "muted").text().to_string()
+    header_label(&pair.window, "connection-detail")
+        .text()
+        .to_string()
 }
 
 /// The side panel's tab captions of the shown session that the user can see.
@@ -210,7 +212,7 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
             );
         }
         // The selector lists every connected model in the registry's order.
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             entries(&pair),
             ["Stream Deck +", "Stream Deck Classic", "Stream Deck XL"]
@@ -321,7 +323,7 @@ fn unplugging_the_classic_keeps_the_plus_and_the_xl_running() {
         assert_eq!(pair.registry.live_devices(&CLASSIC), 0);
         assert_eq!(pair.registry.session_count(), 3, "its session is kept");
         assert_eq!(entries(&pair), ["Stream Deck +", "Stream Deck XL"]);
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             detail(&pair),
             "Stream Deck + and Stream Deck XL connected — keys, dials and touch strip are live"
@@ -352,7 +354,7 @@ fn unplugging_the_classic_keeps_the_plus_and_the_xl_running() {
         pair.bus.unplug(XL_PATH);
         pair.wait_devices(1);
         assert_eq!(pair.registry.model().id, "plus");
-        assert!(!pair.registry.selector().root.is_visible());
+        assert!(!pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             detail(&pair),
             "Stream Deck + connected — keys, dials and touch strip are live"
@@ -382,7 +384,7 @@ fn a_lone_classic_or_xl_is_shown_with_its_own_status() {
             });
             pair.settle();
             only_key_pictures(&device, model);
-            assert!(!pair.registry.selector().root.is_visible());
+            assert!(!pair.registry.selector().dropdown.is_visible());
             assert_eq!(detail(&pair), format!("{name} connected — keys are live"));
             assert_eq!(header_label(&pair.window, "status").text(), "Connected");
             assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);
@@ -507,7 +509,7 @@ fn a_plus_a_neo_and_a_mini_each_run_their_own_configuration() {
             );
         }
         // The selector lists every connected model in the registry's order.
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             entries(&pair),
             ["Stream Deck +", "Stream Deck Neo", "Stream Deck Mini"]
@@ -630,7 +632,7 @@ fn a_lone_neo_or_mini_is_shown_with_its_own_status() {
                 device.last_key_jpeg(model.keys() - 1).is_some()
             });
             pair.settle();
-            assert!(!pair.registry.selector().root.is_visible());
+            assert!(!pair.registry.selector().dropdown.is_visible());
             assert_eq!(detail(&pair), status);
             assert_eq!(header_label(&pair.window, "status").text(), "Connected");
             assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);

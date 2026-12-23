@@ -829,9 +829,9 @@ fn save_and_turn_on_serves_the_virtual_classic_and_turning_off_removes_it() {
         let window = pair.window.clone();
         let expected = line.clone();
         wait_until("the header names the address", move || {
-            header_label(&window, "muted").text() == expected
+            header_label(&window, "connection-detail").text() == expected
         });
-        let tooltip = header_label(&pair.window, "muted")
+        let tooltip = header_label(&pair.window, "connection-detail")
             .tooltip_text()
             .unwrap()
             .to_string();
@@ -855,7 +855,9 @@ fn save_and_turn_on_serves_the_virtual_classic_and_turning_off_removes_it() {
         // Disconnected, then nothing found, as after an unplug.
         let window = pair.window.clone();
         wait_until("the header stops naming the address", move || {
-            !header_label(&window, "muted").text().contains("served at")
+            !header_label(&window, "connection-detail")
+                .text()
+                .contains("served at")
         });
         assert!(virtual_deck_ui::take_opened().is_empty());
     });
@@ -1464,7 +1466,7 @@ fn a_new_port_restarts_the_server_and_a_busy_one_is_reported() {
         let window = pair.window.clone();
         let line = format!("Virtual Deck — served at {url}");
         wait_until("the header names the new address", move || {
-            header_label(&window, "muted").text() == line
+            header_label(&window, "connection-detail").text() == line
         });
         assert!(
             virtual_deck_ui::take_opened().is_empty(),
@@ -2161,13 +2163,13 @@ fn the_current_selector_lists_the_virtual_classic_while_it_is_on() {
                 .map(String::from)
                 .collect::<Vec<_>>()
         };
-        assert!(!pair.registry.selector().root.is_visible());
+        assert!(!pair.registry.selector().dropdown.is_visible());
         let panel = turn_on_and_wait(&pair);
         pair.wait_devices(2);
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         // L50: the Current selector names it "Virtual Deck".
         assert_eq!(entries(&pair), ["Stream Deck +", "Virtual Deck"]);
-        let detail = header_label(&pair.window, "muted");
+        let detail = header_label(&pair.window, "connection-detail");
         let sentence = "Stream Deck + and Virtual Deck connected — \
                         keys, dials and touch strip are live";
         assert_eq!(detail.text(), sentence);
@@ -2181,7 +2183,7 @@ fn the_current_selector_lists_the_virtual_classic_while_it_is_on() {
         panel.test_widgets().switch.set_active(false);
         wait_phase(&panel, Phase::Off);
         pair.wait_devices(1);
-        assert!(!pair.registry.selector().root.is_visible());
+        assert!(!pair.registry.selector().dropdown.is_visible());
         assert_eq!(entries(&pair), ["Stream Deck +"]);
     });
 }

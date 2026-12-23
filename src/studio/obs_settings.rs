@@ -10,11 +10,8 @@
 //! a log does too. Its widgets only answer while an [`ObsSettings`] handle is kept.
 //!
 //! Closing discards what was typed and not saved: the form opens with the stored settings.
-//! Enter saves; Escape and Cancel close.
-
-// TEMPORARY (T5 wiring): the component is not used by the window yet. Remove this attribute
-// when the window is wired to it.
-#![allow(dead_code)]
+//! Enter saves; Escape, Cancel and a click elsewhere in the window close. Losing the focus does
+//! not: the password is often copied from OBS's own window ([`Popover::set_form`]).
 
 use crate::{
     studio::{
@@ -112,6 +109,7 @@ impl ObsSettings {
         on_intent: impl Fn(ObsIntent) + 'static,
     ) -> Self {
         let popover = Popover::new(anchor, WIDTH, "OBS Studio");
+        popover.set_form();
         popover.set_side(gtk::PositionType::Top);
         popover.widget.set_halign(gtk::Align::Start);
         popover.set_subtitle("Address and password used for OBS actions.");
@@ -155,12 +153,8 @@ impl ObsSettings {
         save.add_css_class("suggested-action");
         save.update_property(&[gtk::accessible::Property::Label("Save settings")]);
         popover.frame.footer.primary(&save);
-        let shut = popover.widget.downgrade();
-        cancel.connect_clicked(move |_| {
-            if let Some(popover) = shut.upgrade() {
-                popover.popdown();
-            }
-        });
+        let close = popover.closer();
+        cancel.connect_clicked(move |_| close());
 
         let inner = Rc::new(Inner {
             popover,
@@ -257,17 +251,20 @@ impl ObsSettings {
 
     pub(crate) fn open(&self) {
         let inner = &self.inner;
-        if !inner.popover.widget.get_visible() {
+        // Set aside, it is coming back with what was typed.
+        if !inner.popover.widget.get_visible() && !inner.popover.is_set_aside() {
             inner.fill();
             inner.render();
         }
         inner.room.open(&inner.popover, WIDTH);
     }
 
+    #[cfg(test)]
     pub(crate) fn close(&self) {
         self.inner.popover.close();
     }
 
+    #[cfg(test)]
     pub(crate) fn popover(&self) -> &gtk::Popover {
         &self.inner.popover.widget
     }

@@ -85,7 +85,9 @@ impl Fixture {
     }
 
     fn update(&mut self) -> (BTreeSet<String>, bool) {
-        let refresh = self.minis.update(&self.layers, &self.artwork, self.model);
+        let refresh = self
+            .minis
+            .update(&self.layers, Some(&self.artwork), self.model);
         (refresh.changed, refresh.pending)
     }
 

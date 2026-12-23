@@ -13,16 +13,11 @@
 //! Keyboard: the focus starts on the first switch; Escape goes back one page and, on the list,
 //! closes; the focus returns to what opened the page or the popover.
 
-// TEMPORARY (T5 wiring): the component is not used by the window yet. Remove this attribute,
-// and the `unused_imports` one below, when the window is wired to it.
-#![allow(dead_code)]
-
 mod data;
 mod fit;
 mod list;
 mod pages;
 
-#[allow(unused_imports)]
 pub(crate) use data::{
     Activity, PluginEntry, PluginIntent, PluginsData, PresetEntry, PresetOutcome, RequirementEntry,
     SkippedFolder,
@@ -189,6 +184,7 @@ impl ManagePlugins {
         inner.room.open(&inner.popover, WIDTH);
     }
 
+    #[cfg(test)]
     pub(crate) fn close(&self) {
         self.inner.popover.close();
     }

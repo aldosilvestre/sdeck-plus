@@ -27,8 +27,8 @@ fn assert_beside(model: &'static DeviceModel, width: i32) -> f64 {
         .compute_bounds(&content)
         .unwrap();
     assert!(
-        side.x() + side.width() <= card.x() && card.x() + card.width() <= inspector.x(),
-        "{} at {width}: expected library, canvas, inspector: {side:?}, {card:?}, {inspector:?}",
+        card.x() + card.width() <= side.x() && side.x() + side.width() <= inspector.x(),
+        "{} at {width}: expected canvas, library, inspector: {card:?}, {side:?}, {inspector:?}",
         model.id
     );
     assert!(

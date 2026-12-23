@@ -1,9 +1,5 @@
 //! The words of a delete confirmation (design/guided-overlays, `02-dialogs.html`): what a
-//! removal takes, from its plan and the artwork on the pages that go. Not wired yet: the window
-//! hands the three parts to `ui::destructive_confirmation`.
-
-// TODO(T10 wiring): remove once the delete confirmations use it.
-#![allow(dead_code)]
+//! removal takes, from its plan and the artwork on the pages that go.
 
 use sdeck_plus::{
     local_artwork::ArtworkContents,

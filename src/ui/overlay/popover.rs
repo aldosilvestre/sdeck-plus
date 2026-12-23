@@ -1,7 +1,8 @@
 //! Popovers of the guided overlays: one of three widths, attached to the widget that opened it,
 //! bounded by the window, with the focus taken in on open and given back on close. A Wayland
 //! compositor may dismiss any popup when its window loses the focus, so one that does not autohide
-//! comes back with the focus, until it is closed for good.
+//! comes back with the focus, until it is closed for good. A form, which holds typed text, is such
+//! a popover ([`Popover::set_form`]).
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -16,6 +17,8 @@ const COMFORTABLE: i32 = 260;
 /// How long a window may keep the focus after a popover that does not autohide was hidden by
 /// something else, before that no longer counts as a dismissal for losing it.
 const FOCUS_GRACE: Duration = Duration::from_secs(1);
+/// The name of the controller a form puts on its window to hear a click elsewhere.
+const ELSEWHERE: &str = "form-click-elsewhere";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Width {
@@ -61,6 +64,14 @@ struct State {
     aside: RefCell<Option<Aside>>,
     /// Who hears that the popover was closed for good.
     dismissed: RefCell<Vec<Rc<dyn Fn()>>>,
+    /// Holds typed text: see [`Popover::set_form`].
+    form: Cell<bool>,
+    /// The form's window is watched for clicks and for losing the focus.
+    watched: Cell<bool>,
+    /// The window lost the focus while the form was open: the next press in it comes back.
+    away: Cell<bool>,
+    /// What last had the focus inside the form, for it to return there.
+    typing: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
 }
 
 /// A popover set aside: the window watched for its focus.
@@ -104,6 +115,10 @@ impl Popover {
             closing: Cell::new(false),
             aside: RefCell::default(),
             dismissed: RefCell::default(),
+            form: Cell::new(false),
+            watched: Cell::new(false),
+            away: Cell::new(false),
+            typing: RefCell::default(),
         });
         dismiss_on_escape(&widget, &state);
         keep_tab_inside(&widget);
@@ -118,6 +133,16 @@ impl Popover {
             frame,
             state,
         }
+    }
+
+    /// Marks it as a form, whose typed text must not be lost by leaving the window for a moment,
+    /// for instance to copy a password from another one. It does not autohide, so it comes back
+    /// when a compositor dismisses it with the window's focus. Inside the window it closes as
+    /// any popover does: Escape, its own controls, or a click elsewhere, which does nothing else.
+    /// The first click back in a window that had lost the focus never closes it.
+    pub(crate) fn set_form(&self) {
+        self.widget.set_autohide(false);
+        self.state.form.set(true);
     }
 
     pub(crate) fn set_title(&self, title: &str) {
@@ -161,7 +186,12 @@ impl Popover {
             }
             place(&self.widget, &self.state, &parent);
         }
+        self.state.typing.take();
         self.widget.popup();
+        self.state.away.set(false);
+        if self.state.form.get() {
+            watch_window(&self.widget, &self.state);
+        }
         focus_in(&self.state);
     }
 
@@ -348,6 +378,68 @@ fn await_focus_loss(popover: &gtk::Popover, state: &Rc<State>) -> glib::SourceId
     })
 }
 
+/// What autohide does for a press elsewhere, without what it does to a window losing the focus:
+/// the window of an open form is watched for both, and for where the typing is.
+fn watch_window(popover: &gtk::Popover, state: &Rc<State>) {
+    let Some(window) = popover.root().and_downcast::<gtk::Window>() else {
+        return;
+    };
+    if state.watched.replace(true) {
+        return;
+    }
+    let (weak, held) = (popover.downgrade(), Rc::downgrade(state));
+    window.connect_is_active_notify(move |window| {
+        let (Some(popover), Some(state)) = (weak.upgrade(), held.upgrade()) else {
+            return;
+        };
+        if !window.is_active() && (popover.get_visible() || state.aside.borrow().is_some()) {
+            state.away.set(true);
+        }
+    });
+    let (weak, held) = (popover.downgrade(), Rc::downgrade(state));
+    window.connect_focus_widget_notify(move |window| {
+        let (Some(popover), Some(state)) = (weak.upgrade(), held.upgrade()) else {
+            return;
+        };
+        let focus = gtk::prelude::GtkWindowExt::focus(window);
+        if let Some(focus) = focus.filter(|focus| focus.is_ancestor(&popover)) {
+            state.typing.replace(Some(focus.downgrade()));
+        }
+    });
+    let press = gtk::GestureClick::new();
+    press.set_name(Some(ELSEWHERE));
+    press.set_button(0);
+    // Before every control, so that a press that closes the form does nothing else.
+    press.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (weak, held) = (popover.downgrade(), Rc::downgrade(state));
+    press.connect_pressed(move |press, _, _, _| {
+        if let (Some(popover), Some(state)) = (weak.upgrade(), held.upgrade()) {
+            pressed_in_window(press, &popover, &state);
+        }
+    });
+    window.add_controller(press);
+}
+
+/// A press in the window of a form. On the form, or on a popup opened from it, it is the form's.
+/// Elsewhere it closes the form, unless it is the one that comes back to the window: that one
+/// leaves the form, which may still be on its way back, as it was. Either way it stops here.
+fn pressed_in_window(press: &gtk::GestureClick, popover: &gtk::Popover, state: &State) {
+    let coming_back = state.away.replace(false);
+    let surface = press.current_event().and_then(|event| event.surface());
+    let window = popover.root().and_downcast::<gtk::Window>();
+    // A press on a popup reports the popup's surface, not the window's.
+    if surface.is_some() && surface != window.and_then(|window| window.surface()) {
+        return;
+    }
+    let shown = popover.get_visible();
+    if coming_back && (shown || state.aside.borrow().is_some()) {
+        press.set_state(gtk::EventSequenceState::Claimed);
+    } else if shown {
+        press.set_state(gtk::EventSequenceState::Claimed);
+        dismiss(popover, state);
+    }
+}
+
 /// Opens a popover that was set aside as it was, unless it was closed or opened since.
 fn come_back(popover: &gtk::Popover, state: &State) {
     if state.aside.borrow().is_none() {
@@ -357,13 +449,37 @@ fn come_back(popover: &gtk::Popover, state: &State) {
     let Some(parent) = state.trigger.upgrade() else {
         return;
     };
+    // A form keeps what was typed: without what it opened beside, it opens beside its parent.
+    if state.form.get() && state.anchor().is_some_and(|anchor| !anchor.is_mapped()) {
+        state.anchor.take();
+    }
     // What it opened beside may be hidden by now: then this close was the final one.
     if state.anchor().unwrap_or_else(|| parent.clone()).is_mapped() {
         place(popover, state, &parent);
         popover.popup();
-        focus_in(state);
+        if !resume_typing(popover, state) {
+            focus_in(state);
+        }
     } else {
         state.notify_dismissed();
+    }
+}
+
+/// Puts the keyboard back where it was in a form that returns; whether it could. An entry keeps
+/// its caret: taking the focus anew would select its text, for what is pasted next to replace.
+fn resume_typing(popover: &gtk::Popover, state: &State) -> bool {
+    // The borrow ends here: taking the focus reports it, which writes it down again.
+    let typing = state
+        .typing
+        .borrow()
+        .as_ref()
+        .and_then(|typing| typing.upgrade());
+    let Some(widget) = typing.filter(|widget| widget.is_ancestor(popover)) else {
+        return false;
+    };
+    match widget.downcast_ref::<gtk::Text>() {
+        Some(text) => text.grab_focus_without_selecting(),
+        None => widget.grab_focus(),
     }
 }
 

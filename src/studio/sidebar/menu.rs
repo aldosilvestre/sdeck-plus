@@ -21,12 +21,25 @@ impl Shortcut {
     }
 }
 
+/// The control a folder link would be saved on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum LinkTarget {
+    /// The selected control of the shown page, in words: "Key 1".
+    Control(String),
+    /// Nothing can be linked, and why.
+    Unavailable(&'static str),
+}
+
 pub(super) struct Command {
     icon: &'static str,
     caption: String,
     /// `None` when it cannot be done here; `note` then says why.
     pub(super) intent: Option<SidebarIntent>,
     note: Option<&'static str>,
+    /// What the command does, under a row that can be used.
+    detail: Option<&'static str>,
+    /// What the row's tooltip says.
+    pub(super) tooltip: Option<String>,
     pub(super) shortcut: Option<Shortcut>,
     destructive: bool,
 }
@@ -38,6 +51,8 @@ impl Command {
             caption: caption.into(),
             intent: Some(intent),
             note: None,
+            detail: None,
+            tooltip: None,
             shortcut: None,
             destructive: false,
         }
@@ -68,22 +83,63 @@ impl Command {
 }
 
 const NO_OWNER: &str = "This folder has no parent page.";
+/// Why a folder of another page cannot be linked: the link opens a folder of the page it is on.
+const OTHER_PAGE: &str = "Open its page to link it.";
+const LINKS: &str = "Saves navigation on it without opening the folder.";
 
-/// The commands of a row. A folder without a parent page cannot be renamed or deleted, because
-/// the app edits a folder through its page.
-pub(super) fn commands(data: &NodeData) -> Vec<Command> {
+/// What the menu says it acts on: "Page Streaming".
+pub(super) fn context(data: &NodeData) -> String {
+    let subject = data.subject();
+    let mut characters = subject.chars();
+    characters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
+/// Saving "open this folder" on the selected control, for the folder `name` that hangs from
+/// `owner` while the page `shown` is on screen.
+fn link(owner: Option<&str>, name: &str, target: &LinkTarget, shown: &str) -> Command {
+    let caption = match target {
+        LinkTarget::Control(control) => format!("Link to {control}"),
+        LinkTarget::Unavailable(_) => "Link to the selected control".to_owned(),
+    };
+    let mut command = Command::new(
+        "sdeck-link-symbolic",
+        caption,
+        SidebarIntent::LinkFolder {
+            page: owner.unwrap_or_default().to_owned(),
+            name: name.to_owned(),
+        },
+    );
+    command.detail = Some(LINKS);
+    match (owner, target) {
+        // Rename's and Delete's one note already says why.
+        (None, _) => command.intent = None,
+        (Some(owner), _) if owner != shown => {
+            command = command.unless(true, OTHER_PAGE);
+        }
+        (Some(_), LinkTarget::Unavailable(why)) => command = command.unless(true, why),
+        (Some(_), LinkTarget::Control(_)) => {}
+    }
+    command
+}
+
+/// The commands of a row while the page `shown` is on screen and `target` is the control a
+/// folder link would go to. A folder without a parent page cannot be linked, renamed or
+/// deleted, because the app edits a folder through its page.
+pub(super) fn commands(data: &NodeData, target: &LinkTarget, shown: &str) -> Vec<Command> {
     match data {
         NodeData::Profile { name, is_base, .. } => vec![
             Command::new(
                 "view-app-grid-symbolic",
-                "Auto-switch rule…",
+                "Automatic switching…",
                 SidebarIntent::EditFocusRule {
                     profile: name.clone(),
                 },
             )
             .unless(*is_base, "Base has no application rule."),
             Command::delete(
-                format!("Delete {name}…"),
+                "Delete profile…",
                 SidebarIntent::DeleteProfile {
                     profile: name.clone(),
                 },
@@ -126,6 +182,12 @@ pub(super) fn commands(data: &NodeData) -> Vec<Command> {
                 rename.intent = None;
             }
             vec![
+                Command::new(
+                    "folder-open-symbolic",
+                    "Open folder",
+                    SidebarIntent::SelectPage { key: entry.clone() },
+                ),
+                link(owner.as_deref(), name, target, shown),
                 rename,
                 Command::new(
                     "document-new-symbolic",
@@ -151,12 +213,14 @@ pub(super) fn commands(data: &NodeData) -> Vec<Command> {
 
 /// The header's New menu. `place` is the current profile, the page a new top-level page goes
 /// beside and the active page, which a new folder hangs from.
-pub(super) fn additions(place: Option<(&str, &str, &str)>) -> Vec<Command> {
-    let mut commands = vec![Command::new(
+pub(super) fn additions(place: Option<(&str, &str, &str)>, new_profile: &str) -> Vec<Command> {
+    let mut profile = Command::new(
         "contact-new-symbolic",
         "New profile…",
         SidebarIntent::NewProfile,
-    )];
+    );
+    profile.tooltip = Some(new_profile.to_owned()).filter(|text| !text.is_empty());
+    let mut commands = vec![profile];
     if let Some((profile, beside, active)) = place {
         commands.push(Command::new(
             "folder-new-symbolic",
@@ -191,8 +255,9 @@ fn add_hint(row: &gtk::Button, hint: &str) {
     content.append(&key);
 }
 
-/// The app's compact command menu over `commands`, the destructive one under a hairline.
-pub(super) fn popover(commands: Vec<Command>, emit: &Emit) -> gtk::Popover {
+/// The app's compact command menu over `commands`, the destructive one under a hairline, below
+/// the line naming what they act on.
+pub(super) fn popover(context: Option<&str>, commands: Vec<Command>, emit: &Emit) -> gtk::Popover {
     let rows: Vec<(gtk::Button, Command)> = commands
         .into_iter()
         .map(|command| {
@@ -204,6 +269,10 @@ pub(super) fn popover(commands: Vec<Command>, emit: &Emit) -> gtk::Popover {
                 add_hint(&row, shortcut.hint());
             }
             row.set_sensitive(command.intent.is_some());
+            if let Some(tooltip) = &command.tooltip {
+                row.set_tooltip_text(Some(tooltip));
+                row.update_property(&[gtk::accessible::Property::Description(tooltip)]);
+            }
             (row, command)
         })
         .collect();
@@ -222,10 +291,24 @@ pub(super) fn popover(commands: Vec<Command>, emit: &Emit) -> gtk::Popover {
     let popover = ui::command_menu_sections(&sections);
     popover.set_halign(gtk::Align::Center);
     let list = popover.child().and_downcast::<GtkBox>();
+    if let (Some(list), Some(context)) = (&list, context) {
+        let label = Label::new(Some(context));
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_max_width_chars(28);
+        label.add_css_class("overlay-context");
+        list.prepend(&label);
+    }
     for (row, command) in rows {
-        if let (Some(list), Some(note)) = (&list, command.note) {
-            let label = ui::helper(note);
-            label.add_css_class("sidebar-menu-note");
+        let below = match (command.note, command.detail) {
+            (Some(note), _) => Some((note, "sidebar-menu-note")),
+            (None, detail) => detail
+                .filter(|_| command.intent.is_some())
+                .map(|detail| (detail, "sidebar-menu-detail")),
+        };
+        if let (Some(list), Some((text, class))) = (&list, below) {
+            let label = ui::helper(text);
+            label.add_css_class(class);
             list.insert_child_after(&label, Some(&row));
         }
         let Some(intent) = command.intent else {

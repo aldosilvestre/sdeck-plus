@@ -1,6 +1,7 @@
 use super::*;
 use gtk::glib::translate::IntoGlib;
 use sdeck_plus::{button_text::ButtonText, organization::Organization};
+use std::path::Path;
 
 fn hex(text: &str) -> String {
     text.bytes().map(|byte| format!("{byte:02x}")).collect()
@@ -357,4 +358,110 @@ fn assert_menu_transfers_configuration_and_reloads_without_running_actions() {
     worker.join().unwrap();
     window.destroy();
     std::fs::remove_dir_all(sandbox).unwrap();
+}
+
+/// Inventory row 53: while a configuration moves, the window says why it does not respond, and
+/// stops saying it when the window answers again.
+#[test]
+fn a_banner_says_why_the_window_waits_for_a_configuration() {
+    run_gtk_test(|| {
+        let Some(harness) = super::model_session_tests::start("transfer-banner", |_| {}) else {
+            return;
+        };
+        let runtime = harness.session.runtime();
+        let window = harness.window.clone();
+        let banner = move || banner_words(window.upcast_ref());
+        let waits = |title: &str| {
+            Some(vec![
+                title.to_owned(),
+                "The window waits until it finishes.".to_owned(),
+            ])
+        };
+        assert_eq!(banner(), None);
+        let data = harness.root(&sdeck_plus::device_model::PLUS);
+        let bundle = data.with_file_name("out.sdeck-plus.json");
+        runtime.export_configuration(bundle.clone());
+        assert!(!runtime.editing_enabled(), "the window waits");
+        assert_eq!(banner(), waits("Exporting configuration..."));
+        let exported = runtime.clone();
+        super::model_session_tests::wait_until("the export", move || {
+            exported
+                .status
+                .text()
+                .starts_with("Configuration exported to")
+        });
+        assert!(runtime.editing_enabled());
+        assert_eq!(banner(), None);
+
+        if let Some(directory) = std::env::var_os("STREAMDECK_CONFIG_QA_DIR") {
+            capture_waiting_window(&harness.window, &runtime, Path::new(&directory));
+        }
+
+        runtime.import_configuration(data.with_file_name("missing.sdeck-plus.json"));
+        assert_eq!(banner(), waits("Importing configuration..."));
+        let refused = runtime.clone();
+        super::model_session_tests::wait_until("the refusal", move || {
+            refused
+                .status
+                .text()
+                .starts_with("Could not import configuration")
+        });
+        assert!(runtime.editing_enabled());
+        assert_eq!(banner(), None);
+
+        // Installed but unreadable: the window stays blocked and says to restart. Nothing is
+        // left to wait for.
+        let broken = data.with_file_name("broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("layers.conf"), "not a store\n").unwrap();
+        runtime.import_configuration(bundle);
+        assert!(!runtime.complete_configuration_import(&broken, Ok(None)));
+        assert!(!runtime.editing_enabled());
+        assert_eq!(banner(), None);
+    });
+}
+
+/// The words of the busy banner on screen: it can be read, so it is not switched off with what
+/// waits under it, and its spinner turns.
+fn banner_words(window: &gtk::Widget) -> Option<Vec<String>> {
+    use super::preview_model_tests::descendants_of;
+    let banner = descendants_of::<GtkBox>(window)
+        .into_iter()
+        .find(|widget| widget.has_css_class("busy-banner") && widget.is_mapped())?;
+    assert!(banner.is_sensitive(), "the banner is not greyed out");
+    assert!(descendants_of::<gtk::Spinner>(banner.upcast_ref())
+        .iter()
+        .any(|spinner| spinner.is_visible() && spinner.is_spinning()));
+    Some(
+        descendants_of::<Label>(banner.upcast_ref())
+            .into_iter()
+            .filter(|label| label.is_visible())
+            .map(|label| label.text().to_string())
+            .collect(),
+    )
+}
+
+/// Opt-in pictures of the waiting window, dark and light. A real transfer is over within a frame,
+/// so the state is held by hand.
+fn capture_waiting_window(
+    window: &ApplicationWindow,
+    runtime: &feature_runtime::FeatureRuntime,
+    directory: &Path,
+) {
+    std::fs::create_dir_all(directory).unwrap();
+    let banner = runtime.configuration_banner();
+    runtime.set_editing_enabled(false);
+    banner.set_visible(true);
+    let settings = gtk::Settings::default().unwrap();
+    let previous = settings.is_gtk_application_prefer_dark_theme();
+    for (theme, dark) in [("light", false), ("dark", true)] {
+        settings.set_gtk_application_prefer_dark_theme(dark);
+        wait_for_frame(window);
+        rendered_texture(window, &window.child().unwrap())
+            .save_to_png(directory.join(format!("busy-banner-{theme}.png")))
+            .unwrap();
+    }
+    settings.set_gtk_application_prefer_dark_theme(previous);
+    banner.set_visible(false);
+    runtime.set_editing_enabled(true);
 }

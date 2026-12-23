@@ -220,6 +220,8 @@ fn help_and_updates_are_pages_of_the_menu_with_a_back_button_focus_and_escape() 
             return;
         };
         let (window, popover) = (&app.window, app.popover());
+        // As opened from the keyboard or by a click: the focus returns to the button.
+        app.menu_button().grab_focus();
         app.open();
         assert!(focus_is_on(window, &row(&popover, "Help")), "focus goes in");
         assert_eq!(page_title(&popover), None, "the rows have no header");

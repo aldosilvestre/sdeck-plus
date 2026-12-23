@@ -97,7 +97,6 @@ impl Fixture {
             preview: widgets.preview.clone(),
             touch_status: widgets.touch_status.clone(),
             artwork: hold.artwork.clone(),
-            organization_writes: widgets.organization_writes.clone(),
             ticks: dial_totals(),
         };
         let fixture = Self {

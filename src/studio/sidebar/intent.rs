@@ -39,6 +39,12 @@ pub(crate) enum SidebarIntent {
         page: String,
         name: String,
     },
+    /// Save "Open folder `name`" on the selected control of the shown page, without opening it.
+    /// `page` is the shown page the folder hangs from.
+    LinkFolder {
+        page: String,
+        name: String,
+    },
     NewProfile,
     /// Edit the profile's application rule.
     EditFocusRule {

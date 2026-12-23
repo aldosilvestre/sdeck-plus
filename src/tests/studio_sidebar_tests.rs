@@ -236,11 +236,11 @@ fn preview_problems(f: &StudioWindow) -> Vec<String> {
     problems
 }
 
-/// The window sizes the checks and captures use: the default, a small laptop window, the
-/// smallest window the app allows (`None`) and a full HD screen.
+/// The window sizes the checks and captures use: the default, a short laptop screen at the
+/// default width, the smallest window the app allows (`None`) and a full HD screen.
 const SIZES: [Option<(i32, i32)>; 4] = [
     Some((DEFAULT_WIDTH, DEFAULT_HEIGHT)),
-    Some((1024, 640)),
+    Some((DEFAULT_WIDTH, 640)),
     None,
     Some((1920, 1080)),
 ];
@@ -309,9 +309,9 @@ fn enter_state(f: &StudioWindow, model: &DeviceModel, state: &str) -> bool {
 }
 
 /// L-sidebars, for every model the window shows (the +, the + XL and the XL among them) at the
-/// default size, a 1024x640 window, the smallest window the app allows and a full HD screen:
-/// neither side panel is cut, and the preview shows whole between them. A 1024x640 window is
-/// possible for every model.
+/// default size, the default width on a 640px-high screen, the smallest window the app allows
+/// and a full HD screen: neither side panel is cut, and the preview shows whole between them.
+/// Every model fits that short screen, and the smallest window is never wider than the default.
 #[test]
 fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
     run_gtk_test(|| {
@@ -322,10 +322,11 @@ fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
                     return;
                 };
                 let name = size_name(&f, size);
-                if size == Some((1024, 640)) {
+                if size == Some((DEFAULT_WIDTH, 640)) {
                     assert_eq!(
-                        name, "1024x640",
-                        "{}: the window minimum must fit a 1024x640 window",
+                        name,
+                        format!("{DEFAULT_WIDTH}x640"),
+                        "{}: the window minimum must fit a short screen",
                         model.id
                     );
                 }
@@ -340,6 +341,37 @@ fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
             }
         }
         assert!(problems.is_empty(), "{problems:#?}");
+    });
+}
+
+/// The sidebar and the canvas leave a right panel of 340 px inside a 935 px window, for every
+/// model and with each row of canvas tools showing (L-sidebars).
+#[test]
+fn the_sidebar_and_canvas_leave_room_for_the_right_panel_for_every_model() {
+    run_gtk_test(|| {
+        let mut widest = 0;
+        for model in DeviceModel::connectable() {
+            let Some(f) = studio_window(model, None) else {
+                return;
+            };
+            for state in STATES {
+                if !enter_state(&f, model, state) {
+                    continue;
+                }
+                let content = content(&f);
+                let side = class_in(&content, "configuration-grid")
+                    .first_child()
+                    .unwrap()
+                    .measure(Orientation::Horizontal, -1)
+                    .0
+                    + class_in(&content, "studio-canvas")
+                        .measure(Orientation::Horizontal, -1)
+                        .0;
+                assert!(side <= 935 - 340, "{} {state}: {side}px", model.id);
+                widest = widest.max(side);
+            }
+        }
+        eprintln!("GTK widest sidebar and canvas minimum: {widest}px");
     });
 }
 

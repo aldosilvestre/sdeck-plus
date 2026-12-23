@@ -1,3 +1,4 @@
+use super::tree_support;
 use super::*;
 
 /// Closes a window however the test ends, so a failed assertion never leaves a visible window
@@ -418,44 +419,26 @@ fn the_dial_event_menu_lists_compact_left_aligned_rows() {
 }
 
 #[test]
-fn the_profile_rail_is_the_same_at_every_width_with_names_and_labeled_tools() {
+fn the_sidebar_shows_profile_names_and_labelled_tools_and_the_header_the_badge() {
     run_gtk_test(|| {
         catalog_fixture("rail-consistent", |widgets, _layers, _requests| {
-            let tabs = widgets.feature_runtime.profile_tabs();
-            let names: Vec<String> = (0..tabs.n_pages())
-                .filter_map(|index| tabs.nth_page(Some(index)))
-                .filter_map(|page| tabs.tab_label(&page))
-                // A row is the name followed by its Edit and Delete icons.
-                .filter_map(|row| row.first_child()?.downcast::<gtk::Label>().ok())
-                .map(|label| label.text().to_string())
-                .collect();
+            let runtime = &widgets.feature_runtime;
+            let names = tree_support::profile_names(runtime);
             assert!(
                 names.iter().all(|name| name.chars().count() > 1),
-                "profile tabs show names, never initials: {names:?}"
+                "profiles show names, never initials: {names:?}"
             );
             assert!(names.contains(&"Base".to_string()));
-            // The tool keeps its caption beside its icon.
-            {
-                let menu = &widgets.obs_menu;
-                let content = menu.child().expect("menu button content");
-                // The tool starts at the same left edge as the profile names below them.
-                assert_eq!(content.halign(), gtk::Align::Start);
-                let mut caption = None;
-                let mut child = content.first_child();
-                while let Some(widget) = child {
-                    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
-                        caption = Some(label.is_visible());
-                    }
-                    child = widget.next_sibling();
-                }
-                assert_eq!(caption, Some(true), "the tool shows its caption");
-            }
+            // OBS keeps its caption beside its icon.
+            let sidebar = runtime.sidebar_root().expect("the sidebar");
+            assert!(
+                super::preview_model_tests::descendants_of::<gtk::Label>(&sidebar)
+                    .iter()
+                    .any(|label| label.text() == "OBS Studio" && label.is_visible())
+            );
             // The connection badge is a labelled pill, not a dot.
-            let mut badges = Vec::new();
-            collect_with_class(widgets.root.upcast_ref(), "rail-badge", &mut badges);
-            assert_eq!(badges.len(), 1);
-            assert!(!badges[0].has_css_class("rail-compact"));
-            assert!(!label_text(&badges[0]).is_empty());
+            assert!(widgets.status.has_css_class("status"));
+            assert!(widgets.status.is_visible() && !widgets.status.text().is_empty());
         })
     });
 }

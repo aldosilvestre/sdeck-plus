@@ -12,9 +12,6 @@
 //! portable picture keeps its name whatever it holds: the window must call
 //! [`PageMinis::forget_colours`] after either, or the old colour stays.
 
-// TODO(T5 wiring): remove once the window builds the sidebar.
-#![allow(dead_code)]
-
 use super::sidebar::{MiniKey, PageMini, Rgb};
 use gtk::gdk_pixbuf::Pixbuf;
 use sdeck_plus::{
@@ -63,11 +60,12 @@ struct Budget {
 }
 
 impl PageMinis {
-    /// Bring the miniatures up to date with the stores.
+    /// Bring the miniatures up to date with the stores. While the artwork store cannot be
+    /// used the cells still say which keys are in use.
     pub(crate) fn update(
         &mut self,
         layers: &LayerStore,
-        artwork: &ArtworkStore,
+        artwork: Option<&ArtworkStore>,
         model: &DeviceModel,
     ) -> Refresh {
         let mut budget = Budget {
@@ -84,7 +82,9 @@ impl PageMinis {
             let mut mini = PageMini::blank(model);
             for (number, cell) in model.key_numbers().zip(&mut mini.keys) {
                 let target = ArtworkTarget::Keypad(number);
-                *cell = match artwork.assigned_path_in_layer(name, target) {
+                let assigned_path =
+                    artwork.and_then(|artwork| artwork.assigned_path_in_layer(name, target));
+                *cell = match assigned_path {
                     Some(path) => {
                         let colour = self.colour(&path, &mut budget);
                         assigned.insert(path);
@@ -146,7 +146,7 @@ impl PageMinis {
 }
 
 /// Whether key `number` has anything besides a picture: an action, live information or a text.
-fn in_use(layer: &Layer, artwork: &ArtworkStore, number: u8) -> bool {
+fn in_use(layer: &Layer, artwork: Option<&ArtworkStore>, number: u8) -> bool {
     let acts = [Trigger::KeyPress(number), Trigger::KeyHold(number)]
         .iter()
         .any(|trigger| {
@@ -156,9 +156,11 @@ fn in_use(layer: &Layer, artwork: &ArtworkStore, number: u8) -> bool {
                 .is_some_and(|action| *action != Action::None)
         });
     acts || layer.displays.contains_key(&Trigger::KeyPress(number))
-        || artwork
-            .button_text_in_layer(&layer.name, ArtworkTarget::Keypad(number))
-            .is_some()
+        || artwork.is_some_and(|artwork| {
+            artwork
+                .button_text_in_layer(&layer.name, ArtworkTarget::Keypad(number))
+                .is_some()
+        })
 }
 
 /// The pixels decoding the picture takes, read from its header; `None` for one that is not

@@ -12,6 +12,7 @@ use super::dial_preset_tests::preset_drop;
 use super::model_session_tests::{start, stored_binding, wait_until};
 use super::plugin_ui_tests::{enable, PluginRoot};
 use super::preview_model_tests::{descendants_of, model_fixture};
+use super::tree_support;
 use super::*;
 use autosave::{Flush, HISTORY_LIMIT};
 use feature_runtime::FeatureRuntime;
@@ -215,27 +216,22 @@ impl<'a> Rig<'a> {
     }
 }
 
-/// Create the folder "Audio" on the page in view and return the button that links it to the
-/// selected control.
+/// Create the folder "Audio" on the page in view and return the folder menu's command that
+/// links it to the selected control.
 fn audio_folder(runtime: &FeatureRuntime) -> Button {
-    let panel = runtime
-        .folder_menu()
-        .popover()
-        .unwrap()
-        .upcast::<gtk::Widget>();
-    let folder_button = |tooltip: &str| {
-        descendants_of::<Button>(&panel)
-            .into_iter()
-            .find(|button| button.tooltip_text().as_deref() == Some(tooltip))
-            .unwrap_or_else(|| panic!("{tooltip}"))
-    };
-    descendants_of::<Entry>(&panel)
+    let page = runtime
+        .organization_snapshot()
+        .current(&runtime.layers().borrow())
+        .page_name;
+    tree_support::run(runtime, &page, "New folder on this page\u{2026}");
+    tree_support::submit_name(runtime, "Audio");
+    let menu = tree_support::menu_of(runtime, "Audio");
+    let (_, link) = tree_support::commands(&menu)
         .into_iter()
-        .find(|entry| entry.placeholder_text().as_deref() == Some("New folder name"))
-        .unwrap()
-        .set_text("Audio");
-    folder_button("New folder").emit_clicked();
-    folder_button("Link folder Audio to selected key or dial")
+        .find(|(caption, _)| caption.starts_with("Link to "))
+        .expect("the folder's Link command");
+    menu.popdown();
+    link
 }
 
 fn no_dialog() -> bool {
@@ -645,7 +641,6 @@ fn a_typed_edit_is_saved_before_the_page_the_profile_or_the_focus_changes() {
             let rig = Rig::new(widgets, layers, requests);
             let ui = rig.ui();
             let runtime = rig.runtime();
-            let tabs = runtime.profile_tabs().clone();
             // A page change.
             rig.pending_on_key_one("on base");
             runtime.execute("go".into(), Action::SwitchLayer("Studio".into()));
@@ -656,11 +651,11 @@ fn a_typed_edit_is_saved_before_the_page_the_profile_or_the_focus_changes() {
                 None,
                 "not the page that came into view"
             );
-            // A profile tab.
-            tabs.set_current_page(Some(0));
+            // A profile chosen in the tree.
+            tree_support::choose_profile(runtime, "Base");
             assert_eq!(layers.borrow().active(), "Base");
             rig.pending_on_key_one("again");
-            tabs.set_current_page(Some(1));
+            tree_support::choose_profile(runtime, "Studio");
             assert_eq!(layers.borrow().active(), "Studio");
             assert_eq!(rig.stored(1), Some(emit("again")));
             assert_eq!(ui.text_entry.text(), "");
@@ -675,17 +670,11 @@ fn a_focus_switch_saves_the_pending_edit_without_making_the_profile_manual() {
             let rig = Rig::new(widgets, layers, requests);
             let runtime = rig.runtime();
             // Studio is selected by the application "studio-app" having focus.
-            runtime.edit_profile("Studio");
-            let mut entries = Vec::new();
-            collect_entries(runtime.management().upcast_ref(), &mut entries);
-            entries
-                .iter()
-                .find(|entry| {
-                    entry.placeholder_text().as_deref() == Some("Window class or executable")
-                })
-                .unwrap()
-                .set_text("studio-app");
-            runtime.profile_save_button().emit_clicked();
+            tree_support::run(runtime, "Studio", "Automatic switching\u{2026}");
+            let rule = runtime.rule_form().popover().clone();
+            tree_support::entries(&rule)[0].set_text("studio-app");
+            tree_support::primary(&rule).emit_clicked();
+            rule.popdown();
             let focused = |class: &str| {
                 Ok(Some(sdeck_plus::app_focus::FocusedApplication {
                     window_class: class.into(),
@@ -1793,7 +1782,6 @@ fn a_profile_saved_in_the_background_never_erases_the_saved_toast() {
             preview: fixture.widgets.preview.clone(),
             touch_status: fixture.widgets.touch_status.clone(),
             artwork: fixture.artwork.clone(),
-            organization_writes: fixture.widgets.organization_writes.clone(),
             ticks: dial_totals(),
         }
         .apply_all(vec![MonitorEvent::ProfileSaveResult(Ok(()))], true);
@@ -1842,7 +1830,6 @@ impl DiskWorker {
             preview: widgets.preview.clone(),
             touch_status: widgets.touch_status.clone(),
             artwork: rig.artwork(),
-            organization_writes: widgets.organization_writes.clone(),
             ticks: dial_totals(),
         }
         .apply_all(vec![event], true);
@@ -2452,9 +2439,7 @@ fn removing_a_profile_or_importing_clears_the_history() {
             ui.action_picker.set_selected(0);
             rig.answer();
             rig.click("Remove binding");
-            super::profile_row_tests::delete_button(widgets, "Studio")
-                .expect("the Studio row")
-                .emit_clicked();
+            tree_support::run(runtime, "Studio", "Delete profile\u{2026}");
             rig.accept_confirmation();
             assert!(!layers.borrow().layers().contains_key("Studio"));
             assert_eq!(ui.autosave.history_len(), 0, "cleared with the profile");

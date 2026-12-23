@@ -350,10 +350,6 @@ window.popup-dialog, window.profile-dialog {
     background-color: alpha(@desk_violet, 0.16);
     border: 1px solid alpha(@desk_violet, 0.55);
 }
-/* 'Current' sits beside the connection badge and reads as secondary to it. */
-.model-selector label.muted {
-    font-size: 12px;
-}
 .feedback-error { color: @desk_error; }
 .destructive-action:not(:disabled) { color: @desk_error; }
 /* Danger button: error text, tinted fill, half-strength error edge. */
@@ -721,6 +717,9 @@ popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
     background-color: alpha(@desk_error, 0.08);
     border-color: alpha(@desk_error, 0.35);
 }
+/* The banner over the editor while the window waits: opaque, above what it covers, and below
+   where a toast still on screen sits. */
+.overlay-note.busy-banner { margin: 48px 16px 10px; background-color: @desk_surface; box-shadow: 0 8px 24px alpha(black, 0.25); }
 .overlay-note-icon { color: @desk_muted; }
 .info > .overlay-note-icon, .page-guide-icon { color: @desk_cyan; }
 .success > .overlay-note-icon { color: @desk_success; }
@@ -1324,3 +1323,21 @@ button.overlay-back:hover { background-color: alpha(@desk_ink, 0.08); }
 .virtual-deck-state { color: @desk_muted; font-size: 12px; }
 .virtual-deck-subform { padding: 10px; border: 1px solid @desk_edge; border-radius: 10px; }
 entry.password.overlay-invalid:focus-within { outline-color: @desk_error; }
+/* Guided workspace, the header's connection badge: the pill is the control, its popover says
+   the rest. */
+button.connection-button { min-height: 0; min-width: 0; padding: 0; border: none; background: none; border-radius: 8px; }
+button.connection-button:focus-visible { outline: 2px solid @desk_cyan; outline-offset: 2px; }
+.connection-popover .overlay-body label.muted { color: @desk_ink; font-size: 14px; }
+/* The one line above the deck: a failure in the note style until dismissed, then the latest
+   outcome and the running timer. */
+.status-line { margin: 0 16px; font-size: 13px; }
+.status-line-error { padding: 4px 6px 4px 10px; }
+.status-line-outcome { color: @desk_muted; }
+.status-line-outcome.succeeded, .status-line-timer.succeeded { color: @desk_success; }
+.status-line-timer { color: @desk_ink; font-weight: 600; }
+/* The rows that act on the touch strip stay within the canvas column beside both side panels. */
+.canvas-tools button, .canvas-tools button.icon-action { padding: 4px 8px; }
+.canvas-tools button.icon-only { min-width: 26px; min-height: 26px; padding: 0; }
+/* The tree while organization.json cannot be used: the note and the page list in its place. */
+.sidebar-unavailable { padding: 0 12px 8px; }
+.sidebar-menu-detail { padding: 0 10px 4px 36px; font-size: 12px; }

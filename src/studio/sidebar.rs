@@ -6,9 +6,6 @@
 //! per layer key and the active key through [`Sidebar::update`], fills the [`Footer`], and acts on
 //! the [`SidebarIntent`]s it reports. Its widgets only answer while a [`Sidebar`] handle is kept.
 
-// TODO(T5 wiring): remove once the window builds the sidebar.
-#![allow(dead_code, unused_imports)]
-
 mod footer;
 mod intent;
 mod menu;
@@ -17,11 +14,14 @@ mod model;
 mod row;
 mod store;
 
+#[cfg(test)]
+pub(crate) use footer::DeviceSelector;
 pub(crate) use footer::{Footer, ObsState};
 pub(crate) use intent::SidebarIntent;
+pub(crate) use menu::LinkTarget;
 pub(crate) use mini::{MiniKey, PageMini, Rgb};
 
-use crate::{stable_width, ui};
+use crate::stable_width;
 use gtk::{gdk, glib, prelude::*, Box as GtkBox, Label, Orientation};
 use model::{NodeData, NodeId};
 use row::RowView;
@@ -41,6 +41,26 @@ const FOCUS_FRAMES: u8 = 4;
 /// Where the intents go.
 type Emit = Rc<dyn Fn(SidebarIntent)>;
 
+/// The row a popover of the sidebar opens beside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place<'a> {
+    /// The page with this layer key.
+    Page(&'a str),
+    Profile(&'a str),
+    /// The folder `name` that hangs from the page `page`.
+    Folder {
+        page: &'a str,
+        name: &'a str,
+    },
+    /// The "New page" row of this profile.
+    NewPage(&'a str),
+    /// The header's New button.
+    Header,
+}
+
+/// Says which control a folder link would be saved on, asked as a folder's menu opens.
+type LinkSource = Box<dyn Fn() -> LinkTarget>;
+
 /// The realized rows. The list's factory owns them too, so they are released in GTK's own order
 /// however the sidebar goes away.
 type Views = Rc<RefCell<HashMap<gtk::ListItem, Rc<RowView>>>>;
@@ -59,6 +79,13 @@ pub(crate) struct Sidebar {
 
 struct Inner {
     panel: stable_width::StableWidth,
+    /// The panel's content: the popovers of the rows open from it.
+    body: GtkBox,
+    add: gtk::MenuButton,
+    /// Between the header and the tree: why the tree cannot be used.
+    notice: GtkBox,
+    link: RefCell<Option<LinkSource>>,
+    new_profile: RefCell<String>,
     list: gtk::ListView,
     store: store::Store,
     footer: Footer,
@@ -118,6 +145,10 @@ impl Sidebar {
         let body = GtkBox::new(Orientation::Vertical, 0);
         body.add_css_class("sidebar");
         body.append(&header);
+        let notice = GtkBox::new(Orientation::Vertical, 0);
+        notice.add_css_class("sidebar-notice");
+        notice.set_visible(false);
+        body.append(&notice);
         body.append(&scroll);
         body.append(&footer.root);
         let panel = stable_width::StableWidth::fixed(&body, SIDEBAR_WIDTH);
@@ -126,6 +157,11 @@ impl Sidebar {
 
         let inner = Rc::new(Inner {
             panel,
+            body,
+            add: add.clone(),
+            notice,
+            link: RefCell::default(),
+            new_profile: RefCell::default(),
             list,
             store,
             footer,
@@ -138,7 +174,7 @@ impl Sidebar {
         let weak = Rc::downgrade(&inner);
         add.set_create_popup_func(move |button| {
             if let Some(inner) = weak.upgrade() {
-                button.set_popover(Some(&menu::popover(inner.additions(), &inner.emit)));
+                button.set_popover(Some(&menu::popover(None, inner.additions(), &inner.emit)));
             }
         });
         Self { inner }
@@ -167,9 +203,52 @@ impl Sidebar {
         self.inner.update(tree, minis, active);
     }
 
-    /// Scrolls to the active page. The first update does so by itself.
+    /// Scrolls to the active page. An update that moves the shown page does so by itself.
+    #[cfg(test)]
     pub(crate) fn reveal_active(&self) {
         self.inner.reveal_active();
+    }
+
+    /// Opens the page `key`, so the folders that hang from it show.
+    pub(crate) fn open_page(&self, key: &str) {
+        let open = std::iter::once(NodeId::Page(key.to_owned())).collect();
+        self.inner.store.open_rows(&open);
+        self.inner.render_rows();
+    }
+
+    /// Asked, as a folder's menu opens, which control a link would be saved on.
+    pub(crate) fn set_link_source(&self, source: impl Fn() -> LinkTarget + 'static) {
+        self.inner.link.replace(Some(Box::new(source)));
+    }
+
+    /// What the New profile command says a profile holds on the shown model.
+    pub(crate) fn set_new_profile_description(&self, description: &str) {
+        self.inner.new_profile.replace(description.to_owned());
+    }
+
+    /// Shows `notice` over the tree and switches off the New button, or takes both back.
+    pub(crate) fn set_notice(&self, notice: Option<&gtk::Widget>) {
+        let area = &self.inner.notice;
+        while let Some(child) = area.first_child() {
+            area.remove(&child);
+        }
+        if let Some(notice) = notice {
+            area.append(notice);
+        }
+        area.set_visible(notice.is_some());
+        self.inner.add.set_sensitive(notice.is_none());
+    }
+
+    /// The widget the popovers of the sidebar belong to.
+    pub(crate) fn popover_parent(&self) -> &GtkBox {
+        &self.inner.body
+    }
+
+    /// The row at `place`, or the header's New button when no such row shows.
+    pub(crate) fn anchor(&self, place: Place<'_>) -> gtk::Widget {
+        self.inner
+            .row_at(place)
+            .unwrap_or_else(|| self.inner.add.clone().upcast())
     }
 }
 
@@ -271,7 +350,11 @@ fn connect_row(inner: &Rc<Inner>, item: &gtk::ListItem, view: &Rc<RowView>) {
         else {
             return;
         };
-        let popover = menu::popover(menu::commands(&data), &inner.emit);
+        let popover = menu::popover(
+            Some(&menu::context(&data)),
+            inner.commands(&data),
+            &inner.emit,
+        );
         let view = Rc::downgrade(&view);
         popover.connect_closed(move |_| {
             // GTK hands the keyboard back to the menu button; it belongs to the row. Only
@@ -315,14 +398,14 @@ impl Inner {
         minis: &BTreeMap<String, PageMini>,
         active: &str,
     ) {
-        let (first, moved) = match self.shown.borrow().as_ref() {
+        let moved = match self.shown.borrow().as_ref() {
             Some(shown)
                 if shown.tree == *tree && shown.minis == *minis && shown.active == active =>
             {
                 return;
             }
-            Some(shown) => (false, shown.active != active),
-            None => (true, true),
+            Some(shown) => shown.active != active,
+            None => true,
         };
         self.shown.replace(Some(Shown {
             tree: tree.clone(),
@@ -344,7 +427,9 @@ impl Inner {
                 self.focus_position(position);
             }
         }
-        if first {
+        // A page shown from elsewhere (the path, a key, the focused application) comes into
+        // view; a redraw of the same page leaves the tree where it was scrolled.
+        if moved {
             self.reveal_active();
         }
     }
@@ -504,10 +589,43 @@ impl Inner {
         true
     }
 
+    /// The commands of a row as things are now.
+    fn commands(&self, data: &NodeData) -> Vec<menu::Command> {
+        let target = self.link.borrow().as_ref().map_or(
+            LinkTarget::Unavailable("Select a control first."),
+            |source| source(),
+        );
+        let shown = self.shown.borrow();
+        let active = shown.as_ref().map_or("", |shown| shown.active.as_str());
+        menu::commands(data, &target, active)
+    }
+
+    /// The realized row that stands at `place`.
+    fn row_at(&self, place: Place<'_>) -> Option<gtk::Widget> {
+        if place == Place::Header {
+            return None;
+        }
+        self.views.borrow().values().find_map(|view| {
+            let data = store::data_of(&view.expander.list_row()?)?;
+            let here = match (&data, place) {
+                (NodeData::Page { key, .. }, Place::Page(wanted)) => key == wanted,
+                (NodeData::Profile { name, .. }, Place::Profile(wanted)) => name == wanted,
+                (NodeData::Folder { owner, name, .. }, Place::Folder { page, name: wanted }) => {
+                    owner.as_deref() == Some(page) && name == wanted
+                }
+                (NodeData::NewPage { profile, .. }, Place::NewPage(wanted)) => profile == wanted,
+                _ => false,
+            };
+            here.then(|| view.row())
+                .flatten()
+                .filter(|row| row.is_mapped())
+        })
+    }
+
     /// Sends the intent of the row's command with this shortcut, when it has one to send.
     fn shortcut(&self, row: &gtk::TreeListRow, shortcut: menu::Shortcut) {
         let intent = store::data_of(row).and_then(|data| {
-            menu::commands(&data)
+            self.commands(&data)
                 .into_iter()
                 .find(|command| command.shortcut == Some(shortcut))
                 .and_then(|command| command.intent)
@@ -528,6 +646,6 @@ impl Inner {
                 shown.active.as_str(),
             ))
         });
-        menu::additions(place)
+        menu::additions(place, &self.new_profile.borrow())
     }
 }

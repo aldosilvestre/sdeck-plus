@@ -1,6 +1,6 @@
 //! GTK-thread organization and timers; blocking adapters use the serial worker.
 use crate::{ArtworkUi, BindingUi, LayerCommand};
-use gtk::{glib, prelude::*, Box as GtkBox, Button, Entry, Label, Orientation};
+use gtk::{glib, prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::{
     device_control::DeviceAction,
     event_api::MonitorEvent,
@@ -11,13 +11,10 @@ use sdeck_plus::{
     organization::{NavigationAction, Organization},
 };
 
-pub(crate) const RETURN_OPTION_LABEL: &str = "Return to the previous profile when focus leaves";
-/// Keep short profile tabs compact and long names accessible through the tooltip.
-const PROFILE_NAME_MAX_CHARS: i32 = 16;
 /// How long the connection a dial turns OBS volumes over is kept after its last turn.
 const DIAL_IDLE: Duration = Duration::from_secs(10);
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     path::{Path, PathBuf},
     rc::Rc,
     sync::mpsc,
@@ -28,6 +25,7 @@ mod binding_save;
 mod configuration;
 mod folder_panel;
 mod folders;
+mod footer;
 mod key_hold;
 mod key_swap;
 mod model_session;
@@ -53,6 +51,7 @@ pub(crate) use model_session::{
     open_session, Created, ModelSession, OpenError, OpenedSession, PluginSidebars, Session,
     SessionFactory, SessionRoots, SharedHeader,
 };
+use page_controls::Navigation;
 
 /// The root OBS settings live in: the session's, or the Stream Deck + root.
 pub(crate) fn active_root(root: Option<&Path>) -> std::io::Result<PathBuf> {
@@ -293,10 +292,7 @@ pub(crate) fn run_worker_at(
             LayerCommand::ObsProbe(config) => {
                 Some(match sdeck_plus::obs::Client::new(config).probe() {
                     Ok(status) => MonitorEvent::AppEvent {
-                        name: format!(
-                            "OBS connected · Scene: {} · Recording: {} · Streaming: {}",
-                            status.current_scene, status.recording, status.streaming
-                        ),
+                        name: crate::studio::obs_settings::connected_sentence(&status),
                     },
                     Err(error) => {
                         MonitorEvent::LayerError(format!("OBS connection failed: {error}"))
@@ -424,6 +420,8 @@ pub(crate) struct FeatureRuntime {
     preview: Rc<RefCell<std::rc::Weak<crate::preview::PreviewView>>>,
     configuration_operation: Rc<Cell<Option<configuration::Operation>>>,
     configuration_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
+    /// Says why that root does not respond while a configuration moves.
+    configuration_banner: crate::ui::overlay::Note,
     pub(crate) indicator: Label,
     pub(crate) status: Label,
     pub(crate) timer_status: Label,
@@ -448,34 +446,16 @@ pub(crate) struct FeatureRuntime {
     device: Rc<RefCell<Option<mpsc::Sender<DeviceAction>>>>,
     events: Rc<RefCell<Option<mpsc::Sender<MonitorEvent>>>>,
     plugins: Rc<RefCell<Option<crate::plugin_runtime::PluginSender>>>,
-    page_controls: page_controls::PageControls,
     touchscreen_controls: touchscreen::TouchscreenControls,
     /// Merge with next and Split for the selected touch section.
     section_controls: sections::SectionControls,
-    organization_management: GtkBox,
-    /// The Edit profile dialog the rail rows' Edit icons present (owned by the window).
-    profile_editor: Rc<RefCell<Option<glib::WeakRef<gtk::Window>>>>,
-    profile_tabs: gtk::Notebook,
-    profile_pages: Rc<RefCell<Vec<(String, GtkBox)>>>,
-    profile_content: Rc<RefCell<Option<GtkBox>>>,
+    /// The sidebar, the breadcrumb, the empty page guide and their popovers.
+    navigation: Rc<OnceCell<Navigation>>,
     profile_memory: Rc<RefCell<std::collections::BTreeMap<String, String>>>,
-    legacy_picker: GtkBox,
-    profile_settings_model: gtk::StringList,
-    profile_settings_picker: gtk::DropDown,
-    profile_application: Entry,
-    profile_application_apply: Button,
-    profile_application_status: Label,
-    profile_returns: gtk::CheckButton,
     focus_memory: Rc<RefCell<sdeck_plus::focus_profile::FocusMemory>>,
     focused_application: Rc<RefCell<Option<sdeck_plus::app_focus::FocusedApplication>>>,
     focus_received: Rc<Cell<bool>>,
     manual_profile: Rc<Cell<bool>>,
-    pub(crate) obs_panel: gtk::Expander,
-    endpoint: Entry,
-    password: Entry,
-    obs_save: Button,
-    obs_test: Button,
-    obs_status: Label,
     obs_valid: Rc<Cell<bool>>,
 }
 
@@ -510,77 +490,6 @@ impl FeatureRuntime {
         timer_status.set_xalign(0.0);
         timer_status.add_css_class("muted");
         timer_status.set_visible(false);
-        let page_controls = page_controls::PageControls::new(layers.borrow().model());
-        let organization_management = GtkBox::new(Orientation::Vertical, 12);
-        let legacy_picker = crate::labeled("Page (organization unavailable)", &ui.layer_picker);
-        legacy_picker.set_visible(false);
-        organization_management.append(&legacy_picker);
-        let profile_tabs = gtk::Notebook::builder()
-            .scrollable(true)
-            .show_border(false)
-            .tab_pos(gtk::PositionType::Top)
-            .hexpand(true)
-            .vexpand(true)
-            .build();
-        profile_tabs.add_css_class("profile-tabs");
-        let profile_settings_model = gtk::StringList::new(&[]);
-        let profile_settings_picker =
-            gtk::DropDown::new(Some(profile_settings_model.clone()), gtk::Expression::NONE);
-        let profile_application = Entry::builder()
-            .placeholder_text("Window class or executable")
-            .width_chars(16)
-            .hexpand(true)
-            .build();
-        let profile_application_apply = crate::ui::button("document-save-symbolic", "Save changes");
-        profile_application_apply.add_css_class("suggested-action");
-        let profile_application_status = Label::new(None);
-        profile_application_status.add_css_class("profile-note");
-        profile_application_status.set_wrap(true);
-        profile_application_status.set_max_width_chars(34);
-        profile_application_status.set_xalign(0.0);
-        let profile_returns = gtk::CheckButton::new();
-        let profile_returns_text = Label::new(Some(RETURN_OPTION_LABEL));
-        profile_returns_text.set_wrap(true);
-        profile_returns_text.set_max_width_chars(30);
-        profile_returns_text.set_xalign(0.0);
-        profile_returns.set_child(Some(&profile_returns_text));
-        profile_returns.set_sensitive(false);
-        profile_returns.set_tooltip_text(Some(
-            "Needs an application above. While that application has focus this profile is shown; when focus moves to something that matches no profile, the profile that was shown before comes back instead of Base.",
-        ));
-        let obs_panel = gtk::Expander::new(Some("OBS settings"));
-        let fields = GtkBox::new(Orientation::Vertical, 8);
-        fields.append(&crate::ui::helper(
-            "Enable the WebSocket server in OBS under Tools, then enter its local address and password.",
-        ));
-        let config = ObsConfig::default();
-        let endpoint = Entry::builder()
-            .text(&config.endpoint)
-            .hexpand(true)
-            .width_chars(16)
-            .build();
-        let password = Entry::builder()
-            .visibility(false)
-            .hexpand(true)
-            .width_chars(16)
-            .build();
-        fields.append(&crate::labeled("Local WebSocket endpoint", &endpoint));
-        fields.append(&crate::labeled("Password", &password));
-        let buttons = GtkBox::new(Orientation::Horizontal, 8);
-        let obs_save = crate::ui::button("document-save-symbolic", "Save settings");
-        obs_save.add_css_class("suggested-action");
-        let obs_test = crate::ui::button("network-transmit-receive-symbolic", "Test connection");
-        buttons.append(&obs_save);
-        buttons.append(&obs_test);
-        fields.append(&buttons);
-        let obs_status = Label::new(Some("Connection tests query state only."));
-        obs_status.connect_label_notify(crate::ui::clear_feedback);
-        obs_status.set_xalign(0.0);
-        obs_status.set_wrap(true);
-        obs_status.set_max_width_chars(36);
-        obs_status.add_css_class("muted");
-        fields.append(&obs_status);
-        obs_panel.set_child(Some(&fields));
         let key_hold = Rc::new(RefCell::new(sdeck_plus::key_hold::KeyHoldRecognizer::new(
             layers.borrow().model(),
         )));
@@ -609,6 +518,7 @@ impl FeatureRuntime {
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),
             configuration_operation: Rc::new(Cell::new(None)),
             configuration_root: Rc::new(RefCell::new(glib::WeakRef::new())),
+            configuration_banner: configuration::busy_banner(),
             indicator,
             status,
             timer_status,
@@ -630,110 +540,32 @@ impl FeatureRuntime {
             device: Rc::new(RefCell::new(None)),
             events: Rc::new(RefCell::new(None)),
             plugins: Rc::new(RefCell::new(None)),
-            page_controls,
             touchscreen_controls: touchscreen::TouchscreenControls::new(),
             section_controls: sections::SectionControls::new(),
-            organization_management,
-            profile_editor: Rc::new(RefCell::new(None)),
-            profile_tabs,
-            profile_pages: Rc::new(RefCell::new(Vec::new())),
-            profile_content: Rc::new(RefCell::new(None)),
+            navigation: Rc::default(),
             profile_memory: Rc::new(RefCell::new(std::collections::BTreeMap::new())),
-            legacy_picker,
-            profile_settings_model,
-            profile_settings_picker,
-            profile_application,
-            profile_application_apply,
-            profile_application_status,
-            profile_returns,
             focus_memory: Rc::default(),
             focused_application: Rc::new(RefCell::new(None)),
             focus_received: Rc::new(Cell::new(false)),
             manual_profile: Rc::new(Cell::new(false)),
-            obs_panel,
-            endpoint,
-            password,
-            obs_save,
-            obs_test,
-            obs_status,
             obs_valid: Rc::new(Cell::new(true)),
         };
-        runtime.page_controls.bind(&runtime);
+        let _ = runtime.navigation.set(Navigation::new(&runtime));
         runtime.touchscreen_controls.bind(&runtime);
         runtime.section_controls.bind(&runtime);
-        let callback = runtime.clone();
-        runtime
-            .profile_tabs
-            .connect_switch_page(move |_, _, index| {
-                if callback.updating.get() {
-                    return;
-                }
-                let profile = callback
-                    .profile_pages
-                    .borrow()
-                    .get(index as usize)
-                    .map(|(name, _)| name.clone());
-                if let Some(profile) = profile {
-                    callback.manual_profile.set(true);
-                    callback.focus_memory.borrow_mut().user_chose_a_profile();
-                    callback.select_profile(&profile);
-                }
-            });
-        runtime.organization_management.append(&crate::labeled(
-            "Profile to edit",
-            &runtime.profile_settings_picker,
-        ));
-        let application_row = crate::labeled(
-            "Auto-switch application (optional)",
-            &runtime.profile_application,
-        );
-        crate::ui::field_help(&application_row, "Automatic switching help",
-            "Enter a window class or executable, such as kitty or firefox. This profile is selected when that application has focus; it does not launch the application. Leave empty for manual selection. All profile tabs stay visible. Base is always available and cannot have an application rule.");
-        runtime.organization_management.append(&application_row);
-        runtime
-            .organization_management
-            .append(&runtime.profile_returns);
-        let callback = runtime.clone();
-        runtime
-            .profile_returns
-            .connect_toggled(move |_| callback.refresh_save_state());
-        runtime
-            .organization_management
-            .append(&runtime.profile_application_status);
-        // Save changes sits in the dialog's action row. Deleting a profile is the rail row's
-        // Delete icon (with its confirmation), so the form carries no second path to it.
-        let callback = runtime.clone();
-        runtime
-            .profile_settings_picker
-            .connect_selected_notify(move |_| {
-                if !callback.updating.get() {
-                    callback.refresh_application_editor();
-                }
-            });
-        let callback = runtime.clone();
-        runtime
-            .profile_application_apply
-            .connect_clicked(move |_| callback.save_profile_application());
-        let callback = runtime.clone();
-        runtime
-            .profile_application
-            .connect_activate(move |_| callback.save_profile_application());
-        let callback = runtime.clone();
-        runtime
-            .profile_application
-            .connect_changed(move |_| callback.refresh_save_state());
-        let callback = runtime.clone();
-        runtime
-            .obs_save
-            .connect_clicked(move |_| callback.submit_obs(false));
-        let callback = runtime.clone();
-        runtime
-            .obs_test
-            .connect_clicked(move |_| callback.submit_obs(true));
         let host = runtime.clone();
         crate::plugin_ui::presets::attach(&runtime.ui, &runtime, move |edit| {
             host.change_organization(edit)
         });
+        let host = runtime.clone();
+        runtime.artwork.info.borrow_mut().repainted =
+            Some(Rc::new(move || host.schedule_navigation_refresh()));
+        let host = runtime.clone();
+        runtime.ui.plugins.on_change(move || {
+            host.schedule_plugins_refresh();
+            true
+        });
+        runtime.refresh_plugins();
         runtime.ui.autosave.attach(&runtime);
         runtime.refresh_indicator();
         runtime
@@ -759,45 +591,13 @@ impl FeatureRuntime {
         self.ui.autosave.flush()
     }
 
-    /// [`Self::flush_autosave`] for a change nobody made by hand (the focused application
-    /// picked another profile): saving the edit is not the user choosing a profile, so it must
-    /// not turn the profile into the user's own choice, as a Save never did before the change.
-    fn flush_autosave_for_focus(&self) {
+    /// [`Self::flush_autosave`] before something else changes what is shown or stored (the
+    /// focused application, an edit of another page): saving the edit is not the user choosing
+    /// a profile, so it must not turn the profile into the user's own choice.
+    fn flush_keeping_choice(&self) {
         let manual = self.manual_profile.get();
         self.flush_autosave();
         self.manual_profile.set(manual);
-    }
-
-    pub(crate) fn controls(&self) -> &GtkBox {
-        &self.page_controls.root
-    }
-
-    /// Flat previous/next/parent buttons that lead the page breadcrumb.
-    pub(crate) fn page_navigation(&self) -> &GtkBox {
-        &self.page_controls.navigation_group
-    }
-
-    #[cfg(test)]
-    pub(crate) fn folder_menu(&self) -> &gtk::MenuButton {
-        &self.page_controls.folder_menu
-    }
-
-    pub(crate) fn management(&self) -> &GtkBox {
-        &self.organization_management
-    }
-
-    /// The Edit profile dialog's primary action, shown in the dialog's action row.
-    pub(crate) fn profile_save_button(&self) -> &Button {
-        &self.profile_application_apply
-    }
-
-    pub(crate) fn profile_tabs(&self) -> &gtk::Notebook {
-        &self.profile_tabs
-    }
-
-    pub(crate) fn attach_profile_content(&self, content: &GtkBox) {
-        *self.profile_content.borrow_mut() = Some(content.clone());
-        self.refresh_profiles();
     }
 
     fn select_profile(&self, profile: &str) {
@@ -826,264 +626,6 @@ impl FeatureRuntime {
         }
         self.refresh_selection();
         self.persist(self.layers.borrow().clone());
-    }
-
-    fn refresh_profiles(&self) {
-        let (profiles, active) = match self.organization.borrow().as_ref() {
-            Some(organization) => (
-                organization.profiles(),
-                organization.profile_for_key(self.layers.borrow().active()),
-            ),
-            None => (
-                vec![sdeck_plus::layers::DEFAULT_LAYER.to_owned()],
-                sdeck_plus::layers::DEFAULT_LAYER.to_owned(),
-            ),
-        };
-        self.legacy_picker
-            .set_visible(self.organization.borrow().is_none());
-        self.profile_tabs
-            .set_sensitive(self.organization.borrow().is_some());
-        self.profile_memory
-            .borrow_mut()
-            .insert(active.clone(), self.layers.borrow().active().to_owned());
-        let content = self.profile_content.borrow().clone();
-        let previous = self.updating.replace(true);
-        let selected_setting = self
-            .profile_settings_picker
-            .selected_item()
-            .and_then(|item| item.downcast::<gtk::StringObject>().ok())
-            .map(|item| item.string().to_string());
-        crate::replace_string_list(&self.profile_settings_model, &profiles);
-        let setting_index = selected_setting
-            .as_ref()
-            .and_then(|selected| profiles.iter().position(|name| name == selected))
-            .or_else(|| profiles.iter().position(|name| name == &active))
-            .unwrap_or(0);
-        let settings_changed =
-            selected_setting.as_deref() != profiles.get(setting_index).map(String::as_str);
-        self.profile_settings_picker
-            .set_selected(setting_index as u32);
-        let old_names: Vec<_> = self
-            .profile_pages
-            .borrow()
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect();
-        if old_names != profiles {
-            if let Some(content) = &content {
-                if let Some(parent) = content
-                    .parent()
-                    .and_then(|parent| parent.downcast::<GtkBox>().ok())
-                {
-                    parent.remove(content);
-                }
-            }
-            while self.profile_tabs.n_pages() > 0 {
-                self.profile_tabs.remove_page(Some(0));
-            }
-            self.profile_pages.borrow_mut().clear();
-            for profile in profiles {
-                let page = GtkBox::new(Orientation::Vertical, 0);
-                let row = self.profile_row(&profile);
-                self.profile_tabs.append_page(&page, Some(&row));
-                self.profile_pages.borrow_mut().push((profile, page));
-            }
-        }
-        let selected = self
-            .profile_pages
-            .borrow()
-            .iter()
-            .position(|(name, _)| name == &active)
-            .unwrap_or(0);
-        let page = self
-            .profile_pages
-            .borrow()
-            .get(selected)
-            .map(|(_, page)| page.clone());
-        if let (Some(content), Some(page)) = (content, page) {
-            if content.parent().as_ref() != Some(page.upcast_ref()) {
-                if let Some(parent) = content
-                    .parent()
-                    .and_then(|parent| parent.downcast::<GtkBox>().ok())
-                {
-                    parent.remove(&content);
-                }
-                page.append(&content);
-            }
-        }
-        self.profile_tabs.set_current_page(Some(selected as u32));
-        self.updating.set(previous);
-        if settings_changed {
-            self.refresh_application_editor();
-        }
-    }
-
-    /// A tab label: the profile name, then small Edit and Delete icons. The icons are buttons
-    /// inside the tab, so they take their own clicks while the name still selects the tab.
-    fn profile_row(&self, profile: &str) -> GtkBox {
-        let row = GtkBox::new(Orientation::Horizontal, 2);
-        row.add_css_class("profile-row");
-        let label = Label::new(Some(profile));
-        label.set_xalign(0.0);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        // GtkNotebook uses the minimum width to size scrollable tabs.
-        label.set_width_chars(8);
-        label.set_max_width_chars(PROFILE_NAME_MAX_CHARS);
-        label.set_tooltip_text(Some(profile));
-        row.append(&label);
-        let action = |icon: &str, class: &str, caption: String| {
-            let button = crate::ui::icon_button(icon, &caption);
-            button.set_has_frame(false);
-            button.add_css_class("rail-row-action");
-            button.add_css_class(class);
-            button.set_valign(gtk::Align::Center);
-            button
-        };
-        let edit = action(
-            "document-edit-symbolic",
-            "profile-row-edit",
-            format!("Edit {profile}"),
-        );
-        let callback = self.clone();
-        let name = profile.to_owned();
-        edit.connect_clicked(move |_| callback.open_profile_editor(&name));
-        row.append(&edit);
-        let delete = action(
-            "user-trash-symbolic",
-            "profile-row-delete",
-            format!("Delete {profile}"),
-        );
-        delete.add_css_class("destructive-action");
-        if profile == sdeck_plus::layers::DEFAULT_LAYER {
-            // Kept (disabled) so every row's icons line up.
-            delete.set_sensitive(false);
-            delete.set_tooltip_text(Some("Base cannot be deleted."));
-        }
-        let callback = self.clone();
-        let name = profile.to_owned();
-        delete.connect_clicked(move |_| callback.confirm_profile_row_removal(&name));
-        row.append(&delete);
-        row
-    }
-
-    /// The window registers its Edit profile dialog once; the rows' Edit icons present it.
-    pub(crate) fn attach_profile_editor(&self, dialog: &gtk::Window) {
-        *self.profile_editor.borrow_mut() = Some(dialog.downgrade());
-    }
-
-    /// Edit a profile's automatic switching without showing it first: the dialog edits the
-    /// profile its picker names, so point the picker at the row's profile.
-    fn open_profile_editor(&self, profile: &str) {
-        self.edit_profile(profile);
-        let dialog = self
-            .profile_editor
-            .borrow()
-            .as_ref()
-            .and_then(glib::WeakRef::upgrade);
-        if let Some(dialog) = dialog {
-            dialog.present();
-        }
-    }
-
-    fn refresh_application_editor(&self) {
-        let profile = self
-            .profile_settings_picker
-            .selected_item()
-            .and_then(|item| item.downcast::<gtk::StringObject>().ok())
-            .map(|item| item.string().to_string());
-        let organization = self.organization.borrow();
-        let editable = profile.as_deref() != Some(sdeck_plus::layers::DEFAULT_LAYER)
-            && profile.is_some()
-            && organization.is_some();
-        self.profile_application.set_sensitive(editable);
-        self.profile_settings_picker
-            .set_sensitive(organization.is_some());
-        let application = profile
-            .as_deref()
-            .and_then(|profile| organization.as_ref()?.profile_application(profile));
-        self.profile_application.set_text(application.unwrap_or(""));
-        self.profile_returns
-            .set_active(profile.as_deref().zip(organization.as_ref()).is_some_and(
-                |(profile, organization)| organization.profile_returns_to_previous(profile),
-            ));
-        self.refresh_save_state();
-        crate::ui::clear_feedback(&self.profile_application_status);
-        self.profile_application_status
-            .set_text(match (profile.as_deref(), application) {
-                (Some(sdeck_plus::layers::DEFAULT_LAYER), _) => {
-                    "Base: always available, cannot be deleted."
-                }
-                (Some(profile), Some(_))
-                    if organization.as_ref().is_some_and(|organization| {
-                        organization.profile_returns_to_previous(profile)
-                    }) =>
-                {
-                    "Automatic switching enabled; the previous profile returns when focus leaves."
-                }
-                (_, Some(_)) => "Automatic switching enabled.",
-                (_, None) => "Manual selection — no application rule.",
-            });
-    }
-
-    fn refresh_save_state(&self) {
-        let profile = self
-            .profile_settings_picker
-            .selected_item()
-            .and_then(|item| item.downcast::<gtk::StringObject>().ok())
-            .map(|item| item.string().to_string());
-        let organization = self.organization.borrow();
-        let text = self.profile_application.text();
-        let has_application = !text.trim().is_empty();
-        // The option only exists next to an application rule.
-        let returns = has_application && self.profile_returns.is_active();
-        let dirty = match (profile.as_deref(), organization.as_ref()) {
-            (Some(profile), Some(organization)) if profile != sdeck_plus::layers::DEFAULT_LAYER => {
-                self.profile_returns.set_sensitive(has_application);
-                text.trim() != organization.profile_application(profile).unwrap_or("")
-                    || returns != organization.profile_returns_to_previous(profile)
-            }
-            _ => {
-                self.profile_returns.set_sensitive(false);
-                false
-            }
-        };
-        self.profile_application_apply.set_sensitive(dirty);
-    }
-
-    fn save_profile_application(&self) {
-        let Some(profile) = self
-            .profile_settings_picker
-            .selected_item()
-            .and_then(|item| item.downcast::<gtk::StringObject>().ok())
-            .map(|item| item.string().to_string())
-        else {
-            return;
-        };
-        let result = {
-            let mut organization = self.organization.borrow_mut();
-            let Some(organization) = organization.as_mut() else {
-                return;
-            };
-            let text = self.profile_application.text();
-            organization
-                .set_profile_application(&profile, &text)
-                .and_then(|()| {
-                    organization.set_profile_returns_to_previous(
-                        &profile,
-                        !text.trim().is_empty() && self.profile_returns.is_active(),
-                    )
-                })
-        };
-        match result {
-            Ok(()) => {
-                self.save_profile(self.layers.borrow().clone());
-                self.refresh_save_state();
-            }
-            Err(error) => {
-                self.profile_application_status.set_text(&error.to_string());
-                crate::ui::feedback(&self.profile_application_status, true);
-            }
-        }
     }
 
     pub(crate) fn focus_changed(
@@ -1137,7 +679,7 @@ impl FeatureRuntime {
             .as_ref()
             .map(|organization| organization.profile_for_key(self.layers.borrow().active()));
         if current.as_deref() != Some(target.as_str()) {
-            self.flush_autosave_for_focus();
+            self.flush_keeping_choice();
             self.select_profile(&target);
         }
     }
@@ -1164,27 +706,18 @@ impl FeatureRuntime {
         match organization {
             Ok(value) => {
                 *self.organization.borrow_mut() = Some(value);
-                if reenable {
-                    self.page_controls.root.set_sensitive(true);
-                    self.page_controls.navigation_group.set_sensitive(true);
-                    self.page_controls.folders.set_sensitive(true);
-                    self.organization_management.set_sensitive(true);
-                    if self
+                if reenable
+                    && self
                         .status
                         .text()
                         .starts_with("Organization writes disabled")
-                    {
-                        self.status.set_text("");
-                        crate::ui::clear_feedback(&self.status);
-                    }
+                {
+                    self.status.set_text("");
+                    crate::ui::clear_feedback(&self.status);
                 }
             }
             Err(error) => {
                 *self.organization.borrow_mut() = None;
-                self.page_controls.root.set_sensitive(false);
-                self.page_controls.navigation_group.set_sensitive(false);
-                self.page_controls.folders.set_sensitive(false);
-                self.organization_management.set_sensitive(false);
                 self.status.set_text(&format!("Organization writes disabled: {error}. Repair organization.json; original retained."));
                 crate::ui::feedback(&self.status, true);
             }
@@ -1192,24 +725,8 @@ impl FeatureRuntime {
     }
 
     fn apply_obs(&self, config: std::io::Result<ObsConfig>) {
-        match config {
-            Ok(config) => {
-                self.obs_valid.set(true);
-                self.obs_save.set_sensitive(true);
-                self.obs_test.set_sensitive(true);
-                self.endpoint.set_text(&config.endpoint);
-                self.password.set_text(&config.password);
-            }
-            Err(error) => {
-                self.obs_valid.set(false);
-                self.obs_save.set_sensitive(false);
-                self.obs_test.set_sensitive(false);
-                self.obs_status.set_text(&format!(
-                    "OBS settings unavailable: {error}. Repair obs.json; original retained."
-                ));
-                crate::ui::feedback(&self.obs_status, true);
-            }
-        }
+        self.obs_valid.set(config.is_ok());
+        self.show_obs_config(config);
     }
 
     /// Connect the session's stores to the device and the information reader.
@@ -1233,7 +750,6 @@ impl FeatureRuntime {
         self.apply_obs(config);
         self.reconcile_focus();
         self.refresh_indicator();
-        self.refresh_application_editor();
     }
 
     /// Starts the session's plugin worker for the loaded plugin root, if there is one.
@@ -1312,10 +828,6 @@ impl FeatureRuntime {
             Some(Err(rejected)) => self.report(&multi::plugin_rejection(&name, rejected), true),
             None => self.report(&multi::plugin_rejection(&name, Rejected::Stopped), true),
         }
-    }
-
-    pub(crate) fn organization_available(&self) -> bool {
-        self.organization.borrow().is_some()
     }
 
     fn submit(&self, command: LayerCommand) -> bool {
@@ -1397,8 +909,15 @@ impl FeatureRuntime {
     }
 
     pub(crate) fn save_profile(&self, store: LayerStore) {
+        self.store_profile(store, true);
+    }
+
+    /// Saves the stores after a change of a profile; `chosen` says it is the profile on screen.
+    fn store_profile(&self, store: LayerStore, chosen: bool) {
         self.sync_info_from(&store);
-        self.manual_profile.set(true);
+        if chosen {
+            self.manual_profile.set(true);
+        }
         if self.persist_with_feedback(store, LayerCommand::SaveProfile) {
             self.report_profile_save("Saving profile…", false);
         } else {
@@ -1406,17 +925,10 @@ impl FeatureRuntime {
         }
     }
 
-    pub(crate) fn edit_profile(&self, profile: &str) {
-        crate::select_string(
-            &self.profile_settings_model,
-            &self.profile_settings_picker,
-            profile,
-        );
-    }
-
     pub(crate) fn report_profile_save(&self, message: &str, failed: bool) {
-        self.profile_application_status.set_text(message);
-        crate::ui::feedback(&self.profile_application_status, failed);
+        if let Some(navigation) = self.navigation() {
+            navigation.rule.set_note(message, failed);
+        }
         self.report(message, failed);
     }
 
@@ -1448,11 +960,6 @@ impl FeatureRuntime {
         match self.organization.borrow().as_ref() {
             Some(organization) => {
                 let info = organization.current(&self.layers.borrow());
-                self.page_controls.refresh(
-                    organization,
-                    &self.layers.borrow(),
-                    self.artwork.store.borrow().is_some(),
-                );
                 self.indicator.set_text(&format!(
                     "{}  ·  Page {} of {}",
                     info.label, info.page, info.page_count
@@ -1464,7 +971,7 @@ impl FeatureRuntime {
                     .set_text("Organization unavailable · page bindings remain editable");
             }
         }
-        self.refresh_profiles();
+        self.refresh_navigation();
         self.refresh_touchscreen_controls();
         self.refresh_section_controls();
     }
@@ -1796,6 +1303,9 @@ impl FeatureRuntime {
         let source = self.timer.clone();
         let sound = self.timer_sound.clone();
         let artwork = self.artwork.clone();
+        // The status line only mirrors `timer_status`: the sidebar is what every session, shown
+        // or not, keeps in the window.
+        let host = self.sidebar_root().map(|root| root.downgrade());
         let mut last_seconds = u64::from(seconds);
         *self.timer.borrow_mut() = Some(glib::timeout_add_local(
             Duration::from_millis(250),
@@ -1807,16 +1317,17 @@ impl FeatureRuntime {
                     artwork.clear_countdown();
                     status.set_text("Timer complete.");
                     crate::ui::feedback(&status, false);
-                    let bell = status.downgrade();
+                    let host = host.as_ref().and_then(glib::WeakRef::upgrade);
+                    let bell = host.as_ref().map(|host| host.downgrade());
                     sound.borrow().play(move |success| {
                         if !success {
-                            if let Some(status) = bell.upgrade() {
-                                status.error_bell();
+                            if let Some(host) = bell.as_ref().and_then(glib::WeakRef::upgrade) {
+                                host.error_bell();
                             }
                         }
                     });
-                    if let Some(app) = status
-                        .root()
+                    if let Some(app) = host
+                        .and_then(|host| host.root())
                         .and_downcast::<gtk::Window>()
                         .and_then(|window| window.application())
                     {
@@ -1864,40 +1375,10 @@ impl FeatureRuntime {
         self.timer.borrow().is_some()
     }
 
-    fn submit_obs(&self, probe: bool) {
-        if !self.obs_valid.get() {
-            return;
-        }
-        let config = ObsConfig {
-            endpoint: self.endpoint.text().to_string(),
-            password: self.password.text().to_string(),
-        };
-        if let Err(error) = config.validate() {
-            self.obs_status.set_text(&error.to_string());
-            crate::ui::feedback(&self.obs_status, true);
-            return;
-        }
-        let command = if probe {
-            LayerCommand::ObsProbe(config)
-        } else {
-            LayerCommand::ObsSave(config)
-        };
-        if self.submit(command) {
-            self.obs_status.set_text(if probe {
-                "Testing connection…"
-            } else {
-                "Saving settings…"
-            });
-        }
-    }
-
     pub(crate) fn report(&self, message: &str, failed: bool) {
         self.status.set_text(message);
         crate::ui::feedback(&self.status, failed);
-        if message.starts_with("OBS") {
-            self.obs_status.set_text(message);
-            crate::ui::feedback(&self.obs_status, failed);
-        }
+        self.show_obs_outcome(message);
         // New or tested connection settings: list OBS's sources again now.
         if !failed
             && (message.starts_with("OBS settings saved") || message.starts_with("OBS connected"))

@@ -1,6 +1,7 @@
 //! The button system of the approved artboards: flat buttons are frameless, destructive
 //! buttons read as danger, icon-only buttons are 34px squares, and the page bar and the
 //! catalog filter chips follow the same rules.
+use super::tree_support;
 use super::ui_refresh_tests::{fixture, Fixture};
 use super::*;
 
@@ -39,50 +40,30 @@ fn close(a: [u8; 3], b: [u8; 3]) -> bool {
 }
 
 #[test]
-fn page_bar_navigation_is_flat_unlinked_and_34px() {
+fn page_navigation_is_flat_unlinked_and_34px_high() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("button-page-bar", |_| {}) else {
             return;
         };
+        let runtime = &fixture.widgets.feature_runtime;
         for caption in ["Previous", "Next", "Parent"] {
-            let button = find(&fixture, caption);
+            let button = tree_support::arrow(runtime, caption);
             assert!(button.has_css_class("flat"), "{caption} is flat");
             assert!(button.has_css_class("icon-only"), "{caption} is icon-only");
             assert!(
                 !button.parent().unwrap().has_css_class("linked"),
                 "{caption} is not part of a linked group"
             );
-            assert_eq!(outer(&button), (34, 34), "{caption}");
+            // The breadcrumb narrows them so the path keeps room (src/ui.css).
+            assert_eq!(outer(&button).1, 34, "{caption}");
+            assert!(outer(&button).0 >= 28, "{caption}: {:?}", outer(&button));
         }
-        for caption in ["New page", "Rename page", "Delete page"] {
-            let button = find(&fixture, caption);
-            assert!(button.has_css_class("flat"), "{caption} is flat");
-            assert_eq!(outer(&button).1, 34, "{caption} is 34px high");
-        }
-        assert!(find(&fixture, "Delete page").has_css_class("destructive-action"));
-        let mut menus = Vec::new();
-        collect_menu_buttons(fixture.widgets.root.upcast_ref(), &mut menus);
-        let folders = menus
-            .into_iter()
-            .find(|menu| {
-                menu.tooltip_text()
-                    .is_some_and(|t| t.starts_with("Page folders"))
-            })
-            .expect("the Folders menu button");
-        assert!(!folders.has_frame(), "Folders is flat");
-        assert_eq!(outer(&folders).1, 34, "Folders is 34px high");
+        // Page management is the page row's menu, the delete reading as destructive.
+        let menu = tree_support::menu_of(runtime, "Page 1");
+        let delete = tree_support::command(&menu, "Delete page…");
+        assert!(delete.has_css_class("destructive"));
+        menu.popdown();
     });
-}
-
-fn collect_menu_buttons(widget: &gtk::Widget, found: &mut Vec<gtk::MenuButton>) {
-    if let Some(menu) = widget.downcast_ref::<gtk::MenuButton>() {
-        found.push(menu.clone());
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        child = current.next_sibling();
-        collect_menu_buttons(&current, found);
-    }
 }
 
 #[test]
@@ -204,11 +185,16 @@ fn button_system_captures_when_a_qa_directory_is_set() {
                 &format!("button-text-{suffix}"),
             );
             editor.panel.popdown();
-            super::documentation_screenshots::menu(
+            let runtime = &widgets.feature_runtime;
+            let obs = runtime.obs_form().popover().clone();
+            obs.set_autohide(false);
+            runtime.obs_form().open();
+            super::documentation_screenshots::save(
                 &directory,
-                &widgets.obs_menu,
+                obs.upcast_ref(),
                 &format!("obs-settings-{suffix}"),
             );
+            obs.popdown();
         }
     });
 }

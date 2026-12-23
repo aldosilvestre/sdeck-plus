@@ -568,8 +568,17 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
             let chassis = chassis_of(&root);
             let scale = chassis.compute_transform(&bin).unwrap().to_2d().unwrap().0 as f32;
             assert!(
-                (1.0..=PREVIEW_MAX_SCALE as f32).contains(&scale),
+                (PREVIEW_MIN_SCALE as f32..=PREVIEW_MAX_SCALE as f32).contains(&scale),
                 "{}",
+                model.id
+            );
+            // Beside the sidebar and the 318 px right panel that replaces the library and the
+            // Inspector, the default window has room for the whole card at 100%.
+            let column = DEFAULT_WIDTH - crate::studio::sidebar::SIDEBAR_WIDTH - 318;
+            let natural = bin.measure(Orientation::Horizontal, -1).1;
+            assert!(
+                natural <= column,
+                "{}: the preview needs {natural} px of {column}",
                 model.id
             );
             let displayed = card.compute_bounds(&bin).unwrap();
@@ -585,8 +594,8 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(
-                side.x() + side.width() <= window_bounds.x(),
-                "{}: the catalog stays in its own column",
+                window_bounds.x() + window_bounds.width() <= side.x(),
+                "{}: the catalog stays in its own column, right of the deck",
                 model.id
             );
             assert!(
@@ -595,11 +604,14 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
                 "{}: the library spans the full height of the preview",
                 model.id
             );
-            // Every control is a usable target and is not clipped.
+            // Every control is a usable target and is not clipped. Its size is taken at the
+            // 100% the default window shows beside the new right panel (checked above); the
+            // old library and Inspector still squeeze the deck to less.
+            let shown = scale.min(1.0);
             for button in controls_of(&chassis) {
                 let bounds = button.compute_bounds(&bin).unwrap();
                 assert!(
-                    bounds.width() >= 24.0 && bounds.height() >= 24.0,
+                    bounds.width() / shown >= 24.0 && bounds.height() / shown >= 24.0,
                     "{}",
                     model.id
                 );

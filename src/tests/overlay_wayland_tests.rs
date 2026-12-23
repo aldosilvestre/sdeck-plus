@@ -9,6 +9,7 @@
 //!     SDECK_WAYLAND_TESTS=1 GDK_BACKEND=wayland cargo test --offline --bin sdeck-plus \
 //!         tests::overlay_wayland_tests -- --test-threads=1
 use super::dial_action_tests::catalog_row;
+use super::form_popover_tests::{assert_typing_resumes, forms_fixture, FORMS};
 use super::multi_action_editor_tests::{editor, Editor};
 use super::overlay_tests::{give_back, take_focus, text_form, wait_until};
 use super::*;
@@ -129,6 +130,36 @@ fn an_autohide_popover_the_compositor_dismisses_stays_closed() {
         dismissed(&popover.widget);
         give_back(&mounted.window, &other);
         assert!(!popover.widget.get_visible());
+    });
+}
+
+/// Every form of the window: the compositor dismisses it with the window's focus, it comes back
+/// with what was typed, and a real Escape closes it for good.
+#[test]
+fn every_form_of_the_window_returns_with_what_was_typed() {
+    run_gtk_test(|| {
+        if !wayland() {
+            return;
+        }
+        let Some(f) = forms_fixture("wayland-forms") else {
+            return;
+        };
+        for form in &FORMS {
+            let (popover, entry) = form.open_typed(&f);
+            let other = take_focus(&f.window);
+            dismissed(&popover);
+            give_back(&f.window, &other);
+            wait_until("the form to return", || popover.is_mapped());
+            assert_eq!(entry.text(), "typed", "{}", form.name);
+            assert_typing_resumes(&f.window, &entry, form.name);
+            press_key("Escape");
+            wait_until("Escape to close it", || !popover.get_visible());
+            let other = take_focus(&f.window);
+            give_back(&f.window, &other);
+            wait_for_frame(&f.window);
+            wait_for_frame(&f.window);
+            assert!(!popover.get_visible(), "{}: for good", form.name);
+        }
     });
 }
 

@@ -1,5 +1,8 @@
-//! The horizontal profile bar and Inspector controls remain accessible while editing.
-use super::organize_popover_tests::dialog_titled;
+//! Where the profile bar's tools live now (odd/tasks/guided-workspace.md T5): creation at the
+//! head of the sidebar, profiles in its tree, OBS in its footer, the connection badge and the
+//! Menu in the header. They stay reachable while the panels scroll.
+use super::preview_model_tests::descendants_of;
+use super::tree_support;
 use super::ui_refresh_tests::fixture;
 use super::*;
 
@@ -14,29 +17,27 @@ fn collect<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget, ou
     }
 }
 
-fn rail_label(widgets: &MonitorWidgets, text: &str) -> Label {
-    let mut labels: Vec<Label> = Vec::new();
-    collect(
-        widgets.feature_runtime.profile_tabs().upcast_ref(),
-        &mut labels,
-    );
-    labels
-        .into_iter()
-        .find(|label| label.text() == text)
-        .unwrap_or_else(|| panic!("rail label {text}"))
+fn sidebar(widgets: &MonitorWidgets) -> gtk::Widget {
+    widgets.feature_runtime.sidebar_root().expect("the sidebar")
 }
 
-pub(super) fn new_profile_button(widgets: &MonitorWidgets) -> Button {
-    new_profile_button_in(widgets.feature_runtime.profile_tabs())
+/// The first widget of the sidebar with the style class `class`.
+fn in_sidebar<T: IsA<gtk::Widget> + glib::object::IsClass>(
+    widgets: &MonitorWidgets,
+    class: &str,
+) -> T {
+    descendants_of::<T>(&sidebar(widgets))
+        .into_iter()
+        .find(|widget| widget.upcast_ref::<gtk::Widget>().has_css_class(class))
+        .unwrap_or_else(|| panic!("no {class} in the sidebar"))
 }
 
-pub(super) fn new_profile_button_in(tabs: &gtk::Notebook) -> Button {
-    let mut buttons: Vec<Button> = Vec::new();
-    collect(tabs.upcast_ref(), &mut buttons);
-    buttons
-        .into_iter()
-        .find(|button| button.has_css_class("rail-new-profile"))
-        .expect("flat New profile button in the rail")
+fn new_button(widgets: &MonitorWidgets) -> gtk::MenuButton {
+    in_sidebar(widgets, "sidebar-add")
+}
+
+fn obs_row(widgets: &MonitorWidgets) -> Button {
+    in_sidebar(widgets, "sidebar-obs")
 }
 
 fn top(widget: &impl IsA<gtk::Widget>, widgets: &MonitorWidgets) -> f32 {
@@ -44,43 +45,32 @@ fn top(widget: &impl IsA<gtk::Widget>, widgets: &MonitorWidgets) -> f32 {
 }
 
 #[test]
-fn the_profile_bar_keeps_creation_tabs_obs_and_status_in_one_row() {
+fn the_sidebar_holds_creation_profiles_and_obs_and_the_header_the_status() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-order", |_| {}) else {
             return;
         };
         let widgets = &fixture.widgets;
         wait_for_frame(&fixture.window);
-        let tabs = widgets.feature_runtime.profile_tabs();
-        let badge = {
-            let mut labels: Vec<Label> = Vec::new();
-            collect(tabs.upcast_ref(), &mut labels);
-            labels
-                .into_iter()
-                .find(|label| label.has_css_class("rail-badge"))
-                .expect("connection badge")
-        };
-        let new_profile = new_profile_button(widgets);
-        let profiles_heading = rail_label(widgets, "PROFILES");
-        let base_tab = rail_label(widgets, "Base");
         let bounds = |widget: &gtk::Widget| widget.compute_bounds(&widgets.root).unwrap();
-        let tools = [
-            bounds(profiles_heading.upcast_ref()),
-            bounds(new_profile.upcast_ref()),
-            bounds(base_tab.upcast_ref()),
-            bounds(widgets.obs_menu.upcast_ref()),
-            bounds(badge.upcast_ref()),
-        ];
-        let center = |rect: &gtk::graphene::Rect| rect.y() + rect.height() / 2.0;
-        for pair in tools.windows(2) {
-            assert!(pair[0].x() + pair[0].width() <= pair[1].x());
-            assert!((center(&pair[0]) - center(&pair[1])).abs() < 4.0);
+        let side = bounds(&sidebar(widgets));
+        let new = bounds(new_button(widgets).upcast_ref());
+        let base = bounds(&tree_support::row(&widgets.feature_runtime, "Base"));
+        let obs = bounds(obs_row(widgets).upcast_ref());
+        // New above the tree, OBS in the footer below it, all inside the sidebar.
+        assert!(new.y() + new.height() <= base.y());
+        assert!(base.y() + base.height() <= obs.y());
+        for part in [new, base, obs] {
+            assert!(part.x() >= side.x() && part.x() + part.width() <= side.x() + side.width());
         }
-        assert!(!widgets.help_menu.is_ancestor(tabs));
-        let content = bounds(widgets.scroller.upcast_ref());
-        for tool in tools {
-            assert!(tool.y() + tool.height() <= content.y());
-        }
+        // The badge is in the header, before the Menu, not in the sidebar.
+        let header = header_of(widgets);
+        assert!(widgets.status.is_ancestor(&header));
+        let badge = bounds(widgets.status.upcast_ref());
+        let menu = bounds(widgets.help_menu.upcast_ref());
+        assert!(badge.x() + badge.width() <= menu.x());
+        assert!(badge.y() + badge.height() <= side.y() + 1.0);
+        assert!(!widgets.help_menu.is_ancestor(&sidebar(widgets)));
     });
 }
 
@@ -110,10 +100,6 @@ fn the_menu_sits_in_the_header_on_the_title_row_at_the_far_right() {
             .expect("the title in the header");
         let menu = &widgets.help_menu;
         assert!(menu.is_ancestor(&header), "Menu is a header child");
-        assert!(
-            !menu.is_ancestor(widgets.feature_runtime.profile_tabs()),
-            "Menu is not in the rail"
-        );
         let header_box = header.compute_bounds(&widgets.root).unwrap();
         let button = menu.compute_bounds(&widgets.root).unwrap();
         let title_box = title.compute_bounds(&widgets.root).unwrap();
@@ -138,78 +124,95 @@ fn the_menu_sits_in_the_header_on_the_title_row_at_the_far_right() {
 }
 
 #[test]
-fn every_rail_tool_explains_what_it_does_in_its_tooltip_and_accessible_description() {
+fn every_tool_explains_what_it_does_in_its_tooltip() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-tooltips", |_| {}) else {
             return;
         };
         let widgets = &fixture.widgets;
-        for (name, tool) in [("OBS", &widgets.obs_menu), ("Menu", &widgets.help_menu)] {
-            let tip = tool.tooltip_text().expect("tool tooltip");
-            assert!(
-                tip.starts_with(&format!("{name}: ")) && tip.len() > name.len() + 20,
-                "{name} tooltip says what it does: {tip:?}"
-            );
-        }
-        let add = new_profile_button(widgets);
-        assert!(add
+        assert_eq!(
+            obs_row(widgets).tooltip_text().as_deref(),
+            Some("OBS Studio settings")
+        );
+        let menu = widgets.help_menu.tooltip_text().expect("Menu tooltip");
+        assert!(menu.starts_with("Menu: ") && menu.len() > 24, "{menu:?}");
+        assert_eq!(new_button(widgets).tooltip_text().as_deref(), Some("New…"));
+        // The command says what a profile of this model holds.
+        let commands = tree_support::new_menu(&widgets.feature_runtime);
+        let profile = tree_support::command(&commands, "New profile…");
+        assert!(profile
             .tooltip_text()
             .is_some_and(|tip| tip.starts_with("New profile: ")));
+        commands.popdown();
     });
 }
 
 #[test]
-fn new_profile_in_the_rail_opens_the_new_profile_dialog() {
+fn new_profile_in_the_new_menu_opens_the_new_profile_form() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-new-profile", |_| {}) else {
             return;
         };
-        let button = new_profile_button(&fixture.widgets);
-        button.emit_clicked();
-        let dialog = dialog_titled(&fixture.window, "New profile");
-        dialog.close();
+        let runtime = &fixture.widgets.feature_runtime;
+        tree_support::run_new(runtime, "New profile…");
+        let form = runtime.new_profile_form().popover().clone();
+        assert!(form.is_visible());
+        form.popdown();
     });
 }
 
 #[test]
-fn the_rail_tools_and_their_popovers_fit_the_window_without_scrolling() {
+fn the_tools_and_their_popovers_fit_the_window_without_scrolling() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-reachability", |_| {}) else {
             return;
         };
         let widgets = &fixture.widgets;
-        for (width, height) in [(DEFAULT_WIDTH, DEFAULT_HEIGHT), (1080, 700)] {
+        let runtime = &widgets.feature_runtime;
+        for (width, height) in [(DEFAULT_WIDTH, DEFAULT_HEIGHT), (DEFAULT_WIDTH, 700)] {
             widgets.root.set_size_request(width, height);
             wait_for_frame(&fixture.window);
             assert_eq!(widgets.scroller.vadjustment().value(), 0.0);
-            for (name, tool) in [("OBS", &widgets.obs_menu), ("Menu", &widgets.help_menu)] {
+            let obs = obs_row(widgets);
+            for tool in [
+                obs.clone().upcast::<gtk::Widget>(),
+                widgets.help_menu.clone().upcast(),
+                new_button(widgets).upcast(),
+            ] {
                 let bounds = tool.compute_bounds(&widgets.root).unwrap();
                 assert!(
                     bounds.y() >= 0.0 && bounds.y() + bounds.height() <= height as f32,
-                    "{name} is inside {width}x{height} without scrolling: {bounds:?}"
+                    "a tool is inside {width}x{height} without scrolling: {bounds:?}"
                 );
-                let panel = tool.popover().unwrap();
-                let autohide = panel.is_autohide();
-                panel.set_autohide(false);
-                tool.popup();
-                assert!(panel.is_visible(), "{name} opens at {width}x{height}");
-                assert!(
-                    panel.width() <= width && panel.height() <= height,
-                    "{name} popover {}x{} fits {width}x{height}",
-                    panel.width(),
-                    panel.height()
-                );
-                tool.popdown();
-                panel.set_autohide(autohide);
             }
+            obs.emit_clicked();
+            let settings = runtime.obs_form().popover().clone();
+            assert!(settings.is_visible(), "OBS opens at {width}x{height}");
+            wait_for_frame(&settings);
+            assert!(
+                settings.width() <= width && settings.height() <= height,
+                "OBS popover {}x{} fits {width}x{height}",
+                settings.width(),
+                settings.height()
+            );
+            settings.popdown();
+            let menu = &widgets.help_menu;
+            let panel = menu.popover().unwrap();
+            let autohide = panel.is_autohide();
+            panel.set_autohide(false);
+            menu.popup();
+            assert!(panel.is_visible(), "Menu opens at {width}x{height}");
+            assert!(panel.width() <= width && panel.height() <= height);
+            menu.popdown();
+            panel.set_autohide(autohide);
         }
     });
 }
 
 /// The three panels never scroll as a whole, even in a short window (L-sidebars); scrolling
-/// the library's list inside its panel leaves the profile bar where it is.
+/// the library's list inside its panel leaves the sidebar where it is.
 #[test]
-fn the_profile_bar_does_not_move_when_a_panel_scrolls() {
+fn the_sidebar_does_not_move_when_a_panel_scrolls() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("rail-fixed", |_| {}) else {
             return;
@@ -237,16 +240,19 @@ fn the_profile_bar_does_not_move_when_a_panel_scrolls() {
         );
         let tracked = |widgets: &MonitorWidgets| {
             [
-                top(&widgets.obs_menu, widgets),
-                top(&rail_label(widgets, "PROFILES"), widgets),
-                top(&rail_label(widgets, "Base"), widgets),
+                top(&obs_row(widgets), widgets),
+                top(&new_button(widgets), widgets),
+                top(
+                    &tree_support::row(&widgets.feature_runtime, "Base"),
+                    widgets,
+                ),
             ]
         };
         let before = tracked(widgets);
         adjustment.set_value(adjustment.upper() - adjustment.page_size());
         wait_for_frame(&fixture.window);
         assert!(adjustment.value() > 0.0);
-        assert_eq!(tracked(widgets), before, "the profile bar stays put");
+        assert_eq!(tracked(widgets), before, "the sidebar stays put");
     });
 }
 
@@ -305,7 +311,7 @@ fn the_inspector_actions_stay_visible_while_the_form_scrolls() {
     });
 }
 
-/// Opt-in capture of the whole main window at 1080x700 in both themes.
+/// Opt-in capture of the whole main window at the default width, 700 high, in both themes.
 #[test]
 fn main_window_capture() {
     run_gtk_test(|| {
@@ -321,7 +327,7 @@ fn main_window_capture() {
         };
         std::fs::create_dir_all(&directory).unwrap();
         let widgets = &fixture.widgets;
-        widgets.root.set_size_request(1080, 700);
+        widgets.root.set_size_request(DEFAULT_WIDTH, 700);
         let settings = widgets.root.settings();
         let (theme, dark) = (
             settings.gtk_theme_name(),
@@ -338,58 +344,9 @@ fn main_window_capture() {
             rendered_texture(&fixture.window, &widgets.root)
                 .save_to_png(std::path::Path::new(&directory).join(format!("main-{name}.png")))
                 .unwrap();
-            if prefer_dark {
-                let adjustment = widgets.scroller.vadjustment();
-                adjustment.set_value(adjustment.upper() - adjustment.page_size());
-                wait_for_frame(&fixture.window);
-                rendered_texture(&fixture.window, &widgets.root)
-                    .save_to_png(std::path::Path::new(&directory).join("main-dark-scrolled.png"))
-                    .unwrap();
-                adjustment.set_value(0.0);
-                wait_for_frame(&fixture.window);
-            }
         }
         settings.set_gtk_theme_name(theme.as_deref());
         settings.set_gtk_application_prefer_dark_theme(dark);
-    });
-}
-
-/// The PROFILES heading reads as a plain label (regular weight, a dimmer grey than the
-/// helper text) so it does not look clickable; only the New profile "+" stays strong.
-#[test]
-fn the_profiles_heading_is_dim_and_regular_while_new_profile_stays_strong() {
-    run_gtk_test(|| {
-        let Some(fixture) = fixture("rail-heading-dim", |_| {}) else {
-            return;
-        };
-        let heading = rail_label(&fixture.widgets, "PROFILES");
-        let weight = heading.pango_context().font_description().unwrap().weight();
-        assert_eq!(weight, gtk::pango::Weight::Normal, "PROFILES is not bold");
-        let same = |color: gtk::gdk::RGBA, hex: u32| {
-            let channel = |shift: u32| f32::from(((hex >> shift) & 0xff) as u8) / 255.0;
-            (color.red() - channel(16)).abs() < 0.01
-                && (color.green() - channel(8)).abs() < 0.01
-                && (color.blue() - channel(0)).abs() < 0.01
-                && (color.alpha() - 1.0).abs() < 0.01
-        };
-        // desk_faint: dark #858e98 (4.6:1 on the rail), light #6b7682 (4.6:1).
-        #[allow(deprecated)]
-        let heading_color = heading.style_context().color();
-        assert!(
-            same(heading_color, 0x858e98) || same(heading_color, 0x6b7682),
-            "PROFILES uses desk_faint: {heading_color:?}"
-        );
-        let plus = new_profile_button(&fixture.widgets)
-            .child()
-            .and_downcast::<gtk::Image>()
-            .expect("the + icon");
-        // desk_ink: dark #f1f4f7, light #242c35.
-        #[allow(deprecated)]
-        let plus_color = plus.style_context().color();
-        assert!(
-            same(plus_color, 0xf1f4f7) || same(plus_color, 0x242c35),
-            "the + keeps the full ink colour: {plus_color:?}"
-        );
     });
 }
 

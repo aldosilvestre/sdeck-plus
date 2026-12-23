@@ -254,9 +254,18 @@ pub(super) fn remember(roots: &SessionRoots, model: &DeviceModel) {
 }
 
 pub(super) fn stored_binding(root: &Path, model: &'static DeviceModel, key: u8) -> bool {
-    // A save in flight can briefly hide a file; the caller polls until it settles.
-    LayerStore::open_at_model(root, model)
-        .is_ok_and(|store| store.binding("Base", &Trigger::KeyPress(key)).is_some())
+    // A copy is opened: opening `root` itself recovers its save journal, which takes back a save
+    // the layer worker has not finished, and the caller polls while it saves.
+    let Ok(saved) = std::fs::read(root.join("layers.conf")) else {
+        return false;
+    };
+    let copy = std::env::temp_dir().join(format!("sdeck-stored-binding-{}", std::process::id()));
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("layers.conf"), saved).unwrap();
+    let found = LayerStore::open_at_model(&copy, model)
+        .is_ok_and(|store| store.binding("Base", &Trigger::KeyPress(key)).is_some());
+    std::fs::remove_dir_all(&copy).unwrap();
+    found
 }
 
 pub(super) fn header_label(window: &ApplicationWindow, class: &str) -> Label {
@@ -265,13 +274,10 @@ pub(super) fn header_label(window: &ApplicationWindow, class: &str) -> Label {
         if super::preview_model_tests::is_hidden_session(widget) {
             return None;
         }
-        // The 'Current' selector's muted caption is not a header status line.
-        if widget.has_css_class("model-selector") {
-            return None;
-        }
         if let Some(label) = widget.downcast_ref::<Label>() {
-            // The connection badge is shown in the profile rail; the header keeps a hidden source.
-            if label.has_css_class(class) && label.is_visible() {
+            // The connection's sentence waits in the popover the header badge opens.
+            let shown = label.is_visible() || class == "connection-detail";
+            if label.has_css_class(class) && shown {
                 return Some(label.clone());
             }
         }
@@ -319,7 +325,7 @@ fn startup_without_a_device_shows_the_stream_deck_plus_by_default() {
             harness.roots.data_dir
         );
         assert!(
-            !harness.session.selector().root.is_visible(),
+            !harness.session.selector().dropdown.is_visible(),
             "no device, no selector"
         );
     });
@@ -468,7 +474,7 @@ fn connecting_the_model_already_shown_changes_nothing_and_resends_pictures() {
             harness.artwork_sent().first(),
             Some(ArtworkCommand::Replace(_))
         ));
-        assert!(!harness.session.selector().root.is_visible());
+        assert!(!harness.session.selector().dropdown.is_visible());
     });
 }
 
@@ -804,7 +810,7 @@ fn the_header_uses_the_connected_models_own_wording() {
         let Some(harness) = start("header", |_| {}) else {
             return;
         };
-        let detail = header_label(&harness.window, "muted");
+        let detail = header_label(&harness.window, "connection-detail");
         assert!(detail.text().contains("No Stream Deck connected"));
         harness.connect(&PLUS_XL);
         harness.wait_for_model(&PLUS_XL);
@@ -1014,13 +1020,13 @@ fn session_preview_and_header_agree_at_every_model_change() {
             assert_eq!(harness.model(), model);
             assert_eq!(brand(harness), model.name.to_uppercase(), "preview brand");
             assert_eq!(harness.session.runtime().preview().unwrap().model(), model);
-            assert!(!harness.session.selector().root.is_visible());
+            assert!(!harness.session.selector().dropdown.is_visible());
         };
         agree(&harness, &PLUS_XL);
         for model in [&PLUS, &PLUS_XL, &PLUS] {
             harness.show_model(model);
             agree(&harness, model);
-            let detail = header_label(&harness.window, "muted");
+            let detail = header_label(&harness.window, "connection-detail");
             let prefix = format!("{} connected", model.name);
             wait_until("the connected text", move || {
                 detail.text().starts_with(&prefix)

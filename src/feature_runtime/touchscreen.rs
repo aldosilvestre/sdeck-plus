@@ -15,7 +15,8 @@ pub(super) struct TouchscreenControls {
 }
 impl TouchscreenControls {
     pub(super) fn new() -> Self {
-        let root = GtkBox::new(Orientation::Horizontal, 6);
+        let root = GtkBox::new(Orientation::Horizontal, 4);
+        root.add_css_class("canvas-tools");
         root.set_tooltip_text(Some("Touchscreen pages include their dials; keypad pages and folders are unchanged. Edge indicators show available pages; assign swipe actions separately."));
         let model = gtk::StringList::new(&[]);
         let picker = gtk::DropDown::new(Some(model.clone()), gtk::Expression::NONE);
