@@ -5,9 +5,12 @@
 //! colour means decoding a file, and GTK must not wait for a whole library of pictures, so one
 //! [`PageMinis::update`] looks at no more than [`PICTURES_PER_UPDATE`] new pictures and decodes
 //! no more than [`PIXELS_PER_UPDATE`] pixels of them. The cells still waiting read filled and
-//! [`Refresh::pending`] is set: call again from an idle callback until it clears. Colours are
-//! kept by asset name, which the store does not give to another picture, so a picture is
-//! decoded once.
+//! [`Refresh::pending`] is set: call again from an idle callback until it clears.
+//!
+//! Colours are kept by asset name, which the store never gives to another picture, so a
+//! picture is decoded once. An import or a reload replaces the files behind the store, and a
+//! portable picture keeps its name whatever it holds: the window must call
+//! [`PageMinis::forget_colours`] after either, or the old colour stays.
 
 // TODO(T5 wiring): remove once the window builds the sidebar.
 #![allow(dead_code)]
@@ -109,8 +112,8 @@ impl PageMinis {
         &self.minis
     }
 
-    /// Decode every picture again: after an import or a reload, when a name may stand for
-    /// another picture.
+    /// Decode every picture again. Call it after every import and reload, when a name may
+    /// stand for another picture.
     pub(crate) fn forget_colours(&mut self) {
         self.colours.clear();
     }

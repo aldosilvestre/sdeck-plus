@@ -30,7 +30,7 @@ pub use preset::{
     describe_missing_controls, missing_preset_controls, preset_needs_touch_page, AppliedPreset,
     MissingControl, PresetPlan,
 };
-pub use removal::{RemovalPlan, RemovedPage};
+pub use removal::{RemovalPlan, RemovalTarget, RemovedPage};
 pub use tree::{Crumb, FocusRule, OrganizationTree, TreeFolder, TreePage, TreeProfile};
 
 #[cfg(test)]

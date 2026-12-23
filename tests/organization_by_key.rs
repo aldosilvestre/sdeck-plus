@@ -2,12 +2,15 @@
 //! folder or profile that is not necessarily the active one. Each has the rules, names and error
 //! messages of the active-page function and, through the public API only, leaves the same files.
 
+use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use sdeck_plus::{
+    button_text::ButtonText,
+    device_model::{DeviceModel, CLASSIC, NEO, PLUS},
     features::{FeatureAction, MultiStep},
     info::InfoSource,
     layers::{Action, LayerStore, PageReturn, Trigger},
-    local_artwork::ArtworkStore,
-    organization::{NavigationAction, Organization, RemovalPlan, RemovedPage},
+    local_artwork::{ArtworkContents, ArtworkStore, ArtworkTarget},
+    organization::{NavigationAction, Organization, RemovalPlan, RemovalTarget, RemovedPage},
 };
 use std::{
     fs, io,
@@ -23,12 +26,24 @@ const FULL: &str = "duplicate layer or layer limit reached";
 
 struct Fixture {
     root: PathBuf,
+    model: &'static DeviceModel,
     layers: LayerStore,
     organization: Organization,
 }
 
 impl Fixture {
     fn new() -> Self {
+        Self::of(&PLUS)
+    }
+
+    fn of(model: &'static DeviceModel) -> Self {
+        let mut f = Self::without_touch_pages(model);
+        f.initialize_touch_pages();
+        f
+    }
+
+    /// A store from before touch pages: every control is on its keypad page.
+    fn without_touch_pages(model: &'static DeviceModel) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "sdeck-organization-by-key-{}-{}",
@@ -36,17 +51,44 @@ impl Fixture {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        let mut layers = LayerStore::open_at(&root).unwrap();
+        let layers = LayerStore::open_at_model(&root, model).unwrap();
         let organization = Organization::open_at(&root, &layers).unwrap();
-        let mut artwork = ArtworkStore::open_at_for_layer(&root, None).unwrap();
-        layers
-            .initialize_touchscreens(&organization, &mut artwork)
-            .unwrap();
         Self {
             root,
+            model,
             layers,
             organization,
         }
+    }
+
+    fn initialize_touch_pages(&mut self) {
+        let mut artwork = self.artwork();
+        self.layers
+            .initialize_touchscreens(&self.organization, &mut artwork)
+            .unwrap();
+    }
+
+    fn artwork(&self) -> ArtworkStore {
+        ArtworkStore::open_at_for_layer_model(&self.root, None, self.model).unwrap()
+    }
+
+    /// A source picture outside the store's own folders.
+    fn picture(&self) -> PathBuf {
+        let image = Pixbuf::new(Colorspace::Rgb, false, 8, 8, 8).unwrap();
+        image.fill(0xc81e_28ff);
+        let path = self.root.join("source.png");
+        image.savev(&path, "png", &[]).unwrap();
+        path
+    }
+
+    /// A new top-level page of `profile` with nothing on it.
+    fn bare_page(&mut self, profile: &str) -> String {
+        let key = self
+            .organization
+            .create_page_in_profile(&mut self.layers, profile, Some("Bare"))
+            .unwrap();
+        self.sync_touch();
+        key
     }
 
     /// Two profiles with folders two deep, links between them and bindings on keys and touch.
@@ -646,6 +688,7 @@ fn a_page_removal_plan_lists_the_page_its_folders_and_their_bindings() {
     assert_eq!(
         plan,
         RemovalPlan {
+            target: RemovalTarget::Page,
             name: "Second".into(),
             pages: vec![
                 removed("Base / Tools / Page 2", "Second"),
@@ -653,8 +696,12 @@ fn a_page_removal_plan_lists_the_page_its_folders_and_their_bindings() {
             ],
             folders: vec!["Deep".into()],
             bindings: 3,
-            touch_pages: 0,
+            touch_pages: vec![],
             touch_bindings: 0,
+            live_info: 0,
+            kept_rows: 0,
+            emptied_profile: None,
+            focus_rule: None,
             // Base key 3 switches to the deep page.
             links: 1,
         }
@@ -688,6 +735,7 @@ fn a_folder_removal_plan_lists_everything_below_the_folder_and_the_links_to_it()
     assert_eq!(
         plan,
         RemovalPlan {
+            target: RemovalTarget::Folder,
             name: "Tools".into(),
             pages: vec![
                 removed("Base / Tools / Page 1", "Page 1"),
@@ -696,8 +744,12 @@ fn a_folder_removal_plan_lists_everything_below_the_folder_and_the_links_to_it()
             ],
             folders: vec!["Tools".into(), "Deep".into()],
             bindings: 4,
-            touch_pages: 0,
+            touch_pages: vec![],
             touch_bindings: 0,
+            live_info: 0,
+            kept_rows: 0,
+            emptied_profile: None,
+            focus_rule: None,
             // Base keys 1 and 2 open the folder, key 3 switches into it, and Page 2 returns
             // to it.
             links: 4,
@@ -714,6 +766,7 @@ fn a_profile_removal_plan_counts_its_pages_folders_and_touch_pages() {
     assert_eq!(
         plan,
         RemovalPlan {
+            target: RemovalTarget::Profile,
             name: "Studio".into(),
             pages: vec![
                 removed("Studio", "Page 1"),
@@ -722,8 +775,13 @@ fn a_profile_removal_plan_counts_its_pages_folders_and_touch_pages() {
             ],
             folders: vec!["Scenes".into()],
             bindings: 2,
-            touch_pages: 1,
+            touch_pages: f.layers.touchscreen_pages("Studio"),
             touch_bindings: 1,
+            live_info: 0,
+            kept_rows: 0,
+            // The profile itself is what was asked to go.
+            emptied_profile: None,
+            focus_rule: Some("obs".into()),
             links: 0,
         }
     );
@@ -784,5 +842,291 @@ fn live_information_is_not_counted_as_a_binding_in_a_plan() {
         .page_removal(&f.layers, "Studio / Page 2")
         .unwrap();
 
-    assert_eq!(plan.bindings, 0);
+    assert_eq!((plan.bindings, plan.live_info), (0, 1));
+}
+
+#[test]
+fn removing_a_folder_from_inside_it_returns_to_a_page_that_is_not_base() {
+    let mut f = Fixture::populated();
+    f.select("Studio / Scenes / Page 1");
+    f.organization
+        .remove_folder_on(&mut f.layers, "Studio", "Scenes")
+        .unwrap();
+    assert_eq!(f.layers.active(), "Studio");
+}
+
+#[test]
+fn a_page_created_in_a_profile_is_top_level_even_when_a_folder_key_sorts_first() {
+    let mut f = Fixture::new();
+    f.layers.create("Z").unwrap();
+    f.organization.sync(&f.layers);
+    let inside = f
+        .organization
+        .create_folder_on(&mut f.layers, "Z", "F")
+        .unwrap();
+    let top = f
+        .organization
+        .create_page_in_profile(&mut f.layers, "Z", None)
+        .unwrap();
+    f.layers.remove("Z").unwrap();
+    f.organization.sync(&f.layers);
+    assert!(inside < top);
+    let made = f
+        .organization
+        .create_page_in_profile(&mut f.layers, "Z", None)
+        .unwrap();
+    f.select(&made);
+    assert!(f.organization.current(&f.layers).folder.is_empty());
+}
+
+#[test]
+fn a_profile_plan_lists_the_folders_whose_page_is_already_gone() {
+    let mut f = Fixture::populated();
+    f.layers.remove("Studio").unwrap();
+    let plan = f.organization.profile_removal(&f.layers, "Studio").unwrap();
+    assert_eq!(plan.folders, ["Scenes"]);
+    assert!(plan
+        .pages
+        .iter()
+        .any(|page| page.key == "Studio / Scenes / Page 1"));
+}
+
+fn text(value: &str) -> ButtonText {
+    ButtonText {
+        text: value.into(),
+        ..ButtonText::default()
+    }
+}
+
+fn contents(pictures: usize, texts: usize) -> ArtworkContents {
+    ArtworkContents { pictures, texts }
+}
+
+#[test]
+fn the_pictures_and_texts_of_what_goes_are_counted() {
+    let mut f = Fixture::populated();
+    let bare = f.bare_page("Studio");
+    let touch = f.layers.touchscreen_pages("Studio").remove(0);
+    let picture = f.picture();
+    let mut artwork = f.artwork();
+    for (layer, target) in [
+        (bare.as_str(), ArtworkTarget::Keypad(1)),
+        (bare.as_str(), ArtworkTarget::Keypad(2)),
+        (touch.as_str(), ArtworkTarget::TouchStripBackground),
+        (touch.as_str(), ArtworkTarget::EncoderZone(1)),
+        // A page that stays.
+        ("Base", ArtworkTarget::Keypad(1)),
+    ] {
+        artwork.assign_in_layer(layer, target, &picture).unwrap();
+    }
+    artwork
+        .set_button_text_in_layer(&bare, ArtworkTarget::Keypad(3), text("Hi"))
+        .unwrap();
+
+    let page = f.organization.page_removal(&f.layers, &bare).unwrap();
+    let profile = f.organization.profile_removal(&f.layers, "Studio").unwrap();
+
+    assert_eq!(page.bindings, 0);
+    assert_eq!(
+        artwork.contents_of(&f.layers, &page.owners()),
+        contents(2, 1)
+    );
+    assert_eq!(
+        artwork.contents_of(&f.layers, &profile.owners()),
+        contents(4, 1)
+    );
+}
+
+#[test]
+fn the_classic_keypad_background_counts_as_a_picture() {
+    let mut f = Fixture::of(&CLASSIC);
+    let bare = f.bare_page("Base");
+    let picture = f.picture();
+    let mut artwork = f.artwork();
+    for target in [
+        ArtworkTarget::TouchStripBackground,
+        ArtworkTarget::Keypad(15),
+    ] {
+        artwork.assign_in_layer(&bare, target, &picture).unwrap();
+    }
+
+    let plan = f.organization.page_removal(&f.layers, &bare).unwrap();
+
+    assert_eq!(
+        artwork.contents_of(&f.layers, &plan.owners()),
+        contents(2, 0)
+    );
+}
+
+#[test]
+fn the_neo_window_counts_as_live_information_and_a_picture_not_as_an_action() {
+    let mut f = Fixture::of(&NEO);
+    let bare = f.bare_page("Base");
+    f.bind(&bare, Trigger::Window, Action::None);
+    f.layers
+        .set_info(&bare, &Trigger::Window, Some(InfoSource::Clock))
+        .unwrap();
+    let picture = f.picture();
+    let mut artwork = f.artwork();
+    artwork
+        .assign_in_layer(&bare, ArtworkTarget::TouchStripBackground, &picture)
+        .unwrap();
+
+    let plan = f.organization.page_removal(&f.layers, &bare).unwrap();
+
+    assert_eq!((plan.bindings, plan.live_info), (0, 1));
+    assert_eq!(
+        artwork.contents_of(&f.layers, &plan.owners()),
+        contents(1, 0)
+    );
+}
+
+#[test]
+fn live_information_without_an_action_is_counted_apart_from_the_bindings() {
+    let mut f = Fixture::populated();
+    let bare = f.bare_page("Base");
+    let clock = Some(InfoSource::Clock);
+    f.layers
+        .set_info(&bare, &Trigger::KeyPress(1), clock)
+        .unwrap();
+    // Information with an action is part of that binding.
+    f.bind(&bare, Trigger::KeyPress(2), emit("x"));
+    f.layers
+        .set_info(&bare, &Trigger::KeyPress(2), clock)
+        .unwrap();
+    // "None" does nothing, unless it goes to another page afterwards.
+    f.bind(&bare, Trigger::KeyPress(3), Action::None);
+    f.bind(&bare, Trigger::KeyPress(4), Action::None);
+    f.layers
+        .set_return(
+            &bare,
+            &Trigger::KeyPress(4),
+            Some(PageReturn {
+                layer: "Base".into(),
+                seconds: 3,
+            }),
+        )
+        .unwrap();
+    f.layers
+        .set_info("Studio", &Trigger::ZoneTap(2), clock)
+        .unwrap();
+
+    let page = f.organization.page_removal(&f.layers, &bare).unwrap();
+    let profile = f.organization.profile_removal(&f.layers, "Studio").unwrap();
+
+    assert_eq!((page.bindings, page.live_info), (2, 1));
+    // The Studio profile's touch page shows one reading.
+    assert_eq!((profile.touch_bindings, profile.live_info), (1, 1));
+}
+
+#[test]
+fn settings_a_newer_build_wrote_are_counted_on_the_pages_that_go() {
+    let mut f = Fixture::populated();
+    // Make one binding of "Base / Tools / Page 2" a kind this build does not know.
+    let path = f.root.join("layers.conf");
+    let row = format!(
+        "binding\t{}\t",
+        "Base / Tools / Page 2"
+            .bytes()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let mut replaced = false;
+    let newer: String = fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|line| match line.rsplit_once('\t') {
+            Some((start, _)) if !replaced && line.starts_with(&row) => {
+                replaced = true;
+                format!("{start}\tteleport:00\n")
+            }
+            _ => format!("{line}\n"),
+        })
+        .collect();
+    fs::write(&path, newer).unwrap();
+    f.layers = LayerStore::open_at(&f.root).unwrap();
+
+    let folder = f
+        .organization
+        .folder_removal(&f.layers, "Base", "Tools")
+        .unwrap();
+    let other = f
+        .organization
+        .page_removal(&f.layers, "Base / Page 2")
+        .unwrap();
+
+    assert_eq!((folder.bindings, folder.kept_rows), (3, 1));
+    assert_eq!(other.kept_rows, 0);
+}
+
+#[test]
+fn deleting_the_only_page_of_a_profile_reports_the_profile_its_rule_and_its_touch_page() {
+    let mut f = Fixture::populated();
+    f.layers.create("Solo").unwrap();
+    f.organization.sync(&f.layers);
+    f.sync_touch();
+    f.organization
+        .set_profile_application("Solo", "mpv")
+        .unwrap();
+
+    let only = f.organization.page_removal(&f.layers, "Solo").unwrap();
+    let one_of_two = f
+        .organization
+        .page_removal(&f.layers, "Studio / Page 2")
+        .unwrap();
+
+    assert_eq!(
+        (only.emptied_profile, only.focus_rule, only.touch_pages),
+        (
+            Some("Solo".into()),
+            Some("mpv".into()),
+            f.layers.touchscreen_pages("Solo")
+        )
+    );
+    assert_eq!(
+        (
+            one_of_two.emptied_profile,
+            one_of_two.focus_rule,
+            one_of_two.touch_pages
+        ),
+        (None, None, vec![])
+    );
+}
+
+#[test]
+fn what_the_touch_page_migration_left_behind_is_counted_once() {
+    let mut f = Fixture::without_touch_pages(&PLUS);
+    f.layers.create("Studio").unwrap();
+    f.organization.sync(&f.layers);
+    f.bind("Studio", Trigger::ZoneTap(1), emit("touch"));
+    f.layers
+        .set_info("Studio", &Trigger::ZoneTap(2), Some(InfoSource::Clock))
+        .unwrap();
+    f.bind(
+        "Base",
+        Trigger::ZoneTap(1),
+        Action::SwitchLayer("Studio".into()),
+    );
+    let picture = f.picture();
+    f.artwork()
+        .assign_in_layer("Studio", ArtworkTarget::EncoderZone(3), &picture)
+        .unwrap();
+    // The touch pages copy these rows; the keypad pages keep their old ones, unused.
+    f.initialize_touch_pages();
+
+    let plan = f.organization.profile_removal(&f.layers, "Studio").unwrap();
+
+    assert_eq!(
+        (
+            plan.bindings,
+            plan.touch_bindings,
+            plan.live_info,
+            plan.links
+        ),
+        (0, 1, 1, 1)
+    );
+    assert_eq!(
+        f.artwork().contents_of(&f.layers, &plan.owners()),
+        contents(1, 0)
+    );
 }

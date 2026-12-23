@@ -1139,6 +1139,45 @@ fn a_rollback_that_cannot_be_written_keeps_the_picture_file() {
 }
 
 #[test]
+fn a_classic_rollback_that_cannot_be_written_loses_no_picture_and_disk_matches_memory() {
+    let scratch = Scratch::new();
+    let root = scratch.0.join("data/devices/classic");
+    let open = || ArtworkStore::open_at_for_layer_model(&root, Some("Base"), &CLASSIC).unwrap();
+    let mut store = open();
+    let (key, _) = assign(&mut store, "Base", KEY, &scratch.red());
+    let (background, _) = assign(&mut store, "Base", WIDE, &scratch.green());
+    let originals = [&key, &background].map(|asset| (asset.clone(), fs::read(asset).unwrap()));
+    let replacement = scratch.picture("blue.png", 0x0000ffff);
+    let block = root.join("artwork.conf.tmp");
+
+    let result = store.edit_control("Base", KEY, |store| {
+        store.clear_in_layer("Base", WIDE)?;
+        store.assign_in_layer("Base", KEY, &replacement)?;
+        // artwork.conf can no longer be written, so putting the rows back fails too.
+        fs::create_dir(&block)?;
+        Err::<(), _>(io::Error::other("a later step failed"))
+    });
+
+    let message = result.unwrap_err().to_string();
+    assert!(
+        message.starts_with("a later step failed; the control could not be put back: "),
+        "{message}"
+    );
+    for (asset, bytes) in originals {
+        assert_eq!(fs::read(&asset).unwrap(), bytes, "{}", asset.display());
+    }
+    fs::remove_dir(block).unwrap();
+    let reopened = open();
+    for target in [KEY, WIDE] {
+        assert_eq!(
+            reopened.assigned_path_in_layer("Base", target),
+            store.assigned_path_in_layer("Base", target),
+            "{target:?}"
+        );
+    }
+}
+
+#[test]
 fn an_edit_of_several_steps_leaves_only_the_picture_in_use() {
     let scratch = Scratch::new();
     let mut store = scratch.open();

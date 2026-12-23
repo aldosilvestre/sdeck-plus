@@ -138,6 +138,14 @@ impl ArtworkTarget {
     }
 }
 
+/// How much artwork some pages show (see [`ArtworkStore::contents_of`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArtworkContents {
+    pub pictures: usize,
+    /// Keys with a button text.
+    pub texts: usize,
+}
+
 /// Manages the versioned assignment file and copied, app-owned image assets.
 pub struct ArtworkStore {
     root: PathBuf,
@@ -511,6 +519,24 @@ impl ArtworkStore {
             }
         }
         self.commit(next)
+    }
+
+    /// What the pages and touch pages `owners` show, and removing them loses: assigned pictures
+    /// (keys, touch sections, the strip, the keypad or information window background) and
+    /// button texts. Rows that `layers` no longer shows, left on a keypad page when the touch
+    /// pages took over, are not counted. Reads only.
+    pub fn contents_of(
+        &self,
+        layers: &crate::layers::LayerStore,
+        owners: &[String],
+    ) -> ArtworkContents {
+        let shown = |(layer, target): &&(String, ArtworkTarget)| {
+            owners.contains(layer) && layers.artwork_owner(layer, *target) == layer
+        };
+        ArtworkContents {
+            pictures: self.assignments.keys().filter(shown).count(),
+            texts: self.button_texts.keys().filter(shown).count(),
+        }
     }
 
     /// Remove all assignments before layer deletion. Reusing its name starts empty.

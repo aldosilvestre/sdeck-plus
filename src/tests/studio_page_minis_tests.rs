@@ -73,6 +73,11 @@ impl Fixture {
             .unwrap()
     }
 
+    /// What an import or a reload does: the artwork is opened again from its files.
+    fn reopen_artwork(&mut self) {
+        self.artwork = ArtworkStore::open_at_for_layer_model(&self.root, None, self.model).unwrap();
+    }
+
     fn bind(&mut self, layer: &str, trigger: Trigger) {
         self.layers
             .bind(layer, trigger, Action::Emit("x".into()))
@@ -397,4 +402,35 @@ fn a_colour_is_kept_by_asset_name_until_it_is_forgotten() {
     f.update();
 
     assert_eq!(f.cell("Base", 1), MiniKey::Filled);
+}
+
+#[test]
+fn after_an_import_forgetting_colours_shows_a_portable_pictures_new_one() {
+    let mut f = Fixture::new(&PLUS);
+    // A portable row names its file by itself, so an import can bring other bytes under the
+    // same name. "42617365" is "Base".
+    let folder = f.root.join("imagenes");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        f.root.join("artwork.conf"),
+        "streamdeck-artwork-v3\n42617365\tkeypad-1\t./imagenes/icon.png\n",
+    )
+    .unwrap();
+    let red = f.png("red", 64, 64, RED);
+    let blue = f.png("blue", 64, 64, BLUE);
+    fs::copy(&red, folder.join("icon.png")).unwrap();
+    f.reopen_artwork();
+    f.update();
+    assert_colour(f.cell("Base", 1), RED);
+
+    fs::copy(&blue, folder.join("icon.png")).unwrap();
+    f.reopen_artwork();
+    f.update();
+    // The name is the same, so the kept colour is stale.
+    assert_colour(f.cell("Base", 1), RED);
+
+    f.minis.forget_colours();
+    f.update();
+
+    assert_colour(f.cell("Base", 1), BLUE);
 }

@@ -31,6 +31,7 @@ mod inspector;
 mod library;
 pub(crate) mod page_minis;
 mod profiles;
+pub(crate) mod removal_summary;
 pub(super) mod sidebar;
 pub(crate) mod steps;
 pub(crate) mod text_options;
