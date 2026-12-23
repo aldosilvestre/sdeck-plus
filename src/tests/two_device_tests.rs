@@ -1179,6 +1179,25 @@ impl Seeded {
     }
 }
 
+/// Waits until the layer worker of `runtime` has finished every write it was sent: it takes its
+/// commands in order, so its answer to a command that does nothing comes after them.
+fn drain_worker(runtime: &FeatureRuntime) {
+    // Watch every change of the status: what a device does may replace the answer before the
+    // next look at it.
+    let answered = Rc::new(Cell::new(false));
+    let seen = answered.clone();
+    let watch = runtime.status.connect_label_notify(move |status| {
+        if status.text().starts_with("Could not execute layer action:") {
+            seen.set(true);
+        }
+    });
+    // An empty command is refused before anything runs: nothing is written, only answered.
+    runtime.execute("drain".into(), Action::Command(String::new()));
+    let seen = answered.clone();
+    wait_until("the layer worker to answer", move || seen.get());
+    runtime.status.disconnect(watch);
+}
+
 #[test]
 fn a_random_script_only_ever_changes_the_edited_models_root() {
     run_gtk_test(|| {
@@ -1190,26 +1209,19 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
         let models: [&'static DeviceModel; 2] = [&PLUS, &PLUS_XL];
         let devices = [&plus_device, &xl_device];
         let mut random = Seeded(0x5DEC_0DE5_1234_ABCD);
-        // Let startup writes land before the first snapshot.
-        pair.settle();
-        let stable = |root: &Path| {
-            let mut last = tree(root);
-            loop {
-                let until = Instant::now() + Duration::from_millis(8);
-                while Instant::now() < until {
-                    glib::MainContext::default().iteration(false);
-                }
-                let now = tree(root);
-                if now == last {
-                    return now;
-                }
-                last = now;
+        // Both roots, once neither worker has a write left to finish.
+        let settled = || {
+            for model in models {
+                drain_worker(&pair.runtime(model));
             }
+            [tree(&roots[0]), tree(&roots[1])]
         };
+        // Let startup writes be asked for, then finish, before the first snapshot.
+        pair.settle();
+        let mut before = settled();
         for step in 0..300u32 {
             let side = random.next(2) as usize;
             let (own, other) = (side, 1 - side);
-            let before = [stable(&roots[0]), stable(&roots[1])];
             let runtime = pair.runtime(models[own]);
             let writes = match random.next(4) {
                 0 => {
@@ -1243,7 +1255,7 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
                     true
                 }
                 2 => {
-                    // A tap on a key nothing is bound to.
+                    // A tap, which writes nothing: key 7 is unbound or emits an earlier edit.
                     tap_key(devices[own], models[own], 6);
                     false
                 }
@@ -1252,16 +1264,15 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
                     false
                 }
             };
+            let after = settled();
             if writes {
-                let root = roots[own].clone();
-                let unchanged = before[own].clone();
-                wait_until("the write to land", move || tree(&root) != unchanged);
+                assert_ne!(after[own], before[own], "step {step}: the write landed");
             }
-            let after = stable(&roots[other]);
             assert_eq!(
-                after, before[other],
+                after[other], before[other],
                 "step {step} changed the other model's root"
             );
+            before = after;
         }
     });
 }

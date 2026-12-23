@@ -53,6 +53,7 @@ use sdeck_plus::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
     rc::Rc,
@@ -784,6 +785,9 @@ struct State {
     /// The verifier Save and turn on accepted, while its server starts.
     pending: RefCell<Option<Verifier>>,
     running: RefCell<Option<Running>>,
+    /// Replaced servers that may still be stopping, by the port each one holds; a receiver
+    /// disconnects once its server is gone.
+    stopping: RefCell<HashMap<u16, mpsc::Receiver<()>>>,
     generation: Cell<u64>,
     /// Set while the app moves the switch itself.
     syncing: Cell<bool>,
@@ -792,6 +796,9 @@ struct State {
     /// Holds server starts on their workers while a test acts.
     #[cfg(test)]
     hold: RefCell<Option<hold::Gate>>,
+    /// Holds the stop of a replaced server the same way.
+    #[cfg(test)]
+    stop_hold: RefCell<Option<hold::Gate>>,
 }
 
 impl State {
@@ -844,12 +851,15 @@ impl VirtualDeckPanel {
             session: RefCell::default(),
             pending: RefCell::default(),
             running: RefCell::default(),
+            stopping: RefCell::default(),
             generation: Cell::new(0),
             syncing: Cell::new(false),
             workers: RefCell::default(),
             closed: Cell::new(false),
             #[cfg(test)]
             hold: RefCell::default(),
+            #[cfg(test)]
+            stop_hold: RefCell::default(),
         }));
         panel.connect();
         panel
@@ -948,8 +958,11 @@ impl VirtualDeckPanel {
         });
         w.open.connect_clicked(move |_| open());
         let change = self.on(|panel| {
-            if panel.phase() == Phase::On {
-                panel.widgets().change_form.open();
+            let form = &panel.widgets().change_form;
+            // Nothing while a submitted password is being checked: emptying the form then
+            // would silently drop it.
+            if panel.phase() == Phase::On && form.submit.is_sensitive() {
+                form.open();
             }
         });
         w.change.connect_clicked(move |_| change());
@@ -996,6 +1009,10 @@ impl VirtualDeckPanel {
             w.change_form.clear();
             w.change_form.root.set_visible(false);
             self.clear_port_error();
+        }
+        // On again: whatever waited for the server can be tried now.
+        if phase == Phase::On {
+            w.change_form.failure.root.set_visible(false);
         }
         self.sync_restarting();
         self.sync_state_line();
@@ -1160,6 +1177,41 @@ impl VirtualDeckPanel {
                 if let Some(gate) = gate {
                     gate.pass();
                 }
+            }
+        }
+    }
+
+    /// What the stop worker of a replaced server does first: nothing in the app; a test may
+    /// hold it there.
+    fn hold_stop(&self) -> impl FnOnce() + Send + 'static {
+        #[cfg(test)]
+        let gate = self.0.stop_hold.borrow().clone();
+        move || {
+            #[cfg(test)]
+            {
+                if let Some(gate) = gate {
+                    gate.pass();
+                }
+            }
+        }
+    }
+
+    /// What a restart worker does before it binds `port`: it waits for a replaced server that
+    /// is still stopping there. It waits on its worker, never on GTK.
+    fn freed(&self, port: u16) -> impl FnOnce() + Send + 'static {
+        let old = self.0.stopping.borrow_mut().remove(&port);
+        #[cfg(test)]
+        let gate = self.0.stop_hold.borrow().clone();
+        move || {
+            if let Some(stopped) = old {
+                #[cfg(test)]
+                {
+                    if let Some(gate) = gate {
+                        gate.awaited();
+                    }
+                }
+                // Returns when the stop worker drops its sender.
+                let _ = stopped.recv();
             }
         }
     }
@@ -1589,12 +1641,14 @@ impl VirtualDeckPanel {
             return;
         }
         let config = self.server_config(port);
+        let freed = self.freed(port);
         self.set_phase(Phase::Restarting);
         let hold = self.hold();
         self.run(
             "virtual-deck-restart",
             move || {
                 hold();
+                freed();
                 Outcome::Restarted(port, start_server(config, verifier))
             },
             move |error| Outcome::Restarted(port, Err(error)),
@@ -1617,10 +1671,17 @@ impl VirtualDeckPanel {
             Ok(running) => {
                 self.0.running.replace(Some(running));
                 if let Some(old) = old {
+                    let (gone, stopped) = mpsc::channel::<()>();
+                    let held = old.server.local_port();
+                    self.0.stopping.borrow_mut().insert(held, stopped);
+                    let hold = self.hold_stop();
                     self.run(
                         "virtual-deck-stop",
                         move || {
+                            hold();
                             stop_running(old);
+                            // The port is free: a restart waiting for it may bind.
+                            drop(gone);
                             Outcome::Stopped { last: false }
                         },
                         |_| Outcome::Stopped { last: false },
@@ -1660,6 +1721,25 @@ impl VirtualDeckPanel {
             .borrow()
             .as_ref()
             .map(|running| running.server.local_port())
+    }
+
+    /// Hold the stop of every server replaced from now on, until the returned hold is released
+    /// or dropped.
+    pub(crate) fn test_hold_stops(&self) -> hold::ServerHold {
+        let gate = hold::Gate::held();
+        self.0.stop_hold.replace(Some(gate.clone()));
+        hold::ServerHold::new(gate)
+    }
+
+    /// The Debug output of what the panel holds about the password and the server.
+    pub(crate) fn test_debug(&self) -> String {
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            self.phase(),
+            self.0.session.borrow(),
+            self.0.pending.borrow(),
+            self.test_port().map(|port| self.server_config(port))
+        )
     }
 
     /// Hold every server start or restart begun from now on before it starts
