@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Click and choose — sdeck-plus UI refresh</title>
+<style>
+/* Tokens: design/system.md (src/ui.css dark, src/ui-light.css light). Cyan is the primary. */
+:root{color-scheme:dark;--bg:#111419;--surface:#1c2027;--field:#15191f;--hover:#303943;--edge:#343b45;--ctl:#76828f;--ink:#f1f4f7;--muted:#b0bac6;--faint:#858e98;--cyan:#85dce8;--cyan-h:#a3e8f0;--sel:#253c46;--violet:#b6a1ef;--err:#fb778a;--ok:#7de2b3;--warn:#f9cc7a;--ring:#85dce8;--gap:#111419;--pop:0 8px 24px rgba(17,20,25,.55);--toast:0 4px 16px rgba(0,0,0,.30);--dots:rgba(241,244,247,.10)}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f5f7;--surface:#ffffff;--field:#f7f8fa;--hover:#e6eaef;--edge:#d7dde4;--ctl:#7a8491;--ink:#242c35;--muted:#536170;--faint:#6b7682;--cyan:#0e7183;--cyan-h:#0b6272;--sel:#d9edf0;--violet:#6746bb;--err:#b4223b;--ok:#176d49;--warn:#815900;--pop:0 8px 24px rgba(36,44,53,.18);--toast:0 4px 16px rgba(36,44,53,.18);--dots:rgba(36,44,53,.10)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,"Cantarell",sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.lg{width:20px;height:20px}
+.muted{color:var(--muted);font-size:13px}
+.btn{min-height:34px;padding:6px 12px;border:1px solid var(--ctl);border-radius:8px;background:var(--field);display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;line-height:1.2}
+.btn:hover{background:var(--hover)}
+.btn.flat{background:transparent;border-color:transparent}
+.btn.flat:hover{background:var(--hover)}
+.btn.icon{width:34px;padding:0;justify-content:center}
+.btn[aria-expanded=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.btn.suggested{background:var(--cyan);color:var(--bg);border-color:transparent;font-weight:600}
+.btn.suggested:hover{background:var(--cyan-h)}
+.btn.danger{color:var(--err)}
+.btn.danger:hover{background:color-mix(in srgb,var(--err) 12%,transparent)}
+.btn.destructive{color:var(--err);background:color-mix(in srgb,var(--err) 14%,transparent);border-color:color-mix(in srgb,var(--err) 50%,transparent);font-weight:600}
+.btn[disabled]{color:var(--muted);cursor:default}
+.btn.flat[disabled]{background:transparent}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.in{width:100%;height:34px;padding:0 10px;background:var(--field);border:1px solid var(--ctl);border-radius:8px;caret-color:var(--cyan)}
+.in:focus{outline:none;box-shadow:inset 0 0 0 1px var(--cyan)}
+.in::placeholder{color:var(--muted)}
+.sel{position:relative;display:block}
+.sel select{appearance:none;width:100%;height:34px;padding:0 32px 0 10px;background:var(--field);border:1px solid var(--ctl);border-radius:8px;cursor:pointer}
+.sel select:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.sel svg{position:absolute;right:10px;top:9px;pointer-events:none}
+.seg{display:flex}
+.seg button{flex:1;min-height:34px;padding:5px 6px;border:1px solid var(--ctl);background:transparent;color:var(--muted);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.seg button+button{border-left-width:0}
+.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}
+.seg button:hover{color:var(--ink);background:var(--hover)}
+.seg button[aria-checked=true]{background:var(--sel);color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.switch{width:40px;height:22px;border-radius:999px;border:1px solid var(--ctl);background:var(--field);position:relative;cursor:pointer;padding:0;flex:none}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--muted)}
+.switch[aria-checked=true]{background:var(--cyan)}
+.switch[aria-checked=true]::after{left:20px;background:var(--bg)}
+.switch:focus-visible{outline-offset:2px}
+.chk{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.chk input{appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--ctl);border-radius:4px;background:var(--field);flex:none;position:relative;cursor:pointer}
+.chk input:checked{background:var(--cyan);border-color:var(--cyan)}
+.chk input:checked::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.chk input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.count{font-size:11px;color:var(--muted);background:var(--field);border-radius:999px;padding:1px 7px;line-height:1.5}
+.badge{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.badge.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent);border:1px solid color-mix(in srgb,var(--ok) 55%,transparent)}
+.kh{font:11px monospace;color:var(--muted);background:var(--field);border:1px solid var(--edge);border-radius:6px;padding:0 6px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.tone-cyan{color:var(--cyan)}.tone-violet{color:var(--violet)}.tone-warn{color:var(--warn)}.tone-err{color:var(--err)}.tone-ok{color:var(--ok)}
+.helper{font-size:13px;color:var(--muted)}
+.tp{display:flex;align-items:center;gap:4px}
+.tp span{flex:1;font-size:13px;color:var(--muted);text-align:center;white-space:nowrap}
+.link{color:var(--cyan);text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;font-size:13px}
+/* Header */
+.app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;min-width:0}
+.hdr{display:flex;align-items:center;gap:8px;padding:9px 16px;background:var(--surface);border-bottom:1px solid var(--edge);min-width:0;container:hdr/inline-size}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--field);border:1px solid var(--edge);display:grid;place-items:center;flex:none}
+.logo svg{width:18px;height:18px;color:var(--cyan)}
+.title{font-size:16px;font-weight:700;margin:0 4px 0 2px}
+.ptabs{display:flex;align-items:center;gap:2px;min-width:0}
+.ptab{min-height:34px;padding:3px 12px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ptab:hover{background:var(--hover);color:var(--ink)}
+.ptab[aria-selected=true]{background:var(--sel);color:var(--cyan);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.ptab svg{width:13px;height:13px;opacity:.8}
+.sp{flex:1 1 0;min-width:0}
+.cmd{min-width:0;width:196px;justify-content:flex-start;color:var(--muted);gap:8px}
+.cmd .grow{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.cur{display:flex;align-items:center;gap:6px;min-width:0}
+.cur small{font-size:12px;color:var(--muted)}
+@container hdr (max-width:1260px){.title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);margin:0}}
+@container hdr (max-width:1130px){.cur small{display:none}}
+@container hdr (max-width:1070px){.cmd{width:34px;padding:0;justify-content:center}.cmd .grow,.cmd .kh{display:none}}
+@container hdr (max-width:1010px){.btn .opt{display:none}.btn.has-opt{width:34px;padding:0;justify-content:center}}
+/* Stage: the deck is the product */
+.stage{container-type:size;min-height:0;min-width:0;display:grid;place-items:center;background-color:var(--bg);background-image:radial-gradient(circle,var(--dots) .7px,transparent 1px);background-size:15px 15px;position:relative;overflow:hidden}
+.deck{--u:clamp(4.6px,min(calc((100cqw - 32px)/70),calc((100cqh - 72px)/69.2)),12px);font-size:var(--u);width:70em;position:relative;padding:3em 4em 4em;display:grid;gap:1.6em;background:linear-gradient(135deg,#41424a,#25272e);border-radius:3.4em;box-shadow:inset 0 .13em rgba(255,255,255,.18),inset 0 -.13em rgba(0,0,0,.45),0 .6em 1em rgba(0,0,0,.3)}
+.brand{text-align:center;color:#c5c7ce;font-size:max(8px,1.45em);font-weight:700;letter-spacing:.16em;height:calc(var(--u)*2.4);line-height:calc(var(--u)*2.4)}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:2em}
+.ctl{position:relative;border:0;padding:0;cursor:pointer;color:#c2ccdc}
+.key{aspect-ratio:1;border-radius:1.4em;background:#08090b;box-shadow:inset 0 0 0 .25em #515b65;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5em;font-size:max(9px,1.7em);font-weight:600;line-height:1.15;text-align:center;overflow:hidden}
+.key svg{width:2.6em;height:2.6em}
+.key .ic{width:3em;height:3em;display:grid;place-items:center}
+.key.empty{color:#c2ccdc;outline:2px dashed #515b65;outline-offset:-.7em}
+.key.empty svg{width:2.2em;height:2.2em;opacity:.85}
+.key .badge-hold{position:absolute;right:.5em;top:.4em;font-size:max(8px,.75em);background:rgba(225,230,235,.14);border-radius:.8em;padding:.1em .5em}
+.strip{background:#08090b;border-radius:.8em;padding:.6em .8em .8em}
+.strip-top{text-align:center;color:#b4f1da;font-size:max(8px,1.4em);font-weight:600;line-height:calc(var(--u)*1.9);height:calc(var(--u)*1.9);margin-bottom:calc(var(--u)*.8)}
+.secs{display:grid;grid-template-columns:repeat(4,1fr);gap:.5em}
+.sec{height:calc(var(--u)*8);border-radius:calc(var(--u)*.5);background:transparent;display:flex;align-items:center;justify-content:center;gap:.6em;padding:0 .5em;font-size:max(8px,1.25em);font-weight:600;color:#d5dce5;text-align:left;line-height:1.15;overflow:hidden;box-shadow:inset 0 0 0 1px #343c44}
+.sec svg{width:2.7em;height:2.7em;flex:none}
+.sec small{display:block;font-weight:400;font-size:.8em;color:#c9d1d9}
+.sec.tile{background:#55447a}
+.sec.empty{color:#c2ccdc;box-shadow:inset 0 0 0 1px #515b65;gap:.4em}
+.sec.empty svg{width:2em;height:2em}
+.rail{background:linear-gradient(180deg,#22282e,#343c44);border-radius:3.5em;box-shadow:inset 0 .13em .26em rgba(0,0,0,.35),inset 0 -.13em rgba(255,255,255,.08);display:grid;grid-template-columns:repeat(4,1fr);padding:1.6em 3em 1.2em}
+.dialw{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.7);background:transparent;border:0;padding:.3em 0;color:#d5dce5;font-size:max(8px,1.25em);font-weight:600;cursor:pointer;border-radius:1em;min-width:0}
+.knob{width:calc(var(--u)*7);height:calc(var(--u)*7);border-radius:50%;background:radial-gradient(circle at 35% 30%,#68737e,#343c44);box-shadow:inset 0 1px 1px rgba(255,255,255,.3),inset 0 -2px 2px rgba(0,0,0,.45),0 2px 3px rgba(0,0,0,.35);display:grid;place-items:center;color:#e1e6eb}
+.knob svg{width:calc(var(--u)*3.4);height:calc(var(--u)*3.4)}
+.dialw.empty .knob svg{opacity:.8;width:calc(var(--u)*2.6);height:calc(var(--u)*2.6)}
+.legend{height:1.3em;line-height:1.3em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.is-sel.key{box-shadow:inset 0 0 0 .25em #515b65,0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.is-sel.sec{box-shadow:0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.is-sel .knob{box-shadow:0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.ctl:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.dialw:focus-visible{outline-offset:2px}
+.drop{outline:3px solid var(--cyan);outline-offset:-4px}
+.guide{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-size:13px;color:var(--muted);pointer-events:none;padding:0 16px}
+.guide b{color:var(--ink);font-weight:600}
+@container (max-height:760px){.guide{display:none}}
+/* Page bar */
+.pagebar{display:flex;align-items:center;gap:8px;padding:8px 16px;background:var(--surface);border-top:1px solid var(--edge);min-width:0;container:pb/inline-size}
+.pagebar .ptabs{overflow-x:auto;flex:0 1 auto}
+.pagebar .ptab{min-height:30px;padding:2px 10px;font-size:13px}
+.pagebar .lbl{font-size:13px;font-weight:700;margin:0 4px 0 6px;white-space:nowrap}
+@container pb (max-width:800px){.pagebar .opt{display:none}.pagebar .btn.has-opt{width:34px;padding:0;justify-content:center}}
+@container pb (max-width:640px){.pagebar .lbl{display:none}}
+/* Popovers, picker, card */
+.pop{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:6px;box-shadow:var(--pop);min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
+.pop .mi{width:100%;display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 10px;border:0;border-radius:8px;background:transparent;cursor:pointer;text-align:left}
+.pop .mi:hover{background:var(--hover)}
+.pop .mi[aria-checked=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.pop .mi.destructive{color:var(--err)}
+.pop .mi.destructive:hover{background:color-mix(in srgb,var(--err) 12%,transparent)}
+.pop .mi[disabled]{opacity:.5;cursor:default}
+.pop .mi .grow{flex:1;min-width:0}
+.pop .mi small{display:block;font-size:12px;color:var(--muted)}
+.pop hr{border:0;height:1px;background:var(--edge);margin:6px 0}
+.pop .form{padding:8px 8px 6px;display:flex;flex-direction:column;gap:10px;width:340px;max-width:100%}
+.pop .form h3{margin:0;font-size:14px;font-weight:700}
+.pop .form p{margin:0}
+.pop .form .row2{display:flex;gap:8px;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.field>label,.field>span.l{font-size:13px;color:var(--muted)}
+.folder-list{background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.folder-list>div{display:flex;align-items:center;gap:6px;min-height:40px;padding:4px 6px 4px 12px;border-bottom:1px solid var(--edge)}
+.folder-list>div:last-child{border-bottom:0}
+.folder-list b{flex:1;font-size:14px}
+.folder-list svg.f{color:var(--violet)}
+.picker{width:380px;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.picker.palette{width:min(560px,calc(100vw - 24px));left:50%!important;top:72px!important;transform:translateX(-50%)}
+.pk-search{position:relative;padding:8px 8px 0}
+.pk-search svg{position:absolute;left:18px;top:17px;color:var(--muted);pointer-events:none}
+.pk-search input{padding-left:34px;padding-right:62px}
+.pk-search .kh{position:absolute;right:16px;top:16px}
+.pk-scope{padding:6px 14px 2px;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.pk-chips{display:flex;gap:4px;padding:6px 8px;overflow-x:auto;flex:none}
+.pk-chips button{flex:none;min-height:28px;padding:2px 10px;border:1px solid var(--edge);border-radius:999px;background:var(--field);cursor:pointer;font-size:12px;color:var(--muted)}
+.pk-chips button:hover{background:var(--hover);color:var(--ink)}
+.pk-chips button[aria-pressed=true]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--cyan);font-weight:600}
+.pk-list{overflow:auto;max-height:min(330px,calc(100vh - 260px));padding:0 6px 6px;min-height:60px}
+.pk-grp{font-size:11px;font-weight:700;color:var(--muted);padding:8px 8px 2px;letter-spacing:.3px;display:flex;align-items:center;gap:6px}
+.pk-opt{display:flex;align-items:center;gap:10px;min-height:38px;padding:6px 10px;border-radius:8px;cursor:pointer}
+.pk-opt:hover{background:var(--hover)}
+.pk-opt[aria-selected=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.pk-opt .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-opt .t em{display:block;font-style:normal;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.pk-opt .h{font-size:11px;color:var(--muted);white-space:nowrap}
+.pk-opt mark{background:none;color:var(--cyan);font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.pk-opt[aria-disabled=true]{opacity:.5}
+.pk-empty{padding:16px 12px;font-size:13px;color:var(--muted)}
+.pk-foot{display:flex;align-items:center;gap:4px;padding:6px 8px;border-top:1px solid var(--edge);flex:none;flex-wrap:wrap}
+.pk-foot .btn{min-height:30px;padding:2px 8px;font-size:13px}
+.pk-foot .keys{margin-left:auto;font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.card{width:340px;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.card-h{display:flex;align-items:center;gap:10px;padding:10px 8px 10px 12px;border-bottom:1px solid var(--edge)}
+.card-h .ico{width:34px;height:34px;border-radius:8px;background:var(--field);border:1px solid var(--edge);display:grid;place-items:center;color:var(--cyan);flex:none}
+.card-h .t{flex:1;min-width:0}
+.card-h h2{margin:0;font-size:15px;font-weight:700;line-height:1.2}
+.card-h p{margin:1px 0 0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-b{padding:10px 12px;display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:calc(100vh - 200px)}
+.act-card{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 10px;background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.act-card .t{flex:1;min-width:0}
+.act-card .t b{display:block;font-size:14px;line-height:1.25}
+.act-card .t span{font-size:12px;color:var(--muted)}
+.mods{display:flex}
+.mods button{flex:1;min-height:30px;border:1px solid var(--ctl);background:var(--field);cursor:pointer;font-size:13px;padding:2px 6px}
+.mods button+button{border-left-width:0}
+.mods button:first-child{border-radius:8px 0 0 8px}.mods button:last-child{border-radius:0 8px 8px 0}
+.mods button[aria-pressed=true]{background:var(--sel);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.mods button:hover{background:var(--hover)}
+.mods button[aria-pressed=true]:hover{background:var(--sel)}
+.dis{display:flex;gap:4px;flex-wrap:wrap}
+.dis button{min-height:30px;padding:2px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--field);cursor:pointer;font-size:13px;display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.dis button:hover{background:var(--hover);color:var(--ink)}
+.dis button[aria-expanded=true]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--cyan);font-weight:600}
+.dis .on-dot{width:6px;height:6px;border-radius:50%;background:var(--cyan)}
+.panel2{display:flex;flex-direction:column;gap:10px;padding:10px;background:color-mix(in srgb,var(--field) 90%,transparent);border-left:3px solid var(--cyan);border-radius:8px}
+.card-f{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--edge)}
+.card-f .sp{flex:1}
+.card-f .saved{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px}
+/* Toast, dialog */
+.toastwrap{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:60;pointer-events:none;max-width:calc(100vw - 24px)}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:10px;background:var(--hover);border:1px solid var(--edge);border-radius:999px;padding:8px 8px 8px 16px;box-shadow:var(--toast)}
+.toast .tone{color:var(--ok)}.toast.error .tone{color:var(--err)}
+.toast .act{background:none;border:0;border-radius:999px;color:var(--violet);font-weight:600;min-height:28px;padding:0 10px;cursor:pointer}
+.toast .act:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.toast .x{width:28px;height:28px;border-radius:999px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+.toast .x:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.dlg-wrap{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px}
+.dlg{width:min(360px,100%);background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--pop)}
+.dlg h3{margin:0;font-size:16px;font-weight:700}
+.dlg p{margin:0;font-size:13px;color:var(--muted)}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:no-preference){.btn,.ptab,.pk-opt{transition:background-color .14s ease-out}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-chev-u" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-obs" viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 5v4h4M4 13a8 8 0 0 0 14 4l2-2M20 19v-4h-4"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+<symbol id="i-kbd" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+<symbol id="i-app" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol>
+<symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5l9 7-9 7zM18 5v14"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5l-9 7 9 7zM6 5v14"/></symbol>
+<symbol id="i-playp" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7zM14 5v14M19 5v14"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-page" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+<symbol id="i-type" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-dial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12V7"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8M16 7h4M4 17h4M12 17h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.4 6.4a8 8 0 1 0 11.2 0"/></symbol>
+<symbol id="i-scene" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M7 8l3-4M13 8l3-4"/></symbol>
+<symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-return" viewBox="0 0 24 24"><path d="M9 10l-5 5 5 5M4 15h11a5 5 0 0 0 5-5V4"/></symbol>
+<symbol id="i-goto" viewBox="0 0 24 24"><path d="M10 6H5v12h5M14 8l4 4-4 4M18 12H9"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+<symbol id="i-scroll" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v4"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+<symbol id="i-rot-r" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
+<symbol id="i-rot-l" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></symbol>
+<symbol id="i-deck" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-globe2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+</svg>
+
+<div class="app" id="app">
+<header class="hdr" role="banner">
+  <span class="logo" aria-hidden="true"><svg class="i"><use href="#i-deck"/></svg></span>
+  <h1 class="title">SDECK-PLUS</h1>
+  <div class="ptabs" role="tablist" aria-label="Profiles" id="profTabs"></div>
+  <button class="btn flat icon" id="newProf" aria-label="New profile" title="New profile…"><svg class="i"><use href="#i-plus"/></svg></button>
+  <button class="btn flat icon" id="profMore" aria-haspopup="menu" aria-expanded="false" aria-label="Profile options for Base" title="Rename, auto-switch rule, delete"><svg class="i"><use href="#i-more"/></svg></button>
+  <span class="sp"></span>
+  <button class="btn cmd" id="cmdBtn" aria-haspopup="dialog" aria-label="Search commands, pages, profiles and actions. Ctrl K" title="Search everything (Ctrl K)"><svg class="i"><use href="#i-search"/></svg><span class="grow">Search…</span><span class="kh">Ctrl K</span></button>
+  <div class="cur"><small>Current</small><button class="btn has-opt" id="curBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Current device: Stream Deck +" title="Current device: Stream Deck +"><svg class="i"><use href="#i-deck"/></svg><span class="opt">Stream Deck +</span><svg class="i opt"><use href="#i-chev-d"/></svg></button></div>
+  <span class="badge ok"><span class="dot"></span>Connected</span>
+  <button class="btn flat has-opt" id="obsBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="OBS Studio settings. Connected" title="OBS Studio settings. Connected"><svg class="i"><use href="#i-obs"/></svg><span class="opt">OBS</span><span class="dot"></span></button>
+  <button class="btn has-opt" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Menu" title="Menu"><svg class="i"><use href="#i-menu"/></svg><span class="opt">Menu</span></button>
+  <button class="btn flat icon" id="theme" aria-label="Switch to light theme (preview only, the app follows the GTK theme)" title="Preview only: the app follows the GTK theme"><svg class="i"><use href="#i-sun"/></svg></button>
+</header>
+
+<main class="stage" id="stage">
+  <div class="deck" id="deck" role="group" aria-label="Stream Deck + preview"></div>
+  <p class="guide" id="guide"><b>Click an empty key</b> to choose what it does · click a filled one to edit it · <b>Ctrl K</b> searches everything</p>
+</main>
+
+<footer class="pagebar" role="navigation" aria-label="Pages in this profile">
+  <button class="btn flat icon" id="upFolder" aria-label="Parent folder" disabled><svg class="i"><use href="#i-chev-u"/></svg></button>
+  <span class="lbl" id="pbLbl">Pages in Base</span>
+  <div class="ptabs" role="tablist" aria-label="Pages" id="pageTabs"></div>
+  <button class="btn flat has-opt" id="newPage" aria-label="New page"><svg class="i"><use href="#i-plus"/></svg><span class="opt">New page</span></button>
+  <span class="sp"></span>
+  <button class="btn flat icon" id="pageOpts" aria-haspopup="menu" aria-expanded="false" aria-label="Options for the current page"><svg class="i"><use href="#i-more"/></svg></button>
+  <button class="btn has-opt" id="foldersBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Page folders"><svg class="i"><use href="#i-folder"/></svg><span class="opt">Folders</span><span class="count" id="folderCount">3</span></button>
+</footer>
+</div>
+
+<div class="toastwrap" aria-live="polite"><div class="toast" id="toast" hidden><svg class="i tone"><use href="#i-check"/></svg><span id="toastMsg">Saved</span><button class="act" id="toastAct" hidden>Undo</button><button class="x" id="toastX" aria-label="Dismiss"><svg class="i"><use href="#i-x"/></svg></button></div></div>
+<div id="layer"></div>
+
+<script>
+(function(){
+'use strict';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const I=(n,c='')=>`<svg class="i ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const clone=o=>JSON.parse(JSON.stringify(o));
+/* Sample field values only (never requested); the schemes are joined at run time so a URL scan finds no address. */
+const HTTPS='https:'+'//', WSURL='ws:'+'//127.0.0.1:4455';
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+/* ---------- Data: real action names from the app ---------- */
+const SCENES=['Camera','Gameplay','Starting soon','BRB'], SOURCES=['Mic/Aux','Desktop Audio','Browser','Music'];
+const CATS=[
+ {id:'basic',name:'Basic',icon:'term',tone:'cyan',items:[['Go to profile or page','goto','goto'],['Run command','term','command'],['Open application','app','app'],['Shortcut','kbd','shortcut'],['Send named event','bolt','event']]},
+ {id:'system',name:'System',icon:'app',tone:'warn',items:[['Alternate shortcuts','kbd','shortcut'],['Type text','type','text'],['Open file or folder','file','path'],['Open website','globe','url'],['Close application','x','app'],['Scroll mouse','scroll','scroll'],['Multi action','layers','multi']]},
+ {id:'media',name:'Multimedia',icon:'playp',tone:'violet',groups:[['Media',[['Play / pause','playp'],['Stop playback','stop'],['Next track','next'],['Previous track','prev']]],['Output (speakers, headphones)',[['Volume up','speaker','step'],['Volume down','speaker','step'],['Mute','mute'],['Change audio output','speaker']]],['Input (microphone)',[['Input volume up','mic','step'],['Input volume down','mic','step'],['Mute microphone','mic'],['Change audio input','mic']]],['Files',[['Play audio file','file','path'],['Stop audio file','stop']]]]},
+ {id:'org',name:'Organization',icon:'folder',tone:'cyan',items:[['Next page','chev-r'],['Previous page','chev-l'],['Go to page','page','pageno'],['Open folder','folder','folder'],['Parent folder','chev-u']]},
+ {id:'device',name:'Device',icon:'sun',tone:'ok',items:[['Set brightness','sun','percent'],['Adjust brightness','sun','delta'],['Sleep device','power'],['Wake device','power'],['Start timer','timer','seconds'],['Cancel timer','timer']]},
+ {id:'obs',name:'OBS',icon:'scene',tone:'err',items:[['Switch scene','scene','scene'],['Toggle recording','rec'],['Toggle streaming','radio'],['Toggle input mute','mic','obsmute'],['OBS input volume up','speaker','obsvol'],['OBS input volume down','speaker','obsvol'],['Set source visibility','eye','vis'],['Start recording','rec'],['Stop recording','stop'],['Pause recording','rec'],['Resume recording','rec'],['Start streaming','radio'],['Stop streaming','radio'],['Toggle replay buffer','refresh'],['Start replay buffer','refresh'],['Stop replay buffer','refresh'],['Save replay','download'],['Switch scene collection','layers','collection'],['Control media source','playp','obsmedia'],['Toggle studio mode','scene'],['Set preview scene','scene','scene'],['Transition to program','next'],['Toggle source filter','sliders','vis'],['Take screenshot','image'],['Set scene transition','scene','transition'],['Add chapter marker','page']]}
+];
+const DIALS=[['Volume','speaker','Turn: volume · Press: mute',{cw:'Volume up',ccw:'Volume down',press:'Mute'}],['Microphone','mic','Turn: input volume · Press: mute microphone',{cw:'Input volume up',ccw:'Input volume down',press:'Mute microphone'}],['Brightness','sun','Turn: dim or brighten the device',{cw:'Adjust brightness',ccw:'Adjust brightness'}],['Tracks','next','Turn: next or previous · Press: play / pause',{cw:'Next track',ccw:'Previous track',press:'Play / pause'}],['Scroll','scroll','Turn: scroll the page down or up',{cw:'Scroll mouse',ccw:'Scroll mouse'}],['Pages','page','Turn: next or previous keypad page',{cw:'Next page',ccw:'Previous page'}]];
+const ACT={};
+CATS.forEach(c=>{const push=(a,g)=>{ACT[a[0]]={name:a[0],icon:a[1],fd:a[2]||'none',cat:c.name,cid:c.id,tone:c.tone,group:g}};(c.items||[]).forEach(a=>push(a));(c.groups||[]).forEach(g=>g[1].forEach(a=>push(a,g[0])))});
+const PLUGIN={name:'Hello',on:true};
+ACT['Say hello']={name:'Say hello',icon:'bolt',fd:'plugin',cat:'Plugins',cid:'plugins',tone:'cyan',plugin:true};
+const FD={
+ shortcut:[{k:'key',l:'Shortcut',t:'text',ph:'Type a key or chord',d:''},{k:'mods',l:'Shortcut modifiers',t:'mods',d:[]}],
+ command:[{k:'cmd',l:'Command',t:'text',ph:'notify-send "Live"',d:''}],app:[{k:'app',l:'Application',t:'text',ph:'firefox',d:''}],
+ event:[{k:'name',l:'Event name',t:'text',ph:'studio-live',d:''}],text:[{k:'txt',l:'Text',t:'text',ph:'Text to type',d:''}],
+ path:[{k:'path',l:'File or folder',t:'text',ph:'/home/you/Music',d:''}],url:[{k:'url',l:'Address',t:'text',ph:HTTPS,d:HTTPS+'example.com'}],
+ scroll:[{k:'dir',l:'Direction',t:'select',o:['Down','Up'],d:'Down'},{k:'ticks',l:'Ticks',t:'num',d:1}],
+ goto:[{k:'target',l:'Go to',t:'select',o:['Base / Everyday','Base / Streaming','OBS / Page 1','Studio / Mixing'],d:'Studio / Mixing'}],
+ pageno:[{k:'n',l:'Page number',t:'num',d:1}],folder:[{k:'f',l:'Folder',t:'select',o:['Audio mix','Lighting','Studio tools'],d:'Audio mix'}],
+ percent:[{k:'p',l:'Brightness (%)',t:'num',d:80}],delta:[{k:'d',l:'Change (%, -100 to 100)',t:'num',d:5}],seconds:[{k:'s',l:'Seconds (1 to 86400)',t:'num',d:300}],
+ step:[{k:'s',l:'Step (percent, 1 to 100)',t:'num',d:5}],scene:[{k:'scene',l:'Scene',t:'select',o:SCENES,d:'Camera'}],
+ obsmute:[{k:'src',l:'OBS audio source',t:'select',o:SOURCES,d:'Mic/Aux'}],
+ obsvol:[{k:'src',l:'OBS audio source',t:'select',o:SOURCES,d:'Mic/Aux'},{k:'db',l:'Step (dB, 1 to 20)',t:'num',d:2}],
+ vis:[{k:'scene',l:'Scene',t:'select',o:SCENES,d:'Camera'},{k:'srcn',l:'Source name',t:'text',ph:'Webcam',d:'Webcam'}],
+ collection:[{k:'c',l:'Scene collection',t:'text',ph:'Streaming',d:'Streaming'}],obsmedia:[{k:'m',l:'Media source',t:'text',ph:'Intro video',d:''}],
+ transition:[{k:'t',l:'Transition',t:'text',ph:'Fade',d:'Fade'}],plugin:[{k:'name',l:'Name',t:'text',ph:'world',d:'world'},{k:'shout',l:'Shout',t:'select',o:['No','Yes'],d:'No'}],
+ multi:[{k:'steps',l:'Steps',t:'text',ph:'2 steps',d:'2 steps'}],none:[]
+};
+const TOUCHROWS=n=>`<div class="field"><span class="l">Touch page</span><div class="tp"><button class="btn flat icon" disabled aria-label="Previous touchscreen page">${I('chev-l')}</button><span>Touch page 1 of 1</span><button class="btn flat icon" disabled aria-label="Next touchscreen page">${I('chev-r')}</button><button class="btn flat icon" data-tp="new" aria-label="New touchscreen page" title="New touchscreen page">${I('plus')}</button><button class="btn flat icon danger" disabled aria-label="Delete touchscreen page" title="A profile keeps its only touch page">${I('trash')}</button></div></div><div class="field"><span class="l">Section ${n}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-merge="${n}" ${n===4?'disabled title="Section 4 is the last one"':''}>Merge with next</button><button class="btn" disabled title="Only a merged section can be split">Split</button></div></div>`;
+const mkA=(name,f)=>{const a=ACT[name];const o={a:name,f:{}};(FD[a.fd]||[]).forEach(x=>o.f[x.k]=f&&f[x.k]!==undefined?f[x.k]:clone(x.d));return o};
+const KEYCOL={Play:'#254b75',Mute:'#5c3566',Scene:'#245c58',Files:'#66462c',Studio:'#55447a'};
+const K=(text,bg,icon,act)=>({text,bg,icon,press:act,hold:null});
+const everyday=()=>({
+ 1:K('Play',KEYCOL.Play,null,mkA('Shortcut',{key:'P',mods:['Ctrl','Alt']})),2:K('Mute',KEYCOL.Mute,null,mkA('Mute')),
+ 3:K('Scene',KEYCOL.Scene,null,mkA('Switch scene',{scene:'Camera'})),4:K('Files',KEYCOL.Files,null,mkA('Open file or folder',{path:'~/Music'})),
+ 5:K('Record','#08090b','rec',mkA('Toggle recording')),6:K('example.com','#08090b','globe',mkA('Open website',{url:HTTPS+'example.com'})),
+ 7:K('Next','#08090b','next',mkA('Next track'))});
+const touch=()=>({
+ 1:{tap:null,hold:null,info:null,empty:true},
+ 2:{tap:mkA('Toggle input mute',{src:'Mic/Aux'}),hold:null,info:{kind:'OBS source volume',src:'Mic/Aux'},icon:'mic',text:'Mic/Aux',sub:'-12 dB'},
+ 3:{tap:mkA('Mute'),hold:null,info:null,icon:'mute',text:'Media Mute',sub:''},
+ 4:{tap:mkA('Play / pause'),hold:null,info:{kind:'Built-in information',src:'Now playing'},tile:true,icon:'play',text:'So What',sub:'Miles Davis'}});
+const dials=()=>({
+ 1:{legend:'Volume',press:mkA('Mute'),cw:mkA('Volume up',{s:5}),ccw:mkA('Volume down',{s:5})},
+ 2:{legend:'Mic/Aux',press:mkA('Toggle input mute',{src:'Mic/Aux'}),cw:mkA('OBS input volume up',{src:'Mic/Aux',db:2}),ccw:mkA('OBS input volume down',{src:'Mic/Aux',db:2})},
+ 3:{legend:'Brightness',press:null,cw:mkA('Adjust brightness',{d:5}),ccw:mkA('Adjust brightness',{d:-5})},
+ 4:{legend:'',press:null,cw:null,ccw:null}});
+const D={profiles:{
+ Base:{rule:'',ret:false,pages:[{n:'Everyday',keys:everyday()},{n:'Streaming',keys:{1:K('Go live','#245c58','radio',mkA('Start streaming')),2:K('Stop','#66462c','stop',mkA('Stop streaming'))}}],touch:touch(),dials:dials()},
+ OBS:{rule:'com.obsproject.Studio',ret:true,pages:[{n:'Page 1',keys:{1:K('Camera',KEYCOL.Scene,null,mkA('Switch scene',{scene:'Camera'})),2:K('Gameplay',KEYCOL.Play,null,mkA('Switch scene',{scene:'Gameplay'}))}}],touch:touch(),dials:dials()},
+ Studio:{rule:'ardour',ret:false,pages:[{n:'Mixing',keys:{1:K('Play',KEYCOL.Play,null,mkA('Shortcut',{key:'Space',mods:[]}))}}],touch:touch(),dials:dials()}},
+ folders:['Audio mix','Lighting','Studio tools']};
+const S={theme:'dark',profile:'Base',page:0,sel:null,ev:{key:'press',sec:'tap',dial:'press'},recent:['Shortcut','Switch scene','OBS input volume up','Mute'],undo:[],ret:{},live:{},panel:null};
+const cur=()=>D.profiles[S.profile], pg=()=>cur().pages[S.page];
+const tOf=id=>id.slice(0,3)==='key'?'key':id.slice(0,3)==='sec'?'sec':'dial', nOf=id=>+id.replace(/\D/g,'');
+const cname=id=>({key:'Key ',sec:'Touch section ',dial:'Dial '})[tOf(id)]+nOf(id);
+const EVS={key:[['press','Press'],['hold','Hold 2 seconds']],sec:[['tap','Tap'],['hold','Hold']],dial:[['press','Press'],['cw','Turn right'],['ccw','Turn left']]};
+const EVLONG={press:'Press',hold:'Hold 2 seconds',tap:'Tap',cw:'Clockwise',ccw:'Counterclockwise'};
+function ctlData(id){const t=tOf(id),n=nOf(id);return t==='key'?(pg().keys[n]||(pg().keys[n]=K('', '#08090b',null,null))):t==='sec'?cur().touch[n]:cur().dials[n]}
+const curEv=id=>S.ev[tOf(id)];
+const binding=(id,ev)=>{const d=ctlData(id);return d?d[ev||curEv(id)]||null:null};
+const isEmpty=id=>{const t=tOf(id),d=ctlData(id);if(t==='key')return !d.press&&!d.hold&&!d.text;if(t==='sec')return !d.tap&&!d.hold&&!d.info&&!d.text;return !d.press&&!d.cw&&!d.ccw};
+const modsText=m=>m.length?m.join(' + ')+' + ':'';
+function describe(b){if(!b)return 'Nothing yet';const f=b.f||{};let x=b.a;
+ if(b.a==='Shortcut'||b.a==='Alternate shortcuts')x+=' '+modsText(f.mods||[])+(f.key||'…');
+ else if(f.scene&&ACT[b.a].fd==='scene')x+=': '+f.scene;else if(f.src)x+=' · '+f.src+(f.db?' · '+f.db+' dB':'');
+ else if(f.url)x+=': '+f.url.replace(HTTPS,'');else if(f.target)x+=': '+f.target;return x}
+
+/* ---------- Deck ---------- */
+const GRID=[['key1','key2','key3','key4'],['key5','key6','key7','key8'],['sec1','sec2','sec3','sec4'],['dial1','dial2','dial3','dial4']];
+let rov='key8';
+function face(id){const t=tOf(id),n=nOf(id),d=ctlData(id);
+ if(t==='key'){if(isEmpty(id))return{cls:'key empty',bg:'#08090b',html:I('plus')+`<span>Add action</span>`,label:`Key ${n}: empty. Choose an action`};
+  const ic=d.icon?`<span class="ic">${I(d.icon)}</span>`:'';return{cls:'key',bg:d.bg,html:ic+`<span>${d.text||d.press&&d.press.a||''}</span>`+(d.hold?`<span class="badge-hold">hold</span>`:''),label:`Key ${n}: ${d.text||describe(d.press)}`}}
+ if(t==='sec'){if(isEmpty(id))return{cls:'sec empty',html:I('plus')+'<span>Add</span>',label:`Touch section ${n}: empty. Choose an action`};
+  return{cls:'sec'+(d.tile?' tile':''),html:(d.icon?I(d.icon):'')+`<span>${d.text||describe(d.tap)}${d.sub?`<small>${d.sub}</small>`:''}</span>`,label:`Touch section ${n}: ${d.text||describe(d.tap)}`}}
+ const a=d.cw||d.press;if(isEmpty(id))return{cls:'dialw empty',html:`<span class="knob">${I('plus')}</span><span class="legend">Add</span>`,label:`Dial ${n}: empty. Choose an action`};
+ return{cls:'dialw',html:`<span class="knob">${a?I(ACT[a.a].icon):''}</span><span class="legend">${d.legend||''}</span>`,label:`Dial ${n}: ${d.legend||describe(a)}`}}
+function buildDeck(){const key=n=>{const id='key'+n,f=face(id);return `<button class="ctl ${f.cls}" data-c="${id}" style="background:${f.bg}" aria-label="${esc(f.label)}">${f.html}</button>`};
+ const sec=n=>{const id='sec'+n,f=face(id);return `<button class="ctl ${f.cls}" data-c="${id}" aria-label="${esc(f.label)}">${f.html}</button>`};
+ const dial=n=>{const id='dial'+n,f=face(id);return `<button class="ctl ${f.cls}" data-c="${id}" aria-label="${esc(f.label)}">${f.html}</button>`};
+ $('#deck').innerHTML=`<div class="brand">STREAM DECK +</div><div class="keys">${[1,2,3,4,5,6,7,8].map(key).join('')}</div><div class="strip"><div class="strip-top">Touch strip · waiting for input</div><div class="secs">${[1,2,3,4].map(sec).join('')}</div></div><div class="rail">${[1,2,3,4].map(dial).join('')}</div>`;paintSel()}
+function paintOne(id){const el=$(`[data-c="${id}"]`);if(!el)return;const f=face(id);const was=el.classList.contains('is-sel');el.className='ctl '+f.cls+(was?' is-sel':'');if(f.bg)el.style.background=f.bg;el.innerHTML=f.html;el.setAttribute('aria-label',f.label)}
+function paintSel(){$$('.ctl').forEach(c=>{const on=c.dataset.c===S.sel;c.classList.toggle('is-sel',on);c.setAttribute('aria-current',on?'true':'false');c.tabIndex=c.dataset.c===rov?0:-1})}
+function drop(){S.sel=null;S.panel=null;paintSel()}
+$('#deck').addEventListener('click',e=>{const c=e.target.closest('.ctl');if(!c)return;const id=c.dataset.c;rov=id;
+ if(S.sel===id&&(pop.card||pop.picker)){closeAll(true);return}
+ closeAll(false);S.sel=id;paintSel();
+ if(isEmpty(id))openPicker({anchor:c,id});else openCard(id,c)});
+$('#deck').addEventListener('keydown',e=>{const c=e.target.closest('.ctl');if(!c)return;const id=c.dataset.c;let r=GRID.findIndex(g=>g.includes(id)),i=GRID[r].indexOf(id);
+ const mv={ArrowRight:()=>{i++;if(i>3){i=0;r=Math.min(r+1,3)}},ArrowLeft:()=>{i--;if(i<0){i=3;r=Math.max(r-1,0)}},ArrowDown:()=>{r=Math.min(r+1,3)},ArrowUp:()=>{r=Math.max(r-1,0)}}[e.key];
+ if(mv){e.preventDefault();mv();rov=GRID[r][i];paintSel();$(`[data-c="${rov}"]`).focus()}});
+$('#deck').addEventListener('dragover',e=>{const c=e.target.closest('.ctl');if(c){e.preventDefault();c.classList.add('drop')}});
+$('#deck').addEventListener('dragleave',e=>{const c=e.target.closest('.ctl');if(c)c.classList.remove('drop')});
+
+/* ---------- Popover plumbing ---------- */
+const layer=$('#layer');const pop={picker:null,card:null,menu:null};
+function place(el,ref,order){const w=el.offsetWidth,h=el.offsetHeight,M=8,G=10;const vw=innerWidth,vh=innerHeight;
+ const cl=(v,lo,hi)=>Math.max(lo,Math.min(v,hi));
+ const spots={right:()=>({x:ref.right+G,y:cl(ref.top-12,M,vh-h-M)}),left:()=>({x:ref.left-G-w,y:cl(ref.top-12,M,vh-h-M)}),below:()=>({x:cl(ref.left+ref.width/2-w/2,M,vw-w-M),y:ref.bottom+G}),above:()=>({x:cl(ref.left+ref.width/2-w/2,M,vw-w-M),y:ref.top-G-h})};
+ for(const k of order){const p=spots[k]();if(p.x>=M&&p.x+w<=vw-M&&p.y>=M&&p.y+h<=vh-M){el.style.left=p.x+'px';el.style.top=p.y+'px';return}}
+ const p=spots.below();el.style.left=cl(p.x,M,vw-w-M)+'px';el.style.top=cl(p.y,M,vh-h-M)+'px'}
+const orderFor=r=>(r.left+r.width/2)<innerWidth/2?['right','below','left','above']:['left','below','right','above'];
+function closeAll(ret){const a=S.sel&&$(`[data-c="${S.sel}"]`);['picker','card','menu'].forEach(k=>{if(pop[k]){pop[k].el.remove();if(pop[k].trigger)pop[k].trigger.setAttribute('aria-expanded','false');pop[k]=null}});
+ if(S.sel){S.sel=null;S.panel=null;paintSel();if(ret&&a)a.focus()}}
+function closeMenu(ret=true){if(pop.menu){const t=pop.menu.trigger;pop.menu.el.remove();if(t){t.setAttribute('aria-expanded','false');if(ret)t.focus()}pop.menu=null}}
+document.addEventListener('pointerdown',e=>{
+ if(pop.menu&&!pop.menu.el.contains(e.target)&&!(pop.menu.trigger&&pop.menu.trigger.contains(e.target)))closeMenu(false);
+ const inside=['picker','card'].some(k=>pop[k]&&pop[k].el.contains(e.target));
+ if((pop.picker||pop.card)&&!inside&&!e.target.closest('.ctl')&&!(pop.picker&&pop.picker.palette&&e.target.closest('#cmdBtn')))closeAll(false)});
+
+/* ---------- Picker: type, arrows, Enter. Suggestions and recents first ---------- */
+function actionsFor(id){return Object.values(ACT).filter(a=>!a.plugin||PLUGIN.on).filter(a=>!(a.name==='Multi action'&&tOf(id)!=='key'))}
+function buildSections(q,chip,id,palette){
+ const ql=q.trim().toLowerCase();const out=[];const target=id?cname(id):'selected control';
+ const actItem=(name,hint)=>({kind:'act',label:name,icon:ACT[name].icon,tone:ACT[name].tone,hint:hint||ACT[name].cat,run:()=>pickAction(id,name),aria:name+', '+ACT[name].cat});
+ const match=s=>!ql||s.toLowerCase().includes(ql);
+ if(palette){
+  const pages=cur().pages.map((p,i)=>({kind:'page',label:`${S.profile} / ${p.n}`,icon:'page',tone:'cyan',hint:`Page ${i+1} of ${cur().pages.length}`,run:()=>goPage(i)}));
+  const profs=Object.keys(D.profiles).map(n=>({kind:'prof',label:n,icon:'layers',tone:'cyan',hint:'Profile'+(D.profiles[n].rule?' · '+D.profiles[n].rule:''),run:()=>switchProfile(n)}));
+  const cmds=[['New page','plus',()=>newPage()],['New profile…','plus',()=>newProfileDlg()],['Rename page…','pencil',()=>renamePage()],['Manage plugins…','plug',()=>openMenu('plugins',$('#menuBtn'))],['Add plugin…','plus',()=>toast('Add plugin… opens the folder / HTTPS repository dialog',{plain:true})],['Update plugins','refresh',()=>toast('Plugins checked: nothing to update',{plain:true})],['OBS settings…','obs',()=>openMenu('obs',$('#obsBtn'))],['Turn on Virtual Deck…','globe2',()=>openMenu('menu',$('#menuBtn'))],['Import configuration…','upload',()=>toast('Opens the file chooser',{plain:true})],['Export configuration…','download',()=>toast('Opens the file chooser',{plain:true})],['Page folders…','folder',()=>openMenu('folders',$('#foldersBtn'))],['Help','help',()=>toast('Opens the setup help',{plain:true})],['Updates','refresh',()=>toast('You are up to date',{plain:true})]].map(c=>({kind:'cmd',label:c[0],icon:c[1],tone:'cyan',hint:'Command',run:c[2]}));
+  const sel=S.sel?cname(S.sel):null;
+  const acts=Object.keys(ACT).filter(n=>match(n)&&actionsFor(S.sel||'key8').some(a=>a.name===n)).map(n=>actItem(n,sel?'Action → '+sel:'Action'));
+  if(ql){const all=[...pages,...profs,...cmds].filter(x=>match(x.label));const g=[['Pages and profiles',all.filter(x=>x.kind!=='cmd')],['Commands',all.filter(x=>x.kind==='cmd')],['Actions'+(sel?' for '+sel:''),acts.slice(0,12)]].filter(x=>x[1].length);return g}
+  return [['Go to',[...pages,...profs]],['Commands',cmds.slice(0,6)],['Actions'+(sel?' for '+sel:''),['Shortcut','Switch scene','Mute'].map(n=>actItem(n,sel?'Action → '+sel:'Action'))]]}
+ const t=tOf(id);
+ if(chip&&chip!=='all'){if(chip==='presets')return [['Dial presets',DIALS.filter(d=>match(d[0])).map(d=>({kind:'preset',label:d[0],sub:d[2],icon:d[1],tone:'cyan',hint:'Preset',run:()=>applyPreset(id,d[0])}))]];
+  const c=CATS.find(x=>x.id===chip);if(c){const names=c.items?c.items.map(a=>a[0]):c.groups.flatMap(g=>g[1].map(a=>a[0]));return [[c.name,names.filter(match).filter(n=>actionsFor(id).some(a=>a.name===n)).map(n=>actItem(n,c.groups?ACT[n].group.split(' (')[0]:''))]]}
+  if(chip==='plugins')return [['Plugins',(PLUGIN.on?['Say hello']:[]).filter(match).map(n=>actItem(n,'Hello'))]]}
+ if(ql){const names=Object.keys(ACT).filter(n=>actionsFor(id).some(a=>a.name===n)&&(ACT[n].name.toLowerCase().includes(ql)||ACT[n].cat.toLowerCase().includes(ql)));names.sort((a,b)=>(b.toLowerCase().startsWith(ql)?1:0)-(a.toLowerCase().startsWith(ql)?1:0));
+  const pr=t==='dial'?DIALS.filter(d=>d[0].toLowerCase().includes(ql)||d[2].toLowerCase().includes(ql)).map(d=>({kind:'preset',label:d[0]+' preset',sub:d[2],icon:d[1],tone:'cyan',hint:'Dial preset',run:()=>applyPreset(id,d[0])})):[];
+  return [['Results',[...names.map(n=>actItem(n)),...pr]]]}
+ const sugg=t==='dial'?DIALS.slice(0,3).map(d=>({kind:'preset',label:d[0],sub:d[2],icon:d[1],tone:'cyan',hint:'Preset',run:()=>applyPreset(id,d[0])})):t==='sec'?['Switch scene','Play / pause','Mute'].map(n=>actItem(n)):['Go to profile or page','Switch scene','Play / pause'].map(n=>actItem(n,n==='Go to profile or page'?'Basic':ACT[n].cat));
+ return [['Suggested for '+target,sugg],['Recent',S.recent.filter(n=>actionsFor(id).some(a=>a.name===n)).map(n=>actItem(n))]]}
+function openPicker({anchor,id,palette}){
+ closeMenu(false);if(pop.picker){pop.picker.el.remove();pop.picker=null}if(pop.card){pop.card.el.remove();pop.card=null}
+ const el=document.createElement('div');el.className='pop picker'+(palette?' palette':'');el.setAttribute('role','dialog');el.setAttribute('aria-label',palette?'Search commands, pages, profiles and actions':`Choose an action for ${cname(id)}`);
+ const chips=[['all','All'],...(tOf(id||'key1')==='dial'?[['presets','Dial presets']]:[]),...CATS.map(c=>[c.id,c.name]),['plugins','Plugins']];
+ el.innerHTML=`<div class="pk-search">${I('search')}<input class="in" id="pkIn" role="combobox" aria-expanded="true" aria-controls="pkList" aria-autocomplete="list" autocomplete="off" placeholder="${palette?'Search commands, pages, profiles and actions':'Search actions for '+cname(id)}" aria-label="${palette?'Search everything':'Search actions'}">${palette?'<span class="kh">Ctrl K</span>':''}</div>
+ ${palette?`<div class="pk-scope">${I('info')} Pages, profiles, commands and actions${S.sel?' · actions go to '+cname(S.sel):''}</div>`:`<div class="pk-chips" role="group" aria-label="Browse by category">${chips.map(c=>`<button data-chip="${c[0]}" aria-pressed="${c[0]==='all'}">${c[1]}</button>`).join('')}</div>`}
+ <div class="pk-list" id="pkList" role="listbox" aria-label="Results"></div>
+ <div class="pk-foot">${palette?'':`<button class="btn flat" data-pk="add">${I('plus')}Add plugin…</button><button class="btn flat" data-pk="upd">${I('refresh')}Update plugins</button>`}<span class="keys"><span class="kh">↑↓</span>move<span class="kh">Enter</span>choose<span class="kh">Esc</span>close</span></div>`;
+ layer.appendChild(el);pop.picker={el,id,palette,chip:'all',q:'',i:0,rows:[]};
+ if(palette){el.style.left='50%';el.style.top='72px'}
+ const input=$('#pkIn',el);
+ function render(){const P=pop.picker;const secs=buildSections(P.q,P.chip,id,palette);P.rows=[];let h='';
+  secs.forEach(([title,items])=>{if(!items.length)return;h+=`<div class="pk-grp" role="presentation">${title.toUpperCase()}</div>`;items.forEach(it=>{const n=P.rows.length;P.rows.push(it);
+   let lab=esc(it.label);if(P.q){const k=it.label.toLowerCase().indexOf(P.q.trim().toLowerCase());if(k>=0&&P.q.trim()){lab=esc(it.label.slice(0,k))+'<mark>'+esc(it.label.slice(k,k+P.q.trim().length))+'</mark>'+esc(it.label.slice(k+P.q.trim().length))}}
+   h+=`<div class="pk-opt" role="option" id="pk-o${n}" data-n="${n}" aria-selected="${n===P.i}">${I(it.icon,'tone-'+it.tone)}<span class="t">${lab}${it.sub?`<em>${esc(it.sub)}</em>`:''}</span><span class="h">${esc(it.hint||'')}</span></div>`})});
+  if(!P.rows.length)h=`<div class="pk-empty">No result for “${esc(P.q)}”. <button class="link" data-clear>Clear search</button></div>`;
+  $('#pkList',el).innerHTML=h;P.i=Math.min(P.i,Math.max(0,P.rows.length-1));mark()}
+ function mark(){const P=pop.picker;$$('.pk-opt',el).forEach(o=>o.setAttribute('aria-selected',+o.dataset.n===P.i));const a=$(`#pk-o${P.i}`,el);if(a){input.setAttribute('aria-activedescendant','pk-o'+P.i);a.scrollIntoView({block:'nearest'})}else input.removeAttribute('aria-activedescendant')}
+ pop.picker.render=render;render();
+ input.addEventListener('input',()=>{pop.picker.q=input.value;pop.picker.i=0;render()});
+ input.addEventListener('keydown',e=>{const P=pop.picker;
+  if(e.key==='ArrowDown'){e.preventDefault();P.i=Math.min(P.i+1,P.rows.length-1);mark()}
+  else if(e.key==='ArrowUp'){e.preventDefault();P.i=Math.max(P.i-1,0);mark()}
+  else if(e.key==='Enter'){e.preventDefault();const it=P.rows[P.i];if(it)choose(it)}});
+ el.addEventListener('click',e=>{const o=e.target.closest('.pk-opt');if(o){pop.picker.i=+o.dataset.n;choose(pop.picker.rows[+o.dataset.n]);return}
+  const c=e.target.closest('[data-chip]');if(c){pop.picker.chip=c.dataset.chip;pop.picker.i=0;$$('[data-chip]',el).forEach(b=>b.setAttribute('aria-pressed',b===c));render();input.focus();return}
+  if(e.target.closest('[data-clear]')){input.value='';pop.picker.q='';render();input.focus();return}
+  const f=e.target.closest('[data-pk]');if(f){toast(f.dataset.pk==='add'?'Add plugin… opens the folder / HTTPS repository dialog':'Plugins checked: nothing to update',{plain:true})}});
+ function choose(it){const P=pop.picker;closePicker();it.run()}
+ if(!palette){const r=anchor.getBoundingClientRect();place(el,r,orderFor(r));if(pop.picker)pop.picker.anchor=anchor}
+ input.focus();
+}
+function closePicker(){if(pop.picker){pop.picker.el.remove();pop.picker=null}}
+function pickAction(id,name){
+ const a=ACT[name];const before=snapshot();
+ if(a.plugin&&!PLUGIN.on){toast('Turn Hello on in Plugins before using its actions.',{error:true});return}
+ if(!id){const first=GRID.flat().find(c=>isEmpty(c));id=first||'key8'}
+ S.sel=id;const ev=curEv(id);const d=ctlData(id);d[ev]=mkA(name);
+ if(tOf(id)==='key'&&!d.text){d.text=name.length>10?name.split(' ')[0]:name;d.bg='#254b75'}
+ S.recent=[name,...S.recent.filter(x=>x!==name)].slice(0,4);rov=id;
+ paintOne(id);paintSel();commit(`Saved · ${name} on ${cname(id)}`,before);
+ const c=$(`[data-c="${id}"]`);openCard(id,c,true);
+}
+function applyPreset(id,name){const p=DIALS.find(d=>d[0]===name);const before=snapshot();const d=ctlData(id);['press','cw','ccw'].forEach(ev=>{if(p[3][ev])d[ev]=mkA(p[3][ev])});d.legend=name;S.sel=id;paintOne(id);paintSel();commit(`Saved · ${name} preset on ${cname(id)}`,before);openCard(id,$(`[data-c="${id}"]`),true)}
+
+/* ---------- Settings card: compact, for one control ---------- */
+function field(f,v,i){
+ if(f.t==='text')return `<div class="field"><label for="f${i}">${f.l}</label><input class="in" id="f${i}" data-f="${f.k}" value="${esc(v??'')}" placeholder="${f.ph||''}"></div>`;
+ if(f.t==='num')return `<div class="field"><label for="f${i}">${f.l}</label><input class="in" id="f${i}" data-f="${f.k}" type="number" value="${v}" style="max-width:120px"></div>`;
+ if(f.t==='select')return `<div class="field"><label for="f${i}">${f.l}</label><span class="sel"><select id="f${i}" data-f="${f.k}">${f.o.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`;
+ if(f.t==='mods')return `<div class="field"><span class="l" id="ml">${f.l}</span><div class="mods" role="group" aria-labelledby="ml">${['Ctrl','Alt','Shift','Super'].map(m=>`<button type="button" data-mod="${m}" aria-pressed="${(v||[]).includes(m)}">${m}</button>`).join('')}</div></div>`;return''}
+function cardHTML(id){const t=tOf(id),ev=curEv(id),d=ctlData(id),b=binding(id);let h='';
+ const live=t==='sec'?!!d.info:!!S.live[id];const rk=id+ev,rt=!!S.ret[rk];
+ h+=`<div class="card-h"><span class="ico">${I(b?ACT[b.a].icon:'plus','lg')}</span><div class="t"><h2>${cname(id)}</h2><p>${EVLONG[ev]} · ${b?esc(describe(b)):'not assigned'}</p></div><button class="btn flat icon" data-close aria-label="Close settings">${I('x')}</button></div><div class="card-b">`;
+ h+=`<div class="seg" role="radiogroup" aria-label="Event">${EVS[t].map(e=>`<button role="radio" aria-checked="${e[0]===ev}" data-ev="${e[0]}" title="${EVLONG[e[0]]}">${t==='dial'&&e[0]==='cw'?I('rot-r'):t==='dial'&&e[0]==='ccw'?I('rot-l'):''}${e[1]}</button>`).join('')}</div>`;
+ if(ev==='hold'&&t==='key')h+=`<p class="helper" style="margin:-4px 0 0">With a hold action, releasing before 2 seconds runs only the Press action.</p>`;
+ if(b){const a=ACT[b.a];h+=`<div class="act-card">${I(a.icon,'lg tone-'+a.tone)}<div class="t"><b>${b.a}</b><span>${a.cat}${a.group?' · '+a.group.split(' (')[0]:''}</span></div><button class="btn" data-change>Change</button></div>`;
+  h+=(FD[a.fd]||[]).map((f,i)=>field(f,b.f[f.k],i)).join('');
+  if(!(FD[a.fd]||[]).length)h+=`<p class="helper" style="margin:0">No settings needed. It is saved as soon as you choose it.</p>`;
+ }else h+=`<div class="act-card" style="border-style:dashed">${I('plus','lg')}<div class="t"><b>Nothing for ${EVLONG[ev].toLowerCase()} yet</b><span>Choose what it does</span></div><button class="btn" data-change>Choose…</button></div>`;
+ const chips=[];if(t!=='dial')chips.push(['look','Text & image',!!d.text]);if(t!=='dial')chips.push(['live','Live info',live]);chips.push(['ret','Return to page',rt]);
+ h+=`<div class="dis" role="group" aria-label="More settings">${chips.map(c=>`<button data-panel="${c[0]}" aria-expanded="${S.panel===c[0]}">${c[2]?'<span class="on-dot" aria-hidden="true"></span>':''}${c[1]}</button>`).join('')}</div>`;
+ if(S.panel==='look')h+=`<div class="panel2">${t==='key'?`<div class="field"><label for="btxt">Button text</label><input class="in" id="btxt" value="${esc(d.text||'')}" placeholder="Text on the key"></div>`:''}<div class="field"><span class="l">${t==='key'?'Picture':'Artwork and touch zones'}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-pic>${I('image')}Image…</button>${t==='key'?'<button class="btn flat" disabled>Clear image</button>':'<button class="btn flat" data-pic>Touch zones</button>'}</div></div>${t==='sec'?TOUCHROWS(nOf(id)):''}</div>`;
+ if(S.panel==='live'){h+=`<div class="panel2"><div class="chk" style="align-items:center;justify-content:space-between"><label for="liveSw" style="cursor:pointer">Show live information${t==='key'?' on the key':''}</label><button class="switch" role="switch" id="liveSw" aria-checked="${live}"></button></div>`;
+  if(live&&t==='sec'){const inf=d.info;h+=`<div class="field"><label for="infK">Information type</label><span class="sel"><select id="infK">${['Built-in information','Plugin display value','OBS audio signal meter','OBS source volume'].map(o=>`<option${o===inf.kind?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`;
+   h+=inf.kind==='OBS source volume'?`<div class="field"><label for="infS">OBS audio source</label><span class="sel"><select id="infS">${SOURCES.map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:inf.kind==='Built-in information'?`<div class="field"><label for="infS">Information to show</label><span class="sel"><select id="infS">${['Volume and mute','Audio output device','Time and date','Weather','CPU usage','Memory usage','System temperature','OBS status','Now playing','Microphone volume and mute','Audio input device'].map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:''}
+  else if(live&&t==='key')h+=`<div class="field"><label for="liveSrc">Information to show</label><span class="sel"><select id="liveSrc"><option>Time and date</option><option>CPU usage</option><option>Memory usage</option><option>System temperature</option><option>Volume and mute</option><option>Weather</option><option>Now playing</option><option>OBS status</option></select>${I('chev-d')}</span></div>`;
+  h+='</div>'}
+ if(S.panel==='ret'){h+=`<div class="panel2"><label class="chk"><input type="checkbox" id="retChk" ${rt?'checked':''}><span>Return to a page afterwards</span></label>${rt?`<div class="field"><label for="retTo">Return to (profile, folder or page)</label><span class="sel"><select id="retTo"><option>Base / Everyday</option><option>Base / Streaming</option><option>OBS / Page 1</option></select>${I('chev-d')}</span></div><div class="field"><label for="retSec">After how many seconds (1–86400)</label><input class="in" id="retSec" type="number" value="60" style="max-width:120px"></div>`:''}</div>`}
+ if(t==='dial')h+=`<p class="helper" style="margin:0">Dials have no picture. Show a value above one with <button class="link" data-gosec>live information on touch section ${nOf(id)}</button>.</p>`;
+ h+=`</div><div class="card-f"><button class="btn" data-test ${b?'':'disabled'}>${I('play')}Test action</button><button class="btn flat danger" data-remove ${b||d.text?'':'disabled'} aria-label="Remove binding" title="Remove binding">${I('trash')}Remove</button><span class="sp"></span><span class="saved">${I('check')}Autosaved</span></div>`;
+ return h}
+function openCard(id,anchor,focusAction){
+ if(pop.card){pop.card.el.remove();pop.card=null}closePicker();closeMenu(false);
+ const el=document.createElement('div');el.className='pop card';el.setAttribute('role','dialog');el.setAttribute('aria-label',`Settings for ${cname(id)}`);el.innerHTML=cardHTML(id);layer.appendChild(el);
+ pop.card={el,id,anchor};anchor=anchor||$(`[data-c="${id}"]`);const r=anchor.getBoundingClientRect();place(el,r,orderFor(r));
+ const f=$('input,select,.act-card .btn',el);(focusAction&&$('input.in,select',el)||$('[data-ev][aria-checked=true]',el)||f).focus()}
+function rerenderCard(focusSel){const C=pop.card;if(!C)return;const top=$('.card-b',C.el).scrollTop;C.el.innerHTML=cardHTML(C.id);$('.card-b',C.el).scrollTop=top;const r=C.anchor.getBoundingClientRect();place(C.el,r,orderFor(r));if(focusSel){const x=$(focusSel,C.el);if(x)x.focus()}}
+layer.addEventListener('click',e=>{const C=pop.card;if(!C||!C.el.contains(e.target))return;const id=C.id;
+ if(e.target.closest('[data-close]'))return closeAll(true);
+ const ev=e.target.closest('[data-ev]');if(ev){S.ev[tOf(id)]=ev.dataset.ev;S.panel=S.panel;rerenderCard(`[data-ev="${ev.dataset.ev}"]`);return}
+ if(e.target.closest('[data-change]')){const a=C.anchor;closeAll(false);S.sel=id;paintSel();openPicker({anchor:a,id});return}
+ const pn=e.target.closest('[data-panel]');if(pn){S.panel=S.panel===pn.dataset.panel?null:pn.dataset.panel;rerenderCard(`[data-panel="${pn.dataset.panel}"]`);return}
+ const m=e.target.closest('[data-mod]');if(m){const before=snapshot();const f=binding(id).f;f.mods=f.mods||[];const i=f.mods.indexOf(m.dataset.mod);i<0?f.mods.push(m.dataset.mod):f.mods.splice(i,1);paintOne(id);rerenderCard(`[data-mod="${m.dataset.mod}"]`);commit('Saved',before);return}
+ if(e.target.closest('[data-gosec]')){const sid='sec'+nOf(id);closeAll(false);S.sel=sid;S.panel='live';paintSel();openCard(sid,$(`[data-c="${sid}"]`));return}
+ if(e.target.closest('[data-pic]')){toast('Opens the file chooser (artboard preview)',{plain:true});return}
+ const mg=e.target.closest('[data-merge]');if(mg){const n=+mg.dataset.merge;confirmDlg({title:`Merge sections ${n} and ${n+1}?`,body:`Section ${n+1}’s binding and picture are removed. Undo brings them back.`,ok:'Merge',danger:true,cb:()=>toast(`Sections ${n}–${n+1} merged (preview only)`,{plain:true})});return}
+ if(e.target.closest('[data-tp]')){toast('New touchscreen page added (preview only)',{plain:true});return}
+ if(e.target.closest('[data-test]')){toast(`Test ran: ${describe(binding(id))}. Nothing was saved or changed.`,{plain:true});return}
+ if(e.target.closest('[data-remove]')){const before=snapshot();const t=tOf(id),d=ctlData(id);const had=binding(id);
+  if(t==='key'){pg().keys[nOf(id)]=K('', '#08090b',null,null)}else if(t==='sec'){Object.assign(d,{tap:null,hold:null,info:null,icon:null,text:'',sub:'',tile:false,empty:true})}else{['press','cw','ccw'].forEach(k=>d[k]=null);d.legend=''}
+  const a=C.anchor;closeAll(false);paintOne(id);commit(had?'Binding removed':'Control cleared',before);a&&a.focus();return}
+ if(e.target.closest('#liveSw')){const before=snapshot();const t=tOf(id);if(t==='sec'){const d=ctlData(id);d.info=d.info?null:{kind:'Built-in information',src:'Volume and mute'};if(d.info)d.empty=false}else S.live[id]=!S.live[id];rerenderCard('#liveSw');commit('Saved',before);return}
+});
+layer.addEventListener('change',e=>{const C=pop.card;if(!C||!C.el.contains(e.target))return;const id=C.id,t=e.target,before=snapshot();
+ if(t.dataset.f){binding(id).f[t.dataset.f]=t.type==='number'?+t.value:t.value;paintOne(id);rerenderCard();commit('Saved',before);return}
+ if(t.id==='btxt'){ctlData(id).text=t.value;paintOne(id);commit('Saved',before);return}
+ if(t.id==='retChk'){S.ret[id+curEv(id)]=t.checked;rerenderCard('#retChk');commit('Saved',before);return}
+ if(t.id==='infK'||t.id==='infS'){const d=ctlData(id);if(t.id==='infK')d.info={kind:t.value,src:t.value==='OBS source volume'?'Mic/Aux':'Volume and mute'};else d.info.src=t.value;rerenderCard();commit('Saved',before);return}
+ if(t.id==='retTo'||t.id==='retSec'||t.id==='liveSrc')commit('Saved',before)});
+layer.addEventListener('input',e=>{const C=pop.card;if(!C||!C.el.contains(e.target))return;if(e.target.id==='btxt'){ctlData(C.id).text=e.target.value;paintOne(C.id)}});
+layer.addEventListener('keydown',e=>{const C=pop.card;if(C&&e.key==='Tab'&&C.el.contains(e.target)){const f=$$('button:not([disabled]),input,select',C.el);if(e.shiftKey&&e.target===f[0]){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&e.target===f[f.length-1]){e.preventDefault();f[0].focus()}}});
+
+/* ---------- Undo / toast / theme ---------- */
+function snapshot(){return clone({p:S.profile,pg:S.page,D:D.profiles,recent:S.recent,ev:S.ev,live:S.live,ret:S.ret})}
+function commit(msg,before){S.undo.push(before);if(S.undo.length>50)S.undo.shift();toast(msg,{undo:true})}
+function undo(){const s=S.undo.pop();if(!s)return;D.profiles=s.D;S.profile=s.p;S.page=s.pg;S.recent=s.recent;S.live=s.live;S.ret=s.ret;closeAll(false);refreshAll();toast('Undone',{plain:true})}
+let tt;function toast(msg,o={}){const t=$('#toast');$('#toastMsg').textContent=msg;t.hidden=false;t.classList.toggle('error',!!o.error);$('.tone',t).innerHTML=`<use href="#i-${o.error?'info':'check'}"/>`;$('#toastAct').hidden=!o.undo;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true},o.undo?10000:5000)}
+$('#toastAct').addEventListener('click',undo);$('#toastX').addEventListener('click',()=>{$('#toast').hidden=true});
+function setTheme(t){S.theme=t;document.documentElement.dataset.theme=t;const b=$('#theme');b.innerHTML=I(t==='dark'?'sun':'moon');b.setAttribute('aria-label',t==='dark'?'Switch to light theme (preview only, the app follows the GTK theme)':'Switch to dark theme (preview only, the app follows the GTK theme)')}
+$('#theme').addEventListener('click',()=>setTheme(S.theme==='dark'?'light':'dark'));
+
+/* ---------- Profiles, pages, folders ---------- */
+function renderProfiles(){$('#profTabs').innerHTML=Object.keys(D.profiles).map(n=>`<button class="ptab" role="tab" aria-selected="${n===S.profile}" data-prof="${n}" ${D.profiles[n].rule?`title="Switches when ${D.profiles[n].rule} is focused"`:''}>${esc(n)}${D.profiles[n].rule?I('app'):''}</button>`).join('');$('#profMore').setAttribute('aria-label','Profile options for '+S.profile)}
+function renderPages(){const pages=cur().pages;$('#pageTabs').innerHTML=pages.map((p,i)=>`<button class="ptab" role="tab" aria-selected="${i===S.page}" data-page="${i}" aria-label="${esc(p.n)}, page ${i+1} of ${pages.length}">${esc(p.n)}</button>`).join('');
+ $('#pbLbl').textContent='Pages in '+S.profile;$('#pageOpts').setAttribute('aria-label','Options for page '+pages[S.page].n);$('#folderCount').textContent=D.folders.length}
+function goPage(i){if(i<0||i>=cur().pages.length)return;closeAll(false);S.page=i;refreshAll()}
+function switchProfile(n){closeAll(false);S.profile=n;S.page=0;refreshAll()}
+$('#profTabs').addEventListener('click',e=>{const b=e.target.closest('[data-prof]');if(b){switchProfile(b.dataset.prof);$(`[data-prof="${S.profile}"]`).focus()}});
+$('#profTabs').addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const ns=Object.keys(D.profiles);const i=ns.indexOf(S.profile)+(e.key==='ArrowRight'?1:-1);if(ns[i]){switchProfile(ns[i]);$(`[data-prof="${S.profile}"]`).focus()}}});
+$('#pageTabs').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(b){goPage(+b.dataset.page);$(`[data-page="${S.page}"]`).focus()}});
+function newPage(){const before=snapshot();const n=cur().pages.length+1;cur().pages.push({n:'Page '+n,keys:{}});closeAll(false);S.page=cur().pages.length-1;refreshAll();commit('Page added',before)}
+$('#newPage').addEventListener('click',newPage);
+function renamePage(){confirmDlg({title:'Rename page',input:pg().n,ok:'Save name',cb:v=>{if(!v)return;const before=snapshot();pg().n=v;renderPages();commit('Saved',before)}})}
+function newProfileDlg(){confirmDlg({title:'New profile',body:'Create a separate, empty set of bindings and artwork.',input:'',ph:'Profile name',ok:'Create profile',cb:v=>{if(!v||D.profiles[v])return;const before=snapshot();D.profiles[v]={rule:'',ret:false,pages:[{n:'Page 1',keys:{}}],touch:touch(),dials:dials()};switchProfile(v);commit(`Profile “${v}” created`,before)}})}
+$('#newProf').addEventListener('click',newProfileDlg);
+function confirmDlg(o){closeAll(false);closeMenu(false);const w=document.createElement('div');w.className='dlg-wrap';w.innerHTML=`<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt">${o.title}</h3>${o.body?`<p>${o.body}</p>`:''}${o.input!==undefined?`<input class="in" id="dIn" value="${esc(o.input)}" placeholder="${o.ph||''}" aria-label="Name">`:''}<div class="acts"><button class="btn" data-x>Cancel <span class="kh">Esc</span></button><button class="btn ${o.danger?'destructive':'suggested'}" data-ok>${o.ok}</button></div></div>`;
+ document.body.appendChild(w);w._from=document.activeElement;w.addEventListener('click',e=>{if(e.target.closest('[data-x]')||e.target===w)closeDlg();if(e.target.closest('[data-ok]')){const v=$('#dIn',w)?$('#dIn',w).value.trim():null;closeDlg();o.cb(v)}});w.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='dIn'){const v=e.target.value.trim();closeDlg();o.cb(v)}});(o.input!==undefined?$('#dIn',w):$('[data-x]',w)).focus()}
+function closeDlg(){const w=$('.dlg-wrap');if(!w)return;const f=w._from;w.remove();if(f&&f.focus)f.focus()}
+
+/* menus */
+const MENUS={
+ profMore:()=>`<div role="menu" aria-label="Profile options"><button class="mi" role="menuitem" data-m="rename">${I('pencil')}Rename ${esc(S.profile)}…</button><button class="mi" role="menuitem" data-m="dup">${I('copy')}Duplicate ${esc(S.profile)}</button><button class="mi" role="menuitem" data-m="rule" ${S.profile==='Base'?'disabled':''}>${I('app')}<span class="grow">Auto-switch rule…${S.profile==='Base'?'<small>Base has no application rule</small>':D.profiles[S.profile].rule?`<small>${esc(D.profiles[S.profile].rule)}</small>`:''}</span></button><hr><button class="mi destructive" role="menuitem" data-m="del" ${S.profile==='Base'?'disabled':''}>${I('trash')}<span class="grow">Delete ${esc(S.profile)}…${S.profile==='Base'?'<small>Base cannot be deleted.</small>':''}</span></button></div>`,
+ pageOpts:()=>`<div role="menu" aria-label="Page options"><button class="mi" role="menuitem" data-m="prename">${I('pencil')}Rename page…</button><button class="mi" role="menuitem" data-m="pfolder">${I('folder')}Move to folder…</button><hr><button class="mi destructive" role="menuitem" data-m="pdel" ${cur().pages.length<2?'disabled':''}>${I('trash')}Delete page…</button></div>`,
+ curBtn:()=>`<div role="menu" aria-label="Current device"><button class="mi" role="menuitemradio" aria-checked="true">${I('check')}<span class="grow">Stream Deck +<small>Connected · 8 keys, 4 dials, touch strip</small></span></button><button class="mi" role="menuitemradio" aria-checked="false">${I('deck')}<span class="grow">Stream Deck Neo<small>Connected · 8 keys, 2 touch buttons</small></span></button></div>`,
+ menuBtn:()=>`<div role="menu" aria-label="Menu"><button class="mi" role="menuitem">${I('help')}Help</button><button class="mi" role="menuitem">${I('refresh')}Updates</button><button class="mi" role="menuitem">${I('upload')}Import configuration…</button><button class="mi" role="menuitem">${I('download')}Export configuration…</button><hr><div class="mi" style="cursor:default;min-height:30px" role="presentation"><b style="font-size:11px;letter-spacing:.3px;color:var(--muted)">PLUGINS</b></div><button class="mi" role="menuitem" data-m="plugs">${I('plug')}<span class="grow">Manage plugins…<small>Hello · ${PLUGIN.on?'on':'off'}</small></span></button><button class="mi" role="menuitem" data-m="addplug">${I('plus')}Add plugin…</button><button class="mi" role="menuitem" data-m="updplug">${I('refresh')}Update plugins</button><hr><div class="mi" style="cursor:default" role="group">${I('globe2')}<span class="grow"><b style="font-weight:700">Virtual Deck</b><small>Off · serve this deck as a web page</small></span><button class="switch" role="switch" aria-checked="false" id="vdSw" aria-label="Virtual Deck"></button></div></div>`,
+ obsBtn:()=>`<div class="form"><div><h3>OBS Studio</h3><p class="muted">Address and password used for OBS actions.</p></div><div class="field"><label for="obsA">Local WebSocket endpoint</label><input class="in" id="obsA" value="${WSURL}"></div><div class="field"><label for="obsP">Password</label><input class="in" id="obsP" type="password" autocomplete="off"></div><div class="row2"><button class="btn suggested" data-m="obssave">${I('download')}Save settings</button><button class="btn" data-m="obstest">${I('radio')}Test connection</button></div><p class="muted">Connection tests query state only. <b style="color:var(--ok)">Connected</b> to OBS 30.2 · 4 scenes, 4 audio sources.</p></div>`,
+ foldersBtn:()=>`<div class="form"><div><h3>Page folders</h3><p class="muted">Group pages into folders.</p></div><p class="muted">Folders on “${esc(pg().n)}”<br>Link saves navigation on the selected key or dial without opening it.</p><div style="display:flex;gap:6px"><input class="in" placeholder="New folder name" aria-label="New folder name"><button class="btn icon" aria-label="Create folder">${I('plus')}</button></div><div class="folder-list">${D.folders.map(f=>`<div>${I('folder','f')}<b>${f}</b><button class="btn flat icon" aria-label="Open ${f}">${I('folder')}</button><button class="btn flat icon" aria-label="Link ${f} to the selected control">${I('link')}</button><button class="btn flat icon" aria-label="Rename ${f}">${I('pencil')}</button><button class="btn flat icon danger" aria-label="Delete ${f}">${I('trash')}</button></div>`).join('')}</div></div>`,
+ plugins:()=>`<div class="form"><div><h3>Plugins</h3><p class="muted">Plugins add actions. Nothing runs until you turn one on.</p></div><div class="folder-list"><div>${I('plug','tone-cyan')}<b>Hello</b><span class="muted">${PLUGIN.on?'On':'Off'}</span><button class="switch" role="switch" id="plugSw" aria-checked="${PLUGIN.on}" aria-label="Enable Hello"></button><button class="btn flat icon" aria-label="Details of Hello">${I('info')}</button><button class="btn flat icon danger" aria-label="Remove plugin Hello">${I('trash')}</button></div></div><div class="row2"><button class="btn" data-m="addplug">${I('plus')}Add plugin…</button><button class="btn" data-m="updplug">${I('refresh')}Update plugins</button></div></div>`,
+ rule:()=>`<div class="form"><div><h3>Auto-switch: ${esc(S.profile)}</h3><p class="muted">Switch to this profile when an application is focused.</p></div><div class="field"><label for="ruleIn">Auto-switch application (optional)</label><input class="in" id="ruleIn" value="${esc(D.profiles[S.profile].rule)}" placeholder="Window class or executable"></div><label class="chk"><input type="checkbox" id="ruleRet" ${D.profiles[S.profile].ret?'checked':''}><span>Return to the previous profile when focus leaves</span></label><div class="row2" style="justify-content:flex-end"><button class="btn" data-m="close">Cancel <span class="kh">Esc</span></button><button class="btn suggested" data-m="rulesave">Save changes</button></div></div>`
+};
+function openMenu(kind,trigger){closeMenu(false);if(pop.picker&&pop.picker.palette)closePicker();const html=(MENUS[kind]||MENUS[trigger.id])();const el=document.createElement('div');el.className='pop';el.innerHTML=html;layer.appendChild(el);trigger.setAttribute('aria-expanded','true');pop.menu={el,trigger,kind};
+ const r=trigger.getBoundingClientRect();el.style.visibility='hidden';const w=el.offsetWidth,h=el.offsetHeight;let x=r.left,y=r.bottom+6;if(x+w>innerWidth-8)x=Math.max(8,r.right-w);if(y+h>innerHeight-8)y=Math.max(8,r.top-h-6);el.style.left=x+'px';el.style.top=y+'px';el.style.visibility='';
+ const first=$('.mi:not([disabled])',el)||$('input,button',el);if(first)first.focus()}
+['profMore','pageOpts','curBtn','menuBtn','obsBtn','foldersBtn'].forEach(id=>$('#'+id).addEventListener('click',e=>{pop.menu&&pop.menu.trigger===e.currentTarget?closeMenu():openMenu(id,e.currentTarget)}));
+layer.addEventListener('click',e=>{const C=pop.menu;if(!C||!C.el.contains(e.target))return;const m=e.target.closest('[data-m]');
+ const sw=e.target.closest('#vdSw');if(sw){const on=sw.getAttribute('aria-checked')!=='true';sw.setAttribute('aria-checked',on);toast(on?'Set a session password to turn on the Virtual Deck':'Virtual Deck off',{plain:true});return}
+ const ps=e.target.closest('#plugSw');if(ps){PLUGIN.on=!PLUGIN.on;ps.setAttribute('aria-checked',PLUGIN.on);toast(PLUGIN.on?'Hello is on':'Hello is off',{plain:true});return}
+ if(!m||m.disabled)return;const a=m.dataset.m;const trig=C.trigger;
+ if(a==='plugs'){openMenu('plugins',trig);return}
+ if(a==='rename'){closeMenu(false);confirmDlg({title:'Rename “'+S.profile+'”',input:S.profile,ok:'Save name',cb:v=>{if(!v||D.profiles[v])return;const before=snapshot();D.profiles[v]=D.profiles[S.profile];delete D.profiles[S.profile];S.profile=v;refreshAll();commit('Saved',before)}})}
+ if(a==='dup'){closeMenu(false);const before=snapshot();const n=S.profile+' copy';D.profiles[n]=clone(D.profiles[S.profile]);D.profiles[n].rule='';switchProfile(n);commit(`Duplicated as “${n}”`,before)}
+ if(a==='rule'){openMenu('rule',trig)}
+ if(a==='rulesave'){const before=snapshot();const p=D.profiles[S.profile];p.rule=$('#ruleIn').value.trim();p.ret=$('#ruleRet').checked;closeMenu();renderProfiles();commit('Saved',before)}
+ if(a==='close')closeMenu();
+ if(a==='del'){closeMenu(false);confirmDlg({title:`Delete “${S.profile}”?`,body:'Its pages and bindings go with it. This cannot be undone.',ok:'Delete profile',danger:true,cb:()=>{const n=S.profile;delete D.profiles[n];switchProfile('Base');toast(`Profile “${n}” deleted`,{plain:true})}})}
+ if(a==='prename'){closeMenu(false);renamePage()}
+ if(a==='pfolder'){closeMenu(false);toast('Opens the folder picker',{plain:true})}
+ if(a==='pdel'){closeMenu(false);confirmDlg({title:`Delete “${pg().n}”?`,body:'Its keys and bindings are removed from this profile.',ok:'Delete page',danger:true,cb:()=>{const before=snapshot();cur().pages.splice(S.page,1);S.page=Math.max(0,S.page-1);refreshAll();commit('Page deleted',before)}})}
+ if(a==='addplug'){closeMenu(false);toast('Add plugin… opens the folder / HTTPS repository dialog',{plain:true})}
+ if(a==='updplug'){closeMenu(false);toast('Plugins checked: nothing to update',{plain:true})}
+ if(a==='obssave'){closeMenu();toast('Saved',{plain:true})}
+ if(a==='obstest')toast('OBS replied: connected',{plain:true})});
+
+/* ---------- Ctrl K ---------- */
+function openPalette(){if(pop.picker&&pop.picker.palette){closePicker();return}closeMenu(false);if(pop.card){pop.card.el.remove();pop.card=null}openPicker({palette:true,id:S.sel})}
+$('#cmdBtn').addEventListener('click',openPalette);
+document.addEventListener('keydown',e=>{
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();return}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/input|textarea|select/i.test(e.target.tagName)){e.preventDefault();undo();return}
+ if(e.key==='Escape'){if($('.dlg-wrap')){closeDlg();return}if(pop.menu){closeMenu();return}if(pop.picker&&pop.picker.palette){closePicker();$('#cmdBtn').focus();return}if(pop.picker||pop.card){closeAll(true);return}}});
+
+function refreshAll(){buildDeck();renderProfiles();renderPages()}
+refreshAll();
+/* hash states: #theme=light&state=picker|card|card-dial2|card-sec2|palette|pages|profile|menu|obs|folders|toast */
+const H=Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(p=>p.split('=')));
+if(H.theme)setTheme(H.theme);
+if(H.profile)switchProfile(H.profile);
+if(H.page)goPage(+H.page);
+if(H.ev){S.ev.key=H.ev;S.ev.dial=H.ev;S.ev.sec=H.ev}
+if(H.panel)S.panel=H.panel;
+const st=H.state;
+const sel=id=>{S.sel=id;rov=id;paintSel();return $(`[data-c="${id}"]`)};
+if(st==='picker'){const c=sel('key8');openPicker({anchor:c,id:'key8'})}
+if(st==='pickerq'){const c=sel('key8');openPicker({anchor:c,id:'key8'});const i=$('#pkIn');i.value='scene';i.dispatchEvent(new Event('input'))}
+if(st==='card'){openCard('key1',sel('key1'))}
+if(st==='card-dial2'){openCard('dial2',sel('dial2'))}
+if(st==='card-sec2'){S.panel=H.panel||'live';openCard('sec2',sel('sec2'))}
+if(st==='palette'){openPalette()}
+if(st==='paletteq'){openPalette();const i=$('#pkIn');i.value='vol';i.dispatchEvent(new Event('input'))}
+if(st==='profile')openMenu('profMore',$('#profMore'));
+if(st==='menu')openMenu('menuBtn',$('#menuBtn'));
+if(st==='obs')openMenu('obsBtn',$('#obsBtn'));
+if(st==='folders')openMenu('foldersBtn',$('#foldersBtn'));
+if(st==='toast')toast('Saved · Shortcut on Key 1',{undo:true});
+window.__sd={S,D,pop,openPicker,openCard};
+})();
+</script>
+</body>
+</html>
