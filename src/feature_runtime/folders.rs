@@ -54,6 +54,10 @@ impl FeatureRuntime {
     }
 
     fn link_folder(&self, name: String) {
+        if let Some(refusal) = self.binding_save_refusal() {
+            self.ui.error(refusal.message());
+            return;
+        }
         let result =
             self.ui
                 .selected_layer_and_trigger(&self.layers)

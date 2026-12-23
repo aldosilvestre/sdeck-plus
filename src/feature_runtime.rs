@@ -24,6 +24,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod binding_save;
 mod configuration;
 mod folder_panel;
 mod folders;
@@ -43,6 +44,9 @@ mod sections;
 mod timer_sound;
 mod touchscreen;
 
+pub(crate) use binding_save::CommitError;
+#[cfg(test)]
+pub(crate) use binding_save::SaveOutcome;
 #[cfg(test)]
 pub(crate) use model_session::choose_shown;
 #[cfg(test)]
@@ -362,6 +366,9 @@ pub(crate) struct FeatureRuntime {
     updating: Rc<Cell<bool>>,
     key_swap_pending: Rc<Cell<bool>>,
     key_swap_deferred_persist: Rc<Cell<bool>>,
+    /// The binding writes the layer worker has been asked for and has not answered, oldest first.
+    pending_saves: Rc<RefCell<std::collections::VecDeque<binding_save::PendingSave>>>,
+    next_save: Rc<Cell<u64>>,
     key_swap_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
     /// The preview of the shown model; weak, because the preview's own
     /// connections hold this runtime.
@@ -545,6 +552,8 @@ impl FeatureRuntime {
             updating,
             key_swap_pending: Rc::new(Cell::new(false)),
             key_swap_deferred_persist: Rc::new(Cell::new(false)),
+            pending_saves: Rc::default(),
+            next_save: Rc::new(Cell::new(0)),
             key_swap_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),
             configuration_operation: Rc::new(Cell::new(None)),
@@ -1305,12 +1314,6 @@ impl FeatureRuntime {
         self.persist_with_feedback(store, command)
     }
 
-    pub(crate) fn save_binding(&self, store: LayerStore) -> bool {
-        self.sync_info_from(&store);
-        self.manual_profile.set(true);
-        self.persist_with_feedback(store, LayerCommand::SaveBinding)
-    }
-
     pub(crate) fn save_profile(&self, store: LayerStore) {
         self.sync_info_from(&store);
         self.manual_profile.set(true);
@@ -1340,14 +1343,15 @@ impl FeatureRuntime {
         store: LayerStore,
         command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
     ) -> bool {
-        let metadata = {
-            let mut organization = self.organization.borrow_mut();
-            if let Some(organization) = organization.as_mut() {
-                organization.sync(&store);
-            }
-            organization.clone()
-        };
-        let submitted = self.submit(command(store, metadata));
+        // The organization follows the store only once the write is queued.
+        let metadata = self.organization.borrow().clone().map(|mut organization| {
+            organization.sync(&store);
+            organization
+        });
+        let submitted = self.submit(command(store, metadata.clone()));
+        if submitted {
+            *self.organization.borrow_mut() = metadata;
+        }
         self.refresh_indicator();
         submitted
     }

@@ -1317,6 +1317,11 @@ fn undo_removal(
     let (layers, runtime, ui, artwork) =
         (layers.clone(), runtime.clone(), ui.clone(), artwork.clone());
     Rc::new(move || {
+        // Asked before anything is taken: a refusal leaves the store as it was.
+        if let Some(refusal) = runtime.binding_save_refusal() {
+            ui.error(refusal.message());
+            return;
+        }
         let Some(removed) = pending.take() else {
             return;
         };
@@ -1672,10 +1677,8 @@ impl EventSurface {
                 feature_runtime.step_finished(step, result);
             }
             MonitorEvent::BindingSaveResult(result) => {
-                let (message, failed) = match result {
-                    Ok(()) => ("Binding saved successfully.".to_owned(), false),
-                    Err(error) => (format!("Could not save binding: {error}"), true),
-                };
+                // A failed write is taken back and named by control before it is shown.
+                let (message, failed) = feature_runtime.finish_binding_save(result).message();
                 binding_status.set_text(&message);
                 ui::feedback(binding_status, failed);
                 toast.show(&message, failed);
@@ -2733,6 +2736,13 @@ impl BindingUi {
     /// Treat the current fields as saved: later edits are measured against them.
     fn mark_clean(&self) {
         *self.baseline.borrow_mut() = Some(self.fingerprint());
+    }
+
+    /// The fields hold an edit that is not on disk (its write failed): they read as changed,
+    /// so nothing treats them as saved and leaving them asks first.
+    fn mark_unsaved(&self) {
+        // A fingerprint joins every field with a separator, so no editor state equals this.
+        *self.baseline.borrow_mut() = Some(String::from("unsaved"));
     }
 
     fn on_edited(&self) {
@@ -5397,6 +5407,7 @@ mod tests {
     mod classic_background_ui_tests;
     mod configuration_transfer_tests;
     mod confirm_menu_tests;
+    mod control_edit_tests;
     mod control_feedback_tests;
     mod control_remove_tests;
     mod device_roots_tests;

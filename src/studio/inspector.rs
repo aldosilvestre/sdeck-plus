@@ -3,15 +3,13 @@
 
 use crate::{
     add_artwork_controls, binding_identity, binding_tool, button_text_editor, card,
-    control_heading, feature_runtime::FeatureRuntime, inspector_heading, labeled,
-    remove_keypad_background, stable_width, studio_heading, ui, undo_removal, ArtworkUi, BindingUi,
-    INSPECTOR_WIDTH,
+    control_heading,
+    feature_runtime::{CommitError, FeatureRuntime},
+    inspector_heading, labeled, remove_keypad_background, stable_width, studio_heading, ui,
+    undo_removal, ArtworkUi, BindingUi, INSPECTOR_WIDTH,
 };
 use gtk::{prelude::*, ApplicationWindow, Box as GtkBox, Button, Label, Orientation};
-use sdeck_plus::{
-    binding_editor::ControlKind,
-    layers::{Action, LayerStore, Trigger},
-};
+use sdeck_plus::{binding_editor::ControlKind, layers::LayerStore};
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) struct Inspector {
@@ -200,64 +198,68 @@ impl Inspector {
             let ui = binding_ui.clone();
             let artwork = artwork.clone();
             save_binding.connect_clicked(move |_| {
+                // Asked first: a refusal leaves the store, the weather location and the device as
+                // they were.
+                if let Some(refusal) = runtime.binding_save_refusal() {
+                    ui.error(refusal.message());
+                    return;
+                }
+                let selection = ui.selected_layer_and_control(&layers);
                 match ui
                     .binding_from_widgets(&layers)
                     .and_then(|binding| ui.page_return_from_widgets().map(|page| (binding, page)))
                     .and_then(|(binding, page)| {
                         ui.info_from_widgets().map(|info| (binding, page, info))
-                    }) {
-                    Ok(((layer, trigger, action), page_return, info)) => {
-                        if matches!(
+                    })
+                    .and_then(|edit| selection.map(|selection| (edit, selection)))
+                {
+                    Ok((
+                        ((layer, trigger, action), page_return, info),
+                        (page, control, number),
+                    )) => {
+                        // Read now, written only once the rest of the edit holds.
+                        let location = matches!(
                             &info,
                             Some(sdeck_plus::layers::DisplayBinding::Source(
                                 sdeck_plus::info::InfoSource::Weather
                             ))
-                        ) {
-                            let saved = sdeck_plus::info::save_location(
-                                layers.borrow().root(),
-                                &ui.info_location.text(),
-                            );
-                            if let Err(error) = saved {
-                                ui.error(&format!("Could not save weather location: {error}"));
-                                return;
-                            }
-                        }
-                        let snapshot = {
-                            let mut store = layers.borrow_mut();
-                            // Sounds and files are kept as app-owned links, never as the real path.
-                            let root = store.root().to_path_buf();
-                            // The information window runs nothing but keeps its own entry; a key or dial that
-                            // only shows information has no action.
-                            let no_action = action == Action::None
-                                && info.is_some()
-                                && trigger != Trigger::Window;
-                            let action = sdeck_plus::asset_links::link_action(&root, action);
-                            action
-                                .and_then(|action| {
-                                    if no_action {
-                                        store.unbind_action(&layer, &trigger).map(|_| ())
-                                    } else {
-                                        store.bind(&layer, trigger.clone(), action).map(|_| ())
-                                    }
-                                })
-                                .and_then(|_| store.set_return(&layer, &trigger, page_return))
-                                .and_then(|_| store.set_display(&layer, &trigger, info))
-                                .map(|_| store.clone())
-                        };
-                        match snapshot {
-                            Ok(snapshot) => {
-                                ui.mark_clean();
-                                if runtime.save_binding(snapshot) {
-                                    ui.status.set_text("Binding updated; saving to disk…");
-                                } else {
-                                    ui.error(
-                                        "Could not save binding: saving worker is unavailable.",
-                                    );
+                        )
+                        .then(|| ui.info_location.text().to_string());
+                        // All or nothing: the edit runs on a copy of the store, which replaces
+                        // the store only when every step worked, so a failure midway leaves the
+                        // store, the organization, the weather location and the device alone.
+                        let committed =
+                            runtime.commit_binding_edit(&page, control, number, |store| {
+                                // Sounds and files are kept as app-owned links, never as the real
+                                // path.
+                                let root = store.root().to_path_buf();
+                                let action = sdeck_plus::asset_links::link_action(&root, action)?;
+                                store.set_binding(&layer, &trigger, action, page_return, info)?;
+                                if let Some(location) = location {
+                                    sdeck_plus::info::save_location(&root, &location).map_err(
+                                        |error| {
+                                            std::io::Error::new(
+                                                error.kind(),
+                                                format!(
+                                                    "the weather location was not saved: {error}"
+                                                ),
+                                            )
+                                        },
+                                    )?;
                                 }
+                                Ok(())
+                            });
+                        match committed {
+                            Ok(((), _)) => {
+                                ui.mark_clean();
+                                ui.status.set_text("Binding updated; saving to disk…");
                                 ui.refresh_summaries(&layers);
                                 artwork.refresh(true);
                             }
-                            Err(error) => ui.error(&format!("Could not save binding: {error}")),
+                            Err(CommitError::Refused(refusal)) => ui.error(refusal.message()),
+                            Err(CommitError::Invalid(error)) => {
+                                ui.error(&format!("Could not save binding: {error}"));
+                            }
                         }
                     }
                     Err(error) => ui.error(&error),

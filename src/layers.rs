@@ -13,10 +13,12 @@ use std::{
     process::{Child, Command},
 };
 
+mod control_edit;
 mod plugin_bindings;
 mod touch_buttons;
 mod touchscreen;
 
+pub use control_edit::{ControlEdit, ControlSnapshot, RestoreError};
 pub use plugin_bindings::PluginBindingCounts;
 pub use touch_buttons::TouchButtonPresses;
 pub use touchscreen::{MergeLoss, SectionSpan};
@@ -537,7 +539,9 @@ impl LayerStore {
             .name
             .clone();
         self.bind_configuration(&owner, trigger.clone(), action)?;
-        self.forget_kept_binding(layer, &trigger);
+        // Only the row this binding replaces goes: the one on the configuration that now holds
+        // the binding. A row kept on a keypad layer for a trigger that a touch page owns now is
+        // the old page's, and stays.
         self.forget_kept_binding(&owner, &trigger);
         Ok(())
     }
@@ -593,7 +597,8 @@ impl LayerStore {
             data.displays.remove(trigger);
         }
         let removed = data.bindings.remove(trigger);
-        self.forget_kept_binding(layer, trigger);
+        let owner = data.name.clone();
+        self.forget_kept_binding(&owner, trigger);
         Ok(removed)
     }
 
@@ -606,7 +611,8 @@ impl LayerStore {
         data.returns.remove(trigger);
         data.displays.remove(trigger);
         let removed = data.bindings.remove(trigger).is_some();
-        self.forget_kept_control(layer, trigger);
+        let owner = data.name.clone();
+        self.forget_kept_control(&owner, trigger);
         Ok(removed)
     }
     /// Remove every trigger of one control, with its page returns and live
@@ -633,10 +639,10 @@ impl LayerStore {
         // Everything is validated: the removal below cannot fail halfway.
         let mut removed = Vec::new();
         for trigger in triggers {
-            self.forget_kept_control(layer, &trigger);
             let Some(data) = self.binding_layer_mut(layer, &trigger) else {
                 continue;
             };
+            let owner = data.name.clone();
             let page_return = data.returns.remove(&trigger);
             let display = data.displays.remove(&trigger);
             let action = data.bindings.remove(&trigger);
@@ -650,8 +656,8 @@ impl LayerStore {
             });
             if had_action || page_return.is_some() || display.is_some() {
                 removed.push(RemovedBinding {
-                    layer: data.name.clone(),
-                    trigger,
+                    layer: owner.clone(),
+                    trigger: trigger.clone(),
                     action: action.unwrap_or(Action::None),
                     had_action,
                     page_return,
@@ -659,6 +665,7 @@ impl LayerStore {
                     display,
                 });
             }
+            self.forget_kept_control(&owner, &trigger);
         }
         Ok(removed)
     }
@@ -672,38 +679,7 @@ impl LayerStore {
     /// `ErrorKind::AlreadyExists` ([`RESTORE_CONFLICT`]) after such an edit;
     /// otherwise owners, pages or actions that no longer validate.
     pub fn restore_removed(&mut self, removed: &[RemovedBinding]) -> io::Result<()> {
-        for item in removed {
-            let data = self
-                .layers
-                .get(&item.layer)
-                .or_else(|| self.touchscreens.page(&item.layer));
-            if data.is_some_and(|data| {
-                data.bindings.contains_key(&item.trigger)
-                    || data.returns.contains_key(&item.trigger)
-                    || data.displays.contains_key(&item.trigger)
-            }) {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    RESTORE_CONFLICT,
-                ));
-            }
-        }
-        let mut next = self.clone();
-        for item in removed {
-            if item.had_action {
-                next.bind(&item.layer, item.trigger.clone(), item.action.clone())?;
-            } else {
-                next.unbind_action(&item.layer, &item.trigger)?;
-            }
-            next.set_return(&item.layer, &item.trigger, item.page_return.clone())?;
-            let display = item
-                .display
-                .clone()
-                .or_else(|| item.info.map(DisplayBindingKind::Source));
-            next.set_display(&item.layer, &item.trigger, display)?;
-        }
-        *self = next;
-        Ok(())
+        self.restore_removed_rows(removed)
     }
     /// Set or clear the page return that follows an existing binding.
     ///
@@ -831,9 +807,7 @@ impl LayerStore {
             }
         }
         self.kept.retain(|row| {
-            !(row.kind == KeptKind::Info
-                && row.is_for(trigger)
-                && (row.layer == layer || row.layer == owner))
+            !(row.kind == KeptKind::Info && row.is_for(trigger) && row.layer == owner)
         });
         Ok(())
     }
@@ -1597,7 +1571,7 @@ enum KeptControl {
 }
 
 /// A `layers.conf` row this build cannot interpret, stored as read.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct KeptRow {
     layer: String,
     control: KeptControl,
