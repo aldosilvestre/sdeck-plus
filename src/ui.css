@@ -998,3 +998,126 @@ menubutton.sidebar-more > button:hover { background-color: alpha(@desk_ink, 0.08
 .sidebar-dot-idle { background-color: @desk_warning; }
 .sidebar-dot-online { background-color: @desk_success; }
 .sidebar-dot-error { background-color: @desk_error; }
+/* Guided workspace, right column (src/studio/steps): the step panel and its inline action
+   picker, after design/ui-refresh-2026/03-guided-workspace.html. Tokens only, so the light
+   overrides need nothing of their own. */
+.step-panel { background-color: @desk_surface; border-left: 1px solid @desk_edge; }
+.step-panel scrolledwindow, .step-panel viewport { background-color: transparent; }
+.step-flow { padding: 14px 14px 8px; }
+.step-preview {
+    padding: 14px 10px 12px;
+    background-color: @desk_field;
+    background-image: radial-gradient(circle, alpha(@desk_ink, 0.10) 0.7px, transparent 1px);
+    background-size: 15px 15px;
+    border: 1px solid @desk_edge;
+    border-radius: 14px;
+}
+.step-face { min-height: 116px; }
+.step-caption-title { font-size: 16px; font-weight: 700; }
+.step-caption-summary { color: @desk_muted; font-size: 13px; }
+.event-segments > button.event-segment {
+    min-height: 22px;
+    padding: 5px 8px;
+    font-size: 13px;
+    font-weight: 400;
+    color: @desk_muted;
+}
+.event-segments > button.event-segment:hover { color: @desk_ink; }
+.event-segments > button.event-segment:checked { color: @desk_ink; font-weight: 600; }
+.event-dropdown { font-size: 13px; }
+.step-list { background-color: @desk_bg; border: 1px solid @desk_edge; border-radius: 12px; }
+.step-list > .step { border-bottom: 1px solid @desk_edge; }
+.step-list > .step.step-last { border-bottom: none; }
+.step-panel button.step-header {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    font-weight: 400;
+}
+.step-panel button.step-header:hover { background-color: @desk_hover; }
+.step-badge {
+    min-width: 22px;
+    min-height: 22px;
+    border: 1px solid @desk_control_edge;
+    border-radius: 999px;
+    color: @desk_muted;
+    font-size: 12px;
+    font-weight: 700;
+}
+.step-badge > stack { margin: 0 4px; }
+.step-open .step-badge { background-color: @desk_selection; border-color: @desk_cyan; color: @desk_ink; }
+.step-done .step-badge {
+    background-color: alpha(@desk_success, 0.16);
+    border-color: alpha(@desk_success, 0.55);
+    color: @desk_success;
+}
+.step-attention .step-badge {
+    background-color: alpha(@desk_warning, 0.16);
+    border-color: alpha(@desk_warning, 0.55);
+    color: @desk_warning;
+}
+.step-title { font-size: 14px; font-weight: 700; }
+.step-summary { color: @desk_muted; font-size: 12px; }
+.step-chevron { color: @desk_muted; }
+/* No deeper indent than this: the Inspector's forms need their 266px at the narrow width. */
+.step-body { padding: 4px 10px 14px; }
+.step-footer { border-top: 1px solid @desk_edge; padding: 8px 14px 10px; }
+.step-status-row { color: @desk_muted; font-size: 12px; padding: 0 2px 2px; }
+.step-status-row.step-status-ok image { color: @desk_success; }
+.step-status-row.step-status-warning { color: @desk_warning; }
+.step-status-row.step-status-error { color: @desk_error; }
+.picker-chips { padding-bottom: 5px; }
+.picker-chips > button.picker-chip {
+    min-height: 22px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border-color: @desk_edge;
+    color: @desk_muted;
+    font-size: 12px;
+    font-weight: 400;
+}
+.picker-chips > button.picker-chip:hover { color: @desk_ink; }
+.picker-chips > button.picker-chip:checked {
+    border-color: transparent;
+    color: @desk_ink;
+    font-weight: 600;
+}
+.step-panel scrolledwindow.picker-scroll, .picker-scroll {
+    background-color: @desk_field;
+    border: 1px solid @desk_edge;
+    border-radius: 10px;
+}
+list.picker-list { background-color: transparent; padding: 4px; }
+list.picker-list > row.picker-row {
+    min-height: 28px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    color: @desk_ink;
+    background-color: transparent;
+}
+list.picker-list > row.picker-row:hover { background-color: @desk_hover; }
+list.picker-list > row.picker-row:selected {
+    background-color: @desk_selection;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+}
+list.picker-list > row.picker-heading-row {
+    min-height: 0;
+    padding: 6px 8px 2px;
+    background-color: transparent;
+}
+.picker-group { color: @desk_muted; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; }
+.picker-icon { min-width: 16px; color: @desk_cyan; }
+.picker-icon.picker-tone-media { color: @desk_violet; }
+.picker-icon.picker-tone-system { color: @desk_warning; }
+.picker-icon.picker-tone-obs { color: @desk_error; }
+.picker-icon.picker-tone-device { color: @desk_success; }
+.picker-name { font-size: 13px; }
+.picker-detail, .picker-hint { color: @desk_muted; font-size: 11px; }
+.picker-row.picker-disabled .picker-name { color: @desk_muted; }
+.picker-row.picker-disabled .picker-icon { opacity: 0.45; }
+.picker-grip { color: @desk_muted; opacity: 0.45; }
+.picker-empty { padding: 10px 8px; }
+.picker-empty-text { color: @desk_muted; font-size: 13px; }
+.picker-notice { color: @desk_warning; font-size: 12px; }

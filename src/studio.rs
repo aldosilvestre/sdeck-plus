@@ -31,6 +31,7 @@ mod inspector;
 mod library;
 mod profiles;
 pub(super) mod sidebar;
+pub(crate) mod steps;
 
 use crate::{
     action_catalog, action_form,
