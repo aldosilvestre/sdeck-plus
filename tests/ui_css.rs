@@ -129,10 +129,25 @@ fn off_token_literals_are_gone_and_both_themes_define_the_same_tokens() {
 }
 
 #[test]
-fn rail_badge_only_spaces_the_status_badge_so_its_tone_comes_from_status_rules() {
-    // `.rail-badge` rides on a `.status-*` class (src/ui.rs); it must not recolour the badge.
-    let body = rule(DARK, ".rail-badge");
-    assert!(!body.contains("color"), "rail-badge sets a colour: {body}");
+fn the_connection_button_leaves_the_badges_tone_to_the_status_rules() {
+    // The header's connection badge is a `.status-*` pill inside `button.connection-button`
+    // (src/main.rs): no rule of the button may recolour what it holds.
+    rule(DARK, "button.connection-button");
+    for (theme, css) in [("dark", DARK), ("light", LIGHT)] {
+        for block in css.split('}') {
+            let Some((selector, body)) = block.rsplit_once('{') else {
+                continue;
+            };
+            if !selector.contains("connection-button") {
+                continue;
+            }
+            let recolours = body.split(';').any(|declaration| {
+                let property = declaration.split(':').next().unwrap_or("").trim();
+                matches!(property, "color" | "background-color")
+            });
+            assert!(!recolours, "{theme} {}: {body}", selector.trim());
+        }
+    }
     for tone in [".status-idle", ".status-online", ".status-error"] {
         assert!(rule(DARK, tone).contains("color: @desk_"), "{tone}");
     }

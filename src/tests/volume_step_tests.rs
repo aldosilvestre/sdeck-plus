@@ -18,5 +18,6 @@ fn volume_step_field_follows_the_selected_action_and_validates_input() {
         editor.assert_obs_parity_fields();
         editor.assert_audio_input_choices();
         editor.assert_roundtrips();
+        window.destroy();
     });
 }

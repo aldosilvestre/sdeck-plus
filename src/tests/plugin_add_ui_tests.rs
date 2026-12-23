@@ -153,17 +153,8 @@ impl Drop for Scratch {
 }
 
 /// Runs the main loop until `done` holds; a wake-up source keeps it from blocking.
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    super::harness::wait_within(what, Duration::from_secs(20), done);
 }
 
 fn process_gone(pid: &str) -> bool {
@@ -1854,7 +1845,15 @@ fn the_window_is_560_wide_and_nothing_is_clipped_in_the_default_and_smallest_win
                         "the content fits 560 px: needs {min_width}"
                     );
                     wait_until("the window to fit the app window", || {
-                        window.width() == 560 && window.height() <= parent.height()
+                        let scroller = dialog.scroller();
+                        // The window still has its old size at first, which fits too: the
+                        // body has the height it asks for once the window took its new one.
+                        window.width() == 560
+                            && window.height() <= parent.height()
+                            && scroller.height()
+                                == scroller
+                                    .measure(gtk::Orientation::Vertical, scroller.width())
+                                    .1
                     });
                     wait_for_frame(&window);
                     let inside = |widget: &gtk::Widget, what: &str| {

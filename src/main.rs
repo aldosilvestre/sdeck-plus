@@ -5402,7 +5402,15 @@ fn descendant_label(widget: &gtk::Widget) -> Option<Label> {
     None
 }
 
+/// Adds the app's style to the window's display, once: it belongs to the display, and every
+/// further copy would make every later change of style slower.
 fn install_style(window: &ApplicationWindow) {
+    thread_local! {
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    }
+    if INSTALLED.replace(true) {
+        return;
+    }
     let provider = gtk::CssProvider::new();
     provider.connect_parsing_error(|_, section, error| {
         eprintln!("GTK CSS parse error at {section:?}: {error}");
@@ -5419,12 +5427,6 @@ fn install_style(window: &ApplicationWindow) {
 
 /// Overrides the dark palette whenever the host GTK theme is not dark.
 fn install_light_overrides(display: &gtk::gdk::Display) {
-    thread_local! {
-        static INSTALLED: Cell<bool> = const { Cell::new(false) };
-    }
-    if INSTALLED.replace(true) {
-        return;
-    }
     let provider = gtk::CssProvider::new();
     provider.connect_parsing_error(|_, section, error| {
         eprintln!("GTK CSS parse error at {section:?}: {error}");
@@ -5485,6 +5487,7 @@ mod tests {
     mod feedback_banner_tests;
     mod folder_panel_tests;
     mod form_popover_tests;
+    mod harness;
     mod hover_help_tests;
     mod key_hold_integration_tests;
     mod key_hold_ui_tests;
@@ -5560,13 +5563,13 @@ mod tests {
 
     include!("button_text_editor_tests.rs");
 
-    fn run_gtk_test(test: fn()) {
+    fn run_gtk_test(test: impl FnOnce() + Send + std::panic::UnwindSafe + 'static) {
         if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
             return;
         }
         // A mutex serializes calls but libtest still gives each test a new thread.
         // gtk-rs dispatches the entire body to one owner and resumes panics here.
-        gtk::test_synced(test);
+        gtk::test_synced(move || harness::checked(test));
     }
 
     #[test]
@@ -5863,6 +5866,8 @@ mod tests {
             glib::MainContext::default().iteration(false);
         }
         eprintln!("GTK lifecycle cleanup executed: checked close retained polling; reopening reused window; unchecked close quit with hold and joined worker; shutdown removed polling (poll fired: {})", fired.get());
+        // Quitting leaves the windows to the process's end.
+        window.destroy();
         let fallback = Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
         fallback.register(None::<&gtk::gio::Cancellable>).unwrap();
         let fallback_window = ApplicationWindow::builder().application(&fallback).build();
@@ -5871,9 +5876,10 @@ mod tests {
         let fallback_hold = fallback.hold();
         let (fallback_sent, fallback_received) = mpsc::channel();
         fallback.connect_shutdown(move |_| fallback_sent.send(()).unwrap());
+        let opened = fallback_window.clone();
         fallback.connect_activate(move |_| {
-            fallback_window.present();
-            fallback_window.close();
+            opened.present();
+            opened.close();
         });
         let fallback_timed_out = Rc::new(Cell::new(false));
         let expired = fallback_timed_out.clone();
@@ -5892,6 +5898,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(1))
             .unwrap();
         drop(fallback_hold);
+        fallback_window.destroy();
         eprintln!("GTK tray-unavailable close quit despite application hold");
         assert_shortcut_only_menu(&ui);
         ui.action_picker.set_selected(5);
@@ -6512,8 +6519,12 @@ mod tests {
             }
             for (width, height) in [(1000, 700), (640, 480)] {
                 surface.set_size_request(width, height);
+                // Every layout gives the surface its own minimum back, which may be larger than
+                // the size looked at here: that size is given in each frame, after GTK's layout.
+                let clock = surface.frame_clock().unwrap();
+                let target = surface.clone();
+                let held = clock.connect_layout(move |_| target.allocate(width, height, -1, None));
                 wait_for_frame(&surface);
-                surface.allocate(width, height, -1, None);
                 let before = (viewport.width(), viewport.height());
                 let texture = rendered_texture(&window, &surface);
                 assert_eq!((texture.width(), texture.height()), (width, height));
@@ -6529,6 +6540,7 @@ mod tests {
                         )
                         .unwrap();
                 }
+                clock.disconnect(held);
                 if scenario == 3 {
                     // The profile forms are popovers: each shows its primary button whole.
                     for (form, file) in [
@@ -7396,7 +7408,7 @@ mod tests {
         capture_frontend_matrix(&window, &widgets, &artwork);
         drop(looking);
         assert_feature_integration(&window, &widgets, &layers, &commands);
-        window.close();
+        window.destroy();
     }
 
     fn capture_frontend_matrix(

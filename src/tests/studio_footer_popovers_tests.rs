@@ -76,17 +76,8 @@ impl Mounted {
 }
 
 /// Run the main loop until `done` holds, bounded.
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    super::harness::wait_within(what, Duration::from_secs(10), done);
 }
 
 /// Send Escape to `popover` as GTK would: its key controllers first, then its shortcut.

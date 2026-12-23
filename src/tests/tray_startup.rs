@@ -371,6 +371,13 @@ fn production_install_handles_absent_pending_and_late_trays_without_changing_pre
                 if let Some(window) = window.borrow_mut().take() {
                     window.destroy();
                 }
+                // Closing the window leaves the "System tray unavailable" notice, which is a
+                // window of its own.
+                for window in gtk::Window::list_toplevels() {
+                    if let Ok(notice) = window.downcast::<gtk::MessageDialog>() {
+                        notice.destroy();
+                    }
+                }
                 watcher.borrow_mut().take();
                 assert_eq!(result, glib::ExitCode::SUCCESS, "{mode}");
                 assert!(!expired.get(), "lifecycle guard expired: {mode}");

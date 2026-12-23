@@ -366,5 +366,6 @@ fn the_main_window_opens_at_1150_by_884() {
             .default_height(DEFAULT_HEIGHT)
             .build();
         assert_eq!(window.default_size(), (DEFAULT_WIDTH, DEFAULT_HEIGHT));
+        window.destroy();
     });
 }

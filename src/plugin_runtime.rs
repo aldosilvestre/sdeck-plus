@@ -573,6 +573,9 @@ mod tests {
         runs.recv_timeout(BOUND).unwrap();
         sender.submit(&binding("queued-1")).unwrap();
         sender.submit(&binding("queued-2")).unwrap();
+        // Stopped before the running request ends: released first, the worker could start a
+        // queued one before `shutdown` asked it to stop.
+        worker.stop.store(true, Ordering::Release);
         open.send(()).unwrap();
         assert!(worker.shutdown());
         assert_eq!(*ran.lock().unwrap(), ["running"]);
@@ -904,6 +907,8 @@ mod tests {
         sender.submit(request("Base", 1, "running")).unwrap();
         runs.recv_timeout(BOUND).unwrap();
         sender.submit(request("Base", 2, "queued")).unwrap();
+        // Stopped before the running query ends, as in the request worker's test above.
+        worker.stop.store(true, Ordering::Release);
         open.send(()).unwrap();
         assert!(worker.shutdown());
         assert_eq!(*ran.lock().unwrap(), ["running"]);

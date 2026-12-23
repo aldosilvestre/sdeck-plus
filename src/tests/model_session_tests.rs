@@ -11,7 +11,6 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -71,26 +70,7 @@ pub(super) fn roots_in(base: &Path) -> SessionRoots {
 
 /// Run the main loop until `condition` holds, failing after a bounded wait.
 pub(super) fn wait_until(what: &str, condition: impl Fn() -> bool + 'static) {
-    if condition() {
-        return;
-    }
-    let main_loop = glib::MainLoop::new(None, false);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let satisfied = Rc::new(Cell::new(false));
-    let (quit, flag) = (main_loop.clone(), satisfied.clone());
-    glib::timeout_add_local(Duration::from_millis(5), move || {
-        if condition() {
-            flag.set(true);
-        }
-        if flag.get() || Instant::now() > deadline {
-            quit.quit();
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
-    main_loop.run();
-    assert!(satisfied.get(), "timed out waiting for {what}");
+    super::harness::wait_within(what, Duration::from_secs(20), condition);
 }
 
 /// Start the window over `roots` prepared by `prepare`; `None` without a display.

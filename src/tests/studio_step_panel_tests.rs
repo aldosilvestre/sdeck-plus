@@ -3,6 +3,7 @@
 //! channels, so no device, layer worker or user file is involved. Controls are chosen on the
 //! deck, events on the segments under the large preview, actions in the inline picker, and text
 //! and pictures in step 2, all as a person would.
+use super::harness::on_cpu;
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;
 use sdeck_plus::{
@@ -57,14 +58,7 @@ pub(super) fn label_texts(within: &gtk::Widget) -> Vec<String> {
 
 /// Run the main loop until `done`, bounded.
 pub(super) fn run_until(what: &str, done: impl Fn() -> bool) {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let context = glib::MainContext::default();
-    let pulse = glib::timeout_add_local(Duration::from_millis(5), || glib::ControlFlow::Continue);
-    while !done() {
-        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
-        context.iteration(true);
-    }
-    pulse.remove();
+    super::harness::wait_within(what, Duration::from_secs(5), done);
 }
 
 pub(super) fn click_control(f: &ModelFixture, control: ControlRef) {
@@ -1526,22 +1520,21 @@ fn every_catalogue_action_is_chosen_edited_and_stored_on_the_xl_mini_and_virtual
     });
 }
 
-/// Runs `batch` over and over and fails once it takes clearly longer than it did at first: what
-/// a list of a drop-down nobody opens keeps would make every later change slower.
+/// Runs `batch` over and over and fails once it takes clearly more work than it did at first:
+/// what a list of a drop-down nobody opens keeps would make every later change slower.
 fn stays_as_quick(what: &str, batch: impl Fn()) {
     let timed = || {
-        let started = std::time::Instant::now();
+        let started = on_cpu();
         batch();
-        let taken = started.elapsed();
+        let taken = on_cpu() - started;
         trace(&format!("30 {what} in {taken:?}"));
         taken
     };
-    let median = |mut times: [Duration; 3]| {
-        times.sort();
-        times[1]
-    };
+    // The quickest of a few: a slower processor at some moment only ever adds time, while
+    // what a change has kept makes every later one cost more, the quickest included.
+    let quickest = || (0..5).map(|_| timed()).min().expect("five batches");
     timed();
-    let first = median([timed(), timed(), timed()]);
+    let first = quickest();
     for _ in 0..20 {
         let now = timed();
         // Stop early: a slowdown that keeps growing would take many minutes to finish.
@@ -1550,7 +1543,7 @@ fn stays_as_quick(what: &str, batch: impl Fn()) {
             "30 {what} took {first:?} at first and already {now:?}"
         );
     }
-    let last = median([timed(), timed(), timed()]);
+    let last = quickest();
     eprintln!("30 {what}: {first:?} at first, {last:?} after 700 more");
     // A steady cost keeps the two within the noise of a busy machine.
     assert!(
