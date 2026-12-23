@@ -875,3 +875,59 @@ button.rail-new-profile.flat:hover { background-color: @desk_hover; }
 .profile-row button.rail-row-action:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
 .profile-row button.rail-row-action.destructive-action:disabled { background-color: transparent; border-color: transparent; }
 .profile-row button.rail-row-action:disabled image { background-color: transparent; }
+
+/* Guided workspace, centre column (design/ui-refresh-2026/03-guided-workspace.html): the page's
+   breadcrumb and the guide of an empty page. */
+.studio-breadcrumb { padding: 14px 16px 0; }
+/* Narrower than the other icon buttons, so the path keeps room in the smallest window. */
+.studio-breadcrumb .page-navigation { border-spacing: 2px; }
+.studio-breadcrumb .page-navigation button.icon-only { min-width: 26px; }
+.studio-breadcrumb button.crumb, .studio-breadcrumb menubutton.crumb-more > button {
+    min-height: 26px;
+    min-width: 0;
+    padding: 2px 4px;
+    font-size: 17px;
+    border-color: transparent;
+}
+.studio-breadcrumb button.crumb { color: @desk_muted; font-weight: 600; }
+.studio-breadcrumb button.crumb:hover { color: @desk_ink; }
+.studio-breadcrumb menubutton.crumb-more > button { min-width: 20px; padding: 2px; color: @desk_muted; background-color: transparent; }
+.studio-breadcrumb menubutton.crumb-more > button:hover { background-color: @desk_hover; color: @desk_ink; }
+.studio-breadcrumb menubutton.crumb-more > button:checked { background-color: @desk_selection; color: @desk_ink; }
+.crumb-separator { color: @desk_muted; font-size: 17px; padding: 0 1px; }
+.crumb-current { color: @desk_ink; font-size: 17px; font-weight: 700; padding: 0 4px; }
+.page-position { color: @desk_muted; font-size: 13px; }
+.page-guide {
+    margin: 12px 16px 0;
+    padding: 10px 14px 12px;
+    background-color: alpha(@desk_field, 0.92);
+    border-left: 3px solid @desk_cyan;
+    border-radius: 8px;
+}
+.page-guide-title { font-size: 14px; font-weight: 700; }
+.page-guide-step-text { font-size: 13px; }
+.page-guide-number {
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 999px;
+    background-color: @desk_selection;
+    box-shadow: inset 0 0 0 1px @desk_cyan;
+    font-size: 11px;
+    font-weight: 700;
+}
+.page-guide-quick-label { color: @desk_muted; font-size: 13px; }
+.page-guide button.page-guide-choice {
+    min-height: 24px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 400;
+}
+.page-guide button.page-guide-dismiss { min-width: 26px; min-height: 26px; }
+.page-guide menubutton.page-guide-menu > button {
+    min-height: 22px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 400;
+}
