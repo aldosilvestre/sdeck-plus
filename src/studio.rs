@@ -33,6 +33,7 @@ pub(crate) mod page_minis;
 mod profiles;
 pub(super) mod sidebar;
 pub(crate) mod steps;
+pub(crate) mod text_options;
 
 use crate::{
     action_catalog, action_form,
