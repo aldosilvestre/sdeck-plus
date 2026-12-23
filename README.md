@@ -36,7 +36,7 @@ products (such as the original Stream Deck, PID `0x0060`) are not supported;
 
 **Website and full documentation:** <https://aldosilvestre.github.io/sdeck-plus/>
 
-![sdeck-plus main window: the Action library, the Stream Deck + preview and the Inspector](docs/screenshots/main-window.png)
+![sdeck-plus main window: the sidebar of profiles and pages, the Stream Deck + preview and the three-step panel](docs/screenshots/main-window.png)
 
 ## Why
 
@@ -48,19 +48,21 @@ permissions on its own.
 
 ## Features
 
-- **Studio editor:** the searchable Action library on the left, the preview of your Stream Deck
-  in the middle and the Inspector with the selected control's settings, **Save binding**, **Test
-  action** and **Remove binding** on the right. Drag an action onto a key or dial, or select a
-  control and click one. Both side panels keep their width at any window size, and the preview
-  scales between them.
+- **Guided workspace:** pick a page in the sidebar, click a control on the preview of your Stream
+  Deck and follow three steps: **What it does**, **How it looks**, **When it runs**. Actions are
+  searched in one list, and can be dragged onto a key or dial.
+- **No Save button:** changes save themselves (typed text after a short pause), an unfinished
+  form keeps the previous binding, and **Undo** or Ctrl+Z takes a change back. Nothing runs until
+  you press **Test action** or use the device.
 - **Every control:** the keys, the dials with press and clockwise/counterclockwise
   bindings, touch-strip sections with tap, hold, flick and swipes (neighbouring
   sections can be merged into one wider section and split again), the Neo's touch
   buttons and info window, and the Classic's background picture.
-- **Profiles, pages and folders:** a profile bar switched automatically by the
-  focused application (Hyprland), with an optional return to the previous profile
-  when focus leaves, plus touchscreen pages navigated by swiping.
-- **Artwork, button text and action icons** on keys, the touch strip and its zones.
+- **Profiles, pages and folders:** one sidebar tree with a miniature of every page; profiles
+  switch automatically with the focused application (Hyprland), with an optional return to the
+  previous profile when focus leaves. Touchscreen pages are navigated by swiping.
+- **Artwork, button text and action icons** on keys, the touch strip and its zones; text
+  position, alignment, orientation, font and size are set beside a live preview.
 - **Live information:** volume, audio output, microphone volume and input
   device (with a microphone icon), time, weather, CPU, memory,
   temperature, device brightness, OBS state and now playing, updated on the
@@ -78,9 +80,9 @@ permissions on its own.
   restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
   to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
   sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
-  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and choose its source from the same **OBS audio source** dropdown. For a read-only information-only display, open the **Binding** tab, tick **Show live information on the key** and choose **OBS audio signal meter** (the source's live signal peak and mute state) or **OBS source volume** (the level of its fader as a percentage with a bar, grey with a cross while muted, following every move in OBS); pick the source from the **OBS audio source** dropdown, which lists the audio inputs OBS reports (no typing; it stays disabled with "Connect OBS to list its audio sources" until OBS is connected, and a saved source OBS does not list stays selected, marked "(not in OBS now)"). Use a separate key per source, e.g. Desktop Audio, Music and Mic, or both types for the same source; pressing it changes no OBS state. A dial (Stream Deck + and + XL) can drive an OBS source: in the **Binding** tab bind **OBS input volume up** to the dial's **Clockwise** event, **OBS input volume down** to **Counterclockwise** and **Toggle input mute** to **Press** (**Action** > **More actions** > category **OBS**), choosing the same source in each. Every tick of the turn moves the source's volume by the step (**Step (dB, 1–20)**, 2 dB by default), never below -100 dB or above +26 dB, and a fast spin reaches OBS as a few requests over one connection, not one per tick; a touch section on that dial can show the same source with **OBS source volume**, which follows the fader live.
+  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and choose its source from the same **OBS audio source** dropdown. For a read-only information-only display, turn on **Show live information on the key** in step 2 and choose **OBS audio signal meter** (the source's live signal peak and mute state) or **OBS source volume** (the level of its fader as a percentage with a bar, grey with a cross while muted, following every move in OBS); pick the source from the **OBS audio source** dropdown, which lists the audio inputs OBS reports (no typing; it stays disabled with "Connect OBS to list its audio sources" until OBS is connected, and a saved source OBS does not list stays selected, marked "(not in OBS now)"). Use a separate key per source, e.g. Desktop Audio, Music and Mic, or both types for the same source; pressing it changes no OBS state. A dial (Stream Deck + and + XL) can drive an OBS source: from the **OBS** actions of step 1, bind **OBS input volume up** to the dial's **Clockwise** event, **OBS input volume down** to **Counterclockwise** and **Toggle input mute** to **Press**, choosing the same source in each. Every tick of the turn moves the source's volume by the step (**Step (dB, 1–20)**, 2 dB by default), never below -100 dB or above +26 dB, and a fast spin reaches OBS as a few requests over one connection, not one per tick; a touch section on that dial can show the same source with **OBS source volume**, which follows the fader live.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
-  app by folder path or public HTTPS repository address, checked before anything is installed; declared plugin values can be selected as live information independently of actions, with validated settings per control, and a value that asks for it (`refresh_seconds`) is refreshed while it is visible; plugin actions can also show their live value on keys,
+  app (**+** beside **Plugins** at the foot of the sidebar) by folder path or public HTTPS repository address, checked before anything is installed; declared plugin values can be selected as live information independently of actions, with validated settings per control, and a value that asks for it (`refresh_seconds`) is refreshed while it is visible; plugin actions can also show their live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,
   and a plugin can offer presets (layouts of its own actions) that you apply
   to a new page after confirming (see
