@@ -736,7 +736,7 @@ fn the_guide_words_its_steps_for_what_each_model_has() {
     run_gtk_test(|| {
         let click_key = "Click a key on the deck";
         let all_controls = "Click a key, touch section or dial on the deck";
-        let choose = "Choose what it does";
+        let choose = "Choose an action in What it does";
         let press = "Press it on your Stream Deck";
         let expected = [
             (

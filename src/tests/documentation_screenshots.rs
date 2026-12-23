@@ -86,7 +86,7 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
     for _ in 0..10 {
         wait_for_frame(widget);
         // At the paintable's own size: `width()` is the content box, so a padded widget (the
-        // step panel, the profile bar) drawn into it would come out squeezed.
+        // step panel, the sidebar) drawn into it would come out squeezed.
         let paintable = gtk::WidgetPaintable::new(Some(widget));
         let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
         let snapshot = gtk::Snapshot::new();

@@ -290,7 +290,7 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
         let help = || help_texts(&pair.registry.menu().help_for_test());
         assert!(help()
             .iter()
-            .any(|text| text == "Click a key or the background on the preview."));
+            .any(|text| text == "Click a key or the background on the deck."));
         assert!(!help().iter().any(|text| text == "Touch strip pages"));
         pair.registry.show(&XL, SwitchReason::Selector);
         assert!(!offers_dials(&pair));
@@ -299,7 +299,7 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
         assert!(help().iter().any(|text| text == "Touch strip pages"));
         assert!(help()
             .iter()
-            .any(|text| text.starts_with("Click a key, dial or the touch strip")));
+            .any(|text| text.starts_with("Click a key, dial or touch section")));
     });
 }
 
@@ -579,9 +579,9 @@ fn a_plus_a_neo_and_a_mini_each_run_their_own_configuration() {
             (
                 &NEO,
                 "STREAM DECK NEO",
-                "Click a key, the info window or a touch button on the preview.",
+                "Click a key, the info window or a touch button on the deck.",
             ),
-            (&MINI, "STREAM DECK MINI", "Click a key on the preview."),
+            (&MINI, "STREAM DECK MINI", "Click a key on the deck."),
         ] {
             let index = entries(&pair)
                 .iter()

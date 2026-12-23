@@ -1,6 +1,6 @@
 //! The button system of the approved artboards: flat buttons are frameless, destructive
-//! buttons read as danger, icon-only buttons are 34px squares, and the page bar and the
-//! catalog filter chips follow the same rules.
+//! buttons read as danger, icon-only buttons are 34px squares, and the breadcrumb and the
+//! picker's filter chips follow the same rules.
 use super::tree_support;
 use super::ui_refresh_tests::{fixture, Fixture};
 use super::*;

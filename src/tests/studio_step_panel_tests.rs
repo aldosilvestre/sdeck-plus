@@ -339,15 +339,7 @@ fn each_control_shows_only_the_steps_and_events_it_has() {
                 &PLUS,
                 ControlRef::Zone(2),
                 &["What it does", "How it looks", "When it runs"],
-                &[
-                    "Tap",
-                    "Hold",
-                    "Flick",
-                    "Swipe left",
-                    "Swipe right",
-                    "Swipe up",
-                    "Swipe down",
-                ],
+                &["Tap", "Hold"],
             ),
             (
                 &PLUS,
@@ -1040,7 +1032,7 @@ fn an_event_with_no_binding_offers_none_first_and_keys_do_not() {
         // A dial lists its presets first; None leads what is suggested for it.
         click_control(&f, ControlRef::Dial(1));
         assert_eq!(section(&f, "SUGGESTED"), ["None"]);
-        click_control(&f, ControlRef::Zone(1));
+        click_control(&f, ControlRef::Strip);
         choose_segment(&f, "Swipe left");
         assert_eq!(rows(&f)[0].0, "None");
         choose(&f, "None");
@@ -1364,14 +1356,18 @@ fn events(model: &DeviceModel) -> Vec<(ControlRef, ControlKind, Option<&'static 
         }
     }
     if model.has_touch() {
-        for (control, tap, press) in [
-            (
-                ControlRef::Zone(2),
-                Trigger::ZoneTap(2),
-                Trigger::ZonePress(2),
-            ),
-            (ControlRef::Strip, Trigger::TouchTap, Trigger::TouchPress),
+        for (caption, trigger) in [
+            ("Tap", Trigger::ZoneTap(2)),
+            ("Hold", Trigger::ZonePress(2)),
         ] {
+            events.push((
+                ControlRef::Zone(2),
+                ControlKind::Touch,
+                Some(caption),
+                trigger,
+            ));
+        }
+        for (control, tap, press) in [(ControlRef::Strip, Trigger::TouchTap, Trigger::TouchPress)] {
             for (caption, trigger) in [
                 ("Tap", tap.clone()),
                 ("Hold", press.clone()),

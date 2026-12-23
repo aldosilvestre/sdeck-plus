@@ -3,7 +3,7 @@
 //! page merges with the next one or splits back, on models with touch
 //! sections only. A merge that would take bindings or pictures away asks
 //! first and changes nothing on Cancel; the result is saved with the layers
-//! and redrawn on the device, and the Appearance picker lists a merged
+//! and redrawn on the device, and step 2's picture picker lists a merged
 //! section once. The pictures a merge takes away go only once the layer
 //! worker confirms the save (T7): a failed save keeps them and says so.
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
@@ -306,14 +306,14 @@ fn assert_merge_without_loss_and_split() {
     assert!(!f.widgets.zone_widgets[2].is_visible());
     assert_eq!(section_label(&f), "Sections 2–3");
     assert!(merge.is_sensitive() && split.is_sensitive());
-    // Appearance lists the merge once, as its first section.
+    // The picture picker lists the merge once, as its first section.
     assert_eq!(
         appearance_names(&f),
         [
             "Touch strip background",
-            "Touch zone 1",
-            "Touch zones 2–3",
-            "Touch zone 4"
+            "Touch section 1",
+            "Touch sections 2–3",
+            "Touch section 4"
         ]
     );
     f.widgets.target_picker.set_selected(2);
@@ -335,7 +335,7 @@ fn assert_merge_without_loss_and_split() {
         Some(vec![(2, 4)])
     );
 
-    // Another touch page has its own sections: the row and Appearance follow
+    // Another touch page has its own sections: the row and the picker follow
     // the shown page.
     touch_page_button(&f, "New touchscreen page").emit_clicked();
     assert_eq!(section_label(&f), "Section 2");
@@ -345,7 +345,11 @@ fn assert_merge_without_loss_and_split() {
     assert_eq!(section_label(&f), "Sections 2–4");
     assert_eq!(
         appearance_names(&f),
-        ["Touch strip background", "Touch zone 1", "Touch zones 2–4"]
+        [
+            "Touch strip background",
+            "Touch section 1",
+            "Touch sections 2–4"
+        ]
     );
     save_queued(&f);
     snapshot(&f);
@@ -376,10 +380,10 @@ fn assert_merge_without_loss_and_split() {
         appearance_names(&f),
         [
             "Touch strip background",
-            "Touch zone 1",
-            "Touch zone 2",
-            "Touch zone 3",
-            "Touch zone 4"
+            "Touch section 1",
+            "Touch section 2",
+            "Touch section 3",
+            "Touch section 4"
         ]
     );
 }

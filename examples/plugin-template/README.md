@@ -13,10 +13,11 @@ rename it and replace the action and the value with your own. The full guide is 
 |---|---|---|
 | `clock` | every 5 s (`refresh_seconds`) | `utc` (boolean, default off) |
 
-`clock` is a **standalone** value: it declares its own `settings`, so in the app's Binding editor
-it can be chosen under *Information* ("Plugin display value") with no action, on any key, dial or
-touch section. The app asks again every 5 seconds while a key that shows it is visible, with the
-settings of that key (one key can show local time, another UTC). The answer is the current time as
+`clock` is a **standalone** value: it declares its own `settings`, so it can be shown with no
+action on any key, dial or touch section: choose the control, open **How it looks**, turn on
+**Show live information** and set **Information type** to *Plugin display value*. The app asks again
+every 5 seconds while a key that shows it is visible, with the settings of that key (one key can
+show local time, another UTC). The answer is the current time as
 the headline, the zone as the detail and a bar that fills over each minute.
 
 | Preset | What it lays out |
@@ -27,8 +28,8 @@ A preset is only a suggestion: the app applies it when you pick it and confirm, 
 
 ## Dependencies
 
-The app shows these in the plugin's sidebar item and flags a missing required command. It never
-installs anything for you.
+The app shows these in the plugin's **Details**, and **Plugins** flags a missing required command.
+It never installs anything for you.
 
 | Kind | Name | Needed for | Notes |
 |---|---|---|---|
@@ -61,13 +62,13 @@ cargo run --offline --example plugin_validate -- /path/to/sdeck-plugin-hello \
 
 Copy `manifest.json` and `run` to `<data dir>/sdeck-plus/plugins/hello/` (usually
 `~/.local/share/sdeck-plus/plugins/hello/`; the folder name must equal the manifest `id`, and
-`run` must stay executable). In the app press **Update plugins** (the refresh icon in the Action library's title row), open
-the **Hello** item under **Plugins** (below the built-in categories) and turn on its switch. Only
+`run` must stay executable). In the app press **Update plugins** (the refresh button beside
+**Plugins**, at the bottom left), open **Plugins** and turn on the switch of **Hello**. Only
 `manifest.json` and `run` are needed at runtime. Plugins run with your user's privileges: read
 `run` before enabling it.
 
-To remove it, open the **Hello** item, press the red trash button beside its ⓘ (Details) button and confirm: the app deletes
-every binding that uses it (on every Stream Deck model), its folder and its config folder
+To remove it, open **Plugins**, press the red trash button beside the ⓘ (Details) button of
+**Hello** and confirm: the app deletes every binding that uses it (on every Stream Deck model), its folder and its config folder
 `~/.config/sdeck-plus/plugins/hello/` (Hello keeps nothing there). There is no undo.
 
 ## Compatibility

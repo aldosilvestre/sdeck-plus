@@ -1,7 +1,8 @@
 use sdeck_plus::{
     binding_editor::{
-        action_from_fields, control_summary, events_for_control, existing_action,
-        format_application_args, trigger_from_selection_for, ActionKind, ControlKind, EventKind,
+        action_from_fields, control_has_event, control_summary, events_for_control,
+        existing_action, format_application_args, trigger_from_selection_for, ActionKind,
+        ControlKind, EventKind,
     },
     binding_icons::BindingIcon,
     layers::{Action, LayerStore, SectionSpan, Trigger},
@@ -159,6 +160,14 @@ enum LayerCommand {
 /// or newer `touchscreen.json` is not a `layers.conf` problem.
 fn open_failure_dialog(error: &feature_runtime::OpenError) -> (&'static str, String) {
     use feature_runtime::OpenError;
+    let (OpenError::Layers(cause) | OpenError::Touchscreens(cause)) = error;
+    // Only a root another writer holds times out: nothing is damaged, so nothing to repair.
+    if cause.kind() == std::io::ErrorKind::TimedOut {
+        return (
+            "Configuration unavailable. Writes are disabled.",
+            format!("Another process is saving the configuration, so it could not be opened: {cause}. Nothing needs repair: wait for it to finish or close the other copy of sdeck-plus, then restart. No fallback will be saved."),
+        );
+    }
     let (error, layers, touchscreen) = match error {
         OpenError::Layers(error) => {
             // Anything that did not come from the store's diagnostics (an unreadable data
@@ -985,9 +994,18 @@ fn build_header(window: &ApplicationWindow) -> Header {
     let mut steps = Vec::new();
     for (icon, title, explanation) in [
         ("input-gaming-symbolic", "1. Select a control", HELP_SELECT),
-        ("preferences-system-symbolic", "2. Configure an action", HELP_CONFIGURE),
-        ("document-save-symbolic", "3. Test or undo", "Changes are saved as you make them, and Undo takes them back. Test action runs the saved action immediately. Text and pictures are set in step 2, How it looks."),
-        ("view-grid-symbolic", "Touch strip pages", "Touchscreen pages belong to the profile. Select the touch strip and open step 2, How it looks, to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else."),
+        (
+            "preferences-system-symbolic",
+            "2. Choose what it does",
+            HELP_CONFIGURE,
+        ),
+        (
+            "media-playback-start-symbolic",
+            "3. How it looks and when it runs",
+            HELP_FINISH,
+        ),
+        ("view-list-symbolic", "Profiles and pages", HELP_PROFILES),
+        ("view-grid-symbolic", "Touch strip pages", HELP_TOUCH_PAGES),
     ] {
         let step = GtkBox::new(Orientation::Vertical, 8);
         step.append(&ui::section_heading(icon, title));
@@ -1000,7 +1018,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
     let setup_help = SetupHelp {
         select: steps[0].1.clone(),
         configure: steps[1].1.clone(),
-        touch_pages: steps[3].0.clone(),
+        touch_pages: steps[4].0.clone(),
         device: Rc::default(),
     };
     let configuration_menu = configuration_menu::ConfigurationMenu::new(window, &help_body);
@@ -1072,9 +1090,15 @@ fn connection_button(status: &Label, detail: &Label) -> Button {
 }
 
 /// Setup help, step 1, for a model with dials and a touch strip.
-const HELP_SELECT: &str = "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
-/// Setup help, step 2, for a model with dials.
-const HELP_CONFIGURE: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose Press, Turn right or Turn left under the preview. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
+const HELP_SELECT: &str = "Click a key, dial or touch section on the deck. The line above the touch strip selects the whole strip. Dials have separate press and rotation events.";
+/// Setup help, step 2, for a model with dials and a touch strip.
+const HELP_CONFIGURE: &str = "What it does, in the panel at the right, lists every action: search or pick one, or drag it onto a key or dial. For a key choose Press or Hold 2 seconds under the preview, for a dial Press, Turn right or Turn left. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. For touch events, choose the event under the preview.";
+/// Setup help, step 3.
+const HELP_FINISH: &str = "How it looks sets the button text, a picture or live information. When it runs sets a page to return to afterwards and shows the profile's Automatic switching. Changes are saved as you make them: Undo takes them back, Remove clears the control and Test action runs the saved action now.";
+/// Setup help: the sidebar.
+const HELP_PROFILES: &str = "Profiles and pages, at the left, shows them all. New\u{2026} adds a profile, folder or page, and the Options button of a row renames or deletes a page or folder, or deletes a profile and sets its Automatic switching. Plugins (with Add plugin and Update plugins), OBS Studio and the Current device are at the bottom.";
+/// Setup help, for a model with a touch strip.
+const HELP_TOUCH_PAGES: &str = "Touchscreen pages belong to the profile. Select the touch strip and open How it looks to add or choose a Touch page. Swiping left or right changes page unless you bind Swipe left or Swipe right to something else.";
 
 /// The steps of the setup help that name the shown model's controls.
 #[derive(Clone)]
@@ -1126,7 +1150,7 @@ fn help_select(model: &sdeck_plus::device_model::DeviceModel) -> String {
     if model.has_keypad_background() {
         parts.push("the background");
     }
-    let mut text = format!("Click {} on the preview.", word_list(&parts, "or"));
+    let mut text = format!("Click {} on the deck.", word_list(&parts, "or"));
     if model.dials > 0 {
         text.push_str(" Dials have separate press and rotation events.");
     }
@@ -1137,8 +1161,8 @@ fn help_configure(model: &sdeck_plus::device_model::DeviceModel) -> String {
     if model.dials > 0 {
         return HELP_CONFIGURE.to_owned();
     }
-    let mut text = "Drag an action from step 1, What it does, onto a key. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key.".to_owned();
-    if model.has_touch() || model.touch_buttons > 0 {
+    let mut text = "What it does, in the panel at the right, lists every action: search or pick one, or drag it onto a key. For a key choose Press or Hold 2 seconds under the preview. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in.".to_owned();
+    if model.has_touch() {
         text.push_str(" For touch events, choose the event under the preview.");
     }
     text
@@ -1772,12 +1796,16 @@ struct BindingUi {
 }
 
 /// What an [`EditorWatcher`] is told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// In the order of what matters when an operation reports several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum EditorChange {
     /// The editor shows something else, or the stores changed.
     Shown,
     /// The user chose a control.
     Chosen,
+    /// The user gave the control an action outside the panel (a quick start): its form is what
+    /// is to be seen.
+    Asked,
 }
 
 /// Told of an [`EditorChange`] until it returns `false`.
@@ -2084,15 +2112,20 @@ impl BindingUi {
             return false;
         }
         // That the user chose the control is not lost under what is only shown again.
-        if self.batch.pending.get() != Some(EditorChange::Chosen) {
-            self.batch.pending.set(Some(change));
-        }
+        self.batch
+            .pending
+            .set(self.batch.pending.get().max(Some(change)));
         true
     }
 
     /// The user chose a control, on the deck or by giving it something.
     fn control_chosen(&self) {
         self.tell(EditorChange::Chosen);
+    }
+
+    /// The control was given an action outside the panel.
+    fn action_asked(&self) {
+        self.tell(EditorChange::Asked);
     }
 
     /// Remember the picker entry `id` as the latest chosen.
@@ -2456,10 +2489,10 @@ impl BindingUi {
         }
         let number = match control {
             ControlKind::Button => {
-                let number = number.ok_or_else(|| "Select a button number.".to_string())?;
+                let number = number.ok_or_else(|| "Select a key number.".to_string())?;
                 if !self.model.get().is_valid_key(number) {
                     return Err(format!(
-                        "button number must be 1 through {}",
+                        "key number must be 1 through {}",
                         self.model.get().keys()
                     ));
                 }
@@ -2470,10 +2503,10 @@ impl BindingUi {
                 if model.dials == 0 {
                     return Err(format!("the {} has no dials", model.name));
                 }
-                let number = number.ok_or_else(|| "Select an encoder number.".to_string())?;
+                let number = number.ok_or_else(|| "Select a dial number.".to_string())?;
                 if !self.model.get().is_valid_dial(number) {
                     return Err(format!(
-                        "encoder number must be 1 through {}",
+                        "dial number must be 1 through {}",
                         self.model.get().dials
                     ));
                 }
@@ -2555,6 +2588,10 @@ impl BindingUi {
                 | ControlKind::Background => number - 1,
                 ControlKind::Touch => number,
             }));
+        // The event kept from the control before may be one this one does not have.
+        if !control_has_event(control, number, self.event_kind()) {
+            self.event_picker.set_selected(0);
+        }
     }
 
     fn update_selection_summary(&self) {
@@ -3222,20 +3259,24 @@ fn select_string_or_first(model: &gtk::StringList, picker: &gtk::DropDown, value
     }
 }
 
-fn control_heading(control: ControlKind, number: Option<u8>) -> String {
+/// The one name of a control, on the deck and in the step panel: "Key 1", "Touch section 2".
+/// Number 0 of a touch control, or none, is the whole strip.
+fn control_name(control: ControlKind, number: Option<u8>) -> String {
     match control {
-        ControlKind::Button => format!("Configuring: Key {}", number.unwrap_or(1)),
-        ControlKind::Encoder => format!("Configuring: Dial {}", number.unwrap_or(1)),
+        ControlKind::Button => format!("Key {}", number.unwrap_or(1)),
+        ControlKind::Encoder => format!("Dial {}", number.unwrap_or(1)),
         ControlKind::Touch => match number {
-            Some(zone @ 1..) => format!("Configuring: Touchpad section {zone}"),
-            _ => "Configuring: Touchpad".into(),
+            Some(zone @ 1..) => format!("Touch section {zone}"),
+            _ => "Touch strip".into(),
         },
-        ControlKind::TouchButton => {
-            format!("Configuring: Touch button {}", number.unwrap_or(1))
-        }
-        ControlKind::Window => "Configuring: Info window".into(),
-        ControlKind::Background => "Configuring: Background".into(),
+        ControlKind::TouchButton => format!("Touch button {}", number.unwrap_or(1)),
+        ControlKind::Window => "Info window".into(),
+        ControlKind::Background => "Background".into(),
     }
+}
+
+fn control_heading(control: ControlKind, number: Option<u8>) -> String {
+    format!("Configuring: {}", control_name(control, number))
 }
 
 fn set_selected_control(widgets: &[gtk::Widget], selected_index: usize) {
@@ -4705,7 +4746,7 @@ fn touch_target_label(
         ArtworkTarget::TouchStripBackground if model.has_info_window() => "Info window".into(),
         ArtworkTarget::TouchStripBackground if model.has_keypad_background() => "Background".into(),
         ArtworkTarget::TouchStripBackground => "Touch strip background".into(),
-        ArtworkTarget::EncoderZone(zone) => format!("Touch zone {zone}"),
+        ArtworkTarget::EncoderZone(zone) => control_name(ControlKind::Touch, Some(zone)),
     }
 }
 
@@ -4726,11 +4767,11 @@ fn appearance_targets(layers: &LayerStore) -> Vec<ArtworkTarget> {
 }
 
 /// A target's name in the strip picture picker: a merged section names the
-/// sections it covers ("Touch zones 2–3").
+/// sections it covers ("Touch sections 2–3").
 fn appearance_label(layers: &LayerStore, target: ArtworkTarget) -> String {
     match target {
         ArtworkTarget::EncoderZone(zone) => match layers.merged_section(layers.active(), zone) {
-            Some(span) => format!("Touch zones {}–{}", span.first, span.last),
+            Some(span) => format!("Touch sections {}–{}", span.first, span.last),
             None => touch_target_label(layers.model(), target),
         },
         _ => touch_target_label(layers.model(), target),
@@ -5534,6 +5575,7 @@ mod tests {
     mod shortcut_table_tests;
     mod simulated_device_tests;
     mod studio_center_tests;
+    mod studio_finish_tests;
     mod studio_footer_popovers_tests;
     mod studio_page_minis_tests;
     mod studio_panel_parts_tests;
@@ -8313,7 +8355,7 @@ mod tests {
                 assert!(knob
                     .tooltip_text()
                     .unwrap()
-                    .contains(&format!("Encoder {}", index + 1)));
+                    .contains(&format!("Dial {}", index + 1)));
                 // The checks above poke the editor directly; treat it as saved.
                 widgets.binding_ui.mark_clean();
                 knob.emit_clicked();

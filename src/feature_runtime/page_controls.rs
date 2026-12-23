@@ -10,6 +10,7 @@ use crate::{
         manage_plugins::ManagePlugins,
         obs_settings::ObsSettings,
         page_minis::PageMinis,
+        rule_line::RuleLine,
         sidebar::{LinkTarget, MiniKey, PageMini, Place, Sidebar, SidebarIntent},
         tree_menus::{NameForm, NameRequest, NewProfileForm, Rule, RuleForm},
     },
@@ -51,6 +52,8 @@ pub(crate) struct Navigation {
     pub(super) sidebar: Sidebar,
     pub(super) breadcrumb: Breadcrumb,
     pub(super) guide: EmptyPageGuide,
+    /// Step 3's line about the shown profile's automatic switching.
+    switching: RuleLine,
     pub(super) names: NameForm,
     pub(super) new_profile: NewProfileForm,
     pub(super) rule: RuleForm,
@@ -85,6 +88,10 @@ impl Navigation {
         });
         let host = runtime.clone();
         let guide = EmptyPageGuide::new(model, &choices, move |intent| host.guide_intent(intent));
+        let host = runtime.clone();
+        let switching = RuleLine::new(move |profile| {
+            host.sidebar_intent(SidebarIntent::EditFocusRule { profile });
+        });
         let parent = sidebar.popover_parent().clone();
         let host = runtime.clone();
         let new_profile = NewProfileForm::new(&parent, move |name, application, returns| {
@@ -116,6 +123,7 @@ impl Navigation {
             sidebar,
             breadcrumb,
             guide,
+            switching,
             names: NameForm::new(&parent),
             new_profile,
             rule,
@@ -229,6 +237,12 @@ impl FeatureRuntime {
         })
     }
 
+    /// The shown profile's automatic switching, for the step panel.
+    pub(crate) fn switching_line(&self) -> Option<gtk::Widget> {
+        self.navigation()
+            .map(|navigation| navigation.switching.widget().clone())
+    }
+
     /// The window the session is shown in.
     pub(super) fn window(&self) -> Option<gtk::Window> {
         self.sidebar_root()?.root()?.downcast().ok()
@@ -272,6 +286,13 @@ impl FeatureRuntime {
                 .insert(profile, active.clone());
         }
         self.show_availability(navigation);
+        let shown = tree.path_to(&active).and_then(|path| match path.first()? {
+            Crumb::Profile { name, .. } => {
+                tree.profiles.iter().find(|profile| profile.name == *name)
+            }
+            _ => None,
+        });
+        navigation.switching.show(shown);
         navigation
             .sidebar
             .update(&tree, navigation.minis.borrow().minis(), &active);
@@ -639,6 +660,8 @@ impl FeatureRuntime {
         }
         // Complete, it saves at once; one that needs input says what is missing.
         ui.autosave.commit_form();
+        // Its form is what is to be seen, whichever step was open.
+        ui.action_asked();
     }
 }
 

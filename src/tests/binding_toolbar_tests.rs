@@ -28,9 +28,10 @@ fn assert_binding_toolbar() {
     };
     let widgets = &fixture.widgets;
     let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&fixture.window));
-    for icon in ["sdeck-save-symbolic", "sdeck-remove-symbolic"] {
-        assert!(theme.has_icon(icon), "bundled icon {icon} is registered");
-    }
+    assert!(
+        theme.has_icon("sdeck-remove-symbolic"),
+        "the bundled remove icon is registered"
+    );
     wait_for_frame(&fixture.window);
     if let Some(directory) = std::env::var_os("STREAMDECK_CATALOG_QA_DIR") {
         std::fs::create_dir_all(&directory).unwrap();
