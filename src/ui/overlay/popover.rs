@@ -1,5 +1,7 @@
 //! Popovers of the guided overlays: one of three widths, attached to the widget that opened it,
-//! bounded by the window, with the focus taken in on open and given back on close.
+//! bounded by the window, with the focus taken in on open and given back on close. A Wayland
+//! compositor may dismiss any popup when its window loses the focus, so one that does not autohide
+//! comes back with the focus, until it is closed for good.
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -40,6 +42,7 @@ pub(crate) struct Popover {
 }
 
 struct State {
+    frame: Frame,
     trigger: glib::WeakRef<gtk::Widget>,
     width: Width,
     side: Cell<gtk::PositionType>,
@@ -48,11 +51,16 @@ struct State {
     anchor: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     /// Where the focus was before the popover took it.
     back: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
+    /// Set while the app itself closes the popover, to tell that from the compositor doing it.
+    closing: Cell<bool>,
+    /// The window watched while the popover is set aside, waiting for its focus.
+    aside: RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>,
 }
 
 impl Popover {
     /// A popover of `trigger`, which stays its parent. It autohides; [`Self::widget`] can turn
-    /// that off for a form that opens a file chooser.
+    /// that off for a form that opens a file chooser, which then stays open until it is closed
+    /// here, returning after a compositor dismisses it.
     pub(crate) fn new(trigger: &impl IsA<gtk::Widget>, width: Width, title: &str) -> Self {
         let widget = gtk::Popover::new();
         widget.set_has_arrow(false);
@@ -71,17 +79,23 @@ impl Popover {
             }
         });
         let state = Rc::new(State {
+            frame: frame.clone(),
             trigger: trigger.as_ref().downgrade(),
             width,
             side: Cell::new(gtk::PositionType::Bottom),
             initial: RefCell::default(),
             anchor: RefCell::default(),
             back: RefCell::default(),
+            closing: Cell::new(false),
+            aside: RefCell::default(),
         });
         dismiss_on_escape(&widget, &state);
         keep_tab_inside(&widget);
         let closed = state.clone();
         widget.connect_closed(move |widget| {
+            if set_aside(widget, &closed) {
+                return;
+            }
             let (widget, state) = (widget.clone(), closed.clone());
             // Closed by GTK (a click outside): should it leave the focus nowhere, after it has
             // finished moving it, it goes back.
@@ -131,33 +145,21 @@ impl Popover {
         let Some(parent) = self.state.trigger.upgrade() else {
             return;
         };
+        self.state.forget_aside();
         if !self.widget.get_visible() {
-            let anchor = self.state.anchor().unwrap_or_else(|| parent.clone());
-            let beside = anchor
-                .compute_bounds(&parent)
-                .filter(|_| anchor != parent)
-                .map(|bounds| {
-                    gtk::gdk::Rectangle::new(
-                        bounds.x() as i32,
-                        bounds.y() as i32,
-                        bounds.width() as i32,
-                        bounds.height() as i32,
-                    )
-                });
-            self.widget.set_pointing_to(beside.as_ref());
             if let Some(window) = parent.root().and_downcast::<gtk::Window>() {
                 *self.state.back.borrow_mut() =
                     gtk::prelude::GtkWindowExt::focus(&window).map(|focus| focus.downgrade());
-                let (side, room) = room(&anchor, &window, self.state.side.get());
-                self.widget.set_position(side);
-                // The popover's 1px edge is around the frame.
-                self.frame.fit(self.state.width.pixels() - 2, room - 2);
             }
+            place(&self.widget, &self.state, &parent);
         }
         self.widget.popup();
-        self.focus_in();
-        // GTK may have focused a selectable label on the way, which selects its text.
-        deselect(self.frame.root.upcast_ref());
+        focus_in(&self.state);
+    }
+
+    /// Whether the compositor closed it while its window was away, and it is still to come back.
+    pub(crate) fn is_set_aside(&self) -> bool {
+        self.state.aside.borrow().is_some()
     }
 
     /// Closes it. The focus goes back where it was if the popover had it.
@@ -175,21 +177,6 @@ impl Popover {
             }
         }
     }
-
-    fn focus_in(&self) {
-        let initial = self.state.initial.borrow().clone();
-        if initial
-            .and_then(|widget| widget.upgrade())
-            .is_some_and(|widget| widget.grab_focus())
-        {
-            return;
-        }
-        for part in [&self.frame.top, &self.frame.body, &self.frame.footer.root] {
-            if focus_first(part.upcast_ref()) {
-                return;
-            }
-        }
-    }
 }
 
 impl State {
@@ -198,6 +185,105 @@ impl State {
             .borrow()
             .as_ref()
             .and_then(|anchor| anchor.upgrade())
+    }
+
+    /// Stops waiting to bring the popover back.
+    fn forget_aside(&self) {
+        if let Some((window, handler)) = self.aside.take() {
+            if let Some(window) = window.upgrade() {
+                window.disconnect(handler);
+            }
+        }
+    }
+}
+
+/// Points the popover beside its anchor and bounds its height by the room there.
+fn place(popover: &gtk::Popover, state: &State, parent: &gtk::Widget) {
+    let anchor = state.anchor().unwrap_or_else(|| parent.clone());
+    let beside = anchor
+        .compute_bounds(parent)
+        .filter(|_| &anchor != parent)
+        .map(|bounds| {
+            gtk::gdk::Rectangle::new(
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32,
+            )
+        });
+    popover.set_pointing_to(beside.as_ref());
+    if let Some(window) = parent.root().and_downcast::<gtk::Window>() {
+        let (side, room) = room(&anchor, &window, state.side.get());
+        popover.set_position(side);
+        // The popover's 1px edge is around the frame.
+        state.frame.fit(state.width.pixels() - 2, room - 2);
+    }
+}
+
+/// Gives the focus to what asked for it, else to the first control of the popover.
+fn focus_in(state: &State) {
+    let frame = &state.frame;
+    let initial = state.initial.borrow().clone();
+    if !initial
+        .and_then(|widget| widget.upgrade())
+        .is_some_and(|widget| widget.grab_focus())
+    {
+        for part in [&frame.top, &frame.body, &frame.footer.root] {
+            if focus_first(part.upcast_ref()) {
+                break;
+            }
+        }
+    }
+    // GTK may have focused a selectable label on the way, which selects its text.
+    deselect(frame.root.upcast_ref());
+}
+
+/// A popover that does not autohide stays open until the app closes it. When it is closed by
+/// something else while its window is away, as a Wayland compositor does to the popups of a window
+/// losing the focus to a file chooser, it waits for the window and comes back as it was.
+fn set_aside(popover: &gtk::Popover, state: &Rc<State>) -> bool {
+    let Some(window) = popover.root().and_downcast::<gtk::Window>() else {
+        return false;
+    };
+    if state.closing.get() || popover.is_autohide() || window.is_active() {
+        return false;
+    }
+    let (weak, waiting) = (popover.downgrade(), Rc::downgrade(state));
+    let handler = window.connect_is_active_notify(move |window| {
+        if !window.is_active() {
+            return;
+        }
+        let (weak, waiting) = (weak.clone(), waiting.clone());
+        // On the window's next frame: a window shown again is not configured before it, and a
+        // popup of an unconfigured window stalls GDK's Wayland backend.
+        window.add_tick_callback(move |window, _| {
+            if let (Some(popover), Some(state)) = (weak.upgrade(), waiting.upgrade()) {
+                if window.is_active() {
+                    come_back(&popover, &state);
+                }
+            }
+            glib::ControlFlow::Break
+        });
+    });
+    state.forget_aside();
+    *state.aside.borrow_mut() = Some((window.downgrade(), handler));
+    true
+}
+
+/// Opens a popover that was set aside as it was, unless it was closed or opened since.
+fn come_back(popover: &gtk::Popover, state: &State) {
+    if state.aside.borrow().is_none() {
+        return;
+    }
+    state.forget_aside();
+    let Some(parent) = state.trigger.upgrade() else {
+        return;
+    };
+    // What it opened beside may be hidden by now.
+    if state.anchor().unwrap_or_else(|| parent.clone()).is_mapped() {
+        place(popover, state, &parent);
+        popover.popup();
+        focus_in(state);
     }
 }
 
@@ -313,6 +399,8 @@ fn keep_tab_inside(popover: &gtk::Popover) {
         else {
             return glib::Propagation::Proceed;
         };
+        // Taking the key here skips GTK's own handling, which is what shows the focus ring.
+        gtk::prelude::GtkWindowExt::set_focus_visible(&window, true);
         let direction = if backward {
             gtk::DirectionType::TabBackward
         } else {
@@ -341,8 +429,11 @@ fn inside(focus: &gtk::Widget, popover: &gtk::Popover) -> bool {
 /// if it had, the focus returns where it was; if something else had it, such as the popover a
 /// menu row opened or the key just clicked, it is left alone.
 fn dismiss(popover: &gtk::Popover, state: &State) {
+    state.forget_aside();
     let had_focus = focused(popover).is_some_and(|focus| inside(&focus, popover));
+    state.closing.set(true);
     popover.popdown();
+    state.closing.set(false);
     if had_focus {
         give_focus_back(popover, state);
     }

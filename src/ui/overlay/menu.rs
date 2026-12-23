@@ -113,6 +113,10 @@ fn move_with_arrows(body: &GtkBox) {
         };
         if let Some(row) = rows.get(to) {
             row.grab_focus();
+            // Taking the key here skips GTK's own handling, which is what shows the focus ring.
+            if let Some(window) = row.root().and_downcast::<gtk::Window>() {
+                gtk::prelude::GtkWindowExt::set_focus_visible(&window, true);
+            }
         }
         glib::Propagation::Stop
     });

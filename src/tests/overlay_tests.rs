@@ -14,13 +14,13 @@ use crate::ui::overlay::{
 const SMALL: (i32, i32) = (935, 480);
 
 /// A presented window of `size` holding `widgets` in a column, closed with the value.
-struct Mounted {
-    window: ApplicationWindow,
+pub(super) struct Mounted {
+    pub(super) window: ApplicationWindow,
     _closes: ClosesWindow,
 }
 
 impl Mounted {
-    fn new(size: (i32, i32), widgets: &[&gtk::Widget]) -> Self {
+    pub(super) fn new(size: (i32, i32), widgets: &[&gtk::Widget]) -> Self {
         gtk::Settings::default()
             .expect("GTK settings")
             .set_gtk_enable_animations(false);
@@ -46,18 +46,18 @@ impl Mounted {
         }
     }
 
-    fn focus(&self) -> Option<gtk::Widget> {
+    pub(super) fn focus(&self) -> Option<gtk::Widget> {
         gtk::prelude::GtkWindowExt::focus(&self.window)
     }
 
-    fn focus_is_on(&self, widget: &impl IsA<gtk::Widget>) -> bool {
+    pub(super) fn focus_is_on(&self, widget: &impl IsA<gtk::Widget>) -> bool {
         self.focus()
             .is_some_and(|focus| focus == *widget.as_ref() || focus.is_ancestor(widget))
     }
 }
 
 /// Run the main loop until `done` holds, bounded.
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
     let started = std::time::Instant::now();
     while !done() {
@@ -551,6 +551,9 @@ fn a_menu_moves_with_the_arrows_and_closes_when_a_row_is_taken() {
         let count = taken.clone();
         rows[2].connect_clicked(move |_| count.set(count.get() + 1));
         let mounted = Mounted::new(SMALL, &[trigger.upcast_ref()]);
+        // The arrows move from the row that `has_focus`, which only an active window has; a
+        // Wayland compositor activates it a moment after its first frame.
+        wait_until("the window to be active", || mounted.window.is_active());
         trigger.grab_focus();
         popover.open();
         wait_until("the menu", || popover.widget.is_mapped());
@@ -574,6 +577,36 @@ fn a_menu_moves_with_the_arrows_and_closes_when_a_row_is_taken() {
         wait_until("it to close", || !popover.widget.is_mapped());
         assert_eq!(taken.get(), 1);
         wait_until("the focus to come back", || mounted.focus_is_on(&trigger));
+    });
+}
+
+/// A pointer press hides the focus ring. The keys a popover handles itself must bring it back,
+/// or the keyboard moves a selection nobody can see.
+#[test]
+fn moving_with_the_keyboard_shows_the_focus_ring() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (trigger, popover, _rows) = step_menu();
+        let mounted = Mounted::new(SMALL, &[trigger.upcast_ref()]);
+        popover.open();
+        wait_until("the menu", || popover.widget.is_mapped());
+        for (widget, key) in [
+            (
+                popover.frame.body.upcast_ref::<gtk::Widget>(),
+                gtk::gdk::Key::Down,
+            ),
+            (popover.widget.upcast_ref(), gtk::gdk::Key::Tab),
+        ] {
+            gtk::prelude::GtkWindowExt::set_focus_visible(&mounted.window, false);
+            assert!(press(widget, key, false));
+            assert!(
+                gtk::prelude::GtkWindowExt::gets_focus_visible(&mounted.window),
+                "no ring after {key:?}"
+            );
+        }
+        popover.close();
     });
 }
 
