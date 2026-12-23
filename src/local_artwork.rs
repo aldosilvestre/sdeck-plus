@@ -9,6 +9,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod edit;
+pub use edit::{
+    ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, RetainedBytes, UndoHistory, EDIT_CONFLICT,
+    MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
+};
+
 const CONFIG_VERSION: &str = "streamdeck-artwork-v1";
 const LAYER_VERSION: &str = "streamdeck-artwork-v2";
 const TEXT_VERSION: &str = "streamdeck-artwork-v3";
@@ -331,8 +337,7 @@ impl ArtworkStore {
         extension: &str,
     ) -> io::Result<PathBuf> {
         self.check_assignable(layer, target)?;
-        Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        decode(bytes)?;
         self.adopt(layer, target, plain_extension(Some(extension)), |output| {
             output.write_all(bytes)
         })
@@ -340,13 +345,18 @@ impl ArtworkStore {
 
     fn check_assignable(&self, layer: &str, target: ArtworkTarget) -> io::Result<()> {
         self.check_mutation(layer)?;
+        self.check_target(target)?;
+        self.check_background(target)
+    }
+
+    fn check_target(&self, target: ArtworkTarget) -> io::Result<()> {
         if target.id_in(self.model).is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "unsupported artwork target",
             ));
         }
-        self.check_background(target)
+        Ok(())
     }
 
     /// A keypad background belongs to a page, so it needs layer-aware storage.
@@ -376,19 +386,7 @@ impl ArtworkStore {
         let name = format!("{}-{stamp}.{extension}", target.id_in(self.model));
         let assets = self.root.join("assets");
         let destination = assets.join(&name);
-        // Never overwrite an existing owned asset, even on a name collision.
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)?;
-        let copied = (|| {
-            copy(&mut output)?;
-            output.sync_all()
-        })();
-        if let Err(error) = copied {
-            let _ = fs::remove_file(&destination);
-            return Err(error);
-        }
+        create_asset(&destination, copy)?;
         let mut next = self.assignments.clone();
         next.insert((layer.to_owned(), target), name);
         if let Err(error) = self.commit(next) {
@@ -582,6 +580,30 @@ impl ArtworkStore {
         }
         Ok(())
     }
+}
+
+/// Write a new asset file with `copy`; no partial file stays on failure.
+fn create_asset(path: &Path, copy: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    // Never overwrite an existing owned asset, even on a name collision.
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let copied = (|| {
+        copy(&mut output)?;
+        output.sync_all()
+    })();
+    if copied.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    copied
+}
+
+/// Whether `bytes` are a picture.
+fn decode(bytes: &[u8]) -> io::Result<()> {
+    Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
+        .map(drop)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// `extension` when it is a short plain word, else `img`.
