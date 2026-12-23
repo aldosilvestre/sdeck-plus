@@ -547,21 +547,44 @@ fn setup_help_pads_its_content_and_closes_with_esc() {
 }
 
 #[test]
-fn the_shortcut_reference_closes_with_an_esc_hint_inside_the_padding() {
+fn the_shortcut_reference_is_a_popover_that_closes_with_escape_inside_its_padding() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-reference", |_| {}) else {
             return;
         };
-        let guidance = Label::new(None);
-        fixture.window.set_child(Some(&guidance));
+        let guidance = Label::new(Some("Key names and aliases"));
+        let host = GtkBox::new(Orientation::Vertical, 0);
+        host.append(&guidance);
+        fixture.window.set_child(Some(&host));
+        wait_for_frame(&fixture.window);
         crate::shortcut_reference::connect(&guidance);
+        let windows = || gtk::Window::toplevels().n_items();
+        let before = windows();
         let handled =
             guidance.emit_by_name::<bool>("activate-link", &[&"shortcut-reference".to_string()]);
         assert!(handled);
-        let dialog = titled_window(&fixture.window, "Shortcut key reference")
-            .expect("shortcut reference dialog");
-        assert_single_action_row(&dialog, &["Close"], false);
-        dialog.close();
+        assert_eq!(windows(), before, "no window opens");
+        let popover = super::shortcut_reference_tests::open_reference(host.upcast_ref())
+            .expect("shortcut reference popover");
+        wait_for_frame(&popover);
+        assert!(!popover.has_arrow(), "no arrow");
+        assert!(popover.is_autohide(), "a click outside closes it");
+        super::accessible_name::assert_label(&popover, "Shortcut key reference");
+        let content = popover.child().expect("content");
+        let title = all::<Label>(&content)
+            .into_iter()
+            .find(|label| label.text() == "Shortcut key reference")
+            .expect("the title inside");
+        let x = title.compute_bounds(&content).unwrap().x();
+        assert!((x - 16.0).abs() <= 1.0, "16px padding, title at {x}");
+        assert!(
+            all::<Button>(&content)
+                .iter()
+                .all(|button| !button.is_visible() || caption(button) != "Close"),
+            "Escape or a click outside closes it, no Close button"
+        );
+        assert!(escape_shortcut(&popover), "Escape is handled");
+        assert!(!popover.is_visible());
     });
 }
 

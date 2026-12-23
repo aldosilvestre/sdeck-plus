@@ -23,7 +23,7 @@ mod note;
 mod popover;
 
 pub(crate) use dialog::{Decision, Dialog, TASK_WIDTH};
-pub(crate) use field::Field;
+pub(crate) use field::{ErrorLine, Field};
 pub(crate) use note::{note_around, Note};
 pub(crate) use popover::{Popover, Width};
 

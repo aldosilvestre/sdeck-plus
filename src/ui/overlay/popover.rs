@@ -44,6 +44,8 @@ struct State {
     width: Width,
     side: Cell<gtk::PositionType>,
     initial: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
+    /// The widget inside the parent that the popover opens beside, when not the parent itself.
+    anchor: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     /// Where the focus was before the popover took it.
     back: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
 }
@@ -73,21 +75,39 @@ impl Popover {
             width,
             side: Cell::new(gtk::PositionType::Bottom),
             initial: RefCell::default(),
+            anchor: RefCell::default(),
             back: RefCell::default(),
         });
-        dismiss_on_escape(&widget);
+        dismiss_on_escape(&widget, &state);
         keep_tab_inside(&widget);
         let closed = state.clone();
         widget.connect_closed(move |widget| {
             let (widget, state) = (widget.clone(), closed.clone());
-            // GTK moves the focus itself while it hides a popover, so this comes after.
-            glib::idle_add_local_once(move || give_focus_back(&widget, &state));
+            // Closed by GTK (a click outside): should it leave the focus nowhere, after it has
+            // finished moving it, it goes back.
+            glib::idle_add_local_once(move || {
+                if !widget.get_visible() && focused(&widget).is_none_or(|f| inside(&f, &widget)) {
+                    give_focus_back(&widget, &state);
+                }
+            });
         });
         Self {
             widget,
             frame,
             state,
         }
+    }
+
+    pub(crate) fn set_title(&self, title: &str) {
+        self.frame.header.title.set_text(title);
+        self.widget
+            .update_property(&[gtk::accessible::Property::Label(title)]);
+    }
+
+    /// Opens beside `anchor`, a widget inside the popover's parent, instead of the parent. A
+    /// plain widget such as a label never positions its popover again; a box does.
+    pub(crate) fn set_anchor(&self, anchor: &impl IsA<gtk::Widget>) {
+        *self.state.anchor.borrow_mut() = Some(anchor.as_ref().downgrade());
     }
 
     pub(crate) fn set_subtitle(&self, subtitle: &str) {
@@ -108,14 +128,27 @@ impl Popover {
 
     /// Opens beside the trigger, no taller than the room there, and takes the focus.
     pub(crate) fn open(&self) {
-        let Some(trigger) = self.state.trigger.upgrade() else {
+        let Some(parent) = self.state.trigger.upgrade() else {
             return;
         };
         if !self.widget.get_visible() {
-            if let Some(window) = trigger.root().and_downcast::<gtk::Window>() {
+            let anchor = self.state.anchor().unwrap_or_else(|| parent.clone());
+            let beside = anchor
+                .compute_bounds(&parent)
+                .filter(|_| anchor != parent)
+                .map(|bounds| {
+                    gtk::gdk::Rectangle::new(
+                        bounds.x() as i32,
+                        bounds.y() as i32,
+                        bounds.width() as i32,
+                        bounds.height() as i32,
+                    )
+                });
+            self.widget.set_pointing_to(beside.as_ref());
+            if let Some(window) = parent.root().and_downcast::<gtk::Window>() {
                 *self.state.back.borrow_mut() =
                     gtk::prelude::GtkWindowExt::focus(&window).map(|focus| focus.downgrade());
-                let (side, room) = room(&trigger, &window, self.state.side.get());
+                let (side, room) = room(&anchor, &window, self.state.side.get());
                 self.widget.set_position(side);
                 // The popover's 1px edge is around the frame.
                 self.frame.fit(self.state.width.pixels() - 2, room - 2);
@@ -123,10 +156,24 @@ impl Popover {
         }
         self.widget.popup();
         self.focus_in();
+        // GTK may have focused a selectable label on the way, which selects its text.
+        deselect(self.frame.root.upcast_ref());
     }
 
+    /// Closes it. The focus goes back where it was if the popover had it.
     pub(crate) fn close(&self) {
-        self.widget.popdown();
+        dismiss(&self.widget, &self.state);
+    }
+
+    /// [`Self::close`] for one of the popover's own controls to call, without keeping it alive.
+    pub(crate) fn closer(&self) -> impl Fn() + 'static {
+        let widget = self.widget.downgrade();
+        let state = Rc::downgrade(&self.state);
+        move || {
+            if let (Some(widget), Some(state)) = (widget.upgrade(), state.upgrade()) {
+                dismiss(&widget, &state);
+            }
+        }
     }
 
     fn focus_in(&self) {
@@ -142,6 +189,30 @@ impl Popover {
                 return;
             }
         }
+    }
+}
+
+impl State {
+    fn anchor(&self) -> Option<gtk::Widget> {
+        self.anchor
+            .borrow()
+            .as_ref()
+            .and_then(|anchor| anchor.upgrade())
+    }
+}
+
+/// Clears what is selected in the selectable labels under `widget`.
+fn deselect(widget: &gtk::Widget) {
+    if let Some(label) = widget.downcast_ref::<Label>() {
+        if label.is_selectable() {
+            label.select_region(0, 0);
+        }
+        return;
+    }
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        deselect(&current);
+        child = current.next_sibling();
     }
 }
 
@@ -194,13 +265,16 @@ fn room(
 }
 
 /// Escape closes the popover, with autohide or without it.
-fn dismiss_on_escape(popover: &gtk::Popover) {
+fn dismiss_on_escape(popover: &gtk::Popover, state: &Rc<State>) {
     let escape = gtk::ShortcutController::new();
+    let state = Rc::downgrade(state);
     escape.add_shortcut(gtk::Shortcut::new(
         gtk::ShortcutTrigger::parse_string("Escape"),
-        Some(gtk::CallbackAction::new(|widget, _| {
-            if let Some(popover) = widget.downcast_ref::<gtk::Popover>() {
-                popover.popdown();
+        Some(gtk::CallbackAction::new(move |widget, _| {
+            if let (Some(popover), Some(state)) =
+                (widget.downcast_ref::<gtk::Popover>(), state.upgrade())
+            {
+                dismiss(popover, &state);
             }
             glib::Propagation::Stop
         })),
@@ -223,12 +297,20 @@ fn keep_tab_inside(popover: &gtk::Popover) {
             return glib::Propagation::Proceed;
         };
         let window = popover.root().and_downcast::<gtk::Window>();
-        let types_tabs = window
+        let focus = window.as_ref().and_then(gtk::prelude::GtkWindowExt::focus);
+        // A popover or a list opened from inside this one keeps its own Tab, and a text view
+        // that types tabs keeps it too.
+        let nested = focus
             .as_ref()
-            .and_then(gtk::prelude::GtkWindowExt::focus)
+            .and_then(|focus| focus.ancestor(gtk::Popover::static_type()))
+            .is_some_and(|inner| {
+                inner != *popover.upcast_ref::<gtk::Widget>() && inner.is_ancestor(&popover)
+            });
+        let types_tabs = focus
             .and_downcast::<gtk::TextView>()
             .is_some_and(|text| text.accepts_tab());
-        let (Some(window), Some(content), false) = (window, popover.child(), types_tabs) else {
+        let (Some(window), Some(content), false) = (window, popover.child(), nested || types_tabs)
+        else {
             return glib::Propagation::Proceed;
         };
         let direction = if backward {
@@ -246,28 +328,33 @@ fn keep_tab_inside(popover: &gtk::Popover) {
     popover.add_controller(keys);
 }
 
-/// Returns the focus to where it was, unless something else has taken it meanwhile (such as the
-/// popover a menu row opened).
+fn focused(popover: &gtk::Popover) -> Option<gtk::Widget> {
+    let window = popover.root().and_downcast::<gtk::Window>()?;
+    gtk::prelude::GtkWindowExt::focus(&window)
+}
+
+fn inside(focus: &gtk::Widget, popover: &gtk::Popover) -> bool {
+    focus == popover.upcast_ref::<gtk::Widget>() || focus.is_ancestor(popover)
+}
+
+/// Closes the popover. Whether it had the focus is asked first, since GTK moves it while hiding:
+/// if it had, the focus returns where it was; if something else had it, such as the popover a
+/// menu row opened or the key just clicked, it is left alone.
+fn dismiss(popover: &gtk::Popover, state: &State) {
+    let had_focus = focused(popover).is_some_and(|focus| inside(&focus, popover));
+    popover.popdown();
+    if had_focus {
+        give_focus_back(popover, state);
+    }
+}
+
 fn give_focus_back(popover: &gtk::Popover, state: &State) {
-    if popover.get_visible() {
-        return;
-    }
     let back = state.back.take().and_then(|widget| widget.upgrade());
-    let trigger = state.trigger.upgrade();
-    let Some(window) = popover.root().and_downcast::<gtk::Window>() else {
-        return;
-    };
-    let taken = gtk::prelude::GtkWindowExt::focus(&window).is_some_and(|focus| {
-        !(focus.is_ancestor(popover)
-            || focus == *popover.upcast_ref::<gtk::Widget>()
-            || Some(&focus) == trigger.as_ref())
-    });
-    if taken {
-        return;
-    }
-    if !back.is_some_and(|widget| widget.is_mapped() && widget.grab_focus()) {
-        if let Some(trigger) = trigger {
-            trigger.grab_focus();
+    if !back.is_some_and(|widget| {
+        !inside(&widget, popover) && widget.is_mapped() && widget.grab_focus()
+    }) {
+        if let Some(widget) = state.anchor().or_else(|| state.trigger.upgrade()) {
+            widget.grab_focus();
         }
     }
 }

@@ -6,7 +6,9 @@ use super::accessible_name::assert_label;
 use super::action_catalog_tests::ClosesWindow;
 use super::preview_model_tests::descendants_of;
 use super::*;
-use crate::ui::overlay::{menu, Decision, Dialog, Field, Note, Popover, Tone, Width, TASK_WIDTH};
+use crate::ui::overlay::{
+    menu, Decision, Dialog, ErrorLine, Field, Note, Popover, Tone, Width, TASK_WIDTH,
+};
 
 /// The smallest window the three panels of the app allow.
 const SMALL: (i32, i32) = (935, 480);
@@ -304,6 +306,144 @@ fn tab_stays_inside_a_popover() {
             "Shift+Tab goes round backwards"
         );
         popover.close();
+    });
+}
+
+#[test]
+fn a_popover_can_point_at_a_widget_inside_its_parent() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let column = GtkBox::new(Orientation::Vertical, 8);
+        column.append(&Label::new(Some("Above")));
+        let anchor = Button::with_label("Add step");
+        anchor.set_halign(gtk::Align::End);
+        column.append(&anchor);
+        let spacer = GtkBox::new(Orientation::Vertical, 0);
+        spacer.set_size_request(700, 200);
+        column.append(&spacer);
+        let popover = Popover::new(&column, Width::Medium, "Add step");
+        popover.set_title("Edit step");
+        popover.set_anchor(&anchor);
+        popover.set_side(gtk::PositionType::Left);
+        let row = Button::with_label("Row");
+        popover.frame.body.append(&row);
+        let mounted = Mounted::new(SMALL, &[column.upcast_ref()]);
+        anchor.grab_focus();
+        popover.open();
+        wait_until("the popover", || popover.widget.is_mapped());
+        assert_eq!(popover.widget.parent().as_ref(), Some(column.upcast_ref()));
+        assert_label(&popover.widget, "Edit step");
+        assert_eq!(popover.frame.header.title.text(), "Edit step");
+        let (set, pointing) = popover.widget.pointing_to();
+        let bounds = anchor.compute_bounds(&column).unwrap();
+        assert!(set, "it points at the anchor, not at its parent");
+        assert_eq!(
+            (
+                pointing.x(),
+                pointing.y(),
+                pointing.width(),
+                pointing.height()
+            ),
+            (
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32
+            )
+        );
+        assert_eq!(popover.widget.position(), gtk::PositionType::Left);
+        popover.close();
+        wait_until("the focus to come back", || mounted.focus_is_on(&anchor));
+    });
+}
+
+#[test]
+fn tab_in_a_popover_opened_from_another_stays_in_the_inner_one() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let trigger = Button::with_label("Open");
+        let outer = Popover::new(&trigger, Width::Medium, "Outer");
+        outer.widget.set_autohide(false);
+        let link = Button::with_label("Key names");
+        let after = Button::with_label("After");
+        outer.frame.body.append(&link);
+        outer.frame.body.append(&after);
+        let inner = Popover::new(&link, Width::Small, "Inner");
+        let first = Button::with_label("First");
+        let second = Button::with_label("Second");
+        inner.frame.body.append(&first);
+        inner.frame.body.append(&second);
+        let mounted = Mounted::new(SMALL, &[trigger.upcast_ref()]);
+        outer.open();
+        wait_until("the outer one", || outer.widget.is_mapped());
+        inner.open();
+        wait_until("the inner one", || inner.widget.is_mapped());
+        assert!(mounted.focus_is_on(&first));
+        // The outer popover's Tab handler sees the key first, on its way down.
+        assert!(
+            !press(&outer.widget, gtk::gdk::Key::Tab, false),
+            "not its Tab"
+        );
+        assert!(press(&inner.widget, gtk::gdk::Key::Tab, false));
+        assert!(mounted.focus_is_on(&second));
+        assert!(press(&inner.widget, gtk::gdk::Key::Tab, false));
+        assert!(mounted.focus_is_on(&first), "round inside the inner one");
+        // Closing the inner one leaves the outer one open.
+        assert!(escape(&inner.widget));
+        wait_until("the inner one to close", || !inner.widget.is_mapped());
+        wait_until("the focus to return", || mounted.focus_is_on(&link));
+        assert!(outer.widget.is_mapped());
+        outer.close();
+    });
+}
+
+#[test]
+fn a_field_can_put_a_unit_beside_its_control_and_an_error_line_stands_alone() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let entry = Entry::new();
+        let unit = gtk::DropDown::from_strings(&["ms", "s"]);
+        let field = Field::with_suffix("How long to wait (10 ms to 60 s)", &entry, &unit);
+        let line = ErrorLine::new();
+        let column = GtkBox::new(Orientation::Vertical, 8);
+        column.append(&field.root);
+        column.append(&line.root);
+        let _mounted = Mounted::new(SMALL, &[column.upcast_ref()]);
+        assert_eq!(
+            entry.next_sibling().as_ref(),
+            Some(unit.upcast_ref()),
+            "one row"
+        );
+        assert_eq!(
+            field.label.mnemonic_widget().as_ref(),
+            Some(entry.upcast_ref())
+        );
+        field.set_error(Some("a wait must last 10 ms to 60 seconds"));
+        wait_for_frame(&column);
+        let top = |widget: &gtk::Widget| widget.compute_bounds(&column).unwrap().y();
+        assert!(
+            top(field.error.upcast_ref()) > top(unit.upcast_ref()),
+            "under both"
+        );
+        assert!(entry.has_css_class("overlay-invalid"));
+
+        assert!(!line.root.get_visible());
+        line.set(Some("Step 3: Unsupported physical key"));
+        assert!(line.root.get_visible());
+        assert_eq!(line.message.text(), "Step 3: Unsupported physical key");
+        assert_eq!(line.message.accessible_role(), gtk::AccessibleRole::Alert);
+        assert_eq!(
+            descendants_of::<gtk::Image>(line.root.upcast_ref()).len(),
+            1
+        );
+        line.set(None);
+        assert!(!line.root.get_visible() && line.message.text().is_empty());
     });
 }
 
