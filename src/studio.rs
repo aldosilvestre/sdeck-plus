@@ -24,9 +24,12 @@
 //! - `attach_profile_content` is the last call on the runtime: it fills the profile tabs from
 //!   everything connected above.
 
+pub(crate) mod action_card;
 pub(crate) mod breadcrumb;
 mod canvas;
+pub(crate) mod control_preview;
 pub(crate) mod guide;
+pub(crate) mod idle_panel;
 mod inspector;
 mod library;
 pub(crate) mod page_minis;
