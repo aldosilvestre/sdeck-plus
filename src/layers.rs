@@ -15,12 +15,14 @@ use std::{
 
 mod control_edit;
 mod plugin_bindings;
+pub(crate) mod root_lock;
 mod touch_buttons;
 mod touchscreen;
 
 pub use control_edit::{ControlEdit, ControlSnapshot, RestoreError};
 pub use plugin_bindings::PluginBindingCounts;
 pub use touch_buttons::TouchButtonPresses;
+pub(crate) use touchscreen::committed_layers;
 pub use touchscreen::{MergeLoss, SectionSpan};
 
 const VERSION: &str = "streamdeck-layers-v1";
@@ -420,6 +422,13 @@ impl LayerStore {
     }
 
     /// [`Self::open_at`] for a store that accepts the controls of `model`.
+    ///
+    /// A save another writer of `root` is running is waited for, never touched. A save that died
+    /// is repaired; where the folder cannot be written, what it replaced is read instead.
+    ///
+    /// # Errors
+    /// Filesystem errors, an unreadable save journal, and `ErrorKind::TimedOut` while another
+    /// writer does not finish.
     pub fn open_at_model(
         root: impl Into<PathBuf>,
         model: &'static DeviceModel,
@@ -427,7 +436,10 @@ impl LayerStore {
         let root = root.into();
         crate::device_roots::ensure_root_fits(&root, model)?;
         fs::create_dir_all(&root)?;
-        touchscreen::recover(&root)?;
+        // Held until the files are read and cleaned up: no save is half done meanwhile, and the
+        // clean-up cannot overwrite a newer one.
+        let lock = root_lock::acquire(&root)?;
+        let committed = touchscreen::settle(&root, &lock)?;
         let mut store = Self {
             root,
             layers: BTreeMap::new(),
@@ -449,7 +461,7 @@ impl LayerStore {
                 merged: Vec::new(),
             },
         );
-        store.load()?;
+        store.load(committed.as_deref())?;
         match touchscreen::Touchscreens::load(&store.root, &store.layers, model) {
             Ok(touchscreens) => store.touchscreens = touchscreens,
             Err(error) => {
@@ -987,7 +999,8 @@ impl LayerStore {
         let removed = conflicts.iter().any(|conflict| !conflict.kept);
         self.conflicts = conflicts;
         if removed {
-            if let Err(error) = self.persist() {
+            // Loading holds the root already.
+            if let Err(error) = self.persist_held() {
                 eprintln!("Could not save the cleaned layer configuration: {error}");
             }
         }
@@ -1003,8 +1016,11 @@ impl LayerStore {
         self.kept
             .retain(|row| !(row.layer == layer && row.is_for(trigger)));
     }
-    fn load(&mut self) -> io::Result<()> {
-        let path = self.root.join("layers.conf");
+    /// Read `path`, the committed `layers.conf`; there is none before the first save.
+    fn load(&mut self, path: Option<&Path>) -> io::Result<()> {
+        let Some(path) = path else {
+            return Ok(());
+        };
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1030,7 +1046,19 @@ impl LayerStore {
         }
         Ok(())
     }
+    /// Save `layers.conf`, together with `touchscreen.json` when there are touch pages: after a
+    /// crash at any point both are the old ones or both the new ones.
+    ///
+    /// # Errors
+    /// Encoding and filesystem errors, and `ErrorKind::TimedOut` while another save, import or
+    /// open of this root does not finish.
     pub fn persist(&self) -> io::Result<()> {
+        let _lock = root_lock::acquire(&self.root)?;
+        self.persist_held()
+    }
+
+    /// [`Self::persist`] for a caller that already holds the root.
+    fn persist_held(&self) -> io::Result<()> {
         let mut text = format!("{VERSION}\nactive\t{}\n", hex(self.active.as_bytes()));
         for layer in self.layers.values() {
             text.push_str(&format!("layer\t{}\n", hex(layer.name.as_bytes())));

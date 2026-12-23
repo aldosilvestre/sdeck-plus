@@ -125,14 +125,14 @@ impl LayerStore {
     /// # Errors
     /// As [`Self::persist`]; also when the root cannot be inspected.
     pub fn persist_existing(&self) -> io::Result<()> {
+        let _lock = root_lock::acquire(&self.root)?;
         match fs::symlink_metadata(self.root.join("layers.conf")) {
             Err(error) if error.kind() == io::ErrorKind::NotFound && self.keypad_is_empty() => {
-                touchscreen::recover(&self.root)?;
                 self.touchscreens.persist(&self.root)?;
                 fs::File::open(&self.root)?.sync_all()
             }
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => self.persist(),
+            _ => self.persist_held(),
         }
     }
 
