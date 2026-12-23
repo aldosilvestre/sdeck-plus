@@ -250,9 +250,8 @@ menubutton.icon-action > button.flat:checked { background-color: @desk_hover; }
 .folder-row-actions button.flat:hover { background-color: alpha(@desk_ink, 0.08); }
 .folder-row-actions button.flat:disabled { background-color: transparent; }
 .folder-empty { padding: 20px 0 12px; }
-/* Multi action steps: a boxed, numbered list like the page folders, each step followed by its
-   frameless 34px icon actions (Move up, Move down, Edit, Remove) at the end of a second line,
-   so the Inspector keeps its width (L-inspector-width). */
+/* Multi action steps: a boxed, numbered list; each step opens it and carries one menu
+   (design/guided-overlays). */
 .multi-step-list {
     background-color: @desk_field;
     border: 1px solid @desk_edge;
@@ -264,13 +263,11 @@ menubutton.icon-action > button.flat:checked { background-color: @desk_hover; }
     border-bottom: 1px solid @desk_edge;
 }
 .multi-step-list > .multi-step-row:last-child { border-bottom: none; }
-.multi-step-line { min-height: 28px; }
 .multi-step-number { color: @desk_muted; font-size: 13px; font-weight: 700; }
-.multi-step-actions button.icon-only { min-width: 34px; min-height: 34px; padding: 0; }
-.multi-step-actions button.flat { border-color: transparent; background-color: transparent; }
-.multi-step-actions button.flat:hover { background-color: alpha(@desk_ink, 0.08); }
-.multi-step-actions button.flat:disabled { background-color: transparent; }
-.multi-step-actions button.destructive-action image { color: @desk_error; }
+button.multi-step-open { min-height: 20px; padding: 4px; border-color: transparent; background-color: transparent; font-size: 13px; font-weight: 400; }
+button.multi-step-open:hover { background-color: alpha(@desk_ink, 0.08); }
+button.multi-step-more { min-width: 26px; min-height: 26px; padding: 0; border-color: transparent; background-color: transparent; }
+button.multi-step-more:hover { background-color: alpha(@desk_ink, 0.08); }
 .folder-empty image { color: @desk_muted; opacity: 0.6; }
 .field-help > button { min-height: 24px; min-width: 24px; padding: 0; border: none; background: none; box-shadow: none; }
 .field-help > button image { color: @desk_muted; }
@@ -759,6 +756,9 @@ popover.command-menu button.command-row.destructive:disabled { opacity: 0.45; }
 .reference-row label.reference-key { font-weight: 700; border-right: 1px solid alpha(@desk_edge, 0.7); }
 .reference-head label.reference-key { border-right: 1px solid alpha(@desk_edge, 0.7); }
 .reference-chip { font-family: monospace; font-size: 12px; padding: 3px 8px; border-radius: 6px; background-color: @desk_field; border: 1px solid @desk_edge; }
+/* Small chips in the reference popover, so three or four fit a line. */
+.shortcut-reference flowboxchild { padding: 0; }
+.shortcut-reference .reference-chip { font-size: 11px; padding: 1px 6px; }
 .catalog-subtitle { color: @desk_muted; font-size: 11px; }
 .sidebar-tabs, .popover-tabs { margin-bottom: 6px; }
 .sidebar-tabs > button, .popover-tabs > button { padding: 5px 4px; }
@@ -1154,6 +1154,11 @@ button.overlay-close:hover { background-color: alpha(@desk_ink, 0.08); }
 .overlay-footer { padding: 10px 16px 14px; border-top: 1px solid transparent; }
 .overlay-scrolls > .overlay-footer { border-top-color: @desk_edge; }
 .overlay-footnote { color: @desk_muted; font-size: 13px; }
+/* A closed dropdown shows its choice in a list row, which must not take a popover's row
+   spacing inside a form. */
+popover.guided-popover dropdown > button row { min-height: 0; padding: 0; background: none; box-shadow: none; }
+/* Nor may the rule for a popover's pointer arrow paint behind the dropdown's chevron. */
+popover.guided-popover dropdown arrow { background: none; border: none; }
 .overlay-menu .overlay-body { padding: 6px; }
 .overlay-context { color: @desk_muted; font-size: 12px; padding: 6px 10px 2px; }
 /* 38px rows: 20 + 2 x 8 padding + the 1px edge. */
@@ -1163,6 +1168,7 @@ button.overlay-row:disabled { background-color: transparent; }
 button.overlay-row.destructive:not(:disabled), button.overlay-row.destructive:not(:disabled) image { color: @desk_error; }
 button.overlay-row.destructive:hover { background-color: alpha(@desk_error, 0.12); }
 .overlay-row-reason { color: @desk_muted; font-size: 12px; }
+button.overlay-link { min-height: 0; padding: 0; border: none; background: none; color: @desk_cyan; font-size: 13px; font-weight: 400; text-decoration: underline; }
 .overlay-field-label, .overlay-field-help { color: @desk_muted; font-size: 13px; }
 .overlay-field-error { color: @desk_error; font-size: 13px; }
 entry.overlay-invalid, entry.overlay-invalid:focus-within, spinbutton.overlay-invalid,
@@ -1170,6 +1176,7 @@ dropdown.overlay-invalid > button, textview.overlay-invalid text {
     border-color: @desk_error;
     box-shadow: inset 0 0 0 1px @desk_error;
 }
+.overlay-invalid:focus-within { outline-color: @desk_error; }
 .overlay-icon { min-width: 36px; min-height: 36px; border-radius: 10px; background-color: @desk_selection; color: @desk_cyan; }
 .overlay-icon.warning { background-color: alpha(@desk_warning, 0.16); color: @desk_warning; }
 .overlay-icon.error { background-color: alpha(@desk_error, 0.14); color: @desk_error; }

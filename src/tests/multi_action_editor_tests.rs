@@ -1,6 +1,9 @@
-//! Multi action editor (feature task T4): the numbered step list in More actions, the
-//! Add/Edit step dialog, waits, Save and the dedicated icon. Editing a step never runs it.
+//! Multi action editor (feature task T4): the numbered step list in More actions, each step's
+//! menu, the Add/Edit step popover, waits, Save and the dedicated icon. Editing a step never
+//! runs it.
 use super::dial_action_tests::{catalog_row, choose_event, drop_on_dial};
+use super::preview_model_tests::descendants_of;
+use super::shortcut_reference_tests::open_reference;
 use super::*;
 use sdeck_plus::{
     binding_icons::BindingIcon,
@@ -97,7 +100,32 @@ impl Editor {
     }
 
     fn dialog(&self) -> multi_editor::StepDialog {
-        self.list().dialog().expect("a step dialog was opened")
+        self.list().dialog().expect("a step popover was opened")
+    }
+
+    /// The step popover while it is open.
+    fn open_popover(&self) -> Option<gtk::Popover> {
+        descendants_of::<gtk::Popover>(self.list().root().upcast_ref())
+            .into_iter()
+            .find(|popover| popover.has_css_class("step-popover") && popover.is_visible())
+    }
+
+    fn popover(&self) -> gtk::Popover {
+        self.open_popover().expect("the step popover is open")
+    }
+
+    /// The error the open popover announces, if it shows one.
+    fn step_error(&self) -> Option<String> {
+        descendants_of::<Label>(self.open_popover()?.upcast_ref())
+            .into_iter()
+            .find(|label| {
+                label.accessible_role() == gtk::AccessibleRole::Alert && label.is_visible()
+            })
+            .map(|label| label.text().to_string())
+    }
+
+    fn focus(&self) -> Option<gtk::Widget> {
+        gtk::prelude::GtkWindowExt::focus(&self.window)
     }
 
     fn select_key(&self, number: usize) {
@@ -178,6 +206,14 @@ fn find_button(widget: &gtk::Widget, caption: &str) -> Button {
         .unwrap_or_else(|| panic!("missing button: {caption}"))
 }
 
+/// The button of a step's row carrying `class`: the step itself or its menu.
+fn step_button(row: &multi_editor::StepRow, class: &str) -> Button {
+    descendants_of::<Button>(row.root.upcast_ref())
+        .into_iter()
+        .find(|button| button.has_css_class(class))
+        .unwrap_or_else(|| panic!("no .{class} in the step's row"))
+}
+
 /// The texts of every label under `widget`, in order.
 fn texts(widget: &gtk::Widget) -> Vec<String> {
     let mut found = Vec::new();
@@ -223,7 +259,10 @@ fn entry_with_placeholder(widget: &gtk::Widget, placeholder: &str) -> Entry {
 fn add_text_step(editor: &Editor, picker: u32, text: &str) {
     editor.list().add_step.emit_clicked();
     let dialog = editor.dialog();
-    assert!(dialog.window.is_visible(), "Add step opens the dialog");
+    assert!(
+        editor.open_popover().is_some(),
+        "Add step opens the popover"
+    );
     dialog.form.picker.set_selected(picker);
     dialog.form.core.text_entry.set_text(text);
     dialog.primary.emit_clicked();
@@ -327,10 +366,7 @@ fn adding_an_action_step_and_a_wait_then_saving_stores_the_exact_multi_action() 
         catalog_row(&editor.widgets, "Multi action").emit_clicked();
         assert!(ui.is_dirty(), "a new multi action is a draft");
         add_text_step(&editor, 1, "echo one");
-        assert!(
-            !editor.dialog().window.is_visible(),
-            "Add closes the dialog"
-        );
+        assert!(editor.open_popover().is_none(), "Add closes the popover");
         add_wait(&editor, "2", true);
         add_text_step(&editor, 4, "lights");
         assert_eq!(
@@ -403,13 +439,49 @@ fn up_down_and_remove_reorder_and_delete_steps() {
             assert_eq!(title, name);
             assert!(explanation.contains("step 2") || explanation.contains("step 1"));
             assert!(
-                button.has_css_class("icon-only"),
-                "{name} is an icon button"
+                button.has_css_class("overlay-row"),
+                "{name} is a row of a menu"
             );
+            assert_eq!(texts(button.upcast_ref()), [name]);
+        }
+        // A tool that cannot be used says why, in words.
+        assert_eq!(
+            texts(rows[0].up.upcast_ref()),
+            ["Move up", "Already the first step."]
+        );
+        assert_eq!(
+            texts(rows[2].down.upcast_ref()),
+            ["Move down", "Already the last step."]
+        );
+        assert!(rows[1].remove.has_css_class("destructive"));
+        // The four tools are behind each step's one menu button, under the step's name.
+        for (number, (row, summary)) in
+            (1..).zip(rows.iter().zip(["Run a", "Wait 100 ms", "Run b"]))
+        {
+            let more = step_button(row, "multi-step-more");
+            super::accessible_name::assert_label(&more, &format!("Step {number} options"));
+            let menu = descendants_of::<gtk::Popover>(more.upcast_ref())
+                .into_iter()
+                .next()
+                .expect("the step's menu");
+            assert!(!menu.is_visible());
+            for tool in [&row.up, &row.down, &row.edit, &row.remove] {
+                assert!(tool.is_ancestor(&menu));
+            }
+            assert!(texts(menu.upcast_ref()).contains(&format!("Step {number} \u{b7} {summary}")));
+            more.emit_clicked();
+            assert!(menu.is_visible(), "the button opens it");
+            menu.popdown();
         }
         rows[0].down.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms", "Run a", "Run b"]);
         assert!(ui.is_dirty(), "reordering is an unsaved edit");
+        let moved = step_button(&editor.list().rows()[1], "multi-step-more");
+        assert_eq!(
+            editor.focus().as_ref(),
+            Some(moved.upcast_ref()),
+            "the focus follows the moved step"
+        );
         editor.list().rows()[2].up.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms", "Run b", "Run a"]);
         editor.list().rows()[0].remove.emit_clicked();
@@ -453,7 +525,7 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         editor.select_key(2);
         editor.list().rows()[0].edit.emit_clicked();
         let dialog = editor.dialog();
-        assert!(dialog.window.is_visible());
+        assert!(editor.open_popover().is_some());
         assert_eq!(dialog.title.text(), "Edit step");
         assert_eq!(button_caption(&dialog.primary).as_deref(), Some("Save"));
         assert_eq!(texts(dialog.cancel.upcast_ref()), ["Cancel", "Esc"]);
@@ -462,7 +534,7 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         assert_eq!(dialog.form.core.text_entry.text(), "echo one");
         dialog.form.core.text_entry.set_text("echo two");
         dialog.primary.emit_clicked();
-        assert!(!dialog.window.is_visible());
+        assert!(editor.open_popover().is_none());
         assert_eq!(editor.summaries()[0], "Run echo two");
         assert!(editor.ui().is_dirty(), "a step edit is an unsaved change");
         // A wait opens with its own number and unit.
@@ -476,13 +548,18 @@ fn edit_loads_a_step_into_the_dialog_and_saves_its_changes() {
         dialog.wait_unit.set_selected(0);
         dialog.primary.emit_clicked();
         assert_eq!(editor.summaries()[1], "Wait 750 ms");
-        // Cancel keeps the step as it was.
-        editor.list().rows()[2].edit.emit_clicked();
+        // Cancel keeps the step as it was. The step itself opens its popover too, and gets the
+        // focus back.
+        let third = step_button(&editor.list().rows()[2], "multi-step-open");
+        third.grab_focus();
+        third.emit_clicked();
         let dialog = editor.dialog();
+        assert_eq!(dialog.title.text(), "Edit step");
         assert_eq!(dialog.form.picker.selected(), 4);
         dialog.form.core.text_entry.set_text("other");
         dialog.cancel.emit_clicked();
-        assert!(!dialog.window.is_visible());
+        assert!(editor.open_popover().is_none());
+        assert_eq!(editor.focus().as_ref(), Some(third.upcast_ref()));
         assert_eq!(editor.summaries()[2], "Emit lights");
         assert!(editor.commands().is_empty(), "editing steps sends nothing");
         editor.save();
@@ -580,7 +657,10 @@ fn save_refuses_an_invalid_step_list_and_stores_nothing() {
             "Studio",
         );
         dialog.primary.emit_clicked();
-        assert!(!dialog.window.is_visible(), "a page step is accepted here");
+        assert!(
+            editor.open_popover().is_none(),
+            "a page step is accepted here"
+        );
         add_text_step(&editor, 1, "after");
         assert_eq!(editor.summaries(), ["Go to Studio", "Run after"]);
         editor.save();
@@ -620,17 +700,35 @@ fn the_step_form_offers_no_none_multi_timer_or_touchscreen_actions() {
             return;
         };
         catalog_row(&editor.widgets, "Multi action").emit_clicked();
+        wait_for_frame(&editor.window);
+        let windows = gtk::Window::toplevels().n_items();
         editor.list().add_step.emit_clicked();
         let dialog = editor.dialog();
         assert_eq!(dialog.title.text(), "Add step");
         assert_eq!(button_caption(&dialog.primary).as_deref(), Some("Add"));
-        // The shared dialog frame: modal over the window, one action row of Cancel then Add.
-        assert!(dialog.window.is_modal());
-        assert_eq!(
-            dialog.window.transient_for().as_ref(),
-            Some(editor.window.upcast_ref::<gtk::Window>())
-        );
-        assert!(dialog.window.has_css_class("popup-dialog"));
+        // The shared popover beside its button: no window, one action row of Cancel then Add.
+        let popover = editor.popover();
+        assert_eq!(gtk::Window::toplevels().n_items(), windows, "no window");
+        assert!(popover.has_css_class("guided-popover"));
+        assert_eq!(popover.position(), gtk::PositionType::Left);
+        let button = editor
+            .list()
+            .add_step
+            .compute_bounds(editor.list().root())
+            .unwrap();
+        let (set, pointing) = popover.pointing_to();
+        assert!(set && (pointing.y() - button.y() as i32).abs() <= 1);
+        // A file chooser of the step's form must not dismiss it: no autohide, and a modal
+        // window over the app, as a chooser is, leaves it open.
+        assert!(!popover.is_autohide());
+        let chooser = gtk::Window::builder()
+            .modal(true)
+            .transient_for(&editor.window)
+            .build();
+        chooser.present();
+        wait_for_frame(&chooser);
+        chooser.destroy();
+        assert!(editor.open_popover().is_some());
         assert!(dialog.primary.has_css_class("suggested-action"));
         assert_eq!(dialog.cancel.parent(), dialog.primary.parent());
         assert_eq!(
@@ -689,7 +787,7 @@ fn the_step_form_offers_no_none_multi_timer_or_touchscreen_actions() {
                 url: "https://example.com".into(),
             }));
         dialog.primary.emit_clicked();
-        assert!(!dialog.window.is_visible());
+        assert!(editor.open_popover().is_none());
         assert_eq!(editor.summaries(), ["Website https://example.com"]);
     });
 }
@@ -733,13 +831,24 @@ fn waits_convert_their_unit_and_refuse_lengths_outside_10_ms_to_60_s() {
             let dialog = editor.dialog();
             dialog.wait_value.set_text(value);
             dialog.wait_unit.set_selected(u32::from(seconds));
+            assert!(
+                editor.popover().is_autohide(),
+                "a wait opens no file chooser"
+            );
             dialog.primary.emit_clicked();
             assert!(
-                dialog.window.is_visible(),
-                "{value:?} keeps the dialog open"
+                editor.open_popover().is_some(),
+                "{value:?} keeps the popover open"
             );
-            assert!(dialog.error.is_visible());
-            assert_eq!(dialog.error.text(), message, "{value:?}");
+            assert_eq!(editor.step_error().as_deref(), Some(message), "{value:?}");
+            // Under the field it is about.
+            let alert = descendants_of::<Label>(editor.popover().upcast_ref())
+                .into_iter()
+                .find(|label| label.text() == message)
+                .unwrap();
+            let top = |widget: &gtk::Widget| widget.compute_bounds(&dialog.wait_box).unwrap().y();
+            wait_for_frame(&editor.popover());
+            assert!(top(alert.upcast_ref()) > top(dialog.wait_value.upcast_ref()));
             assert_eq!(editor.list().rows().len(), 4, "{value:?} adds nothing");
             dialog.cancel.emit_clicked();
         }
@@ -848,14 +957,11 @@ fn a_step_key_name_error_names_the_step() {
         // The dialog names the step it is adding.
         add_text_step(&editor, 3, "XF86Unsupported");
         let dialog = editor.dialog();
-        assert!(dialog.window.is_visible());
+        assert!(editor.open_popover().is_some());
+        let error = editor.step_error().expect("an error");
         assert!(
-            dialog
-                .error
-                .text()
-                .starts_with("Step 3: Unsupported physical key"),
-            "{}",
-            dialog.error.text()
+            error.starts_with("Step 3: Unsupported physical key"),
+            "{error}"
         );
         assert_eq!(editor.list().rows().len(), 2);
         dialog.cancel.emit_clicked();
@@ -945,6 +1051,105 @@ fn single_action_editor_flows_still_save_as_before() {
     });
 }
 
+/// The popover does not block the window as the dialog did: selecting another control, even one
+/// with the same steps, closes it and changes nothing.
+#[test]
+fn selecting_another_control_closes_the_step_popover_without_a_change() {
+    run_gtk_test(|| {
+        let steps = multi(vec![step(Action::Command("a".into())), wait(100)]);
+        let stored = steps.clone();
+        let Some(editor) = editor("multi-selection", move |store| {
+            store
+                .bind("Base", Trigger::KeyPress(2), stored.clone())
+                .unwrap();
+            store.bind("Base", Trigger::KeyPress(3), stored).unwrap();
+        }) else {
+            return;
+        };
+        editor.select_key(2);
+        editor.list().rows()[1].edit.emit_clicked();
+        editor.dialog().wait_value.set_text("5");
+        assert!(editor.open_popover().is_some());
+        let third = key_button(&editor.widgets.key_labels[2]);
+        third.grab_focus();
+        third.emit_clicked();
+        assert!(
+            editor.open_popover().is_none(),
+            "it closes with its control"
+        );
+        assert_eq!(
+            editor.focus().as_ref(),
+            Some(third.upcast_ref()),
+            "the key clicked keeps the focus"
+        );
+        // A late Add or Save from the closed popover does nothing.
+        editor.dialog().primary.emit_clicked();
+        assert_eq!(editor.summaries(), ["Run a", "Wait 100 ms"]);
+        assert!(!editor.ui().is_dirty());
+        assert!(editor.commands().is_empty());
+        for key in [2, 3] {
+            assert_eq!(
+                editor
+                    .layers
+                    .borrow()
+                    .binding("Base", &Trigger::KeyPress(key)),
+                Some(steps.clone())
+            );
+        }
+    });
+}
+
+#[test]
+fn the_step_popover_fits_the_smallest_window_and_hosts_the_key_reference() {
+    run_gtk_test(|| {
+        let Some(editor) = editor("multi-small", |_| {}) else {
+            return;
+        };
+        catalog_row(&editor.widgets, "Multi action").emit_clicked();
+        editor.window.set_default_size(935, 480);
+        for _ in 0..10 {
+            wait_for_frame(&editor.window);
+        }
+        assert!(editor.window.height() <= 500, "{}", editor.window.height());
+        let add = editor.list().add_step.clone();
+        add.grab_focus();
+        add.emit_clicked();
+        let popover = editor.popover();
+        let dialog = editor.dialog();
+        // The longest basic form.
+        dialog.form.picker.set_selected(2);
+        wait_for_frame(&popover);
+        wait_for_frame(&popover);
+        let content = popover.child().expect("content");
+        assert_eq!(content.width() + 2, 340, "the popover keeps its width");
+        assert!(
+            content.height() <= editor.window.height() - 16,
+            "{} tall in {}",
+            content.height(),
+            editor.window.height()
+        );
+        assert!(dialog.primary.is_mapped(), "its actions stay in view");
+        let focus = editor.focus().expect("focus");
+        assert!(focus.is_ancestor(&popover), "the focus is in the popover");
+
+        // The key reference opens from the form, and closing it leaves the step there.
+        dialog.form.picker.set_selected(3);
+        assert!(dialog
+            .form
+            .guidance
+            .emit_by_name::<bool>("activate-link", &[&"shortcut-reference"]));
+        let reference = open_reference(popover.upcast_ref()).expect("the reference");
+        reference.popdown();
+        assert!(editor.open_popover().is_some());
+
+        dialog.cancel.grab_focus();
+        dialog.cancel.emit_clicked();
+        assert!(editor.open_popover().is_none());
+        assert_eq!(editor.focus().as_ref(), Some(add.upcast_ref()));
+        assert!(editor.commands().is_empty());
+    });
+}
+
 /// Opt-in captures for review: `STREAMDECK_MULTI_QA_DIR=<dir>` writes the editor with a
 /// four-step multi action and the Edit step dialog. Unset, nothing is written.
 #[test]
@@ -995,19 +1200,39 @@ fn multi_action_editor_captures_when_explicitly_requested() {
         rendered_texture(&editor.window, &editor_card)
             .save_to_png(directory.join("multi-action-editor.png"))
             .unwrap();
-        editor.list().rows()[2].edit.emit_clicked();
-        let dialog = editor.dialog();
-        wait_for_frame(&dialog.window);
-        rendered_texture(&dialog.window, &dialog.window.child().unwrap())
-            .save_to_png(directory.join("multi-action-step-dialog.png"))
-            .unwrap();
-        dialog.cancel.emit_clicked();
-        editor.list().add_wait.emit_clicked();
-        let dialog = editor.dialog();
-        wait_for_frame(&dialog.window);
-        rendered_texture(&dialog.window, &dialog.window.child().unwrap())
-            .save_to_png(directory.join("multi-action-wait-dialog.png"))
-            .unwrap();
-        dialog.cancel.emit_clicked();
+        let save = |widget: &gtk::Widget, name: &str| {
+            wait_for_frame(widget);
+            wait_for_frame(widget);
+            rendered_texture(&editor.window, widget)
+                .save_to_png(directory.join(name))
+                .unwrap();
+        };
+        let settings = gtk::Settings::default().unwrap();
+        for (variant, dark) in [("dark", true), ("light", false)] {
+            settings.set_gtk_theme_name(Some(if dark { "Adwaita-dark" } else { "Adwaita" }));
+            settings.set_gtk_application_prefer_dark_theme(dark);
+            let more = step_button(&editor.list().rows()[1], "multi-step-more");
+            more.emit_clicked();
+            let menu = descendants_of::<gtk::Popover>(more.upcast_ref()).remove(0);
+            save(
+                menu.upcast_ref(),
+                &format!("multi-action-step-menu-{variant}.png"),
+            );
+            menu.popdown();
+            editor.list().rows()[2].edit.emit_clicked();
+            save(
+                editor.popover().upcast_ref(),
+                &format!("multi-action-step-popover-{variant}.png"),
+            );
+            editor.dialog().cancel.emit_clicked();
+            editor.list().add_wait.emit_clicked();
+            editor.dialog().wait_value.set_text("90000");
+            editor.dialog().primary.emit_clicked();
+            save(
+                editor.popover().upcast_ref(),
+                &format!("multi-action-wait-popover-{variant}.png"),
+            );
+            editor.dialog().cancel.emit_clicked();
+        }
     });
 }

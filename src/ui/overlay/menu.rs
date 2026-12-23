@@ -79,12 +79,8 @@ pub(crate) fn menu(
         }
         for row in *section {
             body.append(row);
-            let weak = popover.widget.downgrade();
-            row.connect_clicked(move |_| {
-                if let Some(popover) = weak.upgrade() {
-                    popover.popdown();
-                }
-            });
+            let close = popover.closer();
+            row.connect_clicked(move |_| close());
         }
     }
     popover

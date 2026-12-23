@@ -1,6 +1,35 @@
 //! A form field: its label above, the control, a help line and its error below.
 use super::*;
 
+/// What is wrong, in words beside an icon, announced when it appears. Hidden while there is
+/// nothing to say.
+#[derive(Clone)]
+pub(crate) struct ErrorLine {
+    pub(crate) root: GtkBox,
+    pub(crate) message: Label,
+}
+
+impl ErrorLine {
+    pub(crate) fn new() -> Self {
+        let root = GtkBox::new(Orientation::Horizontal, 6);
+        root.add_css_class("overlay-field-error");
+        root.set_visible(false);
+        let icon = Image::from_icon_name(Tone::Error.icon());
+        icon.set_pixel_size(16);
+        icon.set_valign(gtk::Align::Start);
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+        root.append(&icon);
+        let message = flowing("", gtk::AccessibleRole::Alert);
+        root.append(&message);
+        Self { root, message }
+    }
+
+    pub(crate) fn set(&self, message: Option<&str>) {
+        self.message.set_text(message.unwrap_or_default());
+        self.root.set_visible(message.is_some());
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Field {
     pub(crate) root: GtkBox,
@@ -14,26 +43,36 @@ pub(crate) struct Field {
 
 impl Field {
     pub(crate) fn new(caption: &str, control: &impl IsA<gtk::Widget>) -> Self {
+        let control = control.as_ref().clone();
+        let row = control.clone();
+        Self::build(caption, control, &row)
+    }
+
+    /// A field whose control has something beside it, such as the unit of a number.
+    pub(crate) fn with_suffix(
+        caption: &str,
+        control: &impl IsA<gtk::Widget>,
+        suffix: &impl IsA<gtk::Widget>,
+    ) -> Self {
+        let row = GtkBox::new(Orientation::Horizontal, 8);
+        control.as_ref().set_hexpand(true);
+        row.append(control);
+        row.append(suffix);
+        Self::build(caption, control.as_ref().clone(), row.upcast_ref())
+    }
+
+    /// `row` holds `control`, which the label names and the error marks.
+    fn build(caption: &str, control: gtk::Widget, row: &gtk::Widget) -> Self {
         let root = GtkBox::new(Orientation::Vertical, 4);
         root.add_css_class("overlay-field");
         let label = flowing(caption, gtk::AccessibleRole::Label);
         label.add_css_class("overlay-field-label");
-        let control = control.as_ref().clone();
         label.set_mnemonic_widget(Some(&control));
         control.update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
         root.append(&label);
-        root.append(&control);
-        let error = GtkBox::new(Orientation::Horizontal, 6);
-        error.add_css_class("overlay-field-error");
-        error.set_visible(false);
-        let icon = Image::from_icon_name(Tone::Error.icon());
-        icon.set_pixel_size(16);
-        icon.set_valign(gtk::Align::Start);
-        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
-        error.append(&icon);
-        let message = flowing("", gtk::AccessibleRole::Alert);
-        error.append(&message);
-        root.append(&error);
+        root.append(row);
+        let line = ErrorLine::new();
+        root.append(&line.root);
         let help = flowing("", gtk::AccessibleRole::Label);
         help.add_css_class("overlay-field-help");
         help.set_visible(false);
@@ -43,8 +82,8 @@ impl Field {
             label,
             control,
             help,
-            error,
-            message,
+            error: line.root,
+            message: line.message,
         }
     }
 

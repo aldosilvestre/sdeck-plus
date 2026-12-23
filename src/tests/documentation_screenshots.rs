@@ -478,16 +478,17 @@ fn capture_documentation_screenshots() {
         .expect("dial event choice");
     save(&directory, dial_choice.upcast_ref(), "dial-event-choice");
     dial_choice.popdown();
-    // The shortcut reference table behind "Key names and aliases".
+    // The shortcut reference popover behind "Key names and aliases".
     widgets.binding_ui.mark_clean();
     key_button(&widgets.key_labels[0]).emit_clicked();
     assert!(widgets
         .binding_ui
         .action_guidance
         .emit_by_name::<bool>("activate-link", &[&"shortcut-reference"]));
-    let reference = current_dialog();
+    let reference = super::shortcut_reference_tests::open_reference(widgets.root.upcast_ref())
+        .expect("the reference popover");
     save(&directory, reference.upcast_ref(), "shortcut-reference");
-    reference.response(ResponseType::Close);
+    reference.popdown();
     widgets.feature_runtime.edit_profile("Studio");
     // Studio is the current profile; its row shows Edit and Delete next to the name.
     widgets
