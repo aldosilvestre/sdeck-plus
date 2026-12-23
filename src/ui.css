@@ -1121,3 +1121,46 @@ list.picker-list > row.picker-heading-row {
 .picker-empty { padding: 10px 8px; }
 .picker-empty-text { color: @desk_muted; font-size: 13px; }
 .picker-notice { color: @desk_warning; font-size: 12px; }
+/* Guided workspace, step 2 (src/studio/text_options): the button text and its options, after
+   design/ui-refresh-2026/03-guided-workspace.html. Tokens only, so the light overrides need
+   nothing of their own. */
+.text-options-label, .text-options-note { color: @desk_muted; font-size: 13px; }
+.text-options button.text-options-remove {
+    min-height: 0;
+    padding: 0 4px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 400;
+}
+.text-options button.text-options-remove label { text-decoration-line: underline; }
+/* The text area's edge and focus ring are its rounded frame's, not the square text node's. */
+.text-options-text { border: 1px solid @desk_control_edge; border-radius: 8px; }
+.text-options-text textview text { box-shadow: none; }
+.text-options-text textview:focus-visible { outline: none; }
+.text-options-text:focus-within { outline: 2px solid @desk_cyan; outline-offset: -2px; }
+.text-options entry:focus-within, .text-options-fonts entry:focus-within { outline-color: @desk_cyan; }
+.text-options-placeholder { color: @desk_muted; font-size: 13px; margin: 6px 10px; }
+.text-options-error { color: @desk_error; font-size: 13px; }
+.text-options-warning { color: @desk_warning; font-size: 13px; }
+.text-options entry.text-options-size { min-height: 32px; padding: 0 4px; }
+.text-options entry.text-options-size.text-options-invalid {
+    border-color: @desk_error;
+    box-shadow: inset 0 0 0 1px @desk_error;
+}
+.text-options-segments > button.text-options-segment {
+    min-height: 20px;
+    padding: 6px;
+    color: @desk_muted;
+    font-size: 13px;
+    font-weight: 400;
+}
+.text-options-segments > button.text-options-segment:checked { color: @desk_ink; font-weight: 600; }
+/* Disabled, the chosen segment stays marked: the values are kept. */
+.text-options-segments > button.text-options-segment:disabled { color: @desk_muted; opacity: 0.6; }
+.text-options-segments > button.text-options-segment:disabled:checked {
+    background-color: alpha(@desk_muted, 0.22);
+    box-shadow: none;
+}
+.text-options menubutton.text-options-font > button { min-height: 20px; padding: 6px 12px; }
+.text-options-fonts listview { background-color: transparent; }
+.text-options-fonts listview > row { min-height: 20px; padding: 4px 10px; border-radius: 8px; }
