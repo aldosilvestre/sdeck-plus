@@ -5470,6 +5470,7 @@ mod tests {
     mod simulated_device_tests;
     mod studio_center_tests;
     mod studio_page_minis_tests;
+    mod studio_panel_parts_tests;
     mod studio_removal_summary_tests;
     mod studio_sidebar_tests;
     mod studio_sidebar_tree_tests;

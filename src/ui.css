@@ -1223,3 +1223,60 @@ dropdown.overlay-invalid > button, textview.overlay-invalid text {
 .overlay-icon { min-width: 36px; min-height: 36px; border-radius: 10px; background-color: @desk_selection; color: @desk_cyan; }
 .overlay-icon.warning { background-color: alpha(@desk_warning, 0.16); color: @desk_warning; }
 .overlay-icon.error { background-color: alpha(@desk_error, 0.14); color: @desk_error; }
+/* Guided workspace, the rest of the step panel (src/studio/control_preview, action_card and
+   idle_panel), after design/ui-refresh-2026/03-guided-workspace.html. The large preview is
+   hardware: its colours are literal in both themes, and its surfaces and legend are the deck
+   preview's classes. The card and the guidance use tokens only. */
+.control-preview .preview-key { border-radius: 12px; }
+.control-preview .preview-section { border-radius: 6px; }
+.control-preview .preview-strip { border-radius: 4px; }
+.control-preview .preview-background { background: #08090b; border-radius: 6px; }
+.control-preview .preview-key-window { border-radius: 4px; box-shadow: inset 0 0 0 1px #515b65; }
+.control-preview .preview-plate { border-radius: 20px; padding: 12px 12px 10px; }
+.control-preview .dial-legend { font-size: 13px; }
+/* A picture, not a control: no hover light. */
+.control-preview .preview-knob:hover { background: radial-gradient(circle at 35% 30%, #68737e, #343c44); }
+.control-preview .window-surface:hover { background: #08090b; }
+.control-preview .touch-button:hover { background: radial-gradient(circle, #1d2228, #08090b); }
+.preview-hold-badge {
+    color: #e1e6eb;
+    background: alpha(#08090b, 0.72);
+    border: 1px solid alpha(#e1e6eb, 0.28);
+    border-radius: 999px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.action-card {
+    padding: 6px 6px 6px 10px;
+    background-color: @desk_field;
+    border: 1px solid @desk_edge;
+    border-radius: 10px;
+}
+/* The note style: an even soft fill and edge, the tone on the icon only. */
+.action-card.action-card-unavailable {
+    background-color: alpha(@desk_warning, 0.08);
+    border-color: alpha(@desk_warning, 0.35);
+}
+.action-card-name { font-size: 14px; font-weight: 700; }
+.action-card-category { color: @desk_muted; font-size: 12px; }
+.action-card-problem { padding: 6px 4px 2px 0; }
+.action-card-problem image { color: @desk_warning; }
+.action-card-problem-title { font-size: 13px; font-weight: 700; }
+.action-card-reason { font-size: 12px; }
+.idle-panel { background-color: @desk_surface; border-left: 1px solid @desk_edge; }
+.idle-panel viewport { background-color: transparent; }
+.idle-flow { padding: 20px 16px; }
+.idle-title { font-size: 16px; font-weight: 700; }
+.idle-intro { color: @desk_muted; font-size: 13px; }
+.idle-number {
+    min-width: 20px;
+    min-height: 20px;
+    border: 1px solid @desk_cyan;
+    border-radius: 999px;
+    background-color: @desk_selection;
+    font-size: 11px;
+    font-weight: 700;
+}
+.idle-step-title { font-size: 14px; font-weight: 700; }
+.idle-step-text { color: @desk_muted; font-size: 13px; }
