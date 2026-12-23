@@ -2,6 +2,10 @@
 use gtk::{glib, prelude::*, Box as GtkBox, Button, Image, Label, Orientation, Popover};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
+/// The shared anatomy of popovers, dialogs, fields, notes and menus (design/guided-overlays).
+#[path = "ui/overlay.rs"]
+pub(crate) mod overlay;
+
 /// What a toast's action button runs; taken out when used, so it runs once.
 type ToastHandler = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 

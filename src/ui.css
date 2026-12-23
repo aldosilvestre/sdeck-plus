@@ -649,12 +649,7 @@ popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
 .plugin-requirement-status.found, .plugin-requirement-status.found label { color: @desk_success; }
 .plugin-requirement-status.missing, .plugin-requirement-status.missing label { color: @desk_error; font-weight: 700; }
 .plugin-requirement-status.unchecked label { color: @desk_muted; }
-/* Add plugin dialog: in-content header, source selector, preview card, pinned callouts. */
-.plugin-add-header { padding: 8px 10px 8px 16px; border-bottom: 1px solid @desk_edge; background-color: @desk_bg; }
-.plugin-add-title { font-size: 14px; font-weight: 600; }
-.plugin-add-dialog button.plugin-close { min-width: 30px; min-height: 30px; padding: 0; border-color: transparent; background-color: transparent; }
-.plugin-add-dialog button.plugin-close:hover { background-color: @desk_hover; }
-.plugin-add-footer { padding: 12px 16px; border-top: 1px solid @desk_edge; }
+/* Add plugin dialog, on the shared dialog anatomy: source selector and preview card. */
 .plugin-source-kind > button { min-height: 20px; padding: 5px 12px; color: @desk_muted; }
 .plugin-source-kind > button:hover { color: @desk_ink; }
 .plugin-source-kind > button:checked {
@@ -666,7 +661,7 @@ popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
 .plugin-source-kind > button:disabled, .plugin-source-kind > button:disabled label,
 .plugin-source-kind > button:disabled image { color: @desk_muted; background-color: transparent; }
 .plugin-source-kind > button:disabled:checked { background-color: @desk_selection; }
-.plugin-empty { padding: 28px 20px; }
+.plugin-empty { padding: 28px 20px; border-style: dashed; background-color: transparent; box-shadow: none; }
 .plugin-empty image { color: @desk_muted; }
 .plugin-add-dialog .plugin-preview { padding: 16px; }
 .plugin-monogram {
@@ -709,23 +704,33 @@ popover.plugin-popover > contents { box-shadow: 0 8px 24px alpha(black, 0.45); }
 .plugin-row { padding: 8px 12px; min-height: 24px; }
 .plugin-row:not(:first-child) { border-top: 1px solid @desk_edge; }
 .plugin-row-name { font-weight: 600; }
-.plugin-callout {
-    padding: 12px 14px;
+/* One note style (design/guided-overlays): the profile note, the plugin notes, the guide of an
+   empty page and inline banners share an even soft fill and a 1px edge on all four sides, with no
+   accent stripe. Only the 16px symbolic icon carries the tone; the words say what happened. */
+.overlay-note, .plugin-callout, .profile-note, .page-guide {
+    padding: 8px 10px;
+    border: 1px solid @desk_edge;
     border-radius: 8px;
     background-color: @desk_field;
-    border: 1px solid @desk_edge;
-    border-left: 3px solid @desk_warning;
+    color: @desk_ink;
 }
-.plugin-callout.info { border-left-color: @desk_cyan; }
-.plugin-callout-icon { color: @desk_warning; }
-.plugin-callout.info .plugin-callout-icon { color: @desk_cyan; }
-.plugin-callout-title { font-size: 14px; font-weight: 600; }
-.plugin-callout.error {
-    padding: 10px 12px;
-    background-color: alpha(@desk_error, 0.16);
-    border-color: alpha(@desk_error, 0.55);
-    border-left-color: @desk_error;
+.overlay-note.info, .plugin-callout.info { background-color: alpha(@desk_cyan, 0.08); }
+.overlay-note.success { background-color: alpha(@desk_success, 0.08); }
+.overlay-note.warning, .plugin-callout.warning {
+    background-color: alpha(@desk_warning, 0.08);
+    border-color: alpha(@desk_warning, 0.35);
 }
+.overlay-note.error, .plugin-callout.error {
+    background-color: alpha(@desk_error, 0.08);
+    border-color: alpha(@desk_error, 0.35);
+}
+.overlay-note-icon { color: @desk_muted; }
+.info > .overlay-note-icon, .page-guide-icon { color: @desk_cyan; }
+.success > .overlay-note-icon { color: @desk_success; }
+.warning > .overlay-note-icon { color: @desk_warning; }
+.error > .overlay-note-icon { color: @desk_error; }
+.overlay-note, .plugin-callout { font-size: 13px; }
+.overlay-note-title { font-weight: 700; }
 .plugin-error-icon { color: @desk_error; margin-top: 1px; }
 .plugin-error-row:first-child label { font-weight: 600; }
 .binding-toolbar button.icon-only { min-width: 34px; min-height: 34px; padding: 0; }
@@ -745,7 +750,6 @@ popover.command-menu separator { margin: 6px 0; background-color: @desk_edge; mi
 popover.command-menu button.command-row.destructive { color: @desk_error; }
 popover.command-menu button.command-row.destructive:hover { background-color: alpha(@desk_error, 0.12); }
 popover.command-menu button.command-row.destructive:disabled { opacity: 0.45; }
-.profile-note { padding: 8px 10px; border-radius: 8px; background-color: alpha(@desk_field, 0.9); border-left: 3px solid @desk_cyan; }
 .reference-table { border: 1px solid @desk_edge; border-radius: 10px; background-color: @desk_surface; }
 .reference-head { background-color: @desk_field; border-radius: 9px 9px 0 0; }
 .reference-head label { color: @desk_muted; font-size: 11px; font-weight: 700; padding: 8px 12px; }
@@ -897,13 +901,7 @@ button.rail-new-profile.flat:hover { background-color: @desk_hover; }
 .crumb-separator { color: @desk_muted; font-size: 17px; padding: 0 1px; }
 .crumb-current { color: @desk_ink; font-size: 17px; font-weight: 700; padding: 0 4px; }
 .page-position { color: @desk_muted; font-size: 13px; }
-.page-guide {
-    margin: 12px 16px 0;
-    padding: 10px 14px 12px;
-    background-color: alpha(@desk_field, 0.92);
-    border-left: 3px solid @desk_cyan;
-    border-radius: 8px;
-}
+.page-guide { margin: 12px 16px 0; }
 .page-guide-title { font-size: 14px; font-weight: 700; }
 .page-guide-step-text { font-size: 13px; }
 .page-guide-number {
@@ -1164,3 +1162,57 @@ list.picker-list > row.picker-heading-row {
 .text-options menubutton.text-options-font > button { min-height: 20px; padding: 6px 12px; }
 .text-options-fonts listview { background-color: transparent; }
 .text-options-fonts listview > row { min-height: 20px; padding: 4px 10px; border-radius: 8px; }
+/* Guided overlays (design/guided-overlays): one anatomy for popovers and dialogs: a header, a
+   body that scrolls within the window, what stays pinned under it and the action row; then menu
+   rows, fields and the icon tile of a decision. */
+popover.guided-popover > contents { padding: 0; }
+window.guided-dialog {
+    background-color: @desk_surface;
+    border: 1px solid @desk_edge;
+    border-radius: 12px;
+}
+window.guided-dialog scrolledwindow, window.guided-dialog viewport,
+window.guided-decision scrolledwindow, window.guided-decision viewport { background-color: transparent; }
+/* The theme paints a title bar its own gradient and height. */
+window.guided-dialog > .overlay-titlebar.titlebar {
+    min-height: 0;
+    padding: 0;
+    background-color: @desk_surface;
+    background-image: none;
+    border-bottom: 1px solid @desk_edge;
+    box-shadow: none;
+}
+.overlay-header { padding: 14px 16px 8px; }
+.overlay-titlebar .overlay-header { padding: 10px 10px 10px 16px; }
+.overlay-title { font-size: 14px; font-weight: 700; }
+.overlay-titlebar .overlay-title { font-size: 16px; }
+.overlay-subtitle { color: @desk_muted; font-size: 13px; }
+button.overlay-close { min-width: 28px; min-height: 28px; padding: 0; border-color: transparent; background-color: transparent; }
+button.overlay-close:hover { background-color: alpha(@desk_ink, 0.08); }
+/* A note's dismissal sits on its first line without making the note taller. */
+.overlay-note button.overlay-close { margin: -5px -4px -5px 0; }
+.overlay-top { padding: 0 16px 10px; }
+.overlay-body { padding: 4px 16px 12px; }
+.overlay-bottom { padding: 8px 16px 0; border-top: 1px solid @desk_edge; }
+.overlay-footer { padding: 10px 16px 14px; border-top: 1px solid transparent; }
+.overlay-scrolls > .overlay-footer { border-top-color: @desk_edge; }
+.overlay-footnote { color: @desk_muted; font-size: 13px; }
+.overlay-menu .overlay-body { padding: 6px; }
+.overlay-context { color: @desk_muted; font-size: 12px; padding: 6px 10px 2px; }
+/* 38px rows: 20 + 2 x 8 padding + the 1px edge. */
+button.overlay-row { min-height: 20px; padding: 8px 10px; border-radius: 8px; border-color: transparent; background-color: transparent; font-weight: 400; }
+button.overlay-row:hover { background-color: @desk_hover; }
+button.overlay-row:disabled { background-color: transparent; }
+button.overlay-row.destructive:not(:disabled), button.overlay-row.destructive:not(:disabled) image { color: @desk_error; }
+button.overlay-row.destructive:hover { background-color: alpha(@desk_error, 0.12); }
+.overlay-row-reason { color: @desk_muted; font-size: 12px; }
+.overlay-field-label, .overlay-field-help { color: @desk_muted; font-size: 13px; }
+.overlay-field-error { color: @desk_error; font-size: 13px; }
+entry.overlay-invalid, entry.overlay-invalid:focus-within, spinbutton.overlay-invalid,
+dropdown.overlay-invalid > button, textview.overlay-invalid text {
+    border-color: @desk_error;
+    box-shadow: inset 0 0 0 1px @desk_error;
+}
+.overlay-icon { min-width: 36px; min-height: 36px; border-radius: 10px; background-color: @desk_selection; color: @desk_cyan; }
+.overlay-icon.warning { background-color: alpha(@desk_warning, 0.16); color: @desk_warning; }
+.overlay-icon.error { background-color: alpha(@desk_error, 0.14); color: @desk_error; }

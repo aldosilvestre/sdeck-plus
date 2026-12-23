@@ -53,6 +53,11 @@ impl EmptyPageGuide {
         root.update_property(&[gtk::accessible::Property::Label("This page is empty")]);
         root.set_visible(false);
 
+        // The one note style (design/guided-overlays): the tone is this icon, not a stripe.
+        let icon = gtk::Image::from_icon_name("dialog-information-symbolic");
+        icon.set_pixel_size(16);
+        icon.add_css_class("page-guide-icon");
+        icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         let title = Label::new(Some("This page is empty"));
         title.add_css_class("page-guide-title");
         title.set_xalign(0.0);
@@ -81,6 +86,7 @@ impl EmptyPageGuide {
 
         let content: Content = glib::Object::new();
         content.set_parts(Parts {
+            icon,
             title,
             dismiss,
             steps,
@@ -224,6 +230,7 @@ impl Quick {
 
 /// The widgets of the card.
 pub(super) struct Parts {
+    icon: gtk::Image,
     title: Label,
     dismiss: Button,
     steps: Wrap,
@@ -369,6 +376,7 @@ mod imp {
     impl ObjectImpl for Content {
         fn dispose(&self) {
             if let Some(parts) = self.parts.get() {
+                parts.icon.unparent();
                 parts.title.unparent();
                 parts.dismiss.unparent();
                 parts.steps.unparent();
@@ -412,6 +420,7 @@ mod imp {
             .filter(|_| menu)
             .map_or(0, |quick| height_for(&quick.menu, -1));
         height_for(&parts.title, width)
+            .max(height_for(&parts.icon, -1))
             .max(height_for(&parts.dismiss, -1))
             .max(menu)
     }
@@ -443,7 +452,10 @@ mod imp {
             let Some(parts) = self.parts.get() else {
                 return (0, 0, -1, -1);
             };
+            // The icon leads the title line.
+            let lead = width_range(&parts.icon).1 + LINE_GAP;
             let title = width_range(&parts.title);
+            let title = (lead + title.0, lead + title.1);
             let dismiss = width_range(&parts.dismiss);
             let steps = width_range(&parts.steps);
             let (row, menu) = parts.quick.as_ref().map_or(((0, 0), (0, 0)), |quick| {
@@ -486,8 +498,18 @@ mod imp {
                     place(&quick.menu, end, 0, menu_width, line);
                 }
             }
-            let title_width = (end - LINE_GAP).max(width_range(&parts.title).0);
-            place(&parts.title, 0, 0, title_width, line);
+            let icon_width = width_range(&parts.icon).1;
+            let icon_height = height_for(&parts.icon, -1);
+            place(
+                &parts.icon,
+                0,
+                (line - icon_height) / 2,
+                icon_width,
+                icon_height,
+            );
+            let start = icon_width + LINE_GAP;
+            let title_width = (end - LINE_GAP - start).max(width_range(&parts.title).0);
+            place(&parts.title, start, 0, title_width, line);
 
             let mut y = line;
             parts.steps.set_child_visible(steps);
@@ -587,6 +609,7 @@ glib::wrapper! {
 
 impl Content {
     fn set_parts(&self, parts: Parts) {
+        parts.icon.set_parent(self);
         parts.title.set_parent(self);
         if let Some(quick) = &parts.quick {
             quick.menu.set_parent(self);
