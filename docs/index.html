@@ -292,29 +292,29 @@
 
           <div class="dials">
             <button type="button" class="ctl dial" data-dial="volume" data-fam="audio" data-kind="Dial 1" data-title="Volume"
-              data-desc="Each dial has independent Press, Clockwise and Counterclockwise bindings. Click to turn it."
-              data-ex="Clockwise: volume up by the step (default 5%)|Counterclockwise: volume down|Press: mute"
+              data-desc="Each dial has independent Press, Turn right and Turn left bindings. Click to turn it."
+              data-ex="Turn right: volume up by the step (default 5%)|Turn left: volume down|Press: mute"
               aria-label="Dial 1: volume">
               <span class="knob" aria-hidden="true"></span>
               <span class="dial-label"><svg aria-hidden="true"><use href="#i-speaker"/></svg>Volume</span>
             </button>
             <button type="button" class="ctl dial" data-dial="scroll" data-fam="system" data-kind="Dial 2" data-title="Mouse wheel"
               data-desc="Mouse-wheel directions are vertical or horizontal and need /dev/uinput access."
-              data-ex="Clockwise: scroll down|Counterclockwise: scroll up|Press: any action, or None"
+              data-ex="Turn right: scroll down|Turn left: scroll up|Press: any action, or None"
               aria-label="Dial 2: mouse wheel">
               <span class="knob" aria-hidden="true"></span>
               <span class="dial-label"><svg aria-hidden="true"><use href="#i-mouse"/></svg>Scroll</span>
             </button>
             <button type="button" class="ctl dial" data-dial="track" data-fam="media" data-kind="Dial 3" data-title="Tracks"
               data-desc="Dial bindings follow the profile's selected touch page, independently of keypad pages and folders."
-              data-ex="Clockwise: next track|Counterclockwise: previous track|Press: play/pause"
+              data-ex="Turn right: next track|Turn left: previous track|Press: play/pause"
               aria-label="Dial 3: tracks">
               <span class="knob" aria-hidden="true"></span>
               <span class="dial-label"><svg aria-hidden="true"><use href="#i-skip"/></svg>Tracks</span>
             </button>
             <button type="button" class="ctl dial" data-dial="brightness" data-fam="system" data-kind="Dial 4" data-title="Brightness"
               data-desc="Relative brightness on a dial; sleep sets brightness to zero and wake restores the remembered level."
-              data-ex="Clockwise: brighter|Counterclockwise: dimmer|Press: sleep and wake"
+              data-ex="Turn right: brighter|Turn left: dimmer|Press: sleep and wake"
               aria-label="Dial 4: device brightness">
               <span class="knob" aria-hidden="true"></span>
               <span class="dial-label"><svg aria-hidden="true"><use href="#i-sun"/></svg>Light</span>
@@ -392,8 +392,8 @@
           <ul class="chips" aria-label="Events">
             <li><svg aria-hidden="true" style="--c: var(--fam-media)"><use href="#i-grid"/></svg>Key press</li>
             <li><svg aria-hidden="true"><use href="#i-dial"/></svg>Dial press</li>
-            <li><svg aria-hidden="true"><use href="#i-dial"/></svg>Clockwise</li>
-            <li><svg aria-hidden="true"><use href="#i-dial"/></svg>Counterclockwise</li>
+            <li><svg aria-hidden="true"><use href="#i-dial"/></svg>Turn right</li>
+            <li><svg aria-hidden="true"><use href="#i-dial"/></svg>Turn left</li>
             <li><svg aria-hidden="true"><use href="#i-touch"/></svg>Tap</li>
             <li><svg aria-hidden="true"><use href="#i-touch"/></svg>Hold</li>
             <li><svg aria-hidden="true"><use href="#i-touch"/></svg>Flick</li>
@@ -413,7 +413,7 @@
         <article class="tile tile-2 reveal">
           <span class="tile-icon" style="--c: var(--fam-web)"><svg aria-hidden="true"><use href="#i-image"/></svg></span>
           <h3>Artwork, text and icons</h3>
-          <p>Images for keys, the strip and touch zones, styled text on each key, and a realistic action icon, drawn on its own with no plate behind it, on keys and zones without artwork. Idle timer keys also keep their icon over the background when text leaves room.</p>
+          <p>Images for keys, the strip and touch sections, styled text on each key, and a realistic action icon, drawn on its own with no plate behind it, on keys and sections without artwork. Idle timer keys also keep their icon over the background when text leaves room.</p>
         </article>
         <article class="tile tile-2 reveal reveal-delay-1">
           <span class="tile-icon" style="--c: var(--fam-load)"><svg aria-hidden="true"><use href="#i-cpu"/></svg></span>
@@ -658,9 +658,9 @@
         <article class="feature flip reveal">
           <div class="feature-text">
             <p class="feature-num">02 · Defaults</p>
-            <h3>None stays inert</h3>
-            <p>New buttons, profiles and pages start without an action, and an empty page shows a short guide that gets you to the first one.
-               <strong>None</strong> can still display artwork, button text or live information, but it never runs an action or starts a page-return timer.</p>
+            <h3>Unassigned stays inert</h3>
+            <p>New keys, profiles and pages start without an action, and an empty page shows a short guide with quick starts that gets you to the first one.
+               A control without an action can still show artwork, button text or live information; it runs nothing and starts no page-return timer.</p>
           </div>
           <div class="stage">
             <a class="zoom" href="screenshots/default-none.png" data-caption="An empty page with its guide and the action list of step 1">
@@ -674,8 +674,8 @@
           <div class="feature-text">
             <p class="feature-num">03 · Dials and strip</p>
             <h3>Dials and touch strip</h3>
-            <p>Each dial has independent <strong>Press</strong>, <strong>Clockwise</strong> and <strong>Counterclockwise</strong> bindings,
-               perfect for volume or brightness. Drop any action on a dial and choose its event, or pick a <strong>dial preset</strong>: Volume, Microphone, Brightness, Tracks, Scroll or Pages. Presets replace only the events they list, without executing them. The touch strip binds tap, hold, flick and directional swipes.</p>
+            <p>Each dial has independent <strong>Press</strong>, <strong>Turn right</strong> and <strong>Turn left</strong> bindings,
+               perfect for volume or brightness. Drop any action on a dial and choose its event, or pick a <strong>dial preset</strong>: Volume, Microphone, Brightness, Tracks, Scroll or Pages. Presets replace only the events they list, without executing them. The touch strip binds tap and hold per section, and tap, hold, flick and directional swipes on the whole strip (the line above it).</p>
             <p>Touchscreen settings, images and dial press/turn assignments follow the profile's selected touch page,
                independently of keypad pages and folders. Existing touch pages receive their profile's main-page dials
                on upgrade, without replacing touch edits or discarding legacy records.
@@ -712,12 +712,12 @@
             <p><a class="text-link" href="#actions">Browse every action <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
           </div>
           <div class="stage overlay">
-            <a class="zoom inset" style="--w: 360px" href="screenshots/more-actions-categories.png" data-caption="Category filters over the action list">
-              <img width="317" height="288" src="screenshots/more-actions-categories.png" loading="lazy" decoding="async" alt="Category filters over the action list">
+            <a class="zoom inset" style="--w: 307px" href="screenshots/more-actions-categories.png" data-caption="Category filters over the action list">
+              <img width="307" height="457" src="screenshots/more-actions-categories.png" loading="lazy" decoding="async" alt="Category filters over the action list">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
-            <a class="zoom" href="screenshots/more-actions-obs.png" data-caption="Key configured to switch OBS to the Studio camera scene">
-              <img width="1150" height="950" src="screenshots/more-actions-obs.png" loading="lazy" decoding="async" alt="Key configured to switch OBS to the Studio camera scene">
+            <a class="zoom" href="screenshots/more-actions-obs.png" data-caption="Key configured to switch OBS to the Camera scene">
+              <img width="1150" height="950" src="screenshots/more-actions-obs.png" loading="lazy" decoding="async" alt="Key configured to switch OBS to the Camera scene">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -772,7 +772,7 @@
           </div>
           <div class="stage">
             <a class="zoom small-shot" href="screenshots/button-text-editor.png" data-caption="Button text options in step 2 under a live preview of the key">
-              <img width="550" height="524" src="screenshots/button-text-editor.png" loading="lazy" decoding="async" alt="Button text options in step 2 under a live preview of the key">
+              <img width="340" height="895" src="screenshots/button-text-editor.png" loading="lazy" decoding="async" alt="Button text options in step 2 under a live preview of the key">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -781,14 +781,14 @@
         <article class="feature flip reveal">
           <div class="feature-text">
             <p class="feature-num">08 · Artwork</p>
-            <h3>Artwork and touch zones</h3>
+            <h3>Artwork and touch sections</h3>
             <p>Assign PNG, GIF or any image supported by GdkPixbuf to thirteen targets on the Stream Deck +: eight keys, the touch-strip
-               background and four touch zones (on the + XL, each of its 36 keys, the strip and its six touch zones; the Classic adds a background picture behind its keys and the Neo a picture on its info window). Choose pictures in step 2, next to the button text. Images are copied into the app's data directory and replayed on reconnect.
+               background and four touch sections (on the + XL, each of its 36 keys, the strip and its six touch sections; the Classic adds a background picture behind its keys and the Neo a picture on its info window). Choose pictures in step 2, next to the button text. Images are copied into the app's data directory and replayed on reconnect.
                An enabled plugin can bring a default picture for its actions, shown wherever you set no artwork of your own.</p>
           </div>
           <div class="stage">
-            <a class="zoom small-shot" href="screenshots/artwork-touch-zones.png" data-caption="Artwork target selector listing the touch strip background and the four touch zones">
-              <img width="361" height="602" src="screenshots/artwork-touch-zones.png" loading="lazy" decoding="async" alt="Artwork target selector listing the touch strip background and the four touch zones">
+            <a class="zoom small-shot" href="screenshots/artwork-touch-zones.png" data-caption="Artwork target selector listing the touch strip background and the four touch sections">
+              <img width="361" height="288" src="screenshots/artwork-touch-zones.png" loading="lazy" decoding="async" alt="Artwork target selector listing the touch strip background and the four touch sections">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -799,13 +799,13 @@
             <p class="feature-num">09 · Organization</p>
             <h3>Profiles, pages and folders</h3>
             <p>The sidebar shows profiles, their pages and folders as a tree, with a miniature of every page. Each profile has its own bindings and artwork.
-               Give one an <strong>auto-switch rule</strong> (a window class or executable) and it is selected when that application gets focus (Hyprland IPC);
+               Give one an <strong>Automatic switching</strong> rule (a window class or executable) and it is selected when that application gets focus (Hyprland IPC);
                an optional check hands the screen back to the profile it replaced, instead of Base, when focus leaves.
                <strong>+</strong> adds profiles, pages and folders; each row's menu renames or deletes.</p>
           </div>
           <div class="stage overlay">
             <a class="zoom inset" style="--w: 300px" href="screenshots/organize-profiles-pages.png" data-caption="A profile's automatic switching popover">
-              <img width="400" height="347" src="screenshots/organize-profiles-pages.png" loading="lazy" decoding="async" alt="Automatic switching popover with the application field and the return check">
+              <img width="408" height="356" src="screenshots/organize-profiles-pages.png" loading="lazy" decoding="async" alt="Automatic switching popover with the application field and the return check">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
             <a class="zoom" href="screenshots/application-profile-tab.png" data-caption="The OBS profile selected in the sidebar, with its own keys">
@@ -862,12 +862,12 @@
             <p class="callout">Exports include saved OBS credentials. Keep them private. Cancel or an invalid file leaves the current configuration intact.</p>
           </div>
           <div class="stage stack">
-            <a class="zoom" href="screenshots/configuration-menu.png" data-caption="Menu with Help, Updates, Import configuration and Export configuration">
-              <img width="285" height="234" src="screenshots/configuration-menu.png" loading="lazy" decoding="async" alt="Menu with Help, Updates, Import configuration and Export configuration">
+            <a class="zoom" href="screenshots/configuration-menu.png" data-caption="Menu with Help, Updates, Import configuration, Export configuration and the Virtual Deck switch">
+              <img width="468" height="309" src="screenshots/configuration-menu.png" loading="lazy" decoding="async" alt="Menu with Help, Updates, Import configuration, Export configuration and the Virtual Deck switch">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
             <a class="zoom" href="screenshots/import-configuration.png" data-caption="Import confirmation naming what is replaced and the backup, with Cancel as the default">
-              <img width="440" height="228" src="screenshots/import-configuration.png" loading="lazy" decoding="async" alt="Import confirmation naming what is replaced and the backup, with Cancel as the default">
+              <img width="405" height="217" src="screenshots/import-configuration.png" loading="lazy" decoding="async" alt="Import confirmation naming what is replaced and the backup, with Cancel as the default">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -898,7 +898,7 @@
           </div>
           <div class="stage">
             <a class="zoom small-shot" href="screenshots/obs-settings.png" data-caption="OBS settings with endpoint, masked password and connection test">
-              <img width="417" height="395" src="screenshots/obs-settings.png" loading="lazy" decoding="async" alt="OBS settings with endpoint, masked password and connection test">
+              <img width="408" height="412" src="screenshots/obs-settings.png" loading="lazy" decoding="async" alt="OBS settings with endpoint, masked password and connection test">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -912,7 +912,7 @@
           </div>
           <div class="stage">
             <a class="zoom small-shot" href="screenshots/setup-help.png" data-caption="Setup help in the Menu">
-              <img width="480" height="441" src="screenshots/setup-help.png" loading="lazy" decoding="async" alt="Setup help in the Menu">
+              <img width="468" height="744" src="screenshots/setup-help.png" loading="lazy" decoding="async" alt="Setup help in the Menu">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
           </div>
@@ -951,29 +951,29 @@
           <figcaption>Main window: sidebar on the left, hardware preview in the middle, step panel on the right.</figcaption>
         </figure>
         <figure class="g-b reveal reveal-delay-1">
-          <a class="zoom" href="screenshots/live-input-feedback.png" data-caption="Live input feedback: the edited key has a cyan ring, a pressed key a green outline, a turned dial an amber flash and a touched zone a cyan highlight">
-            <img width="1150" height="950" src="screenshots/live-input-feedback.png" loading="lazy" decoding="async" alt="Live input feedback on the preview: cyan selection ring, green pressed key and dial, amber dial turn and cyan touch zone">
+          <a class="zoom" href="screenshots/live-input-feedback.png" data-caption="Live input feedback: the edited key has a cyan ring, a pressed key a green outline, a turned dial an amber flash and a touched section a cyan highlight">
+            <img width="1150" height="950" src="screenshots/live-input-feedback.png" loading="lazy" decoding="async" alt="Live input feedback on the preview: cyan selection ring, green pressed key and dial, amber dial turn and cyan touch section">
             <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
           </a>
-          <figcaption>Live input feedback: selection ring, pressed key, dial turn and touched zone.</figcaption>
+          <figcaption>Live input feedback: selection ring, pressed key, dial turn and touched section.</figcaption>
         </figure>
         <figure class="g-c reveal">
           <a class="zoom" href="screenshots/page-folders.png" data-caption="A folder in the sidebar tree with its menu open">
-            <img width="446" height="422" src="screenshots/page-folders.png" loading="lazy" decoding="async" alt="Sidebar tree with folders under their page and a folder's menu: Rename folder, New page in folder, Delete folder">
+            <img width="560" height="560" src="screenshots/page-folders.png" loading="lazy" decoding="async" alt="Sidebar tree with folders under their page and a folder's menu: Open folder, Link to Key 1, Rename folder, New page in folder, Delete folder">
             <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
           </a>
           <figcaption>Folders sit under their page in the sidebar.</figcaption>
         </figure>
         <figure class="g-d reveal reveal-delay-1">
           <a class="zoom" href="screenshots/organize-new-profile.png" data-caption="New profile popover opened from the sidebar's + button">
-            <img width="400" height="186" src="screenshots/organize-new-profile.png" loading="lazy" decoding="async" alt="New profile popover with a name field and the Create profile button">
+            <img width="408" height="430" src="screenshots/organize-new-profile.png" loading="lazy" decoding="async" alt="New profile popover with its name and application fields filled and the Create profile button">
             <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
           </a>
           <figcaption>Creating a profile with the sidebar's + button.</figcaption>
         </figure>
         <figure class="g-e reveal reveal-delay-2">
           <a class="zoom" href="screenshots/organize-light-theme.png" data-caption="Automatic switching popover with an optional application, in the light theme">
-            <img width="400" height="347" src="screenshots/organize-light-theme.png" loading="lazy" decoding="async" alt="Automatic switching popover in the light theme with an application field">
+            <img width="408" height="356" src="screenshots/organize-light-theme.png" loading="lazy" decoding="async" alt="Automatic switching popover in the light theme with an application field">
             <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
           </a>
           <figcaption>Automatic switching, light theme.</figcaption>
@@ -981,14 +981,14 @@
         <div class="gallery-side">
           <figure class="reveal reveal-delay-2">
             <a class="zoom" href="screenshots/new-page-name.png" data-caption="New page popover asking for a name first">
-              <img width="360" height="159" src="screenshots/new-page-name.png" loading="lazy" decoding="async" alt="New page popover with a name field">
+              <img width="408" height="256" src="screenshots/new-page-name.png" loading="lazy" decoding="async" alt="New page popover with a name field">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
             <figcaption>New page asks for a name first.</figcaption>
           </figure>
           <figure class="reveal reveal-delay-2">
             <a class="zoom" href="screenshots/rename-page.png" data-caption="Rename page popover">
-              <img width="360" height="159" src="screenshots/rename-page.png" loading="lazy" decoding="async" alt="Rename page popover with a name field">
+              <img width="408" height="238" src="screenshots/rename-page.png" loading="lazy" decoding="async" alt="Rename page popover with a name field">
               <span class="zoom-badge" aria-hidden="true"><svg><use href="#i-zoom"/></svg></span>
             </a>
             <figcaption>Renaming a page from its row.</figcaption>
@@ -1003,9 +1003,9 @@
       <div class="actions-intro reveal">
         <p class="eyebrow">Actions</p>
         <h2 id="actions-title">One binding, many things it can do.</h2>
-        <p class="lead">Beyond layers, commands, applications, shortcuts and sounds, the action list groups the rest into the categories below.</p>
+        <p class="lead">Beyond pages, commands, applications and shortcuts, the action list groups the rest into the categories below.</p>
         <div class="tablist" role="tablist" aria-label="Action categories" aria-orientation="vertical">
-          <button class="tab" type="button" role="tab" id="tab-core" aria-controls="panel-core" aria-selected="true" style="--c: var(--fam-media)"><span class="tab-dot" aria-hidden="true"></span>Core actions<span class="tab-count">7</span></button>
+          <button class="tab" type="button" role="tab" id="tab-core" aria-controls="panel-core" aria-selected="true" style="--c: var(--fam-media)"><span class="tab-dot" aria-hidden="true"></span>Core actions<span class="tab-count">6</span></button>
           <button class="tab" type="button" role="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1" style="--c: var(--fam-system)"><span class="tab-dot" aria-hidden="true"></span>System<span class="tab-count">7</span></button>
           <button class="tab" type="button" role="tab" id="tab-multimedia" aria-controls="panel-multimedia" aria-selected="false" tabindex="-1" style="--c: var(--fam-audio)"><span class="tab-dot" aria-hidden="true"></span>Multimedia<span class="tab-count">8</span></button>
           <button class="tab" type="button" role="tab" id="tab-organization" aria-controls="panel-organization" aria-selected="false" tabindex="-1" style="--c: var(--fam-org)"><span class="tab-dot" aria-hidden="true"></span>Organization<span class="tab-count">6</span></button>
@@ -1017,15 +1017,14 @@
       <div class="panels">
         <section class="panel reveal" id="panel-core" role="tabpanel" aria-labelledby="tab-core" style="--c: var(--fam-media)">
           <h3><span class="tile-icon" style="--c: var(--fam-media)"><svg aria-hidden="true"><use href="#i-grid"/></svg></span>Core actions</h3>
-          <p>Layer and page switching, shell commands, launching applications, keyboard shortcuts,
-             named events, <strong>Play sound</strong> and <strong>None</strong>.</p>
+          <p>Profile and page switching, shell commands, launching applications, keyboard shortcuts and
+             named events, plus <strong>None</strong> for a dial, touch gesture or touch button that should do nothing. Sounds are under Multimedia.</p>
           <ul class="action-grid">
             <li><svg aria-hidden="true"><use href="#i-layers"/></svg>Go to profile or page</li>
             <li><svg aria-hidden="true"><use href="#i-bolt"/></svg>Run a shell command</li>
             <li><svg aria-hidden="true"><use href="#i-terminal"/></svg>Launch an application</li>
             <li><svg aria-hidden="true"><use href="#i-keyboard"/></svg>Keyboard shortcut</li>
             <li><svg aria-hidden="true"><use href="#i-spark"/></svg>Named event</li>
-            <li><svg aria-hidden="true"><use href="#i-music"/></svg>Play sound</li>
             <li><svg aria-hidden="true"><use href="#i-none"/></svg>None</li>
           </ul>
         </section>

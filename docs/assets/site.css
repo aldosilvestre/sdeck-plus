@@ -1054,6 +1054,8 @@ mark { background: color-mix(in srgb, var(--fam-system) 35%, transparent); color
 .ref-table th, .ref-table td { text-align: left; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .ref-table tr:last-child th, .ref-table tr:last-child td { border-bottom: 0; }
 .ref-table th { color: var(--text); font-weight: 600; white-space: nowrap; }
+/* Long code paths as row headings: they wrap, so the description keeps its column. */
+.ref-table.wrap-keys th { white-space: normal; width: 45%; }
 .ref-table td { color: var(--muted); }
 .req-list { list-style: none; padding: 0 !important; }
 .req-list li { position: relative; padding-left: 1.4rem; }

@@ -19,8 +19,8 @@ save themselves and Undo takes them back (see "Autosave and Undo" in section 5).
 opening a step and choosing an event never run an action; only **Test action** and the device do.
 Every current feature keeps a visible place: whole-strip gestures, the exact dial ticks note, the
 multi-action editor, key swap by drag, dropping an action on a control, the key's right-click
-menu, the Virtual Deck badge and update indicator, the connection state and timer banner,
-previous/next/parent, touch pages and merge/split, the Neo's touch buttons and window, the
+menu, the Virtual Deck badge and update indicator, the connection badge, the status line with its
+running timer, previous/next/parent, touch pages and merge/split, the Neo's touch buttons and window, the
 Classic's background, live information, plugins, OBS settings and the model selector. Existing
 key-to-key MOVE dragging still swaps saved settings and artwork; dragging an action from the
 picker is a COPY with a distinct payload type and a cyan target outline. Dropping an action on a
@@ -31,7 +31,7 @@ assigns only the chosen event.
 action by category (Basic, System, Multimedia, Organization, Device, OBS), the plugins' actions
 and, for a dial, the dial presets (Volume, Microphone, Brightness, Tracks, Scroll, Pages). Filter
 chips: All, one per category, Plugins, Dial presets. With no search, "Suggested" and "Recent" (up
-to four each) lead the groups; a search shows one "Results" list ordered by how well the name
+to four each) lead the groups (on a dial the presets come first); a search shows one "Results" list ordered by how well the name
 matches. A preset binds every event it lists in one atomic save without touching the dial's other
 events. An entry that does not fit the control, or whose plugin is off, stays listed, dimmed, with
 the reason under its name. The focus stays in the search entry: Up/Down/PageUp/PageDown move,
@@ -40,7 +40,8 @@ takes its own room, so it never covers a hint or grip. Empty: "No action matches
 **Clear search**.
 
 **Plugins** (see `docs/plugins.md`) are managed from the sidebar footer: the **Plugins** row ("2
-on" or "None installed"), **Add plugin** and **Update plugins** (icon buttons). The row opens the
+on", or "None" while none is installed), **Add plugin** and **Update plugins** (icon buttons; the
+popover offers both too). The row opens the
 Plugins popover ("Plugins add actions. Nothing runs until you turn one on."): a row per plugin
 with its enable switch (accessible name "Enable <name>"), **Details**, presets and the red trash
 (accessible name "Remove plugin <name>"), "Only enable plugins you trust.", the invalid
@@ -90,10 +91,10 @@ copies of the stores, saves them together and shows both; the toast says "Preset
 applied: new page “Streaming” and a new touch page." or "Could not apply preset “Streaming”:
 <reason>", and a failure changes nothing.
 **Remove plugin** (`src/plugin_ui/remove.rs`). The trash of an installed plugin, enabled or not,
-opens one decision dialog at a time: "Remove plugin “Demo”?", with the folder and config folder
-paths as chips, "Deletes 2 bindings and removes its steps from 1 multi action, on 2 pages." ("No
+opens one decision dialog at a time: "Remove “Demo”?", naming the folder and config folder, then
+"Deletes 2 bindings and removes its steps from 1 multi action, on 2 pages." ("No
 binding uses it.", bindings and pages summed over every model) and "This cannot be undone.";
-**Cancel** (the default) and a red **Remove plugin**. When a model's configuration cannot be read
+**Cancel** (the default) and a red **Remove**. When a model's configuration cannot be read
 no question opens and the toast says "Could not remove “Demo”: the Stream Deck Classic
 configuration cannot be changed: <reason>. Nothing was removed."; the same check runs again on
 Remove. Installs, replaces and removals share one slot across every model's session: a second one
@@ -156,7 +157,7 @@ more readable sentences, Install disabled; nothing is installed or left staged),
 **installing** (everything disabled; spinner). An AlreadyInstalled answer from a race moves the
 dialog to replace with an explanation instead of failing silently. On success the dialog closes,
 the plugin list is read again so the plugin appears, off, and the toast
-says "Installed <name> <version>. It is disabled: enable it in the Plugins section." (a
+says "Installed <name> <version>. It is disabled: enable it under Plugins." (a
 replacement also says it was disabled and must be enabled again).
 
 Safety rules: only `https://` repository addresses are accepted and are fetched with the
@@ -325,7 +326,10 @@ it.
 Besides the system file choosers and the tray's About window, nothing else opens a window of its
 own: new and renamed profiles, pages and folders, automatic
 switching, the multi-action step editor, the shortcut key reference, setup help and updates (both
-pages of the Menu popover) are popovers. A popover that opens a file chooser keeps autohide off.
+pages of the Menu popover) are popovers. A form popover (a name, a new profile, automatic
+switching, OBS settings) does not autohide: it keeps what was typed while the window loses the
+focus, for instance to copy a password, and comes back when the compositor dismisses it. A popover
+that opens a file chooser keeps autohide off.
 Menu rows carry a 16px icon, the caption, a real shortcut hint only, and, when unavailable, the
 reason in words; destructive rows come last, under a hairline, in the error colour.
 
@@ -364,9 +368,10 @@ manual resizes, other compositors and any IPC error are left untouched. Code:
 
 **Window layout** (`src/studio.rs` and `src/studio/`). A one-line header over three columns.
 
-- **Header** (`desk_surface`, a 1px line under it): app icon, "SDECK-PLUS", the connection detail
-  and badge, the Virtual Deck badge while it is on, the update indicator when a release is known,
-  and **Menu** at the far right.
+- **Header** (`desk_surface`, a 1px line under it): app icon, "SDECK-PLUS", the connection badge,
+  the Virtual Deck badge while it is on, the update indicator when a release is known, and **Menu**
+  at the far right. The badge is a button that opens a "Connection" popover: what the state means
+  in plain words, then the USB ids or the technical reason, selectable.
 - **Sidebar** (`src/studio/sidebar`, 252px at every width): the heading "Profiles and pages" with
   **New…** (**New profile…**, **New folder…**, **New page in** the current profile); the tree;
   and a footer (below). The tree follows the stored model: profile, its pages, the folders that
@@ -375,28 +380,44 @@ manual resizes, other compositors and any IPC error are left untouched. Code:
   to five columns, else 48px; graphite in both themes) and "3 keys" or "Empty page"; a folder
   "Folder · 2 pages". Rows are 36px, radius 8, with one indent and guide line per level. A row's
   menu is its ⋮ button (shown on hover, focus and the active row) or a right click: profile
-  **Auto-switch rule…** and **Delete <name>…** (Base explains why both are off), page **Rename
-  page…** (F2), **New folder on this page…** and **Delete page…** (Del), folder **Rename folder…**,
-  **New page in folder** and **Delete folder…**. Arrows move and open or close, Enter selects,
-  Menu or Shift+F10 opens the row's menu. An update keeps what is open, the scroll position and
+  **Automatic switching…** and **Delete profile…** (Base explains why both are off), page **Rename
+  page…** (F2), **New folder on this page…** and **Delete page…** (Del), folder **Open folder**,
+  **Link to <control>** ("Saves navigation on it without opening the folder."; off with the reason
+  while no control is chosen, the control takes no action or another page is shown), **Rename
+  folder…** (F2), **New page in folder** and **Delete folder…** (Del). Arrows move and open or
+  close, Enter selects, Menu or Shift+F10 opens the row's menu. Ctrl+Page Up and Ctrl+Page Down
+  select the previous and next profile from anywhere in the body. An update keeps what is open, the scroll position and
   the focus; a new active page opens its ancestors.
 - **Sidebar footer:** **Plugins** with **Add plugin** and **Update plugins**; **OBS Studio** with
-  "Connected", "Not connected" or "Not checked" and a dot; **Current** with the model's name, a
-  drop-down while two or more models are connected.
+  "Not checked" until the saved settings are tested, then "Connected" or "Not connected", and a dot;
+  **Current** with the model's name, a drop-down while two or more models are connected.
 - **Deck** (centre, `desk_bg` with a faint dotted grid): the page path (`src/studio/breadcrumb.rs`):
   flat previous, next and parent arrows, "Profile / Folder / Page" with ancestors as buttons, and
   "Page N of M". A long path moves its middle steps into a "…" menu, farthest first, keeping the
   profile and the current page. Under it, on an empty page, the **first-run guide**, then the
-  preview.
-- **Step panel** (`src/studio/steps`, 340px, 318px when the window is short of room): one
-  scroller holds the live preview card (the control's face, its name, a summary and the event
-  segments) and the three steps; the footer stays outside it.
+  **status line** (see section 5) and the preview.
+- **Step panel** (`src/studio/steps`, 340px, 318px when the window is short of room): the live
+  preview card (the control's face, its name, a summary and the event segments) and the three
+  steps; the footer stays outside the scroller. In a window 640px tall or more the card stays above
+  the steps, which scroll under it (the wheel over the card scrolls them); in a shorter one it
+  scrolls with them. With no control chosen on an empty page reached by navigation, the column
+  shows "Select a control" ("Click a key, a touch section or a dial on the deck. Then follow three
+  steps.", worded for the model) and the three steps explained; **Remove** and **Test action** are
+  off and no control is ringed.
+- **Banners** (`src/studio.rs`, `banners`): problems with nothing to decide, over the session
+  under the header, each a note with **Dismiss**; the content moves down while it can and is
+  covered otherwise, so they never make the smallest window larger, and words already shown are not
+  repeated. A window hidden in the tray is shown for them.
+- **Start-up state** (`src/studio/startup_state.rs`): a configuration that cannot be opened fills
+  the window with what failed, what to repair and its folder; nothing is written. A folder another
+  copy is saving reads "Another process is saving the configuration…" and asks for no repair.
 
 The empty-page guide is a note with a cyan information icon: "This page is empty", three numbered
-steps worded for the model ("Click a key, touch section or dial on the deck", "Choose what it
-does", "Press, tap or turn it on your Stream Deck", or "on the Virtual Deck page"), quick-start
-pills and a dismiss button. It never covers the deck: in a short column the steps go first, then
-the choices move into a "Quick start" menu.
+steps worded for the model ("Click a key, touch section or dial on the deck", "Choose an action in
+What it does", "Press, tap or turn it on your Stream Deck", or "on the Virtual Deck page"),
+quick-start pills (Play / pause, Mute, Switch scene, given to the first free key) and a dismiss
+button, which hides it until the app closes. It never covers the deck: in a short column the steps
+go first, then the choices move into a "Quick start" menu.
 
 Only the sidebar's tree and the step panel's content scroll, vertically; no column scrolls
 sideways (folders nested deeper than the sidebar are the one exception), and the window cannot
@@ -473,13 +494,12 @@ every section unchanged.
   same list.
 - The touchscreen page controls, the strip's picture controls and the swipe,
   tap and hold badges never appear (the Neo's empty window shows only its
-  plain "Info window" caption, and the Artwork target picker lists nothing on
-  an XL). On the Neo, selecting the window shows its own
-  picture in step 2 (the target list holds only "Info window", and says each
-  keypad page has its own picture and live information); on the Classic,
-  selecting the background bar does the same (only "Background", and each
-  keypad page has its own background, shown behind every key without a picture
-  of its own). The
+  plain "Info window" caption). On the Neo, selecting the window shows "Window
+  picture" in step 2, with **Image…** and **Clear** (its one target needs no
+  list) and a line saying each keypad page has its own picture and live
+  information; on the Classic, selecting the background bar shows "Background
+  picture" the same way (each keypad page has its own background, shown behind
+  every key without a picture of its own). The
   editor refuses a dial or the strip by name ("the Stream Deck Classic has no
   dials", "the Stream Deck Classic has no touch strip") and stays on the
   control it was on.
@@ -487,8 +507,8 @@ every section unchanged.
   own keys and pages ("keys, pages and touch buttons" on the
   Neo), the live-information tooltip has no dial or section sentence, and the
   window's setup help, which follows the shown model, reads "Click a key on the
-  preview." ("Click a key or the background on the preview." on the Classic,
-  "Click a key, the info window or a touch button on the preview." on the Neo)
+  deck." ("Click a key or the background on the deck." on the Classic,
+  "Click a key, the info window or a touch button on the deck." on the Neo)
   without the Touch strip pages step.
 - Nothing is sent for a display the model lacks: an XL receives key pictures
   only, and so does a Classic until one of its pages has a background (see
@@ -506,8 +526,10 @@ for the + XL, 348x250 for the Classic, 504x262 for the XL, 244x158 for the Mini,
 shows the "Current" drop-down with a simulated + and + XL connected through
 the real hub. The other whole-window captures (`main-window.png`, `main-window-light.png` and
 the feature captures) are 1150x950, a little taller than the default so the lists
-show more; `profile-rail.png` is the sidebar alone and
-`multi-action-editor.png` the step panel alone. Each capture is drawn at the
+show more; `profile-rail.png` is the sidebar alone,
+`button-text-editor.png` and `multi-action-editor.png` the step panel alone,
+`page-folders.png` a folder's menu over the window and the rest single popovers,
+menus and dialogs. Each capture is drawn at the
 widget's own painted size, padding and borders included, so padded panels are never squeezed.
 They are written by the documentation screenshot generator, which
 iterates `DeviceModel::supported()` for the per-model images, so a model that
@@ -561,8 +583,8 @@ opened from the deck by the Organization action **Open folder**. Creating never 
     hover `desk_cyan_hover`, press `desk_cyan_pressed`.
   - *Danger* (`destructive-action`): `desk_error` text, `alpha(desk_error, .14)` fill,
     `alpha(desk_error, .5)` border, weight 600. Flat destructive icons (touch page delete, plugin
-    remove) stay frameless: error-coloured glyph, tint on hover. The destructive row of the key
-    context menu tints on hover with `alpha(desk_error, .12)`, keeping error text at 4.5:1.
+    remove) stay frameless: error-coloured glyph, tint on hover. The destructive row of a
+    sidebar menu tints on hover with `alpha(desk_error, .12)`, keeping error text at 4.5:1.
     **Remove** at the step panel's foot has red text and glyph on no fill or border,
     tinted `alpha(desk_error, .10)` on hover.
   - *Flat* (`flat` / `has_frame(false)`): transparent fill and transparent border until hovered.
@@ -795,7 +817,7 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   sections it covers, its picture, binding icon, live information or plugin value drawn
   once across it (the dials' readings under it are not drawn there), page indicators at
   its outer edge when it reaches the strip's edge, and a touch anywhere in it runs its tap
-  or hold. The artwork target list shows it once, as "Touch zones 2–3", with its mini map
+  or hold. The artwork target list shows it once, as "Touch sections 2–3", with its mini map
   cell drawn across the sections it covers, and does not list the sections it takes in.
 - **Touch buttons** (Stream Deck Neo): bindable controls with their own actions,
   stored per keypad page as `tb:1` and `tb:2` in layers.conf. Selecting one heads
@@ -897,23 +919,28 @@ opened from the deck by the Organization action **Open folder**. Creating never 
 - **Artwork targets:** every row of the Artwork target menu starts with a
   26x22 mini map of the shown model's keys over its strip sections (eight keys
   over four sections on the +, the 9x4 grid over six sections on the + XL, at the
-  same overall size; the Neo's one target reads "Info window", the Classic's
-  "Background"; a merged touch section is one cell across the sections it covers), soft-filled
+  same overall size; a merged touch section is one cell across the sections it covers; the menu is
+  hidden where there is one target, the Neo's window and the Classic's background), soft-filled
   and outlined at half ink with its target filled (the whole strip row for the background),
   and menu rows end with the target's assigned action icon (key press; section
   tap, then hold), refreshed whenever the menu opens.
 - **Labeled field:** associated, visible label; expected-format placeholder;
   contextual explanation. Conditional fields hide their labels with the input.
 - **Step panel** (`src/studio/steps`): the live preview, the **events** and three collapsible
-  steps. Events are a segmented radio group (key: press and two-second hold; dial: press,
-  clockwise, counterclockwise; strip: tap, hold, flick and swipes) that becomes a drop-down when
-  the segments do not fit; with fewer than two there is nothing to show. Steps: **1 What it does**
-  (picker, then the action's fields), **2 How it looks** (button text, picture, live information,
-  touch page and merge/split), **3 When it runs** (hold, return to a page, app focus). One step is
-  open at a time; a closed step summarizes itself in one line; a step the control does not support
-  is not shown and the rest are numbered from 1. The footer holds the save status (a mark and
-  words, never colour alone) and **Remove**, **Undo** and **Test action**, wrapping when they do
-  not fit.
+  steps. Events are a segmented radio group (key: **Press**, **Hold 2 seconds**; dial: **Press**,
+  **Turn right**, **Turn left**; touch section: **Tap**, **Hold**; whole strip: Tap, Hold, Flick
+  and the four swipes) that becomes a drop-down when the segments do not fit, as the whole strip's
+  never do; with fewer than two there is nothing to show. Steps: **1 What it does** (the chosen
+  action on a card with **Change**, or the picker; then the action's fields), **2 How it looks**
+  (button text, picture, live information, touch page and merge/split), **3 When it runs** (when
+  the chosen event runs in words, a dial's exact-tick note, return to a page, the profile's
+  Automatic switching with **Change rule…**). The card says why an action cannot run now
+  ("Unavailable": "The plugin is not installed.", "The plugin no longer offers this action.",
+  "Turn the plugin on to run it.", "The file it uses is missing."). One step is open at a time; an
+  empty control starts at step 1; a closed step summarizes itself in one line; a step the control
+  does not support is not shown and the rest are numbered from 1. The footer holds the save status
+  (a mark and words, never colour alone) and **Remove**, **Undo** and **Test action**, wrapping
+  when they do not fit.
 - **Action forms** (step 1). Executable and arguments are one related adaptive group: two columns with a
   16px gap when each can receive at least 180px, otherwise stacked with 12px
   separation (in the step panel they always stack). Shortcut input and modifiers use the same adaptive group; modifiers
@@ -937,11 +964,12 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   ("Could not save binding: <error>. Key 1 keeps its previous settings."). Undo keeps 50 steps for
   the session (typing a word is one), from the footer button, the "Saved" toast or Ctrl+Z outside
   a text field; it restores a control only while it holds what the edit left ("Cannot undo: this
-  control was changed after that edit.") and covers action, options, button text, picture and
-  **Remove**. Deleting a page or profile drops its steps; an import drops them all. **Remove**
-  clears the whole selected control (a key's press and hold, a dial's press, turns and exact
-  ticks, a touch area's gestures) with their page returns and live information, without asking;
-  its toast reads "Control configuration removed." with **Undo**.
+  control was changed after that edit.") and covers action, options (a weather location
+  included), the whole strip's gestures, button text, picture and **Remove**. Deleting a page or
+  profile drops its steps; an import drops them all. **Remove** clears the whole selected control
+  (a key's press and hold, a dial's press, turns and exact ticks, a touch area's gestures) with
+  their page returns and live information, without asking; a key's text and picture stay. Its
+  toast reads "Control configuration removed." with **Undo**.
 - **Page return option:** in step 3, a "Return to a page afterwards"
   check button reveals a labeled destination selector (profiles, folders and
   pages by name) and a seconds field. It is off by
@@ -1026,8 +1054,8 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   is written into the panels beyond the save status and field errors. The footer's buttons are
   captioned with their icons; the floppy icon is not used. **Add plugin** and **Update plugins**
   are icon-only buttons in the sidebar footer; Update plugins rereads the plugin folder and never
-  runs a plugin. A saved sound or file that no longer exists is explained in step 1 with **Choose
-  file…**, besides the red cross on the control.
+  runs a plugin. A saved sound or file that no longer exists is explained in step 1 ("The file it
+  uses is missing.") with **Choose file...** in its form, besides the red cross on the control.
 - **Button text** (step 2, `src/studio/text_options.rs`), every option in plain sight: **Button
   text** (a multi-line field, "New lines supported", up to 2048 bytes; **Remove text** beside its
   label), **Position** (Top, Middle, Bottom) and **Alignment** (left, center, right) segmented
@@ -1049,8 +1077,9 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   touchscreen pages, bindings, pictures, button texts, live information displays, links, a
   profile's switching rule), then "This cannot be undone."; the red button repeats the verb
   (**Delete page**). Deleting a folder adds "Other pages' folders are kept."; a page with nothing
-  says "This page is empty. Nothing else goes with it." Page, folder, touchscreen-page and profile
-  deletion share it; merging sections with loss, removing a plugin and replacing the
+  says "This page is empty. Nothing else goes with it." Page, folder and profile deletion share it;
+  deleting a touch page asks "Delete “Touchscreen page 2”?" ("Its bindings and artwork go with it.
+  This cannot be undone.", **Delete**); merging sections with loss, removing a plugin and replacing the
   configuration ("Replace the Stream Deck + configuration?", with the chosen file, **Import**)
   use the same anatomy.
 - **Menu popover:** the header's Menu is a command menu of Help, Updates, Import configuration…
@@ -1119,16 +1148,18 @@ opened from the deck by the Organization action **Open folder**. Creating never 
     the server restarts the form refuses with "The server is restarting. Change the password once
     it is on."); success toasts "Password changed. Every viewer was disconnected."
   - **Header:** while on, the header row shows the badge "Virtual Deck on · N viewers" ("1
-    viewer"; violet, tooltip "Served at <address>") after the connection detail. The Virtual Deck's
-    connection line reads "Virtual Deck — served at <address>" in place of USB ids
-    (with other devices connected it is the last line of the tooltip), "Virtual Deck turned
+    viewer"; violet, tooltip "Served at <address>") after the connection badge. The Virtual Deck's
+    connection popover reads "Virtual Deck — served at <address>" in place of USB ids
+    (with other devices connected it is the last line of its details), "Virtual Deck turned
     off — turn it on from the Menu" once off, and the model comes last, as "Virtual Deck", in the
     connected list and the Current selector. It is never remembered as the last shown model.
   - **Threads:** GTK never waits: deriving the password verifier, starting, moving and stopping
     the server run on owned worker threads, presses and pictures cross an owned glue thread, and
     results and server events reach GTK through async channels. Quitting stops the server and joins every thread.
-- **Feedback:** countdown, completion, connection and errors use inline text
-  with semantic style. Busy workers do not block GTK.
+- **Status line** (above the deck, `src/studio/canvas.rs`): a failure, which stays until
+  dismissed; the latest outcome of an action or a move; and the running timer. It takes no room
+  while it has nothing to say. The connection state is the header's badge. Busy workers do not
+  block GTK.
 - **OBS:** a popover of the sidebar footer's **OBS Studio** row, with visible
   endpoint/password labels, masked password, Save settings and Test connection. Testing queries state without starting any output.
   Action choices include existing toggles plus explicit start/stop recording,
@@ -1144,8 +1175,8 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   connected Stream Decks of different models run live at the same time, each
   with its own configuration, artwork and timers; two devices of one model
   share that model's session and mirror each other. The window is a shared
-  header (title, connection status, update indicator and menu) over a stack
-  whose pages are the sessions' workspaces; the stack takes the
+  header (title, connection badge, update indicator and menu) and banners over a
+  stack whose pages are the sessions' workspaces; the stack takes the
   size of the shown page only. The window shows one session. Automatically
   (until the user picks a model in this run) it shows the last used model when
   that model is connected, else the first connected model in the order Stream
@@ -1154,16 +1185,16 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   is unplugged, so a last used model that connects second is shown as soon as
   it connects, and the other connected model is shown when the shown model's
   last device is unplugged. With no device the window keeps what it shows (the
-  last used model; the XL cannot be shown without a device). The header lists
-  what is connected: one model reads exactly "<model> connected — keys, dials
+  last used model; the XL cannot be shown without a device). The connection
+  popover lists what is connected: one model reads exactly "<model> connected — keys, dials
   and touch strip are live", naming only the controls that model has ("Stream
   Deck Classic connected — keys are live"), two models "Stream Deck + and
   Stream Deck + XL connected — ...", three "Stream Deck +, Stream Deck Classic
   and Stream Deck XL connected — keys, dials and touch strip are live" (every
   control any of them has), two units of one model "<model> x2 connected"; models
   are named in the order Stream Deck +, Stream Deck + XL, Stream Deck Classic,
-  Stream Deck XL, Stream Deck Neo, Stream Deck Mini whichever plugged in first, and with several devices the tooltip of the line starts with the whole
-  sentence (the line itself may be ellipsized), then the USB ids.
+  Stream Deck XL, Stream Deck Neo, Stream Deck Mini whichever plugged in first, and with several devices the popover's details (and the badge's tooltip) start with the whole
+  sentence, then the USB ids.
   The **Current** row is the sidebar footer's last: the caption "Current" and
   the shown model's name, or, while two or more distinct models are connected,
   a drop-down named "Current device" with the tooltip "Choose the Stream Deck
@@ -1185,7 +1216,7 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   session. Each preview's brand line is the model's name in capitals ("STREAM
   DECK +", "STREAM DECK + XL", "STREAM DECK CLASSIC", and "VIRTUAL DECK" for
   the Virtual Deck), and the setup help follows the shown model.
-- **Release updates:** in the header row, after the connection detail (and the Virtual Deck
+- **Release updates:** in the header row, after the connection badge (and the Virtual Deck
   badge), a keyboard-operable text button reads "Update available: vX.Y.Z" only when a newer stable release is
   known, and opens the Menu's Updates page. It uses the shared cyan token in both palettes, never
   color alone. The Updates page groups its status, Check for updates button and Check
@@ -1241,7 +1272,7 @@ The source dims to 55% opacity; a valid destination has an inset dashed cyan
 outline above its artwork. Dropping swaps both saved actions and appearance
 (image and text) within the current page; dropping on itself or cancelling
 does nothing. The configuration surface is temporarily disabled while the
-serial worker saves the exchange. Success or failure is reported inline.
+serial worker saves the exchange. Success or failure is reported on the status line.
 
 Retain native GTK interaction and the system animation setting.
 Button hover/press washes transition in 140ms with ease-out; geometry, live
@@ -1276,9 +1307,9 @@ are required. Icon-only controls have names/tooltips. Popovers provide a
 visible way out. Error explanations say what to correct near the relevant
 editor; passwords never appear in summaries or diagnostic text.
 
-Preview controls are named after the device's own numbering: keys "Button 1"
-through "Button N" (row-major), dials "Encoder 1" through "Encoder N", and
-touch sections with the tooltip "Touch zone 1" through "Touch zone N", where N
+Preview controls are named after the device's own numbering: keys "Key 1"
+through "Key N" (row-major), dials "Dial 1" through "Dial N", and
+touch sections "Touch section 1" through "Touch section N", where N
 is the shown model's count (36 keys, 6 dials and 6 sections for the + XL; the
 + keeps 8, 4 and 4), the Classic's background bar "Background", the Neo's
 window "Info window", and touch buttons "Touch button 1" and "Touch button 2"
@@ -1298,7 +1329,7 @@ No full WCAG conformance or participant-research result is inferred from
 color measurements and automated GTK tests alone.
 
 Target tasks: a first-time user assigns a dial action; a keyboard-only user
-chooses and saves an action; a user locates profile and OBS settings without
+chooses an action (which saves itself); a user locates profile and OBS settings without
 backend knowledge. Each retains a clear next step and a way back.
 
 The desktop-first physical preview keeps fixed hardware coordinates. Test every model at the

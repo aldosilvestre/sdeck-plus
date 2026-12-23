@@ -5,11 +5,6 @@
 
 sdeck-plus is an open-source Linux alternative to the official Elgato Stream Deck software: a native GTK4 control desk for six Elgato Stream Deck models (VID `0x0FD9`) on Linux, developed on Arch Linux with Hyprland. It configures the keys, dials, touch strip, touch buttons and displays each model has, shows live information on them and runs desktop, media, audio and OBS Studio actions.
 
-It's a native GTK4 control desk for six Elgato Stream Deck models
-(VID `0x0FD9`) on Linux, developed on Arch Linux with Hyprland. It configures the
-keys, dials, touch strip, touch buttons and displays each model has, shows live
-information on them and runs desktop, media, audio and OBS Studio actions.
-
 | Model | USB product ids | Controls | Status |
 |-------|-----------------|----------|--------|
 | [Stream Deck +](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-plus) | `0084` | 8 keys, 4 dials, touch strip with 4 sections | Developed and tested on this hardware. |
@@ -27,8 +22,8 @@ lists its sizes, its preview and what is still unconfirmed.
 
 The app detects the connected models and shows the preview of the one you are
 configuring; each model keeps its own profiles. Several Stream Decks can be
-connected at once and each runs its own configuration live. A **Current**
-selector in the header appears only while two or more different models are
+connected at once and each runs its own configuration live. **Current**, at the
+foot of the sidebar, becomes a list while two or more different models are
 connected and chooses which one the window edits. Simultaneous operation has
 been validated only with simulated devices, not on real hardware. Other Elgato
 products (such as the original Stream Deck, PID `0x0060`) are not supported;
@@ -80,7 +75,7 @@ permissions on its own.
   restart, stop, next, previous), toggles Studio Mode, sets the preview scene and transitions it
   to program, toggles a source filter, takes a screenshot (saved where OBS saves screenshots),
   sets the scene transition and adds a chapter marker (needs OBS 30.2 or later).
-  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and choose its source from the same **OBS audio source** dropdown. For a read-only information-only display, turn on **Show live information on the key** in step 2 and choose **OBS audio signal meter** (the source's live signal peak and mute state) or **OBS source volume** (the level of its fader as a percentage with a bar, grey with a cross while muted, following every move in OBS); pick the source from the **OBS audio source** dropdown, which lists the audio inputs OBS reports (no typing; it stays disabled with "Connect OBS to list its audio sources" until OBS is connected, and a saved source OBS does not list stays selected, marked "(not in OBS now)"). Use a separate key per source, e.g. Desktop Audio, Music and Mic, or both types for the same source; pressing it changes no OBS state. A dial (Stream Deck + and + XL) can drive an OBS source: from the **OBS** actions of step 1, bind **OBS input volume up** to the dial's **Clockwise** event, **OBS input volume down** to **Counterclockwise** and **Toggle input mute** to **Press**, choosing the same source in each. Every tick of the turn moves the source's volume by the step (**Step (dB, 1–20)**, 2 dB by default), never below -100 dB or above +26 dB, and a fast spin reaches OBS as a few requests over one connection, not one per tick; a touch section on that dial can show the same source with **OBS source volume**, which follows the fader live.
+  For an action-bound mixer meter, bind **Toggle input mute** or **OBS input volume up/down** to a key and choose its source from the same **OBS audio source** dropdown. For a read-only information-only display, turn on **Show live information on the key** in step 2 and choose **OBS audio signal meter** (the source's live signal peak and mute state) or **OBS source volume** (the level of its fader as a percentage with a bar, grey with a cross while muted, following every move in OBS); pick the source from the **OBS audio source** dropdown, which lists the audio inputs OBS reports (no typing; it stays disabled with "Connect OBS to list its audio sources" until OBS is connected, and a saved source OBS does not list stays selected, marked "(not in OBS now)"). Use a separate key per source, e.g. Desktop Audio, Music and Mic, or both types for the same source; pressing it changes no OBS state. A dial (Stream Deck + and + XL) can drive an OBS source: from the **OBS** actions of step 1, bind **OBS input volume up** to the dial's **Turn right** event, **OBS input volume down** to **Turn left** and **Toggle input mute** to **Press**, choosing the same source in each. Every tick of the turn moves the source's volume by the step (**Step (dB, 1–20)**, 2 dB by default), never below -100 dB or above +26 dB, and a fast spin reaches OBS as a few requests over one connection, not one per tick; a touch section on that dial can show the same source with **OBS source volume**, which follows the fader live.
 - **External plugins:** extra actions from separate programs you enable explicitly; add one from the
   app (**+** beside **Plugins** at the foot of the sidebar) by folder path or public HTTPS repository address, checked before anything is installed; declared plugin values can be selected as live information independently of actions, with validated settings per control, and a value that asks for it (`refresh_seconds`) is refreshed while it is visible; plugin actions can also show their live value on keys,
   dials and touch sections and a default picture on keys and touch sections without artwork of their own,

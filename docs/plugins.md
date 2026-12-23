@@ -198,7 +198,8 @@ sections. Declaring one never binds, enables or runs anything.
   with the validated settings. `PresetSlot::control()` is the control kind; a slot prints as
   `key 1`, `dial 1 turn`, `dial 1 press`, `section 1 tap` or `section 1 press`.
 - Applying is the user's explicit act in the app: under **Plugins** (foot of the sidebar), each
-  preset of an installed plugin has a page with its description, what will be created and every
+  preset of an installed plugin is listed under the plugin's **Bindings** and has a page (opened by
+  its name or **Apply…**) with its description, what will be created and every
   binding, and an **Apply** button, off ("Enable the plugin to apply.") while the plugin is not
   enabled; a preset that uses a key, dial or section the current model lacks cannot be applied
   there and says which ("Needs controls the Stream Deck Classic lacks: dial 1 and a touch
@@ -370,8 +371,9 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   `$HOME/.local/share`, the same convention as the rest of the app's data. It is global: every
   device model sees the same plugins, and `plugins.json` there is the one enabled list. It is
   not part of exported bundles.
-- **Where**: **Plugins**, at the foot of the sidebar (with how many are on, or "None installed"),
-  and beside it **Add plugin** and **Update plugins**. **Plugins** lists each valid plugin with an
+- **Where**: **Plugins**, at the foot of the sidebar (with how many are on, or "None" while none
+  is installed), and beside it **Add plugin** and **Update plugins**, which its popover offers
+  too. **Plugins** lists each valid plugin with an
   explicit enable switch, its **Details** (the untrusted-code warning, the full name, version,
   ID, folder and requirements), its presets (see "Presets") and a red trash button (tooltip
   "Remove plugin…", see "Removing"); "Only enable plugins you trust." is said there. An invalid
@@ -405,7 +407,7 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
 - **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
   `src/feature_runtime/model_session/plugin_removal.rs`): the red trash button (tooltip
   "Remove plugin…", accessible name "Remove plugin <name>") of a plugin under **Plugins**, enabled
-  or not, opens one confirmation at a time, "Remove plugin “<name>”?", whose body names
+  or not, opens one confirmation at a time, "Remove “<name>”?", whose body names
   the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
   many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
   summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and

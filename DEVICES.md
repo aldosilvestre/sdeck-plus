@@ -52,8 +52,8 @@ per **model**. Consequences for a new model:
   one model mirror each other; nothing is per unit.
 - Artwork and controls are addressed to a model and fanned out to every device of
   it; a device only ever receives its own model's pictures.
-- The header "Current" selector lists the connected models and appears only with
-  two or more. It needs no per-model code: entries come from
+- The "Current" selector, at the foot of the sidebar, lists the connected models and
+  appears only with two or more. It needs no per-model code: entries come from
   `DeviceModel::connectable()` filtered by what is connected, in registry order
   with the virtual models last.
 - Only the Stream Deck + has been tested on real hardware, and only on its own.
@@ -104,8 +104,8 @@ refuse their bundles:
   (including `keypad-background.conf`) independent of a real Classic's, so both
   run side by side, one session each. Bundles name `virtual-classic` and the
   Classic refuses them, and the reverse.
-- The header names its address instead of USB ids; it comes after the hardware
-  in the connected list and the Current selector (`connectable()`).
+- The connection badge's popover names its address instead of USB ids; it comes after the
+  hardware in the connected list and the Current selector (`connectable()`).
 
 How it flows through the hub (`src/event_api/virtual_device.rs`, re-exported
 from `event_api`):
