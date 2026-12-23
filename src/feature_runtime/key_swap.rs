@@ -94,8 +94,14 @@ impl FeatureRuntime {
                 .root()
                 .to_path_buf();
             let model = self.layers.borrow().model();
-            let artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
+            let mut artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
                 .map_err(|error| error.to_string())?;
+            // The same configuration: Undo steps of the keys that did not trade still apply.
+            if let Some(previous) = self.artwork.store.borrow().as_ref() {
+                artwork
+                    .continue_from(previous)
+                    .map_err(|error| error.to_string())?;
+            }
             self.layers
                 .borrow_mut()
                 .swap_keys(layer, first, second)

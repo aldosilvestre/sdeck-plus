@@ -5,9 +5,6 @@
 //! the reason (a plugin removed or disabled, a missing file, a setting written by a newer
 //! version). "Change" only reports; the caller swaps the card for the picker.
 
-// TEMPORARY (T6 wiring): the window does not use this yet. Remove when it does.
-#![allow(dead_code)]
-
 use super::steps::{EntryIcon, EntryTone};
 use gtk::{prelude::*, Box as GtkBox, Button, Image, Label, Orientation};
 

@@ -7,7 +7,6 @@
 //! Stream Deck + and + XL keep every section exactly as before. No device is
 //! involved: the window runs over scratch stores and a channel that stands in
 //! for the layer worker.
-use super::action_catalog_tests::collect_catalog_buttons;
 use super::preview_model_tests::{
     bounds_in, chassis_of, class_of, controls_of, descendants_of, kind_of, model_fixture,
     tab_order, ModelFixture,
@@ -44,42 +43,6 @@ fn media(command: MediaCommand) -> Action {
     Action::Feature(FeatureAction::Desktop(DesktopAction::Media(command)))
 }
 
-/// The catalog row tooltip of `caption` on `model`: only a model with dials
-/// offers them as a drop target.
-fn row_tooltip(model: &DeviceModel, caption: &str) -> String {
-    let targets = if model.dials > 0 {
-        "a key or dial"
-    } else {
-        "a key"
-    };
-    format!("Drag {caption} onto {targets}, or click to assign to the selected control.")
-}
-
-/// The captions of the side panel's tabs the user can see, in order.
-fn shown_tabs(f: &ModelFixture) -> Vec<String> {
-    let switcher = class_of(f.widgets.root.upcast_ref(), "sidebar-tabs");
-    let mut tabs = Vec::new();
-    let mut child = switcher.first_child();
-    while let Some(button) = child {
-        if button.is_visible() {
-            if let Some(label) = descendant_label(&button) {
-                tabs.push(label.text().to_string());
-            }
-        }
-        child = button.next_sibling();
-    }
-    tabs
-}
-
-fn sidebar_stack(f: &ModelFixture) -> gtk::Stack {
-    descendants_of::<gtk::Stack>(f.widgets.root.upcast_ref())
-        .into_iter()
-        .find(|stack| {
-            stack.child_by_name("actions").is_some() && stack.child_by_name("binding").is_some()
-        })
-        .expect("the side panel's tabs")
-}
-
 /// Whether `widget` takes catalog (COPY) drops.
 fn takes_catalog_drops(widget: &gtk::Widget) -> bool {
     let controllers = widget.observe_controllers();
@@ -88,18 +51,13 @@ fn takes_catalog_drops(widget: &gtk::Widget) -> bool {
         .any(|target| target.actions() == gtk::gdk::DragAction::COPY)
 }
 
-fn catalog_row(f: &ModelFixture, tooltip: &str) -> Button {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(f.widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .into_iter()
-        .find(|button| button.tooltip_text().as_deref() == Some(tooltip))
-        .unwrap_or_else(|| panic!("no catalog row {tooltip:?}"))
+fn catalog_row(f: &ModelFixture, caption: &str) -> super::dial_action_tests::PickerRow {
+    super::dial_action_tests::catalog_row(&f.widgets, caption)
 }
 
-/// Drop the catalog row with `tooltip` onto `target`, as GTK ends a drag.
-fn drop_row(f: &ModelFixture, tooltip: &str, target: &gtk::Widget) -> bool {
-    let row = catalog_row(f, tooltip);
+/// Drop the picker row `caption` onto `target`, as GTK ends a drag.
+fn drop_row(f: &ModelFixture, caption: &str, target: &gtk::Widget) -> bool {
+    let row = catalog_row(f, caption);
     let sources = row.observe_controllers();
     let source = (0..sources.n_items())
         .find_map(|index| sources.item(index)?.downcast::<gtk::DragSource>().ok())
@@ -167,7 +125,7 @@ pub(super) fn help_texts(dialog: &gtk::Dialog) -> Vec<String> {
 
 const PLUS_SELECT_HELP: &str =
     "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
-const PLUS_CONFIGURE_HELP: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the Inspector says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
+const PLUS_CONFIGURE_HELP: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
 const PLUS_INFO_TOOLTIP: &str = "Replaces the image with a live picture, such as the volume or the time. Dials, and a tap or hold on a touch section, draw it on that section.";
 
 #[test]
@@ -223,28 +181,17 @@ fn each_model_shows_the_sections_of_the_controls_it_has() {
                 buttons,
                 "{id}: Tab visits every control in order"
             );
-            // The side panel offers the Dials tab only to a model with dials.
-            let expected: &[&str] = if model.dials > 0 {
-                &["Actions", "Dials", "Binding"]
-            } else {
-                &["Actions", "Binding"]
-            };
-            assert_eq!(shown_tabs(&f), expected, "{id}");
-            let stack = sidebar_stack(&f);
-            assert_eq!(
-                stack.visible_child_name().as_deref(),
-                Some("actions"),
-                "{id}"
-            );
-            // The Actions tab holds the catalog, and every key and dial takes its drops.
-            let actions = stack.child_by_name("actions").unwrap();
+            // The picker offers dial presets only for a dial, and every key and dial takes
+            // the picker's drops.
+            select(&f, ControlRef::Key(1));
             assert!(
-                descendants_of::<gtk::SearchEntry>(&actions)
+                !descendants_of::<Label>(&root)
                     .iter()
-                    .any(|search| search.placeholder_text().as_deref() == Some("Search actions")),
-                "{id}: the Actions tab holds the catalog"
+                    .any(|label| label.has_css_class("picker-group")
+                        && label.text() == "DIAL PRESETS"),
+                "{id}: no dial presets for a key"
             );
-            catalog_row(&f, &row_tooltip(model, "Play / pause"));
+            catalog_row(&f, "Play / pause");
             for widget in f
                 .widgets
                 .preview
@@ -420,10 +367,7 @@ fn the_catalog_assigns_actions_to_every_key_of_a_model_without_dials() {
             let key = f.widgets.preview.control(ControlRef::Key(last)).unwrap();
             worker_requests(&f);
             // A parameter-free action dropped on the last key is saved, never run.
-            assert!(
-                drop_row(&f, &row_tooltip(model, "Play / pause"), &key),
-                "{id}"
-            );
+            assert!(drop_row(&f, "Play / pause", &key), "{id}");
             assert_eq!(
                 f.layers.borrow().binding("Base", &Trigger::KeyPress(last)),
                 Some(media(MediaCommand::PlayPause)),
@@ -433,7 +377,7 @@ fn the_catalog_assigns_actions_to_every_key_of_a_model_without_dials() {
             assert_eq!(worker_requests(&f), (true, false), "{id}");
             // Clicking a row assigns it to the selected key.
             select(&f, ControlRef::Key(2));
-            catalog_row(&f, &row_tooltip(model, "Next track")).emit_clicked();
+            catalog_row(&f, "Next track").emit_clicked();
             assert_eq!(
                 f.layers.borrow().binding("Base", &Trigger::KeyPress(2)),
                 Some(media(MediaCommand::Next)),
@@ -441,21 +385,18 @@ fn the_catalog_assigns_actions_to_every_key_of_a_model_without_dials() {
             );
             assert_eq!(worker_requests(&f), (true, false), "{id}");
         }
-        // The Neo's touch buttons take their action from the Action selector.
+        // The Neo's touch buttons take their action from the same picker.
         let Some(f) = model_fixture("neo-catalog", neo(), |_, _| {}) else {
             return;
         };
         select(&f, ControlRef::TouchButton(1));
-        catalog_row(&f, &row_tooltip(neo(), "Play / pause")).emit_clicked();
-        assert_eq!(
-            f.widgets.binding_ui.status.text().as_str(),
-            "Select a key before assigning an action."
-        );
+        worker_requests(&f);
+        catalog_row(&f, "Play / pause").emit_clicked();
         assert_eq!(
             f.layers.borrow().binding("Base", &Trigger::TouchButton(1)),
-            None
+            Some(media(MediaCommand::PlayPause))
         );
-        assert_eq!(worker_requests(&f), (false, false));
+        assert_eq!(worker_requests(&f), (true, false), "saved, never run");
     });
 }
 

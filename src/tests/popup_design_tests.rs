@@ -203,7 +203,6 @@ fn form_popovers_have_no_close_no_arrow_and_their_title_inside() {
                 "Page folders",
                 widgets.feature_runtime.folder_menu().popover().unwrap(),
             ),
-            ("Button text", widgets._text_editor.panel.clone()),
         ];
         for (title, panel) in cases {
             assert!(!panel.has_arrow(), "{title}: no arrow");
@@ -234,8 +233,8 @@ fn form_popovers_have_no_close_no_arrow_and_their_title_inside() {
                 "{title}: the title is the first line"
             );
         }
-        // Escape and an outside click close the autohiding ones (GTK's default); the text
-        // editor keeps its font dialog's focus change from dismissing it and closes on Escape.
+        // Escape and an outside click close the autohiding ones (GTK's default). The button
+        // text form is no popover any more: it is step 2 of the step panel.
         assert!(widgets.obs_menu.popover().unwrap().is_autohide());
         assert!(widgets
             .feature_runtime
@@ -243,22 +242,6 @@ fn form_popovers_have_no_close_no_arrow_and_their_title_inside() {
             .popover()
             .unwrap()
             .is_autohide());
-    });
-}
-
-#[test]
-fn escape_closes_the_button_text_popover_without_saving() {
-    run_gtk_test(|| {
-        let Some(fixture) = fixture("popup-text-escape", |_| {}) else {
-            return;
-        };
-        let editor = &fixture.widgets._text_editor;
-        let before = names(&fixture);
-        key_button(&fixture.widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        assert!(escape_shortcut(&editor.panel), "Escape is handled");
-        assert!(!editor.panel.is_visible(), "Escape closes the popover");
-        assert_eq!(names(&fixture), before, "nothing was saved");
     });
 }
 
@@ -340,13 +323,14 @@ fn dropdown_list_rows_are_38px() {
         let Some(fixture) = fixture("popup-dropdown-rows", |_| {}) else {
             return;
         };
-        // Keys hide the Action selector (their actions come from the catalog); dials show it.
-        fixture
-            .widgets
-            .binding_ui
-            .select_control(ControlKind::Encoder, Some(1), true)
-            .unwrap();
-        let picker = fixture.widgets.binding_ui.action_picker.clone();
+        // The live information source of step 2 is a plain drop-down.
+        fixture.widgets.binding_ui.info_toggle.set_active(true);
+        super::studio_sidebar_tests::open_step_in(
+            fixture.widgets.root.upcast_ref(),
+            "How it looks",
+        );
+        wait_for_frame(&fixture.window);
+        let picker = fixture.widgets.binding_ui.info_source.clone();
         let mut ancestor = picker.parent();
         while let Some(widget) = ancestor {
             if let Some(scroll) = widget.downcast_ref::<gtk::ScrolledWindow>() {
@@ -630,11 +614,6 @@ fn popups_capture() {
             save(name, &panel);
             menu.popdown();
         }
-        let editor = &widgets._text_editor;
-        key_button(&widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        save("button-text", &editor.panel);
-        editor.panel.popdown();
         let key = widgets.key_widgets[2].clone();
         let controllers = key.observe_controllers();
         let gesture = (0..controllers.n_items())

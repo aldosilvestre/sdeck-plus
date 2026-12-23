@@ -1,10 +1,10 @@
 //! Native GTK pieces for external plugins: the shared registry view, the generic settings form
-//! and the per-plugin sidebar controls. Browsing and saving only read manifests and the
+//! and what managing them does ([`manage`]). Browsing and saving only read manifests and the
 //! enabled state; a plugin runs solely through the plugin worker (`plugin_runtime`).
 use crate::{autosave::EditKind, feature_runtime::plugin_values::ValueCatalog};
-use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Image, Label, Orientation};
+use gtk::{prelude::*, Box as GtkBox, CheckButton, Entry, Label, Orientation};
 use sdeck_plus::binding_editor::{ControlKind, EventKind};
-use sdeck_plus::plugins::{missing_commands, Requirement, StageOptions};
+use sdeck_plus::plugins::StageOptions;
 use sdeck_plus::plugins::{
     PluginAction, PluginBinding, PluginControl, PluginDisplay, PluginManifest, PluginRegistry,
     PluginValue, PluginValueBinding, SettingField, Settings,
@@ -27,22 +27,13 @@ pub(crate) mod remove;
 /// The action-type row the plugin editor answers to (after "None").
 pub(crate) const PLUGIN_PICKER: u32 = 8;
 
+/// The warning the plugin popover's Details page shows.
+// TEMPORARY (T5 wiring): the merged sidebar popover shows it.
+#[allow(dead_code)]
 pub(crate) const UNTRUSTED_WARNING: &str =
     "Plugins are separate programs that run with your user's privileges: no administrator \
 (root) rights are requested or given, but a plugin can do what you can do. Process \
 separation is not sandboxing, so enable only plugins you trust.";
-
-/// The one-line legend of a disabled plugin's item; the whole warning is in its Details.
-const TRUST_NOTE: &str = "Only enable plugins you trust.";
-
-/// The first tooltip line of a plugin item's Details button.
-const DETAILS: &str = "Details";
-
-/// The second tooltip line of a plugin item's header.
-const HEADER_HINT: &str = "Show or hide its actions and bindings";
-
-/// How wide the content of a plugin legend popover is (the popover adds its padding).
-const LEGEND_WIDTH: i32 = 264;
 
 /// The plugin control an event of `kind` on `control` maps to.
 pub(crate) fn plugin_control(control: ControlKind, event: EventKind) -> PluginControl {
@@ -114,16 +105,10 @@ struct HubState {
     stage_override: RefCell<Option<StageOptions>>,
     /// The session plugin presets are applied to (`presets::attach`).
     preset_host: RefCell<Option<presets::Host>>,
-    /// The single open "Apply preset" confirmation.
-    preset_confirmation: RefCell<Option<gtk::MessageDialog>>,
-    /// The app side of plugin removals (`remove::Host`); the sidebar offers Remove only with it.
+    /// The app side of plugin removals (`remove::Host`); Remove is offered only with it.
     removal_host: RefCell<Option<remove::Host>>,
     /// The single open "Remove plugin" confirmation.
     removal_confirmation: RefCell<Option<gtk::MessageDialog>>,
-    /// Test hook: how many plugin items were built from this hub (`item_builds`); every build
-    /// of the Action library's plugin items adds one per plugin.
-    #[cfg(test)]
-    item_builds: Cell<usize>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
@@ -140,7 +125,6 @@ struct HubState {
 
 impl Drop for HubState {
     fn drop(&mut self) {
-        presets::close_confirmation(self);
         remove::close_confirmation(self);
     }
 }
@@ -225,10 +209,10 @@ impl PluginHub {
         *self.0.slot.borrow_mut() = slot.clone();
     }
 
-    /// What a plugin item offers depends on what is attached to its hub: Remove needs a removal
-    /// host, the presets' Apply a preset host. Whatever the order of loading and attaching, the
-    /// items that were already built are built again; before the first load nothing was built
-    /// from any plugin, and the load builds them.
+    /// What managing a plugin offers depends on what is attached to its hub: Remove needs a
+    /// removal host, the presets' Apply a preset host. Whatever the order of loading and
+    /// attaching, whoever shows the plugins hears of it again; before the first load there is
+    /// nothing to show, and the load tells them.
     fn attached(&self) {
         if self.0.registry.borrow().is_some() {
             notify(&self.0.changed);
@@ -299,12 +283,6 @@ impl PluginHub {
     #[cfg(test)]
     pub(crate) fn install_delay(&self) -> std::time::Duration {
         self.0.install_delay.get()
-    }
-
-    /// How many plugin items the Action library built from this hub so far.
-    #[cfg(test)]
-    pub(crate) fn item_builds(&self) -> usize {
-        self.0.item_builds.get()
     }
 
     pub(crate) fn add_dialog(&self) -> Option<Rc<crate::plugin_add_ui::State>> {
@@ -556,78 +534,6 @@ impl PluginHub {
     }
 }
 
-/// The icon-only rescan control at the right end of the binding toolbar. It only reads the
-/// plugin folder again; nothing is run.
-pub(crate) fn rescan_button(hub: &PluginHub) -> Button {
-    let rescan = crate::ui::icon_button("view-refresh-symbolic", "Update plugins");
-    rescan.set_halign(gtk::Align::End);
-    let hub = hub.clone();
-    rescan.connect_clicked(move |_| hub.rescan());
-    rescan
-}
-
-/// The icon-only "Add plugin…" control, left of the rescan control in the binding toolbar. It
-/// opens the single add dialog over the window it sits in; `installed` receives the message of
-/// a finished install.
-pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notify) -> Button {
-    let add = crate::ui::icon_button("list-add-symbolic", "Add plugin…");
-    add.update_property(&[gtk::accessible::Property::Label("Add plugin")]);
-    add.set_halign(gtk::Align::End);
-    let hub = hub.clone();
-    add.connect_clicked(move |button| {
-        let parent = button
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok());
-        crate::plugin_add_ui::open(parent.as_ref(), &hub, installed.clone());
-    });
-    add
-}
-
-/// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then an
-/// unusable enabled-state file, or the empty-state hint. Always shown, so the
-/// way to add a plugin (the toolbar's Add plugin button) is explained before any plugin exists.
-/// Skipped plugin folders are one line after the items ([`skipped_line`]).
-pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
-    let problems = hub.problems();
-    let root = hub.root();
-    let bar = GtkBox::new(Orientation::Vertical, 6);
-    bar.add_css_class("plugin-toolbar");
-    bar.append(&gtk::Separator::new(Orientation::Horizontal));
-    let row = GtkBox::new(Orientation::Horizontal, 6);
-    row.add_css_class("plugin-heading-row");
-    let title = Label::builder()
-        .label("Plugins")
-        .xalign(0.0)
-        .hexpand(true)
-        .accessible_role(gtk::AccessibleRole::Heading)
-        .build();
-    title.add_css_class("plugin-heading");
-    row.append(&title);
-    bar.append(&row);
-    for problem in problems {
-        let label = Label::builder()
-            .label(&problem)
-            .wrap(true)
-            .xalign(0.0)
-            .max_width_chars(38)
-            .accessible_role(gtk::AccessibleRole::Alert)
-            .build();
-        label.add_css_class("feedback-error");
-        bar.append(&label);
-    }
-    if hub.plugins().is_empty() {
-        let hint = match root {
-            Some(root) => format!(
-                "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
-                root.display()
-            ),
-            None => "No plugins yet. Use the Add plugin button in the toolbar to add one.".to_owned(),
-        };
-        bar.append(&crate::ui::helper(&hint));
-    }
-    bar
-}
-
 /// "Invalid plugin manifest: …" from "invalid plugin manifest: …".
 fn sentence(text: &str) -> String {
     let mut chars = text.chars();
@@ -636,398 +542,12 @@ fn sentence(text: &str) -> String {
     })
 }
 
-/// A wrapping legend line of a plugin popover.
-fn legend_text(text: &str) -> Label {
-    let label = Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.set_wrap(true);
-    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    label.set_max_width_chars(36);
-    label.add_css_class("plugin-legend");
-    label
-}
-
-/// [`legend_text`] in the muted tone.
-fn muted_legend(text: &str) -> Label {
-    let label = legend_text(text);
-    label.add_css_class("plugin-legend-muted");
-    label
-}
-
-/// A legend line led by an icon (a warning or the safety shield).
-fn legend_lead(icon: &str, text: &str) -> GtkBox {
-    let lead = GtkBox::new(Orientation::Horizontal, 8);
-    lead.add_css_class("plugin-legend-lead");
-    let image = Image::from_icon_name(icon);
-    image.set_valign(gtk::Align::Start);
-    image.add_css_class("plugin-legend-icon");
-    lead.append(&image);
-    let label = legend_text(text);
-    label.set_hexpand(true);
-    lead.append(&label);
-    lead
-}
-
-/// The popover of a plugin legend (details, a binding's description, the skipped folders):
-/// beside the Action library, without an arrow, a bold `title` and then `parts`, 12px inside
-/// the popover's own padding. Escape or a click outside closes it.
-fn legend_popover(title: &str, parts: &[gtk::Widget]) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    popover.set_position(gtk::PositionType::Right);
-    popover.set_has_arrow(false);
-    popover.add_css_class("plugin-popover");
-    popover.update_property(&[gtk::accessible::Property::Label(title)]);
-    crate::ui::track_motion(&popover);
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.set_size_request(LEGEND_WIDTH, -1);
-    let heading = legend_text(title);
-    heading.add_css_class("plugin-popover-title");
-    content.append(&heading);
-    for part in parts {
-        content.append(part);
-    }
-    popover.set_child(Some(&content));
-    popover
-}
-
-/// A quiet icon button of a plugin item (Details, Remove, Apply): muted until hovered,
-/// `tooltip` as its tooltip and `name` as its accessible name.
-fn tool_button(icon: &str, tooltip: &str, name: &str) -> Button {
-    let button = Button::from_icon_name(icon);
-    button.add_css_class("flat");
-    button.add_css_class("plugin-tool");
-    button.set_valign(gtk::Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.update_property(&[gtk::accessible::Property::Label(name)]);
-    button
-}
-
-/// The small muted label of a group inside a plugin item ("Actions", "Bindings").
-fn group_label(text: &str) -> Label {
-    let label = Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.add_css_class("plugin-group");
-    label
-}
-
-/// A requirement's name with its version, as in "relayd >= 2.1".
-fn requirement_name(requirement: &Requirement) -> String {
-    match &requirement.version {
-        Some(version) => format!("{} {version}", requirement.name),
-        None => requirement.name.clone(),
-    }
-}
-
-/// What a plugin item shows besides its action rows, built from one `PATH` lookup each time
-/// the sidebar is rebuilt (every rescan or change): nothing here blocks enabling or assigning,
-/// and nothing runs.
-pub(crate) struct ItemParts {
-    /// Whether the plugin is disabled: its header reads muted.
-    pub(crate) off: bool,
-    /// Between the header's name and its count: "Off" while disabled, and a warning mark
-    /// while a required command is missing.
-    pub(crate) marks: Vec<gtk::Widget>,
-    /// The header's accessible name: the plugin's name, then its state.
-    pub(crate) name: String,
-    /// The header's tooltip: the whole name, then what the header does.
-    pub(crate) tooltip: String,
-    /// Before the action rows: the control row, the trust note while off, "Actions".
-    pub(crate) preface: GtkBox,
-    /// After the action rows: the "Bindings" group of an enabled plugin with presets.
-    pub(crate) bindings: Option<GtkBox>,
-}
-
-/// The parts of plugin `manifest`'s sidebar item; `fail` shows a refused enable change.
-pub(crate) fn item_parts(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    enabled: bool,
-    fail: Rc<dyn Fn(&str)>,
-) -> ItemParts {
-    #[cfg(test)]
-    hub.0.item_builds.set(hub.0.item_builds.get() + 1);
-    let absent = missing_commands(&manifest.requirements);
-    let required: Vec<&Requirement> = absent
-        .iter()
-        .copied()
-        .filter(|requirement| !requirement.optional)
-        .collect();
-    let mut marks: Vec<gtk::Widget> = Vec::new();
-    let mut name = manifest.name.clone();
-    if !enabled {
-        let off = Label::new(Some("Off"));
-        off.add_css_class("plugin-off-mark");
-        marks.push(off.upcast());
-        name.push_str(", off");
-    }
-    if !required.is_empty() {
-        let names: Vec<String> = required.iter().map(|r| requirement_name(r)).collect();
-        let noun = if names.len() == 1 {
-            "command"
-        } else {
-            "commands"
-        };
-        let mark = Image::from_icon_name("dialog-warning-symbolic");
-        mark.add_css_class("plugin-warning-mark");
-        mark.set_tooltip_text(Some(&format!(
-            "Missing {noun}: {}. Open Details to see the requirements.",
-            names.join(", ")
-        )));
-        marks.push(mark.upcast());
-        name.push_str(", a required command is missing");
-    }
-    ItemParts {
-        off: !enabled,
-        marks,
-        name,
-        tooltip: format!("{}\n{HEADER_HINT}", manifest.name),
-        preface: preface(hub, manifest, enabled, &absent, fail),
-        bindings: presets::section(hub, manifest, enabled),
-    }
-}
-
-/// The top of one plugin's item body: a control row (the explicit enable switch with its state, the
-/// Details button and, right after it, the Remove trash when this session can remove plugins, as
-/// in the chosen artboard 06), the one-line trust note while the plugin is off, then the
-/// "Actions" group label. `absent` are the plugin's commands that no `PATH` directory provides.
-/// The plugin's header row carries no control: it is a plain category-style row.
-fn preface(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    enabled: bool,
-    absent: &[&Requirement],
-    fail: Rc<dyn Fn(&str)>,
-) -> GtkBox {
-    let preface = GtkBox::new(Orientation::Vertical, 0);
-    preface.add_css_class("plugin-preface");
-    let controls = GtkBox::new(Orientation::Horizontal, 4);
-    controls.add_css_class("plugin-controls");
-    let toggle = gtk::Switch::new();
-    toggle.set_active(enabled);
-    toggle.set_valign(gtk::Align::Center);
-    toggle.set_tooltip_text(Some(if enabled {
-        "On: its actions can run. Click to turn it off."
-    } else {
-        "Off: nothing of it runs. Click to turn it on."
-    }));
-    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Enable {}",
-        manifest.name
-    ))]);
-    let (switched, id) = (hub.clone(), manifest.id.clone());
-    toggle.connect_active_notify(move |toggle| {
-        if let Err(error) = switched.set_enabled(&id, toggle.is_active()) {
-            fail(&error);
-        }
-    });
-    controls.append(&toggle);
-    // The switch already tells assistive technology its state.
-    let state = Label::builder()
-        .label(if enabled { "On" } else { "Off" })
-        .xalign(0.0)
-        .hexpand(true)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    state.add_css_class("plugin-state");
-    if !enabled {
-        state.add_css_class("off");
-    }
-    controls.append(&state);
-    controls.append(&details_button(hub, manifest, absent));
-    if let Some(remove) = remove::button(hub, manifest) {
-        controls.append(&remove);
-    }
-    preface.append(&controls);
-    if !enabled {
-        let note = Label::new(Some(TRUST_NOTE));
-        note.set_xalign(0.0);
-        note.set_wrap(true);
-        note.add_css_class("plugin-note");
-        preface.append(&note);
-    }
-    preface.append(&group_label("Actions"));
-    preface
-}
-
-/// The ⓘ button of a plugin item: its popover holds the untrusted-code warning, the version,
-/// ID and folder, and every declared requirement with whether it was found. Amber while a
-/// required command is missing.
-fn details_button(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    absent: &[&Requirement],
-) -> gtk::MenuButton {
-    let mut parts: Vec<gtk::Widget> =
-        vec![legend_lead("security-high-symbolic", UNTRUSTED_WARNING).upcast()];
-    let about = gtk::Grid::new();
-    about.set_column_spacing(8);
-    about.set_row_spacing(6);
-    about.add_css_class("plugin-about");
-    let folder = hub
-        .root()
-        .map(|root| root.join(&manifest.id).display().to_string());
-    let facts = [
-        ("Version", Some(manifest.version.clone())),
-        ("ID", Some(manifest.id.clone())),
-        ("Folder", folder),
-    ];
-    for (row, (key, value)) in facts.into_iter().enumerate() {
-        let Some(value) = value else { continue };
-        let row = row as i32;
-        let key = Label::new(Some(key));
-        key.set_xalign(0.0);
-        key.set_valign(gtk::Align::Start);
-        key.set_width_chars(8);
-        key.add_css_class("plugin-about-key");
-        about.attach(&key, 0, row, 1, 1);
-        let value = legend_text(&value);
-        value.set_hexpand(true);
-        about.attach(&value, 1, row, 1, 1);
-    }
-    parts.push(about.upcast());
-    if let Some(list) = requirement_list(manifest, absent) {
-        parts.push(gtk::Separator::new(Orientation::Horizontal).upcast());
-        let heading = Label::new(Some("Requirements"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("plugin-popover-heading");
-        parts.push(heading.upcast());
-        parts.push(list.upcast());
-    }
-    let popover = legend_popover(&manifest.name, &parts);
-    let button = gtk::MenuButton::builder()
-        .icon_name("help-about-symbolic")
-        .popover(&popover)
-        .valign(gtk::Align::Center)
-        .build();
-    button.add_css_class("plugin-tool");
-    button.set_tooltip_text(Some(&format!(
-        "{DETAILS}\nSafety, version, folder and requirements."
-    )));
-    let mut name = format!("Details of {}", manifest.name);
-    if absent.iter().any(|requirement| !requirement.optional) {
-        button.add_css_class("plugin-warning");
-        name.push_str(", a required command is missing");
-    }
-    button.update_property(&[gtk::accessible::Property::Label(&name)]);
-    button
-}
-
-/// One row per declared requirement: its name and version, Found / Missing / Optional, not
-/// found / Not checked (only commands are looked up on `PATH`), its kind, how to fix a missing
-/// required command, and its description as the row's tooltip. `None` when none is declared.
-fn requirement_list(manifest: &PluginManifest, absent: &[&Requirement]) -> Option<GtkBox> {
-    if manifest.requirements.is_empty() {
-        return None;
-    }
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    list.add_css_class("plugin-requirements");
-    for requirement in &manifest.requirements {
-        let row = GtkBox::new(Orientation::Vertical, 1);
-        row.add_css_class("plugin-requirement");
-        row.set_tooltip_text(requirement.description.as_deref());
-        let line = GtkBox::new(Orientation::Horizontal, 8);
-        let name = legend_text(&requirement_name(requirement));
-        name.set_hexpand(true);
-        name.add_css_class("plugin-requirement-name");
-        line.append(&name);
-        let missing = absent.contains(&requirement);
-        let (icon, text, tone) = if requirement.kind.as_str() != "command" {
-            (None, "Not checked", "unchecked")
-        } else if !missing {
-            (Some("object-select-symbolic"), "Found", "found")
-        } else if requirement.optional {
-            (None, "Optional, not found", "unchecked")
-        } else {
-            (Some("window-close-symbolic"), "Missing", "missing")
-        };
-        let status = GtkBox::new(Orientation::Horizontal, 4);
-        status.add_css_class("plugin-requirement-status");
-        status.add_css_class(tone);
-        status.set_valign(gtk::Align::Start);
-        if let Some(icon) = icon {
-            status.append(&Image::from_icon_name(icon));
-        }
-        status.append(&Label::new(Some(text)));
-        if requirement.kind.as_str() != "command" {
-            status.set_tooltip_text(Some("Only commands are looked up on PATH."));
-        }
-        line.append(&status);
-        row.append(&line);
-        let mut kind = sentence(requirement.kind.as_str());
-        if requirement.optional {
-            kind.push_str(" \u{b7} optional");
-        }
-        let kind = Label::new(Some(&kind));
-        kind.set_xalign(0.0);
-        kind.add_css_class("plugin-requirement-kind");
-        row.append(&kind);
-        if missing && !requirement.optional {
-            let fix = muted_legend("Not found on PATH. Install it, then press Update plugins.");
-            fix.set_margin_top(3);
-            row.append(&fix);
-        }
-        list.append(&row);
-    }
-    Some(list)
-}
-
-/// One muted line after the plugin items standing for every skipped plugin folder; its popover
-/// lists each folder with why it was skipped. `None` when nothing was skipped.
-pub(crate) fn skipped_line(hub: &PluginHub) -> Option<gtk::MenuButton> {
-    let skipped = hub.skipped();
-    if skipped.is_empty() {
-        return None;
-    }
-    let one = skipped.len() == 1;
-    let title = if one {
-        "1 plugin folder skipped".to_owned()
-    } else {
-        format!("{} plugin folders skipped", skipped.len())
-    };
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    list.add_css_class("plugin-skipped-list");
-    for (folder, reason) in &skipped {
-        let entry = GtkBox::new(Orientation::Vertical, 2);
-        let name = legend_text(folder);
-        name.add_css_class("plugin-skipped-folder");
-        entry.append(&name);
-        entry.append(&muted_legend(reason));
-        list.append(&entry);
-    }
-    let fix = if one {
-        "Fix its manifest, then press Update plugins."
-    } else {
-        "Fix each manifest, then press Update plugins."
-    };
-    let note = match (hub.root(), one) {
-        (Some(root), true) => format!("This folder is in {}. {fix}", root.display()),
-        (Some(root), false) => format!("These folders are in {}. {fix}", root.display()),
-        (None, _) => fix.to_owned(),
-    };
-    let popover = legend_popover(&title, &[list.upcast(), muted_legend(&note).upcast()]);
-    let caption = GtkBox::new(Orientation::Horizontal, 8);
-    let label = Label::new(Some(&title));
-    label.set_xalign(0.0);
-    label.set_hexpand(true);
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    caption.append(&label);
-    caption.append(&Image::from_icon_name("help-about-symbolic"));
-    let line = gtk::MenuButton::new();
-    line.set_child(Some(&caption));
-    line.set_popover(Some(&popover));
-    line.add_css_class("plugin-skipped");
-    line.set_tooltip_text(Some(if one {
-        "Show why it was skipped"
-    } else {
-        "Show why they were skipped"
-    }));
-    line.update_property(&[gtk::accessible::Property::Label(&title)]);
-    Some(line)
-}
+/// What managing the installed plugins does, for the window's plugin popover: the data its pages
+/// show and the actions its controls ask for.
+// TEMPORARY (T5 wiring): nothing in the window reaches these until the sidebar footer's popover
+// is wired to them.
+#[allow(dead_code)]
+pub(crate) mod manage;
 
 enum Input {
     Text(Entry),
@@ -1058,9 +578,7 @@ struct EditorState {
     root: GtkBox,
     hub: PluginHub,
     plugin: gtk::DropDown,
-    plugin_model: gtk::StringList,
     action: gtk::DropDown,
-    action_model: gtk::StringList,
     display_only: bool,
     description: Label,
     notice: Label,
@@ -1162,10 +680,8 @@ impl PluginEditor {
 
     fn with_mode(hub: &PluginHub, display_only: bool) -> Self {
         let root = GtkBox::new(Orientation::Vertical, 12);
-        let plugin_model = gtk::StringList::new(&[]);
-        let plugin = gtk::DropDown::new(Some(plugin_model.clone()), gtk::Expression::NONE);
-        let action_model = gtk::StringList::new(&[]);
-        let action = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
+        let plugin = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
+        let action = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
         // Plugin and action names are the plugin's own: long ones never widen the Inspector
         // (L-inspector-width), and neither does a notice naming a long plugin or action id.
         crate::bound_layer_picker(&plugin);
@@ -1193,9 +709,7 @@ impl PluginEditor {
             root,
             hub: hub.clone(),
             plugin,
-            plugin_model,
             action,
-            action_model,
             display_only,
             description,
             notice,
@@ -1289,6 +803,22 @@ impl PluginEditor {
         self.selected_offer().map(|offer| offer.choice())
     }
 
+    /// The plugin action the form is about, as ids: the kept saved binding, else the chosen
+    /// one. `None` while nothing is chosen or a standalone value is.
+    pub(crate) fn chosen_action(&self) -> Option<(String, String)> {
+        match self.0.preserved.borrow().as_ref() {
+            Some(PluginDisplay::Action(kept)) => {
+                return Some((kept.plugin_id.clone(), kept.action_id.clone()))
+            }
+            Some(PluginDisplay::Value(_)) => return None,
+            None => {}
+        }
+        match self.selected_choice()? {
+            Choice::Action(action) => Some((self.selected_plugin()?, action)),
+            Choice::Value(_) => None,
+        }
+    }
+
     /// Re-reads the hub (after a rescan, an enable change or another control) and keeps what
     /// the user has chosen where it still exists.
     fn refresh(&self) {
@@ -1342,9 +872,8 @@ impl PluginEditor {
             })
             .collect();
         *state.plugin_ids.borrow_mut() = plugins.iter().map(|(m, _)| m.id.clone()).collect();
-        state.plugin_model.splice(
-            0,
-            state.plugin_model.n_items(),
+        crate::set_choices(
+            &state.plugin,
             &names.iter().map(String::as_str).collect::<Vec<_>>(),
         );
         let plugin_index = plugin
@@ -1389,9 +918,7 @@ impl PluginEditor {
             .map(|offer| offer.label(value_labels, state.display_only))
             .collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        state
-            .action_model
-            .splice(0, state.action_model.n_items(), &labels);
+        crate::set_choices(&state.action, &labels);
         let offer_index = choice.and_then(|wanted| {
             offered
                 .iter()

@@ -527,7 +527,7 @@ fn a_hidden_session_keeps_its_timer_running_and_the_switch_notice_ends_its_undo(
         );
         buttons
             .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Remove binding"))
+            .find(|button| button_caption(button).as_deref() == Some("Remove"))
             .expect("Remove binding button")
             .emit_clicked();
         assert!(runtime

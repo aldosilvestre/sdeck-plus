@@ -66,32 +66,15 @@ mod stable_width;
 
 const APP_ID: &str = "dev.streamdeck.EventMonitor";
 const APP_NAME: &str = "sdeck-plus";
-/// The window's default size. The width is the 1120px it had before the Action library got its
-/// scrollbar gutter, plus that gutter and 10px: the preview beside the library keeps the room it
-/// had and gains a little (odd/tasks/plugin-sidebar-style.md S10).
+/// The window's default size. The width is the 1120px it had before the panels beside the
+/// preview got their fixed widths, plus 30px of room for them.
 const DEFAULT_WIDTH: i32 = 1150;
 const DEFAULT_HEIGHT: i32 = 884;
 /// Scale the preview uniformly without stretching it across wide displays.
 const PREVIEW_MAX_SCALE: f64 = 1.35;
-/// In small windows the preview shrinks, down to this scale, so the Action library and the
-/// Inspector beside it always keep their full width (L-sidebars).
+/// In small windows the preview shrinks, down to this scale, so the step panel beside it keeps
+/// its narrowest width.
 const PREVIEW_MIN_SCALE: f64 = 0.6;
-/// The empty strip at the right of the Action library's content that its scrollbars live in
-/// (odd/tasks/plugin-sidebar-style.md S10). The scrollbars overlay the content they scroll: 6px
-/// wide at rest and 16px while the pointer is on one (Adwaita), so a row, grip, count or chevron
-/// at the right edge was under the bar and a click there went to the bar. The strip is the bar's
-/// widest width and 4px more (the list's rows, with 2px of padding of their own, end 6px from
-/// the widest bar). Everything in the panel ends at the strip's left edge, so the content aligns;
-/// the scrollers' bars sit in the strip.
-/// `tests/library_gutter_tests.rs` measures it against the real scrollbars.
-const LIBRARY_GUTTER: i32 = 20;
-/// The Action library's width, border included, at every window size and whatever tab or
-/// content it shows (L-inspector-width): the 250px its content has always had plus the
-/// scrollbar gutter.
-const LIBRARY_WIDTH: i32 = 250 + LIBRARY_GUTTER;
-/// The Inspector's width, border included, at every window size and whatever is selected:
-/// forms wrap, ellipsize or scroll vertically inside it (L-inspector-width).
-const INSPECTOR_WIDTH: i32 = 298;
 /// Action icon drawn on a preview knob face.
 const DIAL_ICON_SIZE: i32 = sdeck_plus::preview_layout::DIAL_ICON_PX;
 /// Widest configuration shell before it centers.
@@ -971,7 +954,7 @@ struct MonitorWidgets {
     #[cfg(test)]
     help_menu: gtk::MenuButton,
     #[cfg(test)]
-    artwork_section: gtk::Expander,
+    artwork_section: GtkBox,
     #[cfg(test)]
     target_picker: gtk::DropDown,
     preview: Rc<preview::PreviewView>,
@@ -992,6 +975,7 @@ struct MonitorWidgets {
     organization_writes: Vec<Button>,
     // Keep the weakly referenced editor callbacks alive with the monitor widgets.
     _text_editor: Rc<button_text_editor::ButtonTextEditor>,
+    _panel: Rc<studio::Panel>,
     _configuration_menu: configuration_menu::ConfigurationMenu,
 }
 
@@ -1050,7 +1034,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
     for (icon, title, explanation) in [
         ("input-gaming-symbolic", "1. Select a control", HELP_SELECT),
         ("preferences-system-symbolic", "2. Configure an action", HELP_CONFIGURE),
-        ("document-save-symbolic", "3. Test or undo", "Changes are saved as you make them, and Undo takes them back. Test action runs the saved action immediately. Artwork is configured separately."),
+        ("document-save-symbolic", "3. Test or undo", "Changes are saved as you make them, and Undo takes them back. Test action runs the saved action immediately. Text and pictures are set in step 2, How it looks."),
         ("view-grid-symbolic", "Touch strip pages", "Touchscreen pages belong to the profile. Select the touch strip to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else."),
     ] {
         let step = GtkBox::new(Orientation::Vertical, 8);
@@ -1102,7 +1086,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
 /// Setup help, step 1, for a model with dials and a touch strip.
 const HELP_SELECT: &str = "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
 /// Setup help, step 2, for a model with dials.
-const HELP_CONFIGURE: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the Inspector says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
+const HELP_CONFIGURE: &str = "Drag an action from step 1, What it does, onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, choose the event under the preview.";
 
 /// The steps of the setup help that name the shown model's controls.
 #[derive(Clone)]
@@ -1162,9 +1146,9 @@ fn help_configure(model: &sdeck_plus::device_model::DeviceModel) -> String {
     if model.dials > 0 {
         return HELP_CONFIGURE.to_owned();
     }
-    let mut text = "Drag an action from the Action library onto a key. It saves as soon as it is complete; otherwise the Inspector says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key.".to_owned();
+    let mut text = "Drag an action from step 1, What it does, onto a key. It saves as soon as it is complete; otherwise the panel says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key.".to_owned();
     if model.has_touch() || model.touch_buttons > 0 {
-        text.push_str(" For touch events, use the Action selector in the Inspector.");
+        text.push_str(" For touch events, choose the event under the preview.");
     }
     text
 }
@@ -1227,6 +1211,7 @@ struct Body {
     content_scroll: gtk::ScrolledWindow,
     // Keep the weakly referenced editor callbacks alive with the body.
     _text_editor: Rc<button_text_editor::ButtonTextEditor>,
+    _panel: Rc<studio::Panel>,
     #[cfg(test)]
     layer_picker: gtk::DropDown,
     #[cfg(test)]
@@ -1234,7 +1219,7 @@ struct Body {
     #[cfg(test)]
     obs_menu: gtk::MenuButton,
     #[cfg(test)]
-    artwork_section: gtk::Expander,
+    artwork_section: GtkBox,
     #[cfg(test)]
     target_picker: gtk::DropDown,
 }
@@ -1276,6 +1261,7 @@ fn build_widgets(
         feature_runtime,
         organization_writes,
         _text_editor,
+        _panel,
         #[cfg(test)]
         layer_picker,
         #[cfg(test)]
@@ -1321,6 +1307,7 @@ fn build_widgets(
         feature_runtime,
         organization_writes,
         _text_editor,
+        _panel,
         _configuration_menu: header.configuration_menu,
     }
 }
@@ -1346,126 +1333,44 @@ fn dial_totals() -> RefCell<Vec<i64>> {
 }
 
 /// Remove the keypad background of keypad page `layer` (the Stream Deck
-/// Classic's), with the toast's Undo, which puts the same picture back once
-/// unless the page got another background since.
+/// Classic's) as one step of the history: the toast offers Undo, which puts the
+/// same picture back unless the page got another background since.
 fn remove_keypad_background(
     artwork: &ArtworkUi,
     ui: &BindingUi,
-    toast: &ui::Toast,
     runtime: &feature_runtime::FeatureRuntime,
     layer: &str,
 ) {
+    // An import or a key swap is writing the pictures.
+    if let Some(refusal) = runtime.binding_save_refusal() {
+        ui.error(refusal.message());
+        return;
+    }
     let target = ArtworkTarget::TouchStripBackground;
     let owner = artwork
         .layers
         .borrow()
         .artwork_owner(layer, target)
         .to_owned();
-    let removed = {
-        let mut store = artwork.store.borrow_mut();
-        let Some(store) = store.as_mut() else {
+    let has_background = match artwork.store.borrow().as_ref() {
+        Some(store) => store.assigned_path_in_layer(&owner, target).is_some(),
+        None => {
             ui.error("Artwork storage is unavailable; repair it and restart.");
             return;
-        };
-        let Some(path) = store.assigned_path_in_layer(&owner, target) else {
-            ui.report("This page has no background.", false);
-            return;
-        };
-        // The picture's bytes are kept for Undo: clearing deletes the asset.
-        std::fs::read(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| {
-                store
-                    .clear_in_layer(&owner, target)
-                    .map(|()| bytes)
-                    .map_err(|error| error.to_string())
-            })
-            .map(|bytes| {
-                let extension = path
-                    .extension()
-                    .and_then(|extension| extension.to_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                (bytes, extension)
-            })
+        }
     };
+    if !has_background {
+        ui.report("This page has no background.", false);
+        return;
+    }
+    let removed = ui
+        .autosave
+        .edit_artwork(&owner, target, "Background removed.", true, |store| {
+            store.clear_in_layer(&owner, target)
+        });
     match removed {
-        Ok((bytes, extension)) => {
-            artwork.refresh(true);
-            ui.status.set_text("");
-            let removed = Rc::new(RemovedBackground {
-                artwork: artwork.clone(),
-                ui: ui.clone(),
-                runtime: runtime.clone(),
-                owner,
-                picture: Cell::new(Some((bytes, extension))),
-            });
-            toast.show_with_action(
-                "Background removed.",
-                "Undo",
-                Rc::new(move || restore_background(&removed)),
-            );
-        }
+        Ok(_) => ui.status.set_text(""),
         Err(error) => ui.error(&format!("Could not remove the background: {error}")),
-    }
-}
-
-/// The keypad background a Remove took away, for its toast's Undo.
-struct RemovedBackground {
-    artwork: ArtworkUi,
-    ui: BindingUi,
-    runtime: feature_runtime::FeatureRuntime,
-    owner: String,
-    /// The picture's bytes and extension, until they are put back.
-    picture: Cell<Option<(Vec<u8>, String)>>,
-}
-
-/// Put the removed background back, once. While an import or a key swap writes the pictures
-/// nothing is restored and Undo stays on offer.
-fn restore_background(removed: &Rc<RemovedBackground>) {
-    let RemovedBackground {
-        artwork,
-        ui,
-        runtime,
-        owner,
-        picture,
-    } = &**removed;
-    if let Some(refusal) = runtime.binding_save_refusal() {
-        let again = removed.clone();
-        ui.toast.show_refused(
-            refusal.message(),
-            "Undo",
-            Rc::new(move || restore_background(&again)),
-        );
-        return;
-    }
-    let Some((bytes, extension)) = picture.take() else {
-        return;
-    };
-    let target = ArtworkTarget::TouchStripBackground;
-    let restored = {
-        let mut store = artwork.store.borrow_mut();
-        match store.as_mut() {
-            None => Err("Artwork storage is unavailable.".to_owned()),
-            // Undo never replaces a background chosen since.
-            Some(store) if store.assigned_path_in_layer(owner, target).is_some() => {
-                Err("Cannot undo: the background was changed after it was removed.".to_owned())
-            }
-            Some(_) if !artwork.layers.borrow().has_configuration_owner(owner) => {
-                Err("Could not restore the background: its page no longer exists.".to_owned())
-            }
-            Some(store) => store
-                .assign_bytes_in_layer(owner, target, &bytes, &extension)
-                .map(|_| ())
-                .map_err(|error| format!("Could not restore the background: {error}")),
-        }
-    };
-    match restored {
-        Ok(()) => {
-            artwork.refresh(true);
-            ui.report("Background restored.", false);
-        }
-        Err(error) => ui.error(&error),
     }
 }
 
@@ -1767,6 +1672,45 @@ fn start_event_updates(
     })
 }
 
+/// What [`BindingUi::batch`] holds back.
+#[derive(Default)]
+struct Batch {
+    depth: Cell<u32>,
+    pending: Cell<Option<EditorChange>>,
+}
+
+/// Reports what was held back when the outermost editor operation ends.
+struct Batching {
+    batch: Rc<Batch>,
+    watchers: Rc<RefCell<Vec<EditorWatcher>>>,
+}
+
+impl Drop for Batching {
+    fn drop(&mut self) {
+        let depth = self.batch.depth.get().saturating_sub(1);
+        self.batch.depth.set(depth);
+        if depth == 0 {
+            if let Some(change) = self.batch.pending.take() {
+                report(&self.watchers, change);
+            }
+        }
+    }
+}
+
+/// Tells every watcher of the editor about `change`, dropping those that are gone.
+fn report(watchers: &RefCell<Vec<EditorWatcher>>, change: EditorChange) {
+    let listening = watchers.borrow().clone();
+    let gone: Vec<EditorWatcher> = listening
+        .into_iter()
+        .filter(|watcher| !watcher(change))
+        .collect();
+    if !gone.is_empty() {
+        watchers
+            .borrow_mut()
+            .retain(|watcher| !gone.iter().any(|old| Rc::ptr_eq(watcher, old)));
+    }
+}
+
 #[derive(Clone)]
 struct BindingUi {
     layer_picker: gtk::DropDown,
@@ -1832,9 +1776,29 @@ struct BindingUi {
     baseline: std::rc::Rc<RefCell<Option<String>>>,
     /// Saves what is edited as it is edited, and takes it back.
     autosave: autosave::Autosave,
+    /// What shows the editor's state (the step panel).
+    watchers: Rc<RefCell<Vec<EditorWatcher>>>,
+    batch: Rc<Batch>,
+    /// The picker entries chosen lately, newest first.
+    recent: Rc<RefCell<Vec<String>>>,
     /// Where results and errors show: the editor has no inline message line.
     toast: ui::Toast,
 }
+
+/// What an [`EditorWatcher`] is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditorChange {
+    /// The editor shows something else, or the stores changed.
+    Shown,
+    /// The user chose a control.
+    Chosen,
+}
+
+/// Told of an [`EditorChange`] until it returns `false`.
+type EditorWatcher = Rc<dyn Fn(EditorChange) -> bool>;
+
+/// How many chosen picker entries are remembered.
+const RECENT_KEPT: usize = 8;
 
 impl BindingUi {
     #[allow(clippy::too_many_arguments)]
@@ -2079,6 +2043,9 @@ impl BindingUi {
             inspector_summary: Label::new(None),
             baseline: std::rc::Rc::new(RefCell::new(None)),
             autosave: autosave::Autosave::new(),
+            watchers: Rc::default(),
+            batch: Rc::default(),
+            recent: Rc::default(),
             toast,
         };
         ui.inspector_icon.set_size_request(28, 28);
@@ -2109,6 +2076,60 @@ impl BindingUi {
             }
         });
         ui
+    }
+
+    /// Calls `watcher` after each change of what the editor shows, until it returns `false`.
+    fn watch(&self, watcher: impl Fn(EditorChange) -> bool + 'static) {
+        self.watchers.borrow_mut().push(Rc::new(watcher));
+    }
+
+    fn tell(&self, change: EditorChange) {
+        if !self.defer(change) {
+            report(&self.watchers, change);
+        }
+    }
+
+    /// Gather what the watchers are to hear until the returned value is dropped. One editor
+    /// operation loads the selection several times over (its selectors feed each other), and a
+    /// watcher that repaints the panel must do so once, not each time. Operations nest: the
+    /// outermost reports.
+    #[must_use = "the changes are reported when this is dropped"]
+    fn batch(&self) -> Batching {
+        self.batch.depth.set(self.batch.depth.get() + 1);
+        Batching {
+            batch: self.batch.clone(),
+            watchers: self.watchers.clone(),
+        }
+    }
+
+    /// Whether an editor operation is running; its end then reports `change`.
+    fn defer(&self, change: EditorChange) -> bool {
+        if self.batch.depth.get() == 0 {
+            return false;
+        }
+        // That the user chose the control is not lost under what is only shown again.
+        if self.batch.pending.get() != Some(EditorChange::Chosen) {
+            self.batch.pending.set(Some(change));
+        }
+        true
+    }
+
+    /// The user chose a control, on the deck or by giving it something.
+    fn control_chosen(&self) {
+        self.tell(EditorChange::Chosen);
+    }
+
+    /// Remember the picker entry `id` as the latest chosen.
+    fn used(&self, id: &str) {
+        let mut recent = self.recent.borrow_mut();
+        recent.retain(|used| used != id);
+        recent.insert(0, id.to_owned());
+        recent.truncate(RECENT_KEPT);
+    }
+
+    /// The picker entries chosen lately, newest first.
+    fn recent(&self) -> Vec<String> {
+        self.recent.borrow().clone()
     }
 
     /// Show a result in the toast: a success closes itself, a failure stays until dismissed.
@@ -2249,6 +2270,7 @@ impl BindingUi {
                 None => icon.set_visible(false),
             }
         }
+        self.tell(EditorChange::Shown);
     }
 
     /// Keys, dials, a tap or hold on one touch section and the information
@@ -2382,6 +2404,7 @@ impl BindingUi {
     }
 
     fn update_for_control(&self, reset_event: bool) {
+        let _batch = self.batch();
         let _quiet = self.autosave.quiet();
         self.hold_toggle
             .set_visible(self.control_kind() == ControlKind::Button);
@@ -2420,14 +2443,18 @@ impl BindingUi {
                 .collect(),
             ControlKind::Window | ControlKind::Background => vec!["1".to_owned()],
         };
-        replace_string_list(&self.control_number_model, &numbers);
+        replace_choices(
+            &self.control_number_picker,
+            &self.control_number_model,
+            &numbers,
+        );
         self.control_number_row.set_visible(true);
         let events: Vec<String> = events_for_control(control)
             .into_iter()
             .map(event_label)
             .map(str::to_owned)
             .collect();
-        replace_string_list(&self.event_model, &events);
+        replace_choices(&self.event_picker, &self.event_model, &events);
         if reset_event {
             self.event_picker.set_selected(0);
         } else if let Some(previous) = previous_event {
@@ -2534,6 +2561,7 @@ impl BindingUi {
 
     /// Put the editor on a control that exists, rebuilding the number list.
     fn apply_control(&self, control: ControlKind, number: u8, reset_event: bool) {
+        let _batch = self.batch();
         self.control_picker.set_selected(match control {
             ControlKind::Button => 0,
             ControlKind::Encoder => 1,
@@ -2595,6 +2623,7 @@ impl BindingUi {
     }
 
     fn update_action_visibility(&self) {
+        let _batch = self.batch();
         // Showing the form for the chosen action sets fields: not an edit by itself.
         let _quiet = self.autosave.quiet();
         let kind = self.action_kind();
@@ -2621,6 +2650,7 @@ impl BindingUi {
             .set_visible(matches!(kind, ActionKind::Plugin));
         self.sync_plugin_control();
         self.core_fields().show(kind);
+        self.tell(EditorChange::Shown);
     }
 
     /// The basic action fields, as shared with the step form of a multi action.
@@ -2667,6 +2697,12 @@ impl BindingUi {
     }
 
     fn load_selected_binding(&self, layers: &RefCell<LayerStore>) {
+        let _batch = self.batch();
+        self.fill_from_selection(layers);
+        self.tell(EditorChange::Shown);
+    }
+
+    fn fill_from_selection(&self, layers: &RefCell<LayerStore>) {
         // What was typed for the control the form shows now is saved to it before the form
         // shows another; a draft that cannot be saved is dropped, and the status says so.
         self.autosave.leave();
@@ -2684,7 +2720,7 @@ impl BindingUi {
         if self.control_kind() == ControlKind::Background {
             self.populate_action(&Action::None);
             self.status
-                .set_text("Choose the page's background under Appearance.");
+                .set_text("Choose the page's background in How it looks.");
             self.mark_clean();
             return;
         }
@@ -2870,6 +2906,7 @@ impl BindingUi {
                 ui.update_inspector_summary();
             }
             notify(kind);
+            ui.tell(EditorChange::Shown);
         });
     }
 
@@ -3013,6 +3050,7 @@ impl BindingUi {
     }
 
     fn clear_action_fields(&self) {
+        let _batch = self.batch();
         let _quiet = self.autosave.quiet();
         self.populate_info(None, "");
         self.populate_return(None);
@@ -3022,6 +3060,7 @@ impl BindingUi {
     }
 
     fn populate_action(&self, action: &Action) {
+        let _batch = self.batch();
         let _quiet = self.autosave.quiet();
         match action {
             Action::None => self.action_picker.set_selected(7),
@@ -3164,7 +3203,47 @@ fn labeled(label: &str, child: &impl IsA<gtk::Widget>) -> GtkBox {
     row
 }
 
+/// [`replace_string_list`] for a list that changes with every control picked. A drop-down that
+/// is never opened keeps every row its list drops, so each change would cost more than the last;
+/// detached while its list is rewritten, it starts clean. The selection ends on the first value,
+/// as when the rows are replaced one by one.
+fn replace_choices(picker: &gtk::DropDown, model: &gtk::StringList, values: &[String]) {
+    picker.set_model(None::<&gtk::StringList>);
+    replace_string_list(model, values);
+    picker.set_model(Some(model));
+}
+
+/// Gives `picker`, whose list nobody else reads, the list `labels`: a new one when it differs,
+/// since a drop-down that is never opened keeps each row its list drops (see
+/// [`replace_string_list`]).
+fn set_choices(picker: &gtk::DropDown, labels: &[&str]) {
+    let held = picker
+        .model()
+        .and_downcast::<gtk::StringList>()
+        .is_some_and(|model| {
+            model.n_items() as usize == labels.len()
+                && (0..)
+                    .zip(labels)
+                    .all(|(index, label)| model.string(index).is_some_and(|held| held == *label))
+        });
+    if !held {
+        picker.set_model(Some(&gtk::StringList::new(labels)));
+    }
+}
+
+/// Rewrites `model` to hold `values`. A list that holds them already is left alone (every
+/// caller sets the selection itself): a drop-down that is never opened keeps each row its list
+/// drops, so writing the same rows again and again would cost more every time.
 fn replace_string_list(model: &gtk::StringList, values: &[String]) {
+    let held = model.n_items() as usize == values.len()
+        && (0..).zip(values).all(|(index, value)| {
+            model
+                .string(index)
+                .is_some_and(|held| held == value.as_str())
+        });
+    if held {
+        return;
+    }
     while model.n_items() > 0 {
         model.remove(0);
     }
@@ -4261,6 +4340,21 @@ impl ArtworkUi {
         }
     }
 
+    /// The autosave that records picture changes, once the editor is built.
+    fn autosave(&self) -> Option<autosave::Autosave> {
+        self.text_editor
+            .borrow()
+            .upgrade()
+            .map(|editor| editor.autosave().clone())
+    }
+
+    /// Show the selected key's text and picture again: the stores changed.
+    fn reload_editor(&self) {
+        if let Some(editor) = self.text_editor.borrow().upgrade() {
+            editor.load_context(true);
+        }
+    }
+
     fn import(&self, owner: &ChooserOwner, path: &std::path::Path) -> Result<(), String> {
         let current = self
             .chooser_owners
@@ -4270,18 +4364,34 @@ impl ArtworkUi {
         if !current {
             return Err(format!("The chooser's layer '{}' was removed or replaced. Close it and choose an image for an existing layer.", owner.name));
         }
-        assign_chooser_artwork(
-            &self.layers,
-            &mut self.store.borrow_mut(),
-            &owner.name,
-            owner.target,
-            path,
-        )?;
+        let shown = match self.autosave() {
+            Some(autosave) => {
+                if !self.layers.borrow().has_configuration_owner(&owner.name) {
+                    return Err(removed_layer(&owner.name));
+                }
+                autosave.edit_artwork(&owner.name, owner.target, "Saved", false, |store| {
+                    store
+                        .assign_in_layer(&owner.name, owner.target, path)
+                        .map(drop)
+                })?
+            }
+            None => {
+                assign_chooser_artwork(
+                    &self.layers,
+                    &mut self.store.borrow_mut(),
+                    &owner.name,
+                    owner.target,
+                    path,
+                )?;
+                false
+            }
+        };
         let active = {
             let layers = self.layers.borrow();
             layers.artwork_owner(layers.active(), owner.target) == owner.name
         };
-        if active {
+        // Choosing the same picture again still sends it.
+        if active && !shown {
             self.refresh(true);
         }
         Ok(())
@@ -4445,6 +4555,11 @@ fn set_picture_path(picture: &Picture, path: Option<std::path::PathBuf>) {
     picture.set_visible(path.is_some());
 }
 
+/// Why an image chosen for a page that is gone is not assigned.
+fn removed_layer(owner: &str) -> String {
+    format!("The chooser's layer '{owner}' was removed. Close it and choose an image for an existing layer.")
+}
+
 fn assign_chooser_artwork(
     layers: &RefCell<LayerStore>,
     store: &mut Option<ArtworkStore>,
@@ -4453,7 +4568,7 @@ fn assign_chooser_artwork(
     path: &std::path::Path,
 ) -> Result<(), String> {
     if !layers.borrow().has_configuration_owner(owner) {
-        return Err(format!("The chooser's layer '{owner}' was removed. Close it and choose an image for an existing layer."));
+        return Err(removed_layer(owner));
     }
     store
         .as_mut()
@@ -4510,17 +4625,6 @@ fn connect_artwork_selection(
     });
 }
 
-fn studio_heading(text: &str) -> Label {
-    let heading = Label::builder()
-        .label(text)
-        .accessible_role(gtk::AccessibleRole::Heading)
-        .hexpand(true)
-        .xalign(0.0)
-        .build();
-    heading.add_css_class("studio-heading");
-    heading
-}
-
 /// The visible caption and the tooltip identify the same action.
 fn binding_tool(icon: &str, name: &str, explanation: &str) -> Button {
     let button = ui::button(icon, name);
@@ -4538,10 +4642,6 @@ struct PreviewWiring {
     root: glib::WeakRef<GtkBox>,
     heading: Label,
     target_picker: gtk::DropDown,
-    actions_page: GtkBox,
-    dials_page: GtkBox,
-    /// The catalog's search and open categories survive a model change.
-    catalog: action_catalog::CatalogMemory,
 }
 
 impl PreviewWiring {
@@ -4578,27 +4678,27 @@ impl PreviewWiring {
         self.follow_model(model);
         // Every key and dial of the model takes catalog and preset drops.
         if let Some(widgets) = view.catalog_widgets() {
-            replace_page(
-                &self.actions_page,
-                &action_catalog::connect(
-                    widgets.clone(),
-                    &self.catalog,
-                    &self.ui,
-                    &self.layers,
-                    &self.heading,
-                ),
+            let ui = self.ui.clone();
+            action_catalog::connect_drops(
+                &widgets,
+                &self.ui,
+                &self.layers,
+                &self.heading,
+                Rc::new(move |action| ui.used(&studio::picker_entry_id(action))),
             );
             if model.dials > 0 {
-                replace_page(
-                    &self.dials_page,
-                    &dial_presets::connect(
-                        widgets,
-                        &self.ui,
-                        &self.layers,
-                        &self.heading,
-                        &self.runtime,
-                        &self.artwork,
-                    ),
+                let target = dial_presets::PresetTarget {
+                    ui: self.ui.clone(),
+                    layers: self.layers.clone(),
+                    heading: self.heading.clone(),
+                    runtime: self.runtime.clone(),
+                    artwork: self.artwork.clone(),
+                };
+                let ui = self.ui.clone();
+                dial_presets::connect_drops(
+                    &widgets,
+                    target,
+                    Rc::new(move |preset| ui.used(&studio::preset_entry_id(preset))),
                 );
             }
         }
@@ -4633,14 +4733,6 @@ impl PreviewWiring {
             self.target_picker.set_selected(0);
         }
     }
-}
-
-/// Make `child` the only content of `page`.
-fn replace_page(page: &GtkBox, child: &GtkBox) {
-    while let Some(old) = page.first_child() {
-        page.remove(&old);
-    }
-    page.append(child);
 }
 
 fn touch_target_label(
@@ -4853,25 +4945,30 @@ fn choose_artwork_image(parent_window: &ApplicationWindow, artwork_ref: &Artwork
 
 /// Remove the image of the selected control on the active page.
 fn clear_artwork_image(parent_window: &ApplicationWindow, artwork: &ArtworkUi) {
+    let target = artwork.selected_target.get();
     let layer = {
         let layers = artwork.layers.borrow();
-        layers
-            .artwork_owner(layers.active(), artwork.selected_target.get())
-            .to_owned()
+        layers.artwork_owner(layers.active(), target).to_owned()
     };
-    let cleared = {
-        let mut store = artwork.store.borrow_mut();
-        store
+    let cleared = match artwork.autosave() {
+        Some(autosave) => autosave.edit_artwork(&layer, target, "Saved", false, |store| {
+            store.clear_in_layer(&layer, target)
+        }),
+        None => artwork
+            .store
+            .borrow_mut()
             .as_mut()
             .ok_or_else(|| "Artwork storage is unavailable".to_owned())
             .and_then(|store| {
                 store
-                    .clear_in_layer(&layer, artwork.selected_target.get())
+                    .clear_in_layer(&layer, target)
                     .map_err(|error| error.to_string())
             })
+            .map(|()| false),
     };
     match cleared {
-        Ok(()) => artwork.refresh(true),
+        Ok(true) => {}
+        Ok(false) => artwork.refresh(true),
         Err(error) => {
             show_artwork_error(parent_window, &format!("Could not clear artwork: {error}"))
         }
@@ -5452,7 +5549,6 @@ mod tests {
     mod plugin_image_tests;
     mod plugin_live_value_tests;
     mod plugin_remove_ui_tests;
-    mod plugin_section_capture_tests;
     mod plugin_startup_order_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;
@@ -5474,6 +5570,7 @@ mod tests {
     mod studio_removal_summary_tests;
     mod studio_sidebar_tests;
     mod studio_sidebar_tree_tests;
+    mod studio_step_panel_tests;
     mod studio_steps_tests;
     mod studio_text_options_tests;
     mod timer_countdown_tests;
@@ -7079,7 +7176,6 @@ mod tests {
             .has_css_class("motion-enabled"));
         motion.set_gtk_enable_animations(animations);
         window.set_child(Some(&widgets.root));
-        widgets.artwork_section.set_expanded(true);
         let mut artwork_buttons = Vec::new();
         collect_layout_buttons(widgets.root.upcast_ref(), &mut artwork_buttons);
         assert_eq!(
@@ -7087,8 +7183,9 @@ mod tests {
                 .iter()
                 .filter(|button| button_caption(button).as_deref() == Some("Image…"))
                 .count(),
-            1,
-            "one shared artwork chooser, not thirteen per-target rows"
+            2,
+            "one chooser for the key and one shared by the strip and its sections, not \
+             thirteen per-target rows"
         );
         let mapped = Rc::new(Cell::new(false));
         let main_loop = glib::MainLoop::new(None, false);
@@ -7137,7 +7234,6 @@ mod tests {
         eprintln!("GTK actual test client allocation {DEFAULT_WIDTH}x{DEFAULT_HEIGHT} executed");
         let content = widgets.root.first_child().unwrap();
         if std::env::var_os("STREAMDECK_QA_DIR").is_some() {
-            widgets.artwork_section.set_expanded(false);
             let _ = rendered_pixels(&window, &widgets.root);
         }
         assert_scrollable_workspace(&widgets, &content, &artwork, "empty");
@@ -7236,8 +7332,8 @@ mod tests {
             widgets.root.allocate(width, height, -1, None);
             assert_eq!(widgets.root.width(), width);
             assert_eq!(widgets.root.height(), height);
-            // Keys take their action from the catalog, so the selector stays hidden.
-            assert!(!widgets.binding_ui.action_picker.is_visible());
+            // Every control takes its action from the picker: the old selector is not shown.
+            assert!(!widgets.binding_ui.action_picker.is_mapped());
             assert!(widgets.feature_runtime.profile_tabs().is_visible());
             assert_eq!(artwork.pictures.borrow().len(), 13);
             assert_artwork_geometry(&artwork, &content, true);
@@ -7247,8 +7343,7 @@ mod tests {
             eprintln!("GTK production allocation {width}x{height}: content {}x{}, horizontal upper/page={}/{}, vertical upper/page={}/{}",
                 content.width(), content.height(), horizontal.upper(), horizontal.page_size(), vertical.upper(), vertical.page_size());
             assert_horizontal_overflow_is_layout_minimum(&widgets, width);
-            assert_catalog_beside_preview(&widgets, &content, width);
-            assert!(ui.action_picker.compute_bounds(&content).is_some());
+            assert_panel_beside_preview(&widgets, &content, width);
             assert!(widgets
                 .feature_runtime
                 .profile_tabs()
@@ -7306,8 +7401,7 @@ mod tests {
                 eprintln!("GTK production image-backed action {action} at {width}x{height}: content {}x{}, minimum {action_minimum}, horizontal upper/page={}/{}, vertical upper/page={}/{}",
                     content.width(), content.height(), horizontal.upper(), horizontal.page_size(), vertical.upper(), vertical.page_size());
                 assert_horizontal_overflow_is_layout_minimum(&widgets, width);
-                assert_catalog_beside_preview(&widgets, &content, width);
-                assert_reachable(&ui.action_picker, &widgets.scroller);
+                assert_panel_beside_preview(&widgets, &content, width);
                 for row in [
                     &ui.layer_target_row,
                     &ui.text_row,
@@ -7334,7 +7428,7 @@ mod tests {
                     .iter()
                     .filter(|button| button_caption(button).as_deref() == Some("Image…"))
                     .count(),
-                1
+                2
             );
             for button in buttons {
                 assert_reachable(&button, &widgets.scroller);
@@ -7481,7 +7575,6 @@ mod tests {
         window.set_child(gtk::Widget::NONE);
         stage.put(&widgets.root, 0.0, 0.0);
         window.set_child(Some(&stage));
-        widgets.artwork_section.set_expanded(false);
         for (width, height) in [(640, 480), (1000, 700), (1280, 800), (1840, 980)] {
             widgets.root.set_size_request(width, height);
             let capture = |name: &str| {
@@ -7729,7 +7822,7 @@ mod tests {
 
         // Remove deletes the binding, and the toast's Undo can bring it back.
         let removed_action = layers.borrow().binding(&layer, &trigger).unwrap();
-        find("Remove binding").emit_clicked();
+        find("Remove").emit_clicked();
         while commands.try_recv().is_ok() {}
         assert!(layers.borrow().binding(&layer, &trigger).is_none());
         let toast = &widgets.toast;
@@ -8306,7 +8399,6 @@ mod tests {
         artwork: &ArtworkUi,
         phase: &str,
     ) {
-        widgets.artwork_section.set_expanded(false);
         for action in 0..5 {
             widgets.binding_ui.action_picker.set_selected(action);
             widgets.binding_ui.update_action_visibility();
@@ -8426,18 +8518,10 @@ mod tests {
                 "shell uses the full window width"
             );
             assert!((bounds.x() + bounds.width() / 2.0 - window_width / 2.0).abs() <= 1.0);
-            let mut buttons = Vec::new();
-            collect_layout_buttons(content, &mut buttons);
-            for caption in ["Image…", "Clear"] {
-                assert_eq!(
-                    buttons
-                        .iter()
-                        .filter(|button| button_caption(button).as_deref() == Some(caption))
-                        .count(),
-                    0,
-                    "artwork controls stay inside their collapsed disclosure"
-                );
-            }
+            assert!(
+                !widgets.artwork_section.is_visible(),
+                "the strip's picture controls are hidden while a key is selected"
+            );
             assert!(widgets.feature_runtime.profile_tabs().is_visible());
             assert!(widgets
                 .feature_runtime
@@ -8445,11 +8529,10 @@ mod tests {
                 .current_page()
                 .is_some());
             // A selected key has one event and takes its action from the catalog.
-            assert!(!widgets.binding_ui.action_picker.is_visible());
-            assert!(!widgets.binding_ui.event_picker.is_visible());
+            assert!(!widgets.binding_ui.action_picker.is_mapped());
+            assert!(!widgets.binding_ui.event_picker.is_mapped());
         }
         eprintln!("GTK 1120x700 {phase} five-action scrollable workspace assertions executed");
-        widgets.artwork_section.set_expanded(true);
     }
 
     fn assert_visible_bounds(widget: &gtk::Widget, root: &impl IsA<gtk::Widget>) {
@@ -8635,15 +8718,12 @@ mod tests {
         let header = background(window.upcast_ref(), 5, 5);
         assert_eq!(header[3], 255);
         let device = device_canvas(widgets);
-        let library = descendant_with_class(content, "action-catalog").unwrap();
         let settings = settings_region(widgets);
-        for panel in [&settings, &library] {
-            assert_eq!(
-                background(panel, 3, panel.height() as usize / 2),
-                header,
-                "the header and the two side panels share a continuous surface"
-            );
-        }
+        assert_eq!(
+            background(&settings, 3, settings.height() as usize / 2),
+            header,
+            "the header and the step panel share a continuous surface"
+        );
         let canvas = descendant_with_class(content, "studio-canvas").unwrap();
         let expected = background(&canvas, 3, 3);
         assert_ne!(
@@ -8777,26 +8857,14 @@ mod tests {
             .unwrap()
     }
 
-    /// The configuration region: the form's own scroller, which stays put while
-    /// the form scrolls inside it.
+    /// The step panel, on the right of the deck.
     fn settings_region(widgets: &MonitorWidgets) -> gtk::Widget {
-        // The editor card: its fixed heading row above the scrolling form region.
-        sidebar_settings(widgets)
-            .ancestor(gtk::ScrolledWindow::static_type())
-            .and_then(|scroller| scroller.parent())
-            .expect("configuration region card")
+        descendant_with_class(widgets.root.upcast_ref(), "studio-panel").expect("the step panel")
     }
 
+    /// The chosen action's fields, under its card in step 1.
     fn sidebar_settings(widgets: &MonitorWidgets) -> gtk::Widget {
-        widgets
-            .binding_ui
-            .action_picker
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
+        descendant_with_class(&settings_region(widgets), "step-form").expect("the action's form")
     }
 
     /// The three panels never scroll sideways as a whole (L-sidebars): the window cannot get
@@ -8809,29 +8877,19 @@ mod tests {
         );
     }
 
-    /// Both side panels hug the canvas, even while horizontally scrolled.
-    fn assert_catalog_beside_preview(widgets: &MonitorWidgets, content: &gtk::Widget, width: i32) {
-        let bounds = |class| {
-            descendant_with_class(content, class)
-                .unwrap()
-                .compute_bounds(content)
-                .unwrap()
-        };
-        let library = bounds("settings-sidebar");
-        let canvas = bounds("studio-canvas");
-        let inspector = settings_region(widgets).compute_bounds(content).unwrap();
+    /// The step panel hugs the canvas, even while horizontally scrolled.
+    fn assert_panel_beside_preview(widgets: &MonitorWidgets, content: &gtk::Widget, width: i32) {
+        let canvas = descendant_with_class(content, "studio-canvas")
+            .unwrap()
+            .compute_bounds(content)
+            .unwrap();
+        let panel = settings_region(widgets).compute_bounds(content).unwrap();
         assert!(
-            (library.x() + library.width() - canvas.x()).abs() < 1.0,
-            "library at {width}"
+            (canvas.x() + canvas.width() - panel.x()).abs() < 1.0,
+            "panel at {width}"
         );
-        assert!(
-            (canvas.x() + canvas.width() - inspector.x()).abs() < 1.0,
-            "inspector at {width}"
-        );
-        for panel in [library, inspector] {
-            assert!((panel.y() - canvas.y()).abs() < 1.0);
-            assert!((panel.height() - canvas.height()).abs() < 1.0);
-        }
+        assert!((panel.y() - canvas.y()).abs() < 1.0);
+        assert!((panel.height() - canvas.height()).abs() < 1.0);
     }
 
     fn descendant_with_class(root: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
@@ -8916,7 +8974,7 @@ mod tests {
             );
             assert!(editor.x() >= device.x() + device.width() - 1.0);
             assert_horizontal_overflow_is_layout_minimum(widgets, width);
-            assert_catalog_beside_preview(widgets, content, width);
+            assert_panel_beside_preview(widgets, content, width);
         }
         let previous = widgets.binding_ui.action_picker.selected();
         widgets.binding_ui.action_picker.set_selected(7);
@@ -8953,32 +9011,14 @@ mod tests {
     }
 
     fn assert_sidebar_hierarchy(widgets: &MonitorWidgets, content: &gtk::Widget) {
-        let settings = sidebar_settings(widgets);
-        assert!(settings.next_sibling().is_none(), "no event card");
-        // The form sits in its own vertical scroller under the editor card's fixed heading
-        // row, and the card sits in the workspace column.
-        let editor_card = settings_region(widgets);
-        assert_eq!(
-            settings
-                .ancestor(gtk::ScrolledWindow::static_type())
-                .unwrap()
-                .parent(),
-            Some(editor_card.clone())
-        );
-        // The card sits in its fixed-width frame (L-inspector-width), the body's last panel.
-        let frame = editor_card.parent().unwrap();
-        assert!(frame.is::<stable_width::StableWidth>());
-        let body = frame.parent().unwrap().downcast::<GtkBox>().unwrap();
+        // The body: the canvas, then the step panel at its right edge.
+        let panel = settings_region(widgets);
+        let body = panel.parent().unwrap().downcast::<GtkBox>().unwrap();
         assert_eq!(body.orientation(), Orientation::Horizontal);
         assert_eq!(body.spacing(), 0);
         assert!(body.has_css_class("configuration-grid"));
-        let library = body.first_child().unwrap();
-        assert!(library.has_css_class("settings-sidebar"));
-        assert!(library
-            .next_sibling()
-            .unwrap()
-            .has_css_class("studio-canvas"));
-        assert_eq!(body.last_child(), Some(frame));
+        assert!(body.first_child().unwrap().has_css_class("studio-canvas"));
+        assert_eq!(body.last_child(), Some(panel.clone()));
         let shell = content.clone().downcast::<GtkBox>().unwrap();
         assert_eq!(shell.spacing(), 0);
         assert_eq!(
@@ -8990,17 +9030,10 @@ mod tests {
             ),
             (0, 0, 0, 0)
         );
-        for panel in [device_canvas(widgets), editor_card] {
-            let panel = panel.downcast::<GtkBox>().unwrap();
-            assert!(panel.has_css_class("card"));
-            assert_eq!(
-                panel.spacing(),
-                if panel.has_css_class("device-canvas") {
-                    4
-                } else {
-                    12
-                }
-            );
+        let device = device_canvas(widgets).downcast::<GtkBox>().unwrap();
+        assert!(device.has_css_class("card"));
+        assert_eq!(device.spacing(), 4);
+        for panel in [device.upcast::<gtk::Widget>(), panel] {
             assert_eq!(
                 (
                     panel.margin_top(),
@@ -9018,8 +9051,6 @@ mod tests {
     }
 
     fn assert_sidebar_geometry(widgets: &MonitorWidgets, content: &gtk::Widget) {
-        // The editor card: fixed heading row, then the scrolling form.
-        let settings = settings_region(widgets);
         let device = device_canvas(widgets);
         let navigation = descendant_with_class(content, "navigation-card").expect("navigation");
         let bounds = navigation.compute_bounds(content).unwrap();
@@ -9028,42 +9059,26 @@ mod tests {
             preview.y() >= bounds.y() + bounds.height() + 7.0,
             "page navigation stays above the device"
         );
-        for panel in [&device, &settings] {
-            let bounds = panel.compute_bounds(content).unwrap();
-            let first = panel
-                .first_child()
-                .unwrap()
-                .compute_bounds(content)
-                .unwrap();
-            if panel.has_css_class("device-canvas") {
-                let scale = preview_scale(widgets);
-                assert!(
-                    (first.width() - 426.0 * scale).abs() <= 1.0
-                        && (first.height() - 414.0 * scale).abs() <= 1.0
-                );
-                assert!(
-                    (first.x() + first.width() / 2.0 - bounds.x() - bounds.width() / 2.0).abs()
-                        <= 1.0,
-                    "device must be horizontally centered: {first:?}, {bounds:?}"
-                );
-                assert!(
-                    (first.y() + first.height() / 2.0 - bounds.y() - bounds.height() / 2.0).abs()
-                        <= 1.0,
-                    "device must be vertically centered: {first:?}, {bounds:?}"
-                );
-                continue;
-            }
-            assert!(
-                (first.x() - bounds.x() - 17.0).abs() <= 1.0,
-                "shared CSS inner padding: {first:?}, {bounds:?}"
-            );
-            assert!(
-                (first.y() - bounds.y() - 14.0).abs() <= 1.0,
-                "shared CSS top padding: {first:?}, {bounds:?}"
-            );
-        }
-        let settings = settings.compute_bounds(content).unwrap();
-        assert!(settings.x() >= preview.x() + preview.width() - 1.0);
+        let first = device
+            .first_child()
+            .unwrap()
+            .compute_bounds(content)
+            .unwrap();
+        let scale = preview_scale(widgets);
+        assert!(
+            (first.width() - 426.0 * scale).abs() <= 1.0
+                && (first.height() - 414.0 * scale).abs() <= 1.0
+        );
+        assert!(
+            (first.x() + first.width() / 2.0 - preview.x() - preview.width() / 2.0).abs() <= 1.0,
+            "device must be horizontally centered: {first:?}, {preview:?}"
+        );
+        assert!(
+            (first.y() + first.height() / 2.0 - preview.y() - preview.height() / 2.0).abs() <= 1.0,
+            "device must be vertically centered: {first:?}, {preview:?}"
+        );
+        let panel = settings_region(widgets).compute_bounds(content).unwrap();
+        assert!(panel.x() >= preview.x() + preview.width() - 1.0);
         eprintln!("GTK sidebar geometry assertions executed");
     }
 
@@ -9211,6 +9226,7 @@ mod tests {
                         | "Clear"
                         | "Undo"
                         | "Remove binding"
+                        | "Remove"
                         | "Create profile"
                         | "Delete profile"
                         | "Test action"

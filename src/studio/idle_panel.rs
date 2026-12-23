@@ -2,9 +2,6 @@
 //! the three steps that follow, in the artboard's words
 //! (`design/ui-refresh-2026/03-guided-workspace.html`). Guidance only: nothing here takes focus.
 
-// TEMPORARY (T6 wiring): the window does not use this yet. Remove when it does.
-#![allow(dead_code)]
-
 use super::steps::{Step, PANEL_MIN_WIDTH};
 use gtk::{prelude::*, Box as GtkBox, Label, Orientation};
 use sdeck_plus::device_model::DeviceModel;

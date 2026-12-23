@@ -7,6 +7,8 @@ pub(super) struct Fixture {
     pub(super) window: ApplicationWindow,
     pub(super) widgets: MonitorWidgets,
     pub(super) layers: Rc<RefCell<LayerStore>>,
+    /// The worker's end stays open, so what a test edits saves as it does in the app.
+    _requests: mpsc::Receiver<LayerCommand>,
 }
 
 impl Drop for Fixture {
@@ -43,7 +45,7 @@ pub(super) fn fixture(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<
         text_editor: Rc::new(RefCell::new(std::rc::Weak::new())),
         info: Rc::default(),
     };
-    let (commands, _requests) = mpsc::channel();
+    let (commands, requests) = mpsc::channel();
     let window = ApplicationWindow::builder()
         .default_width(DEFAULT_WIDTH)
         .default_height(DEFAULT_HEIGHT)
@@ -61,6 +63,7 @@ pub(super) fn fixture(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<
         window,
         widgets,
         layers,
+        _requests: requests,
     })
 }
 
@@ -442,12 +445,27 @@ fn assert_inspector_grouping() {
         "unfinished edits stand out"
     );
 
-    // Options: a small heading groups the page-return choice; live information
-    // moved to the sidebar's Binding tab.
-    let options = ui.return_toggle.prev_sibling().unwrap();
-    let heading = options.downcast::<Label>().expect("options heading");
-    assert_eq!(heading.text(), "Options");
-    assert!(heading.has_css_class("inspector-heading"));
+    // The page return is part of step 3 "When it runs"; live information is in step 2.
+    let step = |widget: &gtk::Widget| {
+        std::iter::successors(Some(widget.clone()), |widget| widget.parent())
+            .find(|widget| widget.has_css_class("step"))
+            .map(|step| {
+                super::preview_model_tests::descendants_of::<Label>(&step)
+                    .into_iter()
+                    .find(|label| label.has_css_class("step-title"))
+                    .expect("a step title")
+                    .text()
+                    .to_string()
+            })
+    };
+    assert_eq!(
+        step(ui.return_toggle.upcast_ref()).as_deref(),
+        Some("When it runs")
+    );
+    assert_eq!(
+        step(ui.info_toggle.upcast_ref()).as_deref(),
+        Some("How it looks")
+    );
     assert!(!ui.info_toggle.is_ancestor(&sidebar_settings(widgets)));
 
     // Status: kept as the editor's state, never shown as a line in the window; results
@@ -455,25 +473,22 @@ fn assert_inspector_grouping() {
     assert!(!ui.status.has_css_class("muted"));
     assert!(ui.status.has_css_class("binding-status"));
     assert!(ui.status.parent().is_none(), "no inline status line");
-    // Undo/Test/Remove stay below the form; the plugin controls fill the toolbar.
+    // Undo/Test/Remove stay in the footer below the form.
     let save = find_button(widgets, "Undo");
-    assert!(save.parent().unwrap().has_css_class("inspector-actions"));
-    let mut buttons = Vec::new();
-    super::action_catalog_tests::collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let add_plugin = buttons
-        .iter()
-        .find(|button| button.tooltip_text().as_deref() == Some("Add plugin…"))
-        .expect("the Add plugin button");
-    let actions = add_plugin.parent().expect("the plugin buttons row");
-    assert_ne!(save.parent().as_ref(), Some(&actions));
-    assert!(actions.parent().unwrap().has_css_class("binding-toolbar"));
+    let footer = std::iter::successors(save.parent(), |widget| widget.parent())
+        .find(|widget| widget.has_css_class("step-footer"));
+    assert!(footer.is_some(), "Undo is in the panel's footer");
 
-    // Appearance: a clearly separated section with an ink heading.
-    let appearance = widgets.artwork_section.parent().unwrap();
-    assert!(appearance.first_child().unwrap().is::<gtk::Separator>());
-    let tools = appearance.first_child().unwrap().next_sibling().unwrap();
-    let title = tools.first_child().unwrap().downcast::<Label>().unwrap();
-    assert_eq!(title.text(), "Appearance");
-    assert!(title.has_css_class("inspector-heading"));
+    // The strip's pictures are a part of step 2 with their own heading.
+    let appearance = widgets.artwork_section.clone();
+    assert_eq!(
+        step(appearance.upcast_ref()).as_deref(),
+        Some("How it looks")
+    );
+    let title = appearance
+        .first_child()
+        .and_downcast::<Label>()
+        .expect("the heading");
+    assert_eq!(title.text(), "Artwork and touch zones");
     eprintln!("GTK inspector grouping assertions executed");
 }

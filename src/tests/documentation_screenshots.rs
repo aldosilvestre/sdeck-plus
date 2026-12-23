@@ -1,6 +1,8 @@
 //! Explicitly opted-in native documentation captures; never starts device/action workers.
 use super::*;
-use sdeck_plus::{button_text::ButtonText, features::FeatureAction, obs::ObsAction};
+use sdeck_plus::{
+    button_text::ButtonText, features::FeatureAction, obs::ObsAction, preview_layout::ControlRef,
+};
 
 fn descendants<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget) -> Vec<T> {
     let mut found = Vec::new();
@@ -15,16 +17,33 @@ fn descendants<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget
     found
 }
 
-/// The Action library's tab stack (Actions, Dials, Binding).
-fn sidebar_tabs(widgets: &MonitorWidgets) -> gtk::Stack {
-    descendants::<gtk::Stack>(widgets.root.upcast_ref())
+/// The first widget of the window with `class`.
+fn classed(widgets: &MonitorWidgets, class: &str) -> gtk::Widget {
+    descendants::<gtk::Widget>(widgets.root.upcast_ref())
         .into_iter()
-        .find(|stack| {
-            stack
-                .first_child()
-                .is_some_and(|page| stack.page(&page).title().as_deref() == Some("Actions"))
+        .find(|widget| widget.has_css_class(class))
+        .unwrap_or_else(|| panic!("no .{class}"))
+}
+
+/// Opens the step titled `title` of the selected control.
+fn open_step(widgets: &MonitorWidgets, title: &str) {
+    let header = descendants::<Button>(widgets.root.upcast_ref())
+        .into_iter()
+        .filter(|button| button.has_css_class("step-header") && button.is_mapped())
+        .find(|button| {
+            descendants::<Label>(button.upcast_ref())
+                .iter()
+                .any(|label| label.text() == title)
         })
-        .expect("sidebar tabs")
+        .unwrap_or_else(|| panic!("no step {title}"));
+    if !header
+        .parent()
+        .expect("the step")
+        .has_css_class("step-open")
+    {
+        header.emit_clicked();
+    }
+    wait_for_frame(&widgets.root);
 }
 
 fn right_click(widget: &gtk::Widget) {
@@ -76,7 +95,7 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
     for _ in 0..10 {
         wait_for_frame(widget);
         // At the paintable's own size: `width()` is the content box, so a padded widget (the
-        // Inspector card, the profile bar) drawn into it would come out squeezed.
+        // step panel, the profile bar) drawn into it would come out squeezed.
         let paintable = gtk::WidgetPaintable::new(Some(widget));
         let (width, height) = (paintable.intrinsic_width(), paintable.intrinsic_height());
         let snapshot = gtk::Snapshot::new();
@@ -335,16 +354,18 @@ fn capture_documentation_screenshots() {
     capture("main-window-light");
     settings.set_gtk_theme_name(Some("Adwaita-dark"));
     settings.set_gtk_application_prefer_dark_theme(true);
-    // The Action library's other two tabs.
-    let tabs = sidebar_tabs(&widgets);
-    tabs.set_visible_child_name("dials");
+    // The picker of a dial, with its presets first, and step 3 of a key.
+    widgets.encoder_widgets[3]
+        .clone()
+        .downcast::<Button>()
+        .unwrap()
+        .emit_clicked();
     wait_for_frame(&widgets.root);
     capture("dials-tab");
-    tabs.set_visible_child_name("binding");
-    wait_for_frame(&widgets.root);
+    key_button(&widgets.key_labels[0]).emit_clicked();
+    open_step(&widgets, "When it runs");
     capture("binding-tab");
-    tabs.set_visible_child_name("actions");
-    wait_for_frame(&widgets.root);
+    open_step(&widgets, "What it does");
     key_button(&widgets.key_labels[7]).emit_clicked();
     capture("default-none");
     key_button(&widgets.key_labels[0]).emit_clicked();
@@ -352,38 +373,25 @@ fn capture_documentation_screenshots() {
     widgets.binding_ui.return_seconds.set_text("10");
     assert!(widgets.binding_ui.return_model.n_items() > 0);
     widgets.binding_ui.return_target.set_selected(0);
-    // The page-return fields sit at the foot of the editor: scroll the form to show them.
-    wait_for_frame(&widgets.root);
-    let form = widgets
-        .binding_ui
-        .return_seconds
-        .ancestor(gtk::ScrolledWindow::static_type())
-        .and_downcast::<gtk::ScrolledWindow>()
-        .expect("the editor form scroller");
+    // The page-return fields are in step 3: scroll the panel to show them.
+    open_step(&widgets, "When it runs");
+    let form = classed(&widgets, "step-scroll")
+        .downcast::<gtk::ScrolledWindow>()
+        .expect("the panel's scroller");
     let adjustment = form.vadjustment();
     adjustment.set_value(adjustment.upper() - adjustment.page_size());
     save(&directory, widgets.root.upcast_ref(), "page-return");
     adjustment.set_value(0.0);
     widgets.binding_ui.return_toggle.set_active(false);
-    // Keys take their action from the catalog; dials still choose it here.
+    // The picker every control takes its action from, on an empty dial.
     widgets.binding_ui.mark_clean();
-    widgets.encoder_widgets[2]
+    widgets.encoder_widgets[3]
         .clone()
         .downcast::<Button>()
         .unwrap()
         .emit_clicked();
-    assert_reachable(&widgets.binding_ui.action_picker, &widgets.scroller);
-    dropdown(
-        &directory,
-        &widgets.binding_ui.action_picker,
-        "action-types",
-    );
-    widgets.binding_ui.action_picker.set_selected(5);
-    wait_for_frame(&widgets.root);
-    let category =
-        descendants::<gtk::DropDown>(widgets.binding_ui.feature_editor.root.upcast_ref()).remove(0);
-    assert_reachable(&category, &widgets.scroller);
-    dropdown(&directory, &category, "more-actions-categories");
+    open_step(&widgets, "What it does");
+    save(&directory, &classed(&widgets, "step-panel"), "action-types");
     widgets.binding_ui.mark_clean();
     key_button(&widgets.key_labels[0]).emit_clicked();
     widgets
@@ -407,10 +415,10 @@ fn capture_documentation_screenshots() {
         .downcast::<Button>()
         .unwrap()
         .emit_clicked();
-    assert_reachable(&widgets.binding_ui.event_picker, &widgets.scroller);
-    dropdown(
+    // A dial's events are segments under the preview.
+    save(
         &directory,
-        &widgets.binding_ui.event_picker,
+        &classed(&widgets, "step-panel"),
         "encoder-events",
     );
     widgets.binding_ui.mark_clean();
@@ -433,30 +441,31 @@ fn capture_documentation_screenshots() {
 
     widgets.binding_ui.mark_clean();
     key_button(&widgets.key_labels[0]).emit_clicked();
-    let editor = &widgets._text_editor;
+    open_step(&widgets, "How it looks");
+    // A draft with its position chosen.
+    let input = classed(&widgets, "text-options-input")
+        .downcast::<gtk::TextView>()
+        .unwrap();
+    input.buffer().set_text("Play\nNow");
+    classed(&widgets, "text-options-position")
+        .last_child()
+        .and_downcast::<gtk::ToggleButton>()
+        .unwrap()
+        .set_active(true);
     wait_for_frame(&widgets.root);
-    assert_reachable(&widgets.key_widgets[0], &widgets.scroller);
-    wait_for_frame(&widgets.root);
-    // Show an edited draft: Save enabled, the unsaved hint and a grid choice.
-    editor.panel.set_autohide(false);
-    editor.popup();
-    editor.input.buffer().set_text("Play\nNow");
-    editor.position[7].set_active(true);
-    save(&directory, editor.panel.upcast_ref(), "button-text-editor");
-    editor.panel.popdown();
-    // Touch sections keep the Appearance section; keys use their right-click menu.
+    save(
+        &directory,
+        &classed(&widgets, "step-panel"),
+        "button-text-editor",
+    );
+    // Touch sections keep their picture controls in the same step.
     widgets.zone_widgets[0]
         .clone()
         .downcast::<Button>()
         .unwrap()
         .emit_clicked();
-    widgets.artwork_section.set_expanded(true);
-    wait_for_frame(&widgets.root);
-    assert_reachable(&widgets.target_picker, &widgets.scroller);
+    open_step(&widgets, "How it looks");
     dropdown(&directory, &widgets.target_picker, "artwork-touch-zones");
-    widgets.artwork_section.set_expanded(false);
-    widgets.scroller.vadjustment().set_value(0.0);
-    wait_for_frame(&widgets.root);
 
     // Right-click menu of a key, and the event choice after dropping an action on a dial.
     widgets.binding_ui.mark_clean();
@@ -731,10 +740,9 @@ fn capture_documentation_screenshots() {
     capture("live-information");
     widgets.binding_ui.info_source.set_selected(4);
     widgets.binding_ui.info_location.set_text("Mexico City");
-    sidebar_tabs(&widgets).set_visible_child_name("binding");
-    wait_for_frame(&widgets.root);
+    open_step(&widgets, "How it looks");
     capture("live-information-settings");
-    sidebar_tabs(&widgets).set_visible_child_name("actions");
+    open_step(&widgets, "What it does");
     // A key whose sound is gone shows a red cross behind its text.
     {
         let root = artwork.layers.borrow().root().to_path_buf();
@@ -836,13 +844,14 @@ fn capture_documentation_screenshots() {
         .root()
         .clone();
     let editor_card = std::iter::successors(step_list.parent(), |widget| widget.parent())
-        .find(|widget| widget.has_css_class("editor-card"))
-        .expect("the editor card");
-    // The Inspector form scrolls within the window height; a taller window lets
-    // it show every step for the capture. Restore the size after.
+        .find(|widget| widget.has_css_class("step-form"))
+        .expect("the action's form");
+    // The panel scrolls within the window height; a taller window lets it show
+    // every step for the capture. Restore the size after.
+    open_step(&widgets, "What it does");
     let form = step_list
         .ancestor(gtk::ScrolledWindow::static_type())
-        .expect("the editor form scroller");
+        .expect("the panel's scroller");
     wait_for_frame(&widgets.root);
     let hidden = form.measure(Orientation::Vertical, form.width()).1 - form.height();
     widgets
@@ -980,10 +989,16 @@ fn capture_model_previews(directory: &std::path::Path) {
             model.id, rendered.width, rendered.height
         );
         if model.id == PLUS_XL.id {
-            // Dials tab and the strip, as a person configuring the XL sees them.
+            // A dial and the strip, as a person configuring the XL sees them.
             fixture.widgets.binding_ui.mark_clean();
-            key_button(&fixture.widgets.key_labels[0]).emit_clicked();
-            sidebar_tabs(&fixture.widgets).set_visible_child_name("dials");
+            fixture
+                .widgets
+                .preview
+                .control(ControlRef::Dial(1))
+                .expect("dial 1")
+                .downcast::<Button>()
+                .unwrap()
+                .emit_clicked();
             wait_for_frame(&fixture.widgets.root);
             save(
                 directory,

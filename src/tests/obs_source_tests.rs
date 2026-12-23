@@ -92,28 +92,14 @@ impl Window {
         self.await_picture(target, headline, |value| value.headline == headline)
     }
 
-    /// The side panel's tabs: Actions (open at first), Dials, Binding.
-    fn tabs(&self) -> gtk::Stack {
-        fn find(widget: &gtk::Widget, found: &mut Option<gtk::Stack>) {
-            if let Some(stack) = widget.downcast_ref::<gtk::Stack>() {
-                if stack.child_by_name("binding").is_some() {
-                    *found = Some(stack.clone());
-                }
-            }
-            let mut child = widget.first_child();
-            while let Some(next) = child {
-                find(&next, found);
-                child = next.next_sibling();
-            }
-        }
-        let mut found = None;
-        find(self.widgets.root.upcast_ref(), &mut found);
-        found.expect("the side panel's tabs")
+    /// Opens the step titled `title` of the selected control.
+    pub(super) fn open_step(&self, title: &str) {
+        super::studio_sidebar_tests::open_step_in(self.widgets.root.upcast_ref(), title);
     }
 
-    /// Opens the Binding tab, where the information form lives.
+    /// Opens step 2 "How it looks", where the information form lives.
     pub(super) fn open_binding_tab(&self) {
-        self.tabs().set_visible_child_name("binding");
+        self.open_step("How it looks");
     }
 
     /// Edits the selected key like the user: pick the information type and the source.
@@ -562,16 +548,16 @@ fn the_dropdown_asks_obs_only_while_an_obs_information_type_is_on_screen() {
                 assert_eq!(obs.connections(), 0, "no OBS information type is shown");
                 ui.info_kind.set_selected(0);
                 assert_eq!(obs.connections(), 0, "built-in information never asks OBS");
-                // With an OBS type chosen but another tab open, nobody looks at the dropdown.
-                window.tabs().set_visible_child_name("actions");
+                // With an OBS type chosen but another step open, nobody looks at the dropdown.
+                window.open_step("What it does");
                 ui.info_kind.set_selected(3);
                 assert_eq!(obs.connections(), 0);
                 window.open_binding_tab();
                 window.await_labels(&[CHOOSE, "Desktop Audio", "Mic/Aux", "Music"]);
                 let first = obs.connections();
                 assert!(first >= 2, "the events connection and the listing");
-                // Leaving the tab and coming back asks again, and shows what OBS has by then.
-                window.tabs().set_visible_child_name("actions");
+                // Leaving the step and coming back asks again, and shows what OBS has by then.
+                window.open_step("What it does");
                 obs.add_input("Aux 2", true);
                 window.open_binding_tab();
                 window.await_labels(&[CHOOSE, "Desktop Audio", "Mic/Aux", "Music", "Aux 2"]);

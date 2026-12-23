@@ -34,7 +34,6 @@ pub(crate) struct EditorWidgets {
     selectors: GtkBox,
     category: gtk::DropDown,
     action: gtk::DropDown,
-    action_model: gtk::StringList,
     first: Entry,
     second: Entry,
     text: TextView,
@@ -206,8 +205,7 @@ impl FeatureEditor {
         let root = GtkBox::new(Orientation::Vertical, 12);
         let category =
             gtk::DropDown::from_strings(&["System", "Multimedia", "Organization", "Device", "OBS"]);
-        let action_model = gtk::StringList::new(&[]);
-        let action = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
+        let action = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
         let pickers = GtkBox::new(Orientation::Vertical, 12);
         pickers.append(&field("Category", &category).0);
         pickers.append(&field("Action", &action).0);
@@ -296,7 +294,6 @@ impl FeatureEditor {
             selectors: pickers,
             category,
             action,
-            action_model,
             first,
             second,
             text,
@@ -333,12 +330,7 @@ impl FeatureEditor {
             step_form,
             steps,
         }));
-        let weak = Rc::downgrade(&editor.0);
-        crate::binding_icon::icon_dropdown(&editor.action, move |position| {
-            weak.upgrade()
-                .and_then(|editor| Self(editor).choices().nth(position as usize))
-                .map_or(BindingIcon::Generic, Choice::binding_icon)
-        });
+        editor.show_action_icons();
         editor.refresh_choices();
         let weak = Rc::downgrade(&editor.0);
         editor.category.connect_selected_notify(move |_| {
@@ -510,8 +502,7 @@ impl FeatureEditor {
 
     fn refresh_choices(&self) {
         let labels: Vec<_> = self.choices().map(Choice::label).collect();
-        self.action_model
-            .splice(0, self.action_model.n_items(), &labels);
+        crate::set_choices(&self.action, &labels);
         self.action.set_selected(0);
         self.update_fields();
     }
@@ -854,8 +845,28 @@ impl FeatureEditor {
 
     /// Hide Category and Action while a key is edited: the catalog chooses them.
     pub(crate) fn set_pickers_hidden(&self, hidden: bool) {
-        self.pickers_hidden.set(hidden);
+        if self.pickers_hidden.replace(hidden) != hidden {
+            if hidden {
+                // A list nobody sees needs no icon rows. They must go: each row ever built
+                // keeps a handler on the drop-down (`icon_dropdown`), so every rewrite of the
+                // list would cost more than the last.
+                self.action.set_factory(None::<&gtk::ListItemFactory>);
+                self.action.set_list_factory(None::<&gtk::ListItemFactory>);
+            } else {
+                self.show_action_icons();
+            }
+        }
         self.update_picker_visibility();
+    }
+
+    /// The Action list's rows, each with its action's icon.
+    fn show_action_icons(&self) {
+        let weak = Rc::downgrade(&self.0);
+        crate::binding_icon::icon_dropdown(&self.action, move |position| {
+            weak.upgrade()
+                .and_then(|editor| Self(editor).choices().nth(position as usize))
+                .map_or(BindingIcon::Generic, Choice::binding_icon)
+        });
     }
 
     fn update_picker_visibility(&self) {

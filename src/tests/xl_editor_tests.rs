@@ -216,7 +216,7 @@ fn removing_an_xl_control_clears_all_of_it_and_one_undo_restores_it() {
         ] {
             let triggers = bind_whole_control(&f, control);
             select(&f, control);
-            click(&f, "Remove binding");
+            click(&f, "Remove");
             for trigger in &triggers {
                 assert!(
                     f.layers.borrow().binding("Base", trigger).is_none(),
@@ -251,7 +251,7 @@ fn undo_on_an_xl_control_refuses_after_a_later_edit() {
         ] {
             bind_whole_control(&f, control);
             select(&f, control);
-            click(&f, "Remove binding");
+            click(&f, "Remove");
             f.layers
                 .borrow_mut()
                 .bind("Base", trigger.clone(), Action::Command("newer".into()))
@@ -386,14 +386,9 @@ fn the_preview_card_fits_the_default_window_without_scrolling() {
     });
 }
 
-/// Drag the catalog row with `tooltip` onto `target`; whether the drop was taken.
-fn drop_on(f: &ModelFixture, tooltip: &str, target: ControlRef) -> bool {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(f.widgets.root.upcast_ref(), &mut buttons);
-    let row = buttons
-        .iter()
-        .find(|button| button.tooltip_text().as_deref() == Some(tooltip))
-        .unwrap_or_else(|| panic!("row {tooltip}"));
+/// Drag the picker row `name` onto `target`; whether the drop was taken.
+fn drop_on(f: &ModelFixture, name: &str, target: ControlRef) -> bool {
+    let row = super::plugin_ui_tests::picker_row(&f.widgets, name);
     let controllers = row.observe_controllers();
     let source = (0..controllers.n_items())
         .find_map(|index| controllers.item(index)?.downcast::<gtk::DragSource>().ok())
@@ -411,13 +406,12 @@ fn drop_on(f: &ModelFixture, tooltip: &str, target: ControlRef) -> bool {
                 .formats()
                 .is_some_and(|formats| formats.types().contains(&kind))
         })
-        .unwrap_or_else(|| panic!("{target:?} accepts {tooltip}"));
+        .unwrap_or_else(|| panic!("{target:?} accepts {name}"));
     let value = provider.value(kind).unwrap();
     accepting.emit_by_name::<bool>("drop", &[&glib::BoxedValue(value), &0.0f64, &0.0f64])
 }
 
-const CATALOG_PLAY: &str =
-    "Drag Play / pause onto a key or dial, or click to assign to the selected control.";
+const CATALOG_PLAY: &str = "Play / pause";
 
 #[test]
 fn a_catalog_action_dropped_on_xl_key_20_is_saved_and_never_executed() {
@@ -522,11 +516,9 @@ fn a_preset_dropped_on_xl_dial_6_is_saved_and_never_executed() {
             return;
         };
         while requests(&f).try_recv().is_ok() {}
-        assert!(drop_on(
-            &f,
-            "Drag Volume onto a dial, or click to assign to the selected dial.",
-            ControlRef::Dial(6)
-        ));
+        // Dial presets are listed while a dial is selected.
+        select(&f, ControlRef::Dial(6));
+        assert!(drop_on(&f, "Volume", ControlRef::Dial(6)));
         {
             let store = f.layers.borrow();
             assert_eq!(
@@ -558,16 +550,7 @@ fn a_preset_dropped_on_xl_dial_6_is_saved_and_never_executed() {
             .any(|command| matches!(command, LayerCommand::Execute { .. })));
         // Clicking a preset with dial 5 selected assigns it to dial 5.
         select(&f, ControlRef::Dial(5));
-        let mut buttons = Vec::new();
-        collect_catalog_buttons(f.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .iter()
-            .find(|button| {
-                button.tooltip_text().as_deref()
-                    == Some("Drag Tracks onto a dial, or click to assign to the selected dial.")
-            })
-            .unwrap()
-            .emit_clicked();
+        super::dial_action_tests::catalog_row(&f.widgets, "Tracks").emit_clicked();
         assert_eq!(
             f.layers
                 .borrow()
@@ -690,15 +673,27 @@ fn context_menu_entry(key: &gtk::Widget) -> Button {
     buttons.into_iter().next().expect("the menu's only row")
 }
 
+/// The text field of step 2, once the key menu's entry has opened it with the focus.
+fn opened_text_field(f: &ModelFixture) -> gtk::TextView {
+    let input =
+        super::preview_model_tests::descendants_of::<gtk::TextView>(f.widgets.root.upcast_ref())
+            .into_iter()
+            .find(|view| view.has_css_class("text-options-input"))
+            .expect("the text field");
+    let (window, view) = (f.window.clone(), input.clone());
+    super::model_session_tests::wait_until("the text field to have the focus", move || {
+        view.is_mapped()
+            && gtk::prelude::GtkWindowExt::focus(&window).as_ref() == Some(view.upcast_ref())
+    });
+    input
+}
+
 #[test]
 fn right_clicking_xl_keys_9_and_36_opens_the_text_editor_at_the_key_size() {
     run_gtk_test(|| {
         let Some(f) = fixture("xl-right-click", &PLUS_XL) else {
             return;
         };
-        let editor = f.widgets._text_editor.clone();
-        // Keep shared-desktop focus changes from dismissing the popup under test.
-        editor.panel.set_autohide(false);
         for number in [9u8, 36] {
             let key = f.widgets.preview.control(ControlRef::Key(number)).unwrap();
             right_click(&key);
@@ -708,27 +703,23 @@ fn right_clicking_xl_keys_9_and_36_opens_the_text_editor_at_the_key_size() {
                 "the right click selects the key"
             );
             context_menu_entry(&key).emit_clicked();
-            wait_until_mapped(&editor.panel);
-            assert_eq!(editor.panel.parent().as_ref(), Some(&key));
+            let input = opened_text_field(&f);
+            let title =
+                super::preview_model_tests::descendants_of::<Label>(f.widgets.root.upcast_ref())
+                    .into_iter()
+                    .find(|label| label.has_css_class("step-caption-title"))
+                    .expect("the preview's caption");
             assert_eq!(
-                editor.context_line.text(),
-                format!("Key {number} on “Base / Page 1”")
+                title.tooltip_text().as_deref(),
+                Some(format!("Key {number} on “Base / Page 1”").as_str())
             );
-            editor.input.buffer().set_text(&format!("K{number}"));
+            input.buffer().set_text(&format!("K{number}"));
+            // The draft is drawn on the deck key, at the XL+'s key size.
             assert_eq!(
-                (
-                    editor.preview.width_request(),
-                    editor.preview.height_request()
-                ),
-                (112, 112),
-                "the text preview is the XL+ key"
+                picture_size(&f, ArtworkTarget::Keypad(number)),
+                Some((112, 112))
             );
-            let paintable = editor.preview.paintable().unwrap();
-            assert_eq!(
-                (paintable.intrinsic_width(), paintable.intrinsic_height()),
-                (112, 112)
-            );
-            editor.save.emit_clicked();
+            f.widgets.binding_ui.autosave.flush();
             let saved = f
                 .artwork
                 .store
@@ -743,7 +734,6 @@ fn right_clicking_xl_keys_9_and_36_opens_the_text_editor_at_the_key_size() {
                 picture_size(&f, ArtworkTarget::Keypad(number)),
                 Some((112, 112))
             );
-            editor.panel.popdown();
         }
     });
 }
@@ -754,16 +744,11 @@ fn the_plus_text_editor_keeps_its_120_px_preview() {
         let Some(f) = fixture("plus-right-click", &PLUS) else {
             return;
         };
-        let editor = f.widgets._text_editor.clone();
-        editor.panel.set_autohide(false);
         let key = f.widgets.preview.control(ControlRef::Key(8)).unwrap();
         right_click(&key);
         context_menu_entry(&key).emit_clicked();
-        wait_until_mapped(&editor.panel);
-        editor.input.buffer().set_text("K8");
-        assert_eq!(editor.preview.width_request(), 120);
-        assert_eq!(editor.preview.paintable().unwrap().intrinsic_width(), 120);
-        editor.panel.popdown();
+        opened_text_field(&f).buffer().set_text("K8");
+        assert_eq!(picture_size(&f, ArtworkTarget::Keypad(8)), Some((120, 120)));
     });
 }
 
@@ -783,7 +768,7 @@ fn the_artwork_target_mini_map_draws_the_shown_models_sections() {
                 0,
                 "the strip is the picker's first target"
             );
-            f.widgets.artwork_section.set_expanded(true);
+            super::studio_sidebar_tests::open_step_in(f.widgets.root.upcast_ref(), "How it looks");
             wait_for_frame(&f.window);
             let marker = super::preview_model_tests::descendants_of::<gtk::DrawingArea>(
                 f.widgets.target_picker.upcast_ref(),
@@ -830,13 +815,7 @@ fn clicking_a_catalog_action_assigns_it_to_every_key_and_dial_of_the_model() {
             for (control, trigger) in controls {
                 select(&f, control);
                 while requests(&f).try_recv().is_ok() {}
-                let mut buttons = Vec::new();
-                collect_catalog_buttons(f.widgets.root.upcast_ref(), &mut buttons);
-                buttons
-                    .iter()
-                    .find(|b| b.tooltip_text().as_deref() == Some(CATALOG_PLAY))
-                    .expect("the Play / pause row")
-                    .emit_clicked();
+                super::dial_action_tests::catalog_row(&f.widgets, CATALOG_PLAY).emit_clicked();
                 assert_eq!(
                     f.layers.borrow().binding("Base", &trigger),
                     Some(media(MediaCommand::PlayPause)),

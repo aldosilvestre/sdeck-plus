@@ -1,10 +1,11 @@
-//! The Studio body: one model's complete editor under the header. The Action library, the canvas
-//! and the Inspector sit side by side under the profile tabs, so actions drag straight onto the
-//! deck.
+//! The Studio body: one model's complete editor under the header. The canvas with the deck and
+//! the step panel of the chosen control sit side by side under the profile tabs, so actions drag
+//! from the panel's picker straight onto the deck.
 //!
 //! Each part lives in its own module and hands back a small struct of the widgets the rest needs,
-//! so a part can be re-parented or replaced alone: [`library::Library`], [`canvas::Canvas`],
-//! [`inspector::Inspector`], and the profile bar in [`profiles`].
+//! so a part can be re-parented or replaced alone: [`canvas::Canvas`], [`panel::Panel`] (with
+//! the footer buttons and strip pictures of [`inspector`] and the picker entries of
+//! [`library`]) and the profile bar in [`profiles`].
 //!
 //! # Order
 //!
@@ -13,20 +14,18 @@
 //!
 //! - The editor ([`BindingUi`]) is loaded before `FeatureRuntime::new`, which connects its own
 //!   handlers to the editor's pickers (the control and number pickers among them).
-//! - The control picker's handlers run in this order: the runtime's, then the Inspector's (it
-//!   shows and hides parts of itself), then `connect_selection`'s (it reloads the editor); the
-//!   number picker's: the runtime's, then `connect_selection`'s. Reloading the editor first
-//!   saves what was typed for the control it showed (`autosave`), so those handlers may run
-//!   before or after the pickers show another control: the edit carries its own control.
+//! - The control picker's handlers run in this order: the runtime's, then `connect_selection`'s
+//!   (it reloads the editor); the number picker's: the runtime's, then `connect_selection`'s.
+//!   Reloading the editor first saves what was typed for the control it showed (`autosave`), so
+//!   the edit carries its own control.
 //! - `FeatureRuntime::new` attaches the editor's autosave to the runtime, so an edit of a form
 //!   built earlier saves nothing until then. The action picker reports its edits from
 //!   `connect_selection`, after the form of the chosen action is shown, so autosave reads that
 //!   form and not the one it replaced.
-//! - The Inspector is built before the canvas: its heading's label handlers run the tooltip
-//!   first and the preview's follow-the-editor handler second, and the preview needs its
-//!   Appearance picker.
-//! - `PreviewWiring::connect` runs once the canvas and the library exist; it fills the library's
-//!   pages and registers the catalog's plugin-list listener last.
+//! - The heading is made before the canvas: the preview follows it.
+//! - `PreviewWiring::connect` runs once the canvas exists.
+//! - The step panel is built after the canvas, from which it takes the touch page and section
+//!   controls, and it watches the editor from then on.
 //! - `attach_profile_content` is the last call on the runtime: it fills the profile tabs from
 //!   everything connected above.
 
@@ -39,24 +38,39 @@ pub(crate) mod idle_panel;
 mod inspector;
 mod library;
 pub(crate) mod page_minis;
+mod panel;
 mod profiles;
 pub(crate) mod removal_summary;
 pub(super) mod sidebar;
 pub(crate) mod steps;
 pub(crate) mod text_options;
 
+pub(crate) use panel::Panel;
+#[cfg(test)]
+pub(crate) use steps::{PANEL_MIN_WIDTH, PANEL_WIDTH};
+
 use crate::{
-    action_catalog, action_form, autosave,
+    action_form, autosave, button_text_editor, control_heading,
     feature_runtime::{self, PluginSidebars},
     labeled, ui, ArtworkUi, BindingUi, Body, BodyHost, LayerCommand, PreviewWiring,
 };
 use gtk::{prelude::*, ApplicationWindow, Box as GtkBox, Label, Orientation};
-use sdeck_plus::layers::LayerStore;
+use sdeck_plus::{binding_editor::ControlKind, layers::LayerStore};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::mpsc,
 };
+
+/// The picker entry of the action a drop assigned, to remember it as chosen.
+pub(crate) fn picker_entry_id(action: &crate::action_catalog::CatalogAction) -> String {
+    library::entry_id(action)
+}
+
+/// The picker entry of dial preset `index`.
+pub(crate) fn preset_entry_id(index: usize) -> String {
+    library::entry_id_of_preset(index)
+}
 
 pub(super) fn build_body(
     window: ApplicationWindow,
@@ -94,17 +108,16 @@ pub(super) fn build_body(
     );
     stop_on_shutdown(&window, &feature_runtime);
 
-    // The Inspector is built before the canvas (see the module's "Order"). Its control picker
-    // handler is the first one on that picker that this body adds; `connect_selection` adds the
-    // next.
-    let inspector = inspector::Inspector::new(
-        &window,
-        &layers,
-        &artwork,
-        &binding_ui,
-        &feature_runtime,
-        &toast,
-    );
+    // Names the control being edited; the preview follows it.
+    let heading = Label::new(Some(&control_heading(ControlKind::Button, Some(1))));
+    heading.add_css_class("control-heading");
+    let appearance =
+        inspector::Appearance::new(&window, layers.borrow().model(), &artwork, &feature_runtime);
+    let text_editor = button_text_editor::ButtonTextEditor::new(&artwork, &binding_ui.autosave);
+    *artwork.text_editor.borrow_mut() = Rc::downgrade(&text_editor);
+    text_editor.attach_image_controls(&window);
+    let actions =
+        inspector::Actions::new(&layers, &artwork, &binding_ui, &feature_runtime, &window);
     profile_form.connect_picker(
         &layers,
         &feature_runtime,
@@ -138,26 +151,16 @@ pub(super) fn build_body(
         });
     }
 
-    // Library, canvas and inspector side by side, so actions drag straight onto the deck.
-    // The side panels keep their width at every window size; the canvas takes the rest and
-    // its preview shrinks to fit.
+    // Canvas and step panel side by side, so actions drag straight onto the deck. The panel
+    // keeps its width at every window size; the canvas takes the rest and its preview shrinks
+    // to fit.
     let canvas = canvas::Canvas::new(
         &layers,
         &binding_ui,
         &artwork,
         &feature_runtime,
-        &inspector.target_picker,
-        &inspector.heading,
-    );
-    let library = library::Library::new(&layers, &binding_ui);
-    // Enter in a binding's field, and leaving it, save what is typed there.
-    autosave::install_flush_controllers(
-        &binding_ui.autosave,
-        &window,
-        &[
-            inspector.form.clone().upcast(),
-            library.binding_page.clone().upcast(),
-        ],
+        &appearance.target_picker,
+        &heading,
     );
     {
         let wiring = PreviewWiring {
@@ -165,25 +168,40 @@ pub(super) fn build_body(
             layers: layers.clone(),
             artwork: artwork.clone(),
             runtime: feature_runtime.clone(),
-            text_editor: inspector.text_editor.clone(),
+            text_editor: text_editor.clone(),
             root: shell.downgrade(),
-            heading: inspector.heading.clone(),
-            target_picker: inspector.target_picker.clone(),
-            actions_page: library.actions_page.clone(),
-            dials_page: library.dials_page.clone(),
-            catalog: action_catalog::CatalogMemory::default(),
+            heading: heading.clone(),
+            target_picker: appearance.target_picker.clone(),
         };
         wiring.connect(&canvas.preview);
     }
+    let panel = panel::Panel::new(panel::Parts {
+        ui: binding_ui.clone(),
+        layers: layers.clone(),
+        artwork: artwork.clone(),
+        runtime: feature_runtime.clone(),
+        deck: Rc::downgrade(&canvas.preview),
+        editor: text_editor.clone(),
+        heading,
+        appearance: appearance.root.clone(),
+        target_picker: appearance.target_picker.clone(),
+        remove: actions.remove,
+        test: actions.test,
+    });
+    // Enter in a binding's field, and leaving it, save what is typed there.
+    autosave::install_flush_controllers(
+        &binding_ui.autosave,
+        &window,
+        &[panel.root.clone().upcast()],
+    );
     let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
     body.add_css_class("configuration-grid");
-    body.append(&library.root);
     body.append(&canvas.root);
-    body.append(&inspector.root);
+    body.append(&panel.root);
     // The panels never pan or scroll as a whole: panning cut the side panels at the window
     // edges (L-sidebars). Without scrollbars this frame's minimum is the panels' minimum, so
-    // the window cannot get smaller than the library, the shrunk preview and the inspector.
+    // the window cannot get smaller than the shrunk preview and the step panel.
     let content_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Never)
@@ -211,7 +229,8 @@ pub(super) fn build_body(
         organization_writes: vec![profile_form.create],
         #[cfg(test)]
         content_scroll,
-        _text_editor: inspector.text_editor,
+        _text_editor: text_editor,
+        _panel: panel,
         #[cfg(test)]
         layer_picker: profile_form.picker,
         #[cfg(test)]
@@ -219,9 +238,9 @@ pub(super) fn build_body(
         #[cfg(test)]
         obs_menu: rail.obs_menu,
         #[cfg(test)]
-        artwork_section: inspector.artwork_section,
+        artwork_section: appearance.root,
         #[cfg(test)]
-        target_picker: inspector.target_picker,
+        target_picker: appearance.target_picker,
     }
 }
 

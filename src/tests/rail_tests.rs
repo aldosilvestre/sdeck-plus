@@ -224,14 +224,13 @@ fn the_profile_bar_does_not_move_when_a_panel_scrolls() {
             frame.upper(),
             frame.page_size()
         );
-        let list = descendant_with_class(widgets.root.upcast_ref(), "catalog-list")
-            .and_then(|list| list.ancestor(gtk::ScrolledWindow::static_type()))
+        let list = descendant_with_class(widgets.root.upcast_ref(), "step-scroll")
             .and_downcast::<gtk::ScrolledWindow>()
-            .expect("the action list's scroller");
+            .expect("the step panel's scroller");
         let adjustment = list.vadjustment();
         assert!(
             adjustment.upper() > adjustment.page_size(),
-            "the action list scrolls inside the library: {} vs {}",
+            "the steps scroll inside the panel: {} vs {}",
             adjustment.upper(),
             adjustment.page_size()
         );
@@ -267,14 +266,12 @@ fn the_inspector_actions_stay_visible_while_the_form_scrolls() {
                     .is_some_and(|tip| tip.starts_with("Undo"))
             })
             .expect("Undo");
-        let row = undo.parent().unwrap();
-        assert!(row.has_css_class("inspector-actions"));
+        let row = descendant_with_class(widgets.root.upcast_ref(), "step-actions")
+            .expect("the footer's buttons");
+        assert!(undo.is_ancestor(&row));
         // A tiny form region forces the form to scroll.
-        let region = widgets
-            .binding_ui
-            .action_picker
-            .ancestor(gtk::ScrolledWindow::static_type());
-        let region = region
+        let region = sidebar_settings(widgets)
+            .ancestor(gtk::ScrolledWindow::static_type())
             .and_downcast::<gtk::ScrolledWindow>()
             .expect("form scroller");
         assert!(
@@ -396,10 +393,8 @@ fn the_profiles_heading_is_dim_and_regular_while_new_profile_stays_strong() {
 #[test]
 fn the_main_window_opens_at_1150_by_884() {
     // The app window and the Hyprland float request both read these constants;
-    // a presented window reports its live size, not the requested default. The width is the
-    // 1120px of before the library's scrollbar gutter, plus the gutter and 10px (DESIGN.md).
+    // a presented window reports its live size, not the requested default (DESIGN.md).
     assert_eq!((DEFAULT_WIDTH, DEFAULT_HEIGHT), (1150, 884));
-    assert_eq!(DEFAULT_WIDTH, 1120 + LIBRARY_GUTTER + 10);
     run_gtk_test(|| {
         if !init_gtk_for_test() {
             return;

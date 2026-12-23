@@ -102,7 +102,17 @@ pub(crate) fn layout(data: &PickerData, query: &str, chip: &Chip) -> Vec<Section
             rows: found.into_iter().map(|(_, index)| index).collect(),
         }];
     }
-    let mut sections = Vec::new();
+    // A dial's presets lead the whole list when the caller lists them first.
+    let presets_first = data
+        .entries
+        .first()
+        .is_some_and(|entry| entry.group == Group::DialPresets);
+    let mut sections = if *chip == Chip::All && presets_first {
+        groups(data, &Chip::DialPresets)
+    } else {
+        Vec::new()
+    };
+    let presets_listed = !sections.is_empty();
     if *chip == Chip::All {
         for (kind, title, ids, cap) in [
             (
@@ -130,6 +140,17 @@ pub(crate) fn layout(data: &PickerData, query: &str, chip: &Chip) -> Vec<Section
             }
         }
     }
+    sections.extend(
+        groups(data, chip)
+            .into_iter()
+            .filter(|section| !(presets_listed && section.title == Group::DialPresets.title())),
+    );
+    sections
+}
+
+/// The groups `chip` holds, each with its entries, in the order they first appear.
+fn groups(data: &PickerData, chip: &Chip) -> Vec<Section> {
+    let mut sections = Vec::new();
     let mut keys: Vec<(&Group, Option<&str>)> = Vec::new();
     for entry in data.entries.iter().filter(|entry| chip.holds(&entry.group)) {
         let key = (&entry.group, entry.subgroup.as_deref());

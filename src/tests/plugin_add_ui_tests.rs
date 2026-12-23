@@ -206,19 +206,20 @@ fn error_texts(dialog: &AddPluginDialog) -> Vec<String> {
         .collect()
 }
 
-fn add_button(widgets: &MonitorWidgets) -> Button {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let found: Vec<Button> = buttons
-        .into_iter()
-        .filter(|b| b.tooltip_text().as_deref() == Some("Add plugin…"))
-        .collect();
-    assert_eq!(found.len(), 1, "exactly one add button");
-    found.into_iter().next().unwrap()
+/// Opens (or presents) the Add plugin window as the management popover's Add plugin does: the
+/// app's window as its parent, the outcome reported in the toast.
+fn press_add(widgets: &MonitorWidgets) {
+    let ui = widgets.binding_ui.clone();
+    let parent = widgets.root.root().and_downcast::<gtk::Window>();
+    crate::plugin_ui::manage::add(
+        &widgets.binding_ui.plugins,
+        parent.as_ref(),
+        Rc::new(move |message, failed| ui.report(message, failed)),
+    );
 }
 
 fn open_dialog(widgets: &MonitorWidgets) -> AddPluginDialog {
-    add_button(widgets).emit_clicked();
+    press_add(widgets);
     plugin_add_ui::current(&widgets.binding_ui.plugins).expect("the add dialog opened")
 }
 
@@ -349,69 +350,10 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
     run_gtk_test(|| {
         catalog_fixture("add-button", |widgets, _layers, _requests| {
             let hub = &widgets.binding_ui.plugins;
-            // No plugin folder and no plugin: the heading is still there and the add button lives
-            // in the "Action library" title row, right before Update plugins (odd/tasks/
-            // plugin-sidebar-style.md S9.2).
-            let heading: Vec<Label> = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .filter(|label| label.has_css_class("plugin-heading"))
-                .collect();
-            assert_eq!(heading.len(), 1, "the heading is always visible");
-            let add = add_button(widgets);
-            assert!(add.label().is_none(), "icon only");
-            let image = add.child().and_downcast::<gtk::Image>().expect("icon");
-            assert_eq!(image.icon_name().as_deref(), Some("list-add-symbolic"));
-            assert_eq!(add.tooltip_text().as_deref(), Some("Add plugin…"));
-            super::accessible_name::assert_label(&add, "Add plugin");
-            assert!(add.is_focusable() && add.is_sensitive());
-            let row = add.parent().expect("toolbar row");
-            assert_ne!(
-                heading[0].parent().as_ref(),
-                Some(&row),
-                "the heading row holds only the label"
-            );
-            let reload = add.next_sibling().expect("Update plugins follows");
-            assert_eq!(reload.tooltip_text().as_deref(), Some("Update plugins"));
-            assert_eq!(row.last_child().as_ref(), Some(&reload));
-            assert_eq!(heading[0].accessible_role(), gtk::AccessibleRole::Heading);
-            let hint = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .map(|label| label.text().to_string())
-                .find(|text| text.starts_with("No plugins yet"))
-                .expect("empty-state hint");
-            assert_eq!(
-                hint,
-                "No plugins yet. Use the Add plugin button in the toolbar to add one."
-            );
-            let root = Scratch::new("hint");
-            hub.load(root.plugins());
-            let rooted = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .map(|label| label.text().to_string())
-                .find(|text| text.starts_with("No plugins yet"))
-                .expect("hint with a root");
-            assert_eq!(
-                rooted,
-                format!(
-                    "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
-                    root.plugins().display()
-                )
-            );
-
-            if let Some(directory) = std::env::var_os("STREAMDECK_CATALOG_QA_DIR") {
-                let native = widgets.root.native().expect("native");
-                wait_for_frame(&widgets.root);
-                std::fs::create_dir_all(&directory).unwrap();
-                rendered_texture(&native, &row)
-                    .save_to_png(Path::new(&directory).join("add-plugin-toolbar.png"))
-                    .unwrap();
-            }
-            // Loading rebuilt the list, not the title row: the same button, focusable as before.
-            assert_eq!(add_button(widgets), add, "the title row is not rebuilt");
             assert!(plugin_add_ui::current(hub).is_none());
-            add.emit_clicked();
+            press_add(widgets);
             let dialog = plugin_add_ui::current(hub).expect("dialog opened");
-            add.emit_clicked();
+            press_add(widgets);
             let again = plugin_add_ui::current(hub).expect("still open");
             assert_eq!(dialog.window(), again.window(), "one instance at a time");
             let titled = gtk::Window::list_toplevels()
@@ -487,7 +429,7 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
                 ],
             );
             assert!(handled && !window.is_visible(), "Escape closes the dialog");
-            add.emit_clicked();
+            press_add(widgets);
             let reopened = plugin_add_ui::current(hub).expect("reopened");
             assert_ne!(reopened.window(), window);
             reopened.window().close();
@@ -584,19 +526,21 @@ fn a_folder_is_checked_previewed_and_installed_disabled() {
                 );
                 assert!(!widgets.toast.tone.has_css_class("feedback-error"));
                 assert!(widgets.binding_ui.status.parent().is_none());
-                // Its own sidebar item, titled with its name and marked Off.
-                let titles: Vec<Label> = labels_in(widgets.root.upcast_ref())
+                // Listed in the picker under its name, its actions dimmed while it is off.
+                wait_for_frame(&widgets.root);
+                let headings: Vec<String> = labels_in(widgets.root.upcast_ref())
                     .into_iter()
-                    .filter(|l| l.has_css_class("catalog-category-name") && l.text() == "Fixture")
+                    .filter(|label| label.has_css_class("picker-group"))
+                    .map(|label| label.text().to_string())
                     .collect();
-                assert_eq!(titles.len(), 1, "its own sidebar item");
-                let line = titles[0].parent().expect("the header line");
                 assert!(
-                    labels_in(&line)
-                        .iter()
-                        .any(|l| l.has_css_class("plugin-off-mark") && l.text() == "Off"),
-                    "installed off"
+                    headings.contains(&"PLUGIN · FIXTURE".to_owned()),
+                    "{headings:?}"
                 );
+                for action in &manifest.actions {
+                    assert!(super::plugin_ui_tests::picker_row(widgets, &action.name)
+                        .has_css_class("picker-disabled"));
+                }
                 scratch.nothing_staged();
             },
         )

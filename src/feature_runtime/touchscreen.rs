@@ -15,7 +15,8 @@ pub(super) struct TouchscreenControls {
 }
 impl TouchscreenControls {
     pub(super) fn new() -> Self {
-        let root = GtkBox::new(Orientation::Horizontal, 6);
+        // The label, then the page and its buttons: together they are wider than the panel.
+        let root = GtkBox::new(Orientation::Vertical, 4);
         root.set_tooltip_text(Some("Touchscreen pages include their dials; keypad pages and folders are unchanged. Edge indicators show available pages; assign swipe actions separately."));
         let model = gtk::StringList::new(&[]);
         let picker = gtk::DropDown::new(Some(model.clone()), gtk::Expression::NONE);
@@ -24,11 +25,16 @@ impl TouchscreenControls {
         let next = crate::ui::icon_button("go-next-symbolic", "Next touchscreen page");
         let create = crate::ui::icon_button("list-add-symbolic", "New touchscreen page");
         let delete = crate::ui::icon_button("user-trash-symbolic", "Delete touchscreen page");
-        root.append(&Label::new(Some("Touch page")));
-        root.append(&picker);
+        let label = Label::new(Some("Touch page"));
+        label.set_xalign(0.0);
+        root.append(&label);
+        let row = GtkBox::new(Orientation::Horizontal, 4);
+        picker.set_hexpand(true);
+        row.append(&picker);
         for button in [&previous, &next, &create, &delete] {
-            root.append(button);
+            row.append(button);
         }
+        root.append(&row);
         root.set_visible(false);
         Self {
             root,

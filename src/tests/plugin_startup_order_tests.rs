@@ -1,21 +1,19 @@
-//! The Action library's plugin items as the REAL app builds them (odd/tasks/plugin-sidebar-style.md
-//! S9.4 (L23, L24) and odd/tasks/plugin-remove.md S3; the user's fourth report that the Remove
-//! control never shows: opening an item must show the trash beside Details). The plugin folders and `plugins.json` are on disk in the data root BEFORE the window
-//! and its model session exist, as for a person who installed plugins and starts the app; the
-//! window reads them as it is built, and nothing here loads, rescans or presses Update plugins
-//! afterwards. Every other plugin UI test installs its plugins after the session has started,
-//! which hides any control that is wired to the session late.
+//! The installed plugins as the REAL app reads them (odd/tasks/plugin-sidebar-style.md
+//! S9.4 (L24) and odd/tasks/plugin-remove.md S3): the plugin folders and `plugins.json` are on
+//! disk in the data root BEFORE the window and its model session exist, as for a person who
+//! installed plugins and starts the app; the window reads them as it is built, and nothing here
+//! loads, rescans or presses Update plugins afterwards. Every other plugin UI test installs its
+//! plugins after the session has started, which hides anything that is wired to the session
+//! late: removing, applying presets and the picker's actions must work at once.
 //!
 //! The fixture is one enabled plugin with two presets (Demo), one disabled plugin with a preset
 //! (Lights) and one enabled plugin without any (Mixer), in the scratch data dir of
 //! `model_session_tests::start`. Their executables would leave a marker if anything ran them.
 use super::model_session_tests::{start, wait_until, Harness};
-use super::plugin_remove_ui_tests::{
-    children_of, click_lands_on, confirmations_of, controls_of, descendants, header_of,
-    in_viewport, library_of, open_item, plugins_root, preface_in, remove_button_in, revealer_of,
-    session_page,
-};
+use super::plugin_remove_ui_tests::{confirmations_of, plugins_root};
+use super::preview_model_tests::descendants_of;
 use super::*;
+use crate::plugin_ui::manage;
 use sdeck_plus::{
     device_model::{DeviceModel, CLASSIC, PLUS},
     plugins::PluginRegistry,
@@ -93,164 +91,70 @@ fn ran(harness: &Harness) -> bool {
     })
 }
 
-/// The preset Apply buttons of an item, in order.
-fn apply_buttons(item: &GtkBox) -> Vec<Button> {
-    let mut buttons: Vec<Button> = Vec::new();
-    descendants(item.upcast_ref(), &mut buttons);
-    buttons
+/// The stack page of `model`'s session: everything its editor shows.
+fn session_page(harness: &Harness, model: &'static DeviceModel) -> gtk::Widget {
+    let pages: Vec<gtk::Widget> = descendants_of::<gtk::Stack>(harness.window.upcast_ref())
+        .iter()
+        .filter_map(|stack| stack.child_by_name(model.id))
+        .collect();
+    assert_eq!(pages.len(), 1, "{}'s session has one page", model.name);
+    pages[0].clone()
+}
+
+/// The names of the plugin actions the picker of `page` lists, each with whether it is offered.
+fn plugin_rows(page: &gtk::Widget) -> Vec<(String, bool)> {
+    descendants_of::<gtk::ListBoxRow>(page)
         .into_iter()
-        .filter(|button| button.has_css_class("plugin-apply"))
+        .filter(|row| row.has_css_class("picker-row"))
+        .map(|row| {
+            let name = descendants_of::<Label>(row.upcast_ref())
+                .into_iter()
+                .find(|label| label.has_css_class("picker-name"))
+                .expect("a row's name")
+                .text()
+                .to_string();
+            (name, !row.has_css_class("picker-disabled"))
+        })
+        .filter(|(name, _)| name == "Act")
         .collect()
 }
 
-/// What a person sees in `page`, `model`'s session, right after the window opened, with no
-/// Update plugins pressed: every plugin's header row is plain, opening an item shows its switch,
-/// its state, Details and the trash right after Details (a click on it opens the confirmation),
-/// and presets show Apply buttons that open their confirmation.
-fn assert_sidebar_as_opened(harness: &Harness, page: &gtk::Widget, model: &DeviceModel) {
-    let window: &gtk::Widget = harness.window.upcast_ref();
+/// What a person can do in `model`'s session right after the window opened, with no Update
+/// plugins pressed: every plugin can be removed and lists its presets, and the picker lists its
+/// action, dimmed while it is off.
+fn assert_ready_as_opened(harness: &Harness, model: &'static DeviceModel) {
     super::wait_for_frame(&harness.window);
-    let first = preface_in(page, "Demo")
-        .unwrap_or_else(|| panic!("{}: the library lists no item for Demo", model.name));
-    // The Plugins group sits below the built-in categories: scroll to it, as a person does.
-    let adjustment = library_of(&first).vadjustment();
-    adjustment.set_value(adjustment.upper() - adjustment.page_size());
-    super::wait_for_frame(&harness.window);
-    for (_, name, enabled, presets) in PLUGINS {
-        let item = preface_in(page, name)
-            .unwrap_or_else(|| panic!("{}: the library lists no item for {name}", model.name));
-        // Built with the item at startup, with no Update plugins pressed; shown once it is open.
-        let remove = remove_button_in(page, name).unwrap_or_else(|| {
-            panic!(
-                "{}: {name}'s item has no trash button (the Remove control)",
-                model.name
-            )
-        });
-        let header = header_of(&item);
-        assert_eq!(
-            header.parent().as_ref(),
-            Some(item.upcast_ref()),
-            "{name}: the header row is the plain header, no trash laid over it"
-        );
+    let hub = hub_of(harness, model);
+    assert!(manage::removable(&hub), "{}", model.name);
+    for (id, name, _, presets) in PLUGINS {
+        let listed = manage::presets(&hub, id);
+        let names: Vec<&str> = listed.iter().map(|preset| preset.name.as_str()).collect();
+        assert_eq!(names, presets, "{}: {name}'s presets", model.name);
         assert!(
-            remove.is_ancestor(&revealer_of(&item)) && !remove.is_ancestor(&header),
-            "{name}: the trash is in the body, not on the header row"
-        );
-        assert!(
-            !remove.is_mapped(),
-            "{}: {name}: a closed item shows no trash",
+            listed
+                .iter()
+                .all(|preset| matches!(preset.outcome, manage::Outcome::Creates(_))),
+            "{}: {name}: {listed:?}",
             model.name
         );
-
-        // Opening the item shows its switch, its state, Details and, after Details, the trash.
-        open_item(harness, &item);
-        assert!(revealer_of(&item).reveals_child(), "{name}: opened");
-        let parts = children_of(&controls_of(&item));
-        let kinds: Vec<String> = parts
-            .iter()
-            .map(|part| part.type_().name().to_owned())
-            .collect();
-        assert_eq!(
-            kinds,
-            ["GtkSwitch", "GtkLabel", "GtkMenuButton", "GtkButton"],
-            "{}: {name}'s control row",
-            model.name
-        );
-        let switch = parts[0].clone().downcast::<gtk::Switch>().unwrap();
-        assert_eq!(switch.is_active(), enabled, "{name}: its state");
-        super::accessible_name::assert_label(&switch, &format!("Enable {name}"));
-        assert_eq!(
-            parts[1].downcast_ref::<Label>().map(|label| label.text()),
-            Some(if enabled { "On" } else { "Off" }.into()),
-            "{name}: the state label"
-        );
-        assert!(
-            parts[2]
-                .tooltip_text()
-                .is_some_and(|tip| tip.lines().next() == Some("Details")),
-            "{}: {name}'s Details button",
-            model.name
-        );
-        assert_eq!(
-            parts[3],
-            remove.clone().upcast::<gtk::Widget>(),
-            "{name}: the trash right after Details"
-        );
-        assert!(
-            remove.is_mapped(),
-            "{}: {name}: the trash is mapped once the item is open",
-            model.name
-        );
-        assert!(
-            remove.width() > 0 && remove.height() > 0,
-            "{name}: it has a size"
-        );
-        assert!(
-            in_viewport(window, &item, &remove),
-            "{}: {name}: the trash is in the library's viewport",
-            model.name
-        );
-        super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
-        assert!(
-            click_lands_on(window, &remove),
-            "{}: a click on {name}'s trash reaches it",
-            model.name
-        );
-
-        // A click opens the confirmation and changes nothing; Cancel closes it; the item stays.
-        remove.emit_clicked();
-        let open = confirmations_of(&harness.window);
-        assert_eq!(open.len(), 1, "{name}: one confirmation");
-        assert_eq!(
-            open[0].text().as_deref(),
-            Some(format!("Remove \u{201c}{name}\u{201d}?").as_str())
-        );
-        open[0].response(gtk::ResponseType::Cancel);
-        assert!(confirmations_of(&harness.window).is_empty());
-        assert!(revealer_of(&item).reveals_child(), "{name}: still open");
-
-        let applies = apply_buttons(&item);
-        assert_eq!(
-            applies.len(),
-            presets.len(),
-            "{}: {name}'s Apply buttons",
-            model.name
-        );
-        for (apply, preset) in applies.iter().zip(presets) {
-            super::accessible_name::assert_label(apply, &format!("Apply preset {preset}"));
-            assert_eq!(apply.is_sensitive(), enabled, "{name}: {preset}");
-            if !enabled {
-                assert_eq!(
-                    apply.tooltip_text().as_deref(),
-                    Some("Enable the plugin to apply.")
-                );
-            }
-        }
-        if let (true, Some(apply), Some(preset)) = (enabled, applies.first(), presets.first()) {
-            apply.emit_clicked();
-            let open = confirmations_of(&harness.window);
-            assert_eq!(open.len(), 1, "{name}: Apply asks first");
-            assert_eq!(
-                open[0].text().as_deref(),
-                Some(format!("Apply \u{201c}{preset}\u{201d}?").as_str())
-            );
-            open[0].response(gtk::ResponseType::Cancel);
-            assert!(confirmations_of(&harness.window).is_empty());
-        }
-        header.emit_clicked();
-        assert!(!revealer_of(&item).reveals_child(), "{name}: closed again");
     }
+    assert_eq!(
+        plugin_rows(&session_page(harness, model)),
+        [
+            ("Act".to_owned(), true),
+            ("Act".to_owned(), false),
+            ("Act".to_owned(), true)
+        ],
+        "{}: Demo, Lights (off), Mixer",
+        model.name
+    );
     assert!(!ran(harness), "nothing ran a plugin");
 }
 
-/// Removes `name` (id `id`) from `page`'s sidebar through its trash button and confirmation, and
-/// waits for the removal to be reported.
-fn remove_through_the_sidebar(harness: &Harness, page: &gtk::Widget, id: &str, name: &str) {
-    let item = preface_in(page, name).unwrap_or_else(|| panic!("{name} has an item"));
-    open_item(harness, &item);
-    remove_button_in(page, name)
-        .unwrap_or_else(|| panic!("{name} has a trash button"))
-        .emit_clicked();
+/// Removes plugin `id` through `model`'s session and its confirmation, and waits for the
+/// removal to be reported.
+fn remove_through(harness: &Harness, model: &'static DeviceModel, id: &str) {
+    manage::remove(&hub_of(harness, model), &harness.window, id);
     let open = confirmations_of(&harness.window);
     assert_eq!(open.len(), 1, "one confirmation");
     open[0].response(gtk::ResponseType::Accept);
@@ -265,12 +169,12 @@ fn remove_through_the_sidebar(harness: &Harness, page: &gtk::Widget, id: &str, n
     });
     assert!(
         !plugins_root(&harness.roots).join(id).exists(),
-        "{name}'s folder is gone"
+        "{id}'s folder is gone"
     );
 }
 
 #[test]
-fn plugins_on_disk_before_the_window_opens_show_remove_and_apply_without_update_plugins() {
+fn plugins_on_disk_before_the_window_opens_can_be_removed_and_applied_without_update_plugins() {
     run_gtk_test(|| {
         let Some(harness) = start("plugin-startup-order", prepare) else {
             return;
@@ -281,32 +185,24 @@ fn plugins_on_disk_before_the_window_opens_show_remove_and_apply_without_update_
             PLUGINS.len(),
             "the window read the plugins as it was built"
         );
-        // Built once, with everything the items need: no later rebuild is what shows the trash.
-        assert_eq!(hub.item_builds(), PLUGINS.len(), "each item was built once");
+        assert_ready_as_opened(&harness, &PLUS);
 
-        assert_sidebar_as_opened(&harness, harness.window.upcast_ref(), &PLUS);
-        assert_eq!(
-            hub.item_builds(),
-            PLUGINS.len(),
-            "browsing the items rebuilt none"
-        );
+        // A preset applies to the session built at startup.
+        let pages = || harness.session.runtime().layers().borrow().layers().len();
+        let before = pages();
+        manage::apply_preset(&hub, DEMO, "starter");
+        assert_eq!(pages(), before + 1, "the preset's page");
 
-        // The Remove of an item built at startup works: the removal host reaches the sessions.
-        let page = session_page(&harness, &PLUS);
-        remove_through_the_sidebar(&harness, &page, LIGHTS, "Lights");
-        assert!(preface_in(&page, "Lights").is_none(), "its item is gone");
-        for name in ["Demo", "Mixer"] {
-            assert!(
-                remove_button_in(&page, name).is_some(),
-                "{name} still has its trash after the rescan"
-            );
-        }
+        // Removing works at once: the removal host reaches the session.
+        remove_through(&harness, &PLUS, LIGHTS);
+        assert!(hub.manifest(LIGHTS).is_none());
+        assert!(manage::removable(&hub));
         assert!(!ran(&harness));
     });
 }
 
 #[test]
-fn a_session_built_later_for_another_model_shows_remove_and_apply_without_update_plugins() {
+fn a_session_built_later_for_another_model_can_remove_and_apply_without_update_plugins() {
     run_gtk_test(|| {
         let Some(harness) = start("plugin-startup-order-later", prepare) else {
             return;
@@ -319,24 +215,15 @@ fn a_session_built_later_for_another_model_shows_remove_and_apply_without_update
             PLUGINS.len(),
             "the Classic's window read the plugins as its session was built"
         );
-        assert_eq!(hub.item_builds(), PLUGINS.len(), "each item was built once");
+        assert_ready_as_opened(&harness, &CLASSIC);
 
-        let page = session_page(&harness, &CLASSIC);
-        assert_sidebar_as_opened(&harness, &page, &CLASSIC);
-        assert_eq!(hub.item_builds(), PLUGINS.len(), "none was rebuilt");
-
-        // The first session still has them, and a removal from the Classic's item reaches it.
-        let plus = session_page(&harness, &PLUS);
-        for name in ["Demo", "Lights", "Mixer"] {
-            assert!(
-                remove_button_in(&plus, name).is_some(),
-                "the + session's {name} has its trash too"
-            );
-        }
-        remove_through_the_sidebar(&harness, &page, MIXER, "Mixer");
-        assert!(preface_in(&page, "Mixer").is_none());
+        // A removal from the Classic reaches the first session too.
+        let plus = hub_of(&harness, &PLUS);
+        assert!(manage::removable(&plus));
+        remove_through(&harness, &CLASSIC, MIXER);
+        assert!(hub.manifest(MIXER).is_none());
         assert!(
-            preface_in(&plus, "Mixer").is_none(),
+            plus.manifest(MIXER).is_none(),
             "the + session rescanned too"
         );
         assert!(!ran(&harness));
@@ -395,70 +282,6 @@ impl plugin_ui::remove::Remover for Nothing {
     fn finished(&self, _: &str) {}
 
     fn report(&self, _: &str, _: bool) {}
-}
-
-#[test]
-fn a_removal_host_attached_after_the_items_were_built_builds_them_again_with_the_trash() {
-    run_gtk_test(|| {
-        action_catalog_tests::catalog_fixture("plugin-late-removal", |widgets, _, _| {
-            let scratch = Scratch::new("late-removal");
-            let hub = &widgets.binding_ui.plugins;
-            let root: &gtk::Widget = widgets.root.upcast_ref();
-            hub.load(scratch.0.clone());
-            assert_eq!(hub.item_builds(), PLUGINS.len(), "built by the load");
-            for (_, name, ..) in PLUGINS {
-                assert!(preface_in(root, name).is_some(), "{name} is listed");
-                assert!(
-                    remove_button_in(root, name).is_none(),
-                    "{name}: no removal host yet, so no trash"
-                );
-            }
-            // The user opened Demo's item meanwhile.
-            let demo = preface_in(root, "Demo").unwrap();
-            header_of(&demo).emit_clicked();
-            assert!(revealer_of(&demo).reveals_child());
-
-            hub.set_removal_host(plugin_ui::remove::Host::new(Rc::new(Nothing)));
-
-            assert_eq!(
-                hub.item_builds(),
-                2 * PLUGINS.len(),
-                "the items were built once more, not twice"
-            );
-            for (_, name, ..) in PLUGINS {
-                let remove = remove_button_in(root, name)
-                    .unwrap_or_else(|| panic!("{name}: the trash appeared"));
-                super::accessible_name::assert_label(&remove, &format!("Remove plugin {name}"));
-                // Right after Details in the item's control row, not on its header.
-                let item = preface_in(root, name).unwrap();
-                let parts = children_of(&controls_of(&item));
-                assert_eq!(parts.len(), 4, "{name}: switch, state, Details, trash");
-                assert_eq!(
-                    parts[3],
-                    remove.clone().upcast::<gtk::Widget>(),
-                    "{name}: the trash is the control row's last control"
-                );
-                assert_eq!(
-                    parts[2].type_().name(),
-                    "GtkMenuButton",
-                    "{name}: after Details"
-                );
-                assert_eq!(header_of(&item).parent().as_ref(), Some(item.upcast_ref()));
-            }
-            super::wait_for_frame(&widgets.root);
-            assert!(
-                remove_button_in(root, "Demo").unwrap().is_mapped(),
-                "Demo's trash is shown: its item is open"
-            );
-            let demo = preface_in(root, "Demo").unwrap();
-            assert!(
-                revealer_of(&demo).reveals_child(),
-                "Demo's item is still open after the rebuild"
-            );
-            let lights = preface_in(root, "Lights").unwrap();
-            assert!(!revealer_of(&lights).reveals_child(), "Lights stays closed");
-        });
-    });
 }
 
 #[test]

@@ -225,7 +225,7 @@ fn the_neo_window_is_selected_like_a_control_and_saves_its_information_per_page(
         assert_eq!(window_preview(&f), Some((248, 58)));
 
         // Remove clears it, Undo puts it back.
-        click(&f, "Remove binding");
+        click(&f, "Remove");
         assert_eq!(f.layers.borrow().binding("Base", &Trigger::Window), None);
         assert_eq!(
             f.layers.borrow().info_source("Base", &Trigger::Window),

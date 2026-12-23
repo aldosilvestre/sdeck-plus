@@ -879,6 +879,32 @@ fn the_history_drops_the_oldest_steps_to_stay_within_its_byte_bound() {
 }
 
 #[test]
+fn a_step_can_be_taken_out_of_the_middle_and_put_back_where_it_was() {
+    let mut history = UndoHistory::default();
+    for number in 0..4 {
+        history.push(Step { number, bytes: 0 });
+    }
+    let taken = history.remove(1).expect("the second step");
+    assert_eq!(taken.number, 1);
+    history.insert(1, taken);
+    history.get_mut(3).expect("the newest").number = 30;
+    assert_eq!(
+        history.iter().map(|step| step.number).collect::<Vec<_>>(),
+        [0, 1, 2, 30]
+    );
+    // Past the end is the end.
+    history.insert(
+        9,
+        Step {
+            number: 9,
+            bytes: 0,
+        },
+    );
+    history.retain(|step| step.number != 1);
+    assert_eq!(drain(history), [9, 30, 2, 0]);
+}
+
+#[test]
 fn the_history_holds_edits_and_clears() {
     let scratch = Scratch::new();
     let mut store = scratch.open();

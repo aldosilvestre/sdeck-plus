@@ -1167,7 +1167,7 @@ fn remove_acts_at_once_and_undo_goes_through_the_same_history() {
             rig.type_event("edited");
             ui.autosave.flush();
             rig.select_key(2);
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), None, "removed at once");
             assert_eq!(rig.steps(), 2, "the edit and the removal");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
@@ -1181,7 +1181,7 @@ fn remove_acts_at_once_and_undo_goes_through_the_same_history() {
             // A removal pending text is saved first: Remove acts on what is saved.
             rig.select_key(2);
             ui.text_entry.set_text("typed last");
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), None);
             ui.autosave.undo_button().emit_clicked();
             assert_eq!(rig.stored(2), Some(command("typed last")));
@@ -2290,7 +2290,7 @@ fn the_toasts_undo_takes_back_what_it_announced_and_nothing_else() {
             let rig = Rig::new(widgets, layers, requests);
             let ui = rig.ui();
             rig.select_key(2);
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
             // Something else is typed while that toast is still up.
             rig.select_key(3);
@@ -2312,7 +2312,7 @@ fn a_removal_is_refused_while_a_key_swap_runs() {
             rig.select_key(2);
             assert!(rig.runtime().swap_keys("Base", 3, 4));
             while requests.try_recv().is_ok() {}
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.stored(2), Some(command("original")));
             assert!(requests.try_recv().is_err());
             assert!(rig.toast().label.text().contains("key swap is in progress"));
@@ -2362,13 +2362,13 @@ fn removing_the_background_is_refused_while_a_key_swap_runs() {
         let before = assigned();
         assert!(before.is_some());
         assert!(rig.runtime().swap_keys("Base", 1, 2));
-        rig.click("Remove binding");
+        rig.click("Remove");
         assert_eq!(assigned(), before, "the background stays");
         assert!(rig.toast().label.text().contains("key swap is in progress"));
         rig.runtime()
             .complete_key_swap("Base", 1, 2, Err("test".into()));
         // Its Undo is refused the same way, and stays on offer.
-        rig.click("Remove binding");
+        rig.click("Remove");
         assert_eq!(assigned(), None);
         assert!(rig.runtime().swap_keys("Base", 1, 2));
         rig.toast().action.emit_clicked();
@@ -2417,7 +2417,7 @@ fn removing_a_control_and_undoing_it_keeps_the_rows_of_newer_builds() {
         // Key 5 holds only a newer build's action.
         for key in [1, 5] {
             rig.select_key(key);
-            rig.click("Remove binding");
+            rig.click("Remove");
             let removed = write();
             let base = format!("\t42617365\tk:{key}\t");
             assert!(!removed.contains(&base), "{removed}");
@@ -2441,7 +2441,7 @@ fn undo_never_lands_on_a_page_that_reused_a_removed_pages_name() {
             assert_ne!(first, second);
             rig.type_event("on the second page");
             ui.autosave.flush();
-            rig.click("Remove binding");
+            rig.click("Remove");
             assert_eq!(rig.toast().label.text(), "Control configuration removed.");
             rig.click("Delete touchscreen page");
             rig.accept_confirmation();
@@ -2474,7 +2474,7 @@ fn removing_a_profile_or_importing_clears_the_history() {
             rig.select_key(1);
             ui.action_picker.set_selected(0);
             rig.answer();
-            rig.click("Remove binding");
+            rig.click("Remove");
             super::profile_row_tests::delete_button(widgets, "Studio")
                 .expect("the Studio row")
                 .emit_clicked();

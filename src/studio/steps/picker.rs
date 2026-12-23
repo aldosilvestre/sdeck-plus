@@ -9,9 +9,7 @@
 mod data;
 mod layout;
 
-pub(crate) use data::{
-    Availability, DragProvider, EntryIcon, EntryTone, Group, PickerData, PickerEntry,
-};
+pub(crate) use data::{DragProvider, EntryIcon, EntryTone, Group, PickerData, PickerEntry};
 
 use super::{scroll, PICKER_LIST_HEIGHT};
 use gtk::{glib, prelude::*, Box as GtkBox, Label, Orientation};
@@ -38,6 +36,7 @@ struct Inner {
     root: GtkBox,
     search: gtk::SearchEntry,
     chips: GtkBox,
+    #[allow(dead_code)] // kept with the chips it scrolls
     chips_scroll: gtk::ScrolledWindow,
     list: gtk::ListBox,
     scroll: gtk::ScrolledWindow,
@@ -251,10 +250,12 @@ impl ActionPicker {
     }
 
     /// Sets the search text, as if typed.
+    #[cfg(test)]
     pub(crate) fn set_query(&self, text: &str) {
         self.inner.search.set_text(text);
     }
 
+    #[cfg(test)]
     pub(crate) fn query(&self) -> String {
         self.inner.search.text().to_string()
     }

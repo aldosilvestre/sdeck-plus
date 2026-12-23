@@ -194,16 +194,19 @@ fn button_system_captures_when_a_qa_directory_is_set() {
                 &window,
                 &format!("main-window-{suffix}"),
             );
-            let editor = &widgets._text_editor;
-            editor.panel.set_autohide(false);
-            editor.popup();
-            editor.input.buffer().set_text("Play\nNow");
+            // The button text is step 2 of the step panel.
+            let panel = super::preview_model_tests::descendants_of::<gtk::Widget>(
+                widgets.root.upcast_ref(),
+            )
+            .into_iter()
+            .find(|widget| widget.has_css_class("step-panel"))
+            .expect("the step panel");
+            super::studio_sidebar_tests::open_step_in(&panel, "How it looks");
             super::documentation_screenshots::save(
                 &directory,
-                editor.panel.upcast_ref(),
+                &panel,
                 &format!("button-text-{suffix}"),
             );
-            editor.panel.popdown();
             super::documentation_screenshots::menu(
                 &directory,
                 &widgets.obs_menu,

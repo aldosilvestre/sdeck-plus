@@ -76,13 +76,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .emit_clicked()
         };
         assert!(ui.hold_toggle.is_visible());
-        assert!(!ui
-            .event_picker
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .is_visible());
+        assert!(!ui.event_picker.is_mapped(), "Hold is a segment for keys");
         assert!(fixture
             .layers
             .borrow()
@@ -160,7 +154,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             Action::Feature(FeatureAction::CancelTimer)
         );
         assert_eq!(ui.return_seconds.text(), "90");
-        click("Remove binding");
+        click("Remove");
         assert!(fixture
             .layers
             .borrow()

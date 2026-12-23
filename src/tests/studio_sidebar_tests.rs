@@ -1,10 +1,9 @@
-//! Both Studio side panels, the Action library on the left and the Inspector on the right,
-//! stay whole at every window size the app allows and for every model (L-sidebars): a panel
-//! scrolls vertically inside itself, it is never cut by the window edge, nothing inside it is
-//! allocated outside the part of it that shows, and the preview between them shrinks to fit
-//! instead of pushing them out. Each panel also keeps one width whatever it shows: a multi
-//! action, a plugin's long names or any other form never widens the Inspector, and no tab or
-//! content widens the library (L-inspector-width). Checked in real off-screen windows.
+//! The step panel, on the right of the deck, stays whole at every window size the app allows and
+//! for every model (L-sidebars): it scrolls vertically inside itself, it is never cut by the
+//! window edge, nothing inside it is allocated outside the part of it that shows, and the preview
+//! beside it shrinks to fit instead of pushing it out. It also keeps one width whatever it
+//! shows: a multi action, a plugin's long names or any other form never widens it
+//! (L-inspector-width). Checked in real off-screen windows.
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
 use sdeck_plus::{
@@ -118,6 +117,11 @@ pub(super) fn content(f: &StudioWindow) -> gtk::Widget {
     f.window.child().expect("the window content")
 }
 
+/// The picker's category chips scroll sideways on purpose.
+fn scrolls_sideways(scroller: &gtk::ScrolledWindow) -> bool {
+    scroller.has_css_class("picker-chips-scroll")
+}
+
 fn is_scroller(widget: &gtk::Widget) -> bool {
     widget.is::<gtk::ScrolledWindow>()
 }
@@ -150,7 +154,8 @@ fn clipping(f: &StudioWindow, panel: &gtk::Widget, name: &str) -> Vec<String> {
             }
             if let Ok(scroller) = current.clone().downcast::<gtk::ScrolledWindow>() {
                 let adjustment = scroller.hadjustment();
-                if adjustment.upper() > adjustment.page_size() + 0.5 {
+                if !scrolls_sideways(&scroller) && adjustment.upper() > adjustment.page_size() + 0.5
+                {
                     problems.push(format!(
                         "{name}: a scroller shows {} of {}px of its content's width",
                         adjustment.page_size(),
@@ -170,8 +175,11 @@ fn clipping(f: &StudioWindow, panel: &gtk::Widget, name: &str) -> Vec<String> {
                 .unwrap_or_else(|| panel.clone());
             let area = clip.compute_bounds(&content).unwrap();
             let own = current.compute_bounds(&content).unwrap();
-            let sideways =
-                own.x() < area.x() - 1.0 || own.x() + own.width() > area.x() + area.width() + 1.0;
+            let sideways = !clip
+                .downcast_ref::<gtk::ScrolledWindow>()
+                .is_some_and(scrolls_sideways)
+                && (own.x() < area.x() - 1.0
+                    || own.x() + own.width() > area.x() + area.width() + 1.0);
             let vertical = !is_scroller(&clip)
                 && (own.y() < area.y() - 1.0
                     || own.y() + own.height() > area.y() + area.height() + 1.0);
@@ -194,11 +202,8 @@ fn clipping(f: &StudioWindow, panel: &gtk::Widget, name: &str) -> Vec<String> {
     problems
 }
 
-/// Each side panel, by its CSS class: the library column and the inspector card.
-const PANELS: [(&str, &str); 2] = [
-    ("settings-sidebar", "Action library"),
-    ("editor-card", "Inspector"),
-];
+/// The panel beside the deck, by its CSS class.
+const PANELS: [(&str, &str); 1] = [("studio-panel", "Step panel")];
 
 fn sidebar_clipping(f: &StudioWindow) -> Vec<String> {
     let content = content(f);
@@ -206,6 +211,43 @@ fn sidebar_clipping(f: &StudioWindow) -> Vec<String> {
         .iter()
         .flat_map(|(class, name)| clipping(f, &class_in(&content, class), name))
         .collect()
+}
+
+/// Opens the step titled `title` inside `within`; false when the control has none.
+pub(super) fn open_step_in(within: &gtk::Widget, title: &str) -> bool {
+    let header = descendants_of::<Button>(within)
+        .into_iter()
+        .filter(|button| button.has_css_class("step-header") && button.is_mapped())
+        .find(|button| {
+            descendants_of::<Label>(button.upcast_ref())
+                .iter()
+                .any(|label| label.text() == title)
+        });
+    let Some(header) = header else {
+        return false;
+    };
+    let step = header.parent().expect("the step");
+    if !step.has_css_class("step-open") {
+        header.emit_clicked();
+    }
+    // The content is revealed over the next frames: wait until it shows.
+    let revealed = || {
+        descendants_of::<gtk::Revealer>(&step)
+            .iter()
+            .all(|revealer| revealer.is_child_revealed())
+    };
+    for _ in 0..100 {
+        if revealed() {
+            break;
+        }
+        super::wait_for_frame(&header);
+    }
+    true
+}
+
+/// [`open_step_in`] the whole window.
+pub(super) fn open_step(f: &StudioWindow, title: &str) -> bool {
+    open_step_in(&content(f), title)
 }
 
 /// The drawn preview (the chassis, after its scale) lies inside the canvas between the panels
@@ -268,10 +310,9 @@ fn click_control(f: &StudioWindow, control: ControlRef) {
         .emit_clicked();
 }
 
-/// The inspector states the checks visit: at rest (key 1), a dial (or, on a keys-only model,
-/// the first key) with Shortcut, which shows the selectors and the widest row of fields and,
-/// on a model with touch pages, the canvas' touch page tools, and a touch section, which shows
-/// the section tools.
+/// The states the checks visit: at rest (key 1), a dial (or, on a keys-only model, the first
+/// key) with Shortcut, which shows the widest row of fields, and a touch section with its
+/// picture, touch page and section tools.
 const STATES: [&str; 3] = ["default", "busy", "section"];
 
 /// Puts the window in `state`; false when the model has nothing to show for it.
@@ -292,6 +333,7 @@ fn enter_state(f: &StudioWindow, model: &DeviceModel, state: &str) -> bool {
                 return false;
             }
             click_control(f, ControlRef::Zone(1));
+            open_step(f, "How it looks");
         }
         "type-text" => {
             click_control(f, ControlRef::Key(1));
@@ -310,7 +352,7 @@ fn enter_state(f: &StudioWindow, model: &DeviceModel, state: &str) -> bool {
 
 /// L-sidebars, for every model the window shows (the +, the + XL and the XL among them) at the
 /// default size, a 1024x640 window, the smallest window the app allows and a full HD screen:
-/// neither side panel is cut, and the preview shows whole between them. A 1024x640 window is
+/// the step panel is not cut, and the preview shows whole beside it. A 1024x640 window is
 /// possible for every model.
 #[test]
 fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
@@ -343,44 +385,45 @@ fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
     });
 }
 
-/// Every action form, each More actions choice included, fits the inspector at the smallest
-/// window: the inspector neither scrolls sideways nor widens for a form.
+/// Every action form, each More actions choice included, fits the step panel at the smallest
+/// window: it neither scrolls sideways nor widens for a form.
 #[test]
-fn every_action_form_fits_the_inspector_at_the_smallest_window() {
+fn every_action_form_fits_the_step_panel_at_the_smallest_window() {
     run_gtk_test(|| {
         let Some(f) = studio_window(&PLUS, None) else {
             return;
         };
         let content = content(&f);
-        let inspector = class_in(&content, "editor-card");
+        let panel = class_in(&content, "studio-panel");
         let ui = &f.widgets.binding_ui;
         let mut problems = Vec::new();
-        // A dial shows the Event and Action selectors and More actions' category and action.
         for control in [ControlRef::Key(1), ControlRef::Dial(1)] {
             click_control(&f, control);
             wait_for_frame(&f.window);
-            let width = inspector.width();
+            let width = panel.width();
             let mut check = |what: String| {
                 wait_for_frame(&f.window);
-                for problem in clipping(&f, &inspector, "Inspector") {
+                for problem in clipping(&f, &panel, "Step panel") {
                     problems.push(format!("{control:?} {what}: {problem}"));
                 }
-                if inspector.width() != width {
+                if panel.width() != width {
                     problems.push(format!(
-                        "{control:?} {what}: the inspector widens from {width} to {}",
-                        inspector.width()
+                        "{control:?} {what}: the panel widens from {width} to {}",
+                        panel.width()
                     ));
                 }
             };
             for action in 0..8 {
                 ui.action_picker.set_selected(action);
                 ui.update_action_visibility();
+                open_step(&f, "What it does");
                 check(format!("action {action}"));
             }
             ui.action_picker.set_selected(5);
             ui.update_action_visibility();
             for choice in feature_editor::choice::Choice::ALL {
                 ui.feature_editor.select_catalog_choice(choice);
+                ui.update_action_visibility();
                 check(choice.label().to_owned());
             }
         }
@@ -388,33 +431,27 @@ fn every_action_form_fits_the_inspector_at_the_smallest_window() {
     });
 }
 
-/// Each tab of the Action library (Actions, Dials, Binding) fits the library at the smallest
-/// window of every model.
+/// Each step of each control fits the panel at the smallest window of every model.
 #[test]
-fn every_library_tab_fits_the_library_at_the_smallest_window() {
+fn every_step_fits_the_panel_at_the_smallest_window() {
     run_gtk_test(|| {
         let mut problems = Vec::new();
-        for model in MODELS {
+        for model in DeviceModel::connectable() {
             let Some(f) = studio_window(model, None) else {
                 return;
             };
             let content = content(&f);
-            let library = class_in(&content, "settings-sidebar");
-            let tabs = descendants_of::<gtk::Stack>(&library)
-                .into_iter()
-                .next()
-                .expect("the library tabs");
-            let mut page = tabs.first_child();
-            while let Some(current) = page {
-                page = current.next_sibling();
-                if !tabs.page(&current).is_visible() {
-                    continue;
-                }
-                tabs.set_visible_child(&current);
-                wait_for_frame(&f.window);
-                let title = tabs.page(&current).title().unwrap_or_default();
-                for problem in clipping(&f, &library, "Action library") {
-                    problems.push(format!("{} {title}: {problem}", model.id));
+            let panel = class_in(&content, "studio-panel");
+            for control in inspector_controls(&f) {
+                click_control(&f, control);
+                for step in ["What it does", "How it looks", "When it runs"] {
+                    if !open_step(&f, step) {
+                        continue;
+                    }
+                    wait_for_frame(&f.window);
+                    for problem in clipping(&f, &panel, "Step panel") {
+                        problems.push(format!("{} {control:?} {step}: {problem}", model.id));
+                    }
                 }
             }
         }
@@ -490,7 +527,7 @@ fn load_long_plugin(f: &StudioWindow) -> sdeck_plus::plugins::PluginBinding {
     )
 }
 
-/// The controls of `model` the inspector edits, as the preview shows them.
+/// The controls of `model` the panel edits, as the preview shows them.
 fn inspector_controls(f: &StudioWindow) -> Vec<ControlRef> {
     [
         ControlRef::Key(1),
@@ -506,12 +543,20 @@ fn inspector_controls(f: &StudioWindow) -> Vec<ControlRef> {
     .collect()
 }
 
-/// Visits every selection the inspector shows and every content of the Action library, and
-/// calls `visit` with its name once it is laid out: the selection at rest; each control with
-/// each action and each More actions choice; a multi action with long steps, pressed and held;
-/// each library tab, the Binding tab's live information and catalog searches; then, with a
-/// plugin of the longest names installed, its rows in the library, its action on each control
-/// that offers it and an action whose plugin is missing.
+/// "Change" on the chosen action's card, which shows the picker.
+fn change_action(f: &StudioWindow) -> bool {
+    let change = descendants_of::<Button>(&content(f))
+        .into_iter()
+        .find(|button| button.has_css_class("action-card-change") && button.is_mapped());
+    change.inspect(Button::emit_clicked).is_some()
+}
+
+/// Visits every selection the panel shows, and calls `visit` with its name once it is laid out:
+/// the selection at rest; each control with each step, each action and each More actions choice,
+/// and the picker over a chosen action; a multi action with long steps, pressed and held; live
+/// information and button text in step 2; picker searches; then, with a plugin of the longest
+/// names installed, its picker rows, its action on each control that offers it and an action
+/// whose plugin is missing.
 pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     use feature_editor::choice::Choice;
     let ui = &f.widgets.binding_ui;
@@ -523,6 +568,11 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     for control in inspector_controls(f) {
         click_control(f, control);
         laid_out(&format!("{control:?}"));
+        for step in ["How it looks", "When it runs", "What it does"] {
+            if open_step(f, step) {
+                laid_out(&format!("{control:?} {step}"));
+            }
+        }
         if matches!(control, ControlRef::Window | ControlRef::Background) {
             continue;
         }
@@ -535,7 +585,11 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
         ui.update_action_visibility();
         for choice in Choice::ALL {
             ui.feature_editor.select_catalog_choice(choice);
+            ui.update_action_visibility();
             laid_out(&format!("{control:?} {}", choice.label()));
+        }
+        if change_action(f) {
+            laid_out(&format!("{control:?} picker"));
         }
     }
     click_control(f, ControlRef::Key(1));
@@ -544,8 +598,10 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     ui.feature_editor.select_catalog_choice(Choice::Multi);
     ui.feature_editor
         .steps()
-        .expect("the inspector owns a step list")
+        .expect("the editor owns a step list")
         .populate(&long_steps());
+    ui.update_action_visibility();
+    open_step(f, "What it does");
     laid_out("Key(1) Multi with 6 long steps");
     ui.hold_toggle.set_active(true);
     ui.populate_action(&Action::Feature(
@@ -555,39 +611,36 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     ));
     laid_out("Key(1) hold, Multi with 6 long steps");
     ui.hold_toggle.set_active(false);
-    let content = content(f);
-    let library = class_in(&content, "settings-sidebar");
-    let tabs = descendants_of::<gtk::Stack>(&library)
-        .into_iter()
-        .next()
-        .expect("the library tabs");
-    for name in ["dials", "binding", "actions"] {
-        if tabs
-            .child_by_name(name)
-            .is_some_and(|page| tabs.page(&page).is_visible())
-        {
-            tabs.set_visible_child_name(name);
-            laid_out(&format!("library tab {name}"));
-        }
-    }
-    tabs.set_visible_child_name("binding");
+    click_control(f, ControlRef::Key(1));
+    open_step(f, "How it looks");
     ui.info_toggle.set_active(true);
-    laid_out("library tab binding with live information");
+    laid_out("Key(1) live information");
     ui.info_toggle.set_active(false);
-    tabs.set_visible_child_name("actions");
-    let search = descendants_of::<gtk::SearchEntry>(&library)
+    if let Some(input) = descendants_of::<TextView>(&content(f))
         .into_iter()
-        .next()
-        .expect("the catalog search");
+        .find(|view| view.has_css_class("text-options-input"))
+    {
+        input
+            .buffer()
+            .set_text("A rather long button text that wraps\nand a second line");
+        laid_out("Key(1) button text");
+        input.buffer().set_text("");
+    }
+    click_control(f, ControlRef::Key(2));
+    open_step(f, "What it does");
+    let search = descendants_of::<gtk::SearchEntry>(&content(f))
+        .into_iter()
+        .find(|search| search.has_css_class("picker-search"))
+        .expect("the picker search");
     let mut searched = |text: &str| {
         super::action_catalog_tests::set_search_text(&search, text);
-        laid_out(&format!("library search {text:?}"));
+        laid_out(&format!("picker search {text:?}"));
     };
     for text in ["obs", "no action is called like this", ""] {
         searched(text);
     }
     let binding = load_long_plugin(f);
-    // The plugin's action name holds "workspace": the search shows its section alone.
+    // The plugin's action name holds "workspace": the search shows it alone.
     for text in ["workspace", ""] {
         searched(text);
     }
@@ -599,6 +652,7 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
         ui.populate_action(&Action::Feature(
             sdeck_plus::features::FeatureAction::Plugin(binding.clone()),
         ));
+        open_step(f, "What it does");
         laid_out(&format!("{control:?} plugin action"));
     }
     click_control(f, ControlRef::Key(1));
@@ -609,17 +663,14 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
             Default::default(),
         )),
     ));
+    open_step(f, "What it does");
     laid_out("Key(1) missing plugin action");
-    for name in ["binding", "actions"] {
-        tabs.set_visible_child_name(name);
-        laid_out(&format!("library tab {name} with a plugin"));
-    }
 }
 
 /// L-inspector-width, for every model at the default size, the smallest window the app allows
-/// and a full HD screen: the Inspector keeps one width whatever is selected (each control,
-/// action, More actions choice, a multi action with long steps, plugin actions), and the Action
-/// library one width whatever tab and content it shows; neither panel is cut meanwhile.
+/// and a full HD screen: the step panel keeps one width whatever is selected (each control,
+/// step, action, More actions choice, a multi action with long steps, plugin actions) and is
+/// never cut meanwhile.
 #[test]
 fn both_side_panels_keep_one_width_whatever_is_selected() {
     run_gtk_test(|| {
@@ -635,12 +686,9 @@ fn both_side_panels_keep_one_width_whatever_is_selected() {
                 };
                 let name = size_name(&f, size);
                 let content = content(&f);
-                let panels = [
-                    ("Inspector", class_in(&content, "editor-card")),
-                    ("Action library", class_in(&content, "settings-sidebar")),
-                ];
+                let panels = [("Step panel", class_in(&content, "studio-panel"))];
                 // Each panel's widths and the selections that gave them.
-                let mut widths: [Vec<(i32, Vec<String>)>; 2] = Default::default();
+                let mut widths: [Vec<(i32, Vec<String>)>; 1] = Default::default();
                 visit_selections(&f, |what| {
                     for ((panel_name, panel), seen) in panels.iter().zip(widths.iter_mut()) {
                         let width = panel.width();
@@ -675,10 +723,10 @@ fn both_side_panels_keep_one_width_whatever_is_selected() {
     });
 }
 
-/// Opt-in captures of the Inspector width check: `STREAMDECK_STUDIO_WIDTH_QA_DIR` names the
+/// Opt-in captures of the step panel width check: `STREAMDECK_STUDIO_WIDTH_QA_DIR` names the
 /// folder; unset = no files written. The + and the + XL at the default size and the smallest
-/// window, dark, with a common action, a multi action with long steps, a More actions form,
-/// a plugin action and the Binding tab, each with the panels' widths in its name.
+/// window, dark, with a common action, a multi action with long steps, a More actions form and
+/// a plugin action, each with the panel's width in its name.
 #[test]
 fn inspector_width_captures_when_explicitly_requested() {
     run_gtk_test(|| {
@@ -696,8 +744,7 @@ fn inspector_width_captures_when_explicitly_requested() {
                 };
                 let size_name = size_name(&f, size);
                 let content = content(&f);
-                let inspector = class_in(&content, "editor-card");
-                let library = class_in(&content, "settings-sidebar");
+                let panel = class_in(&content, "studio-panel");
                 let wanted = [
                     "at rest",
                     "Key(1) action 3",
@@ -709,9 +756,8 @@ fn inspector_width_captures_when_explicitly_requested() {
                     "Key(1) Multi with 6 long steps",
                     "Key(1) plugin action",
                     "Key(1) missing plugin action",
-                    "library tab binding with live information",
-                    "library search \"workspace\"",
-                    "library search \"\"",
+                    "Key(1) live information",
+                    "picker search \"workspace\"",
                 ];
                 let mut index = 0;
                 visit_selections(&f, |what| {
@@ -725,10 +771,9 @@ fn inspector_width_captures_when_explicitly_requested() {
                         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
                         .collect();
                     let name = format!(
-                        "{}-{size_name}-{index:02}-{slug}-library{}-inspector{}.png",
+                        "{}-{size_name}-{index:02}-{slug}-panel{}.png",
                         model.id,
-                        library.width(),
-                        inspector.width()
+                        panel.width()
                     );
                     texture.save_to_png(directory.join(&name)).unwrap();
                     eprintln!("{name}");
