@@ -203,8 +203,8 @@ text and there is no preview; once a preview exists Install or Replace is the pr
 While a check or install runs the status row shows a spinner, the text and Cancel.
 
 The scrolling area holds the error callout, the "No plugin checked yet" empty state (idle
-only) and the preview card. The error callout (tinted `desk_error` fill, `desk_error` left
-edge, ink text, an icon on every row) is a list of alert-role sentences: a headline, up to 8
+only) and the preview card. The error callout (soft `desk_error` fill, even 1px error-toned
+border, ink text, an icon on every row) is a list of alert-role sentences: a headline, up to 8
 problems and "And N more problems.". The preview card has a monogram tile (the first letter of
 the name on a `desk_selection` tile with a `desk_violet` edge), the name as a title, chips for
 `v<version>`, `id <id>` and the source (Folder or Repository, with an icon), the source line
@@ -220,9 +220,9 @@ so the first Missing row is fully visible; each row has a status chip: Found, "M
 found" or "Not checked" (services and files are not looked up).
 
 The pinned callouts sit between the scrolling area and the footer and never scroll away: the
-privileges warning (amber `desk_warning` edge and icon; ink text) always states that the plugin
+privileges warning (soft amber fill, even amber border and icon; ink text) always states that the plugin
 runs with the user's privileges once enabled (never with administrator rights) and that its code should be read first, and, when
-the id is installed, a replace notice (`desk_cyan` edge) gives the installed version and says
+the id is installed, a replace notice (soft cyan fill, even border, cyan icon) gives the installed version and says
 that replacing disables the plugin until it is enabled again. The footer has Close and Install
 (or Replace); while Install cannot be pressed, a helper line there says "Check a plugin to
 enable Install." Focus is the 2px `desk_cyan` outline on every control; colours come from the
@@ -399,9 +399,10 @@ popover, and pad their content 12px inside the popover's own 6px. The toast sits
 center of the window, 24px below its top edge, over the content. It is a pill (`desk_hover` fill, 999px radius): a tone glyph (green check for a
 success, red alert for an error), the message in ink, then its optional action. A success hides
 itself after a few seconds and has no Dismiss button; an error stays and shows an icon-only Dismiss.
-Every feedback label sits in a banner row the first time it shows feedback: 8px radius, 6px 10px
-padding, `alpha(tone, 0.16)` fill, a leading tone glyph in the tone colour and the message in ink,
-always with words. The row takes the label's place and follows its visibility.
+Every feedback label sits in a banner row the first time it shows feedback: 8px radius, 8px 10px
+padding, `alpha(tone, 0.08)` fill, a 1px border on all four sides (`desk_edge` for info and
+success, `alpha(tone, 0.35)` for warning and error), a leading tone glyph in the tone colour and
+the message in ink, always with words. The row takes the label's place and follows its visibility.
 Source artboard: `design/overlays/03-compact-command.html`.
 
 The connection badge ends the profile bar as a small pill (12px text), after OBS. The header is
@@ -702,7 +703,7 @@ focused does not pop the help open by itself.
 There is no Organize menu: profiles are edited and deleted from their own tabs in the profile bar (below) and
 created with the "+" beside PROFILES. Each of those controls opens its form in its own modal
 dialog, transient for the main window, titled "Edit profile" or "New profile", with a one-line
-subtitle; the Base note is a callout with a cyan accent edge; the footer is the single
+subtitle; the Base note is a note (even edges, no stripe); the footer is the single
 right-aligned action row: Cancel (with the real Esc hint) then the primary (Save changes in Edit,
 Create profile in New). Edit no longer carries a Delete profile button: the tab's Delete icon
 covers every profile and asks first. Escape or Cancel hides the dialog without saving; Cancel and
@@ -772,8 +773,15 @@ contain secondary content. No field ever scrolls a panel sideways.
 ## 5. Components and states
 
 - **Card:** neutral tonal separation, readable heading and inline feedback;
-  subtle inset top light and no colored outline. Callouts (`.plugin-callout`) and the profile note
-  use a 3px tone left edge as a deliberate exception: warning or cyan for info, error for errors.
+  subtle inset top light and no colored outline.
+- **Notes, hints, callouts, banners and guides:** never an accent stripe on one side (no wider or
+  coloured left edge, no inset shadow, no bar). A note is an even soft fill (`alpha(tone, 0.08)`,
+  or `desk_field` for a neutral hint) with a uniform 1px border on all four sides (`desk_edge` for
+  neutral and info, `alpha(tone, 0.35)` for warning and error), radius 8, padding 8px 10px, text in
+  ink or muted and the tone only on a 16px line icon at the left of the first line. A single plain
+  hint is helper text with no box. This covers `.plugin-callout`, `.profile-note`, `.banner` and
+  the first-run guide. Reason: the user found the one-sided stripe unattractive and unlike the rest
+  of the app, where every surface is edged evenly.
 - **Buttons** (`src/ui.css`, both themes; artboards `design/overlays/03-compact-command.html`
   and `design/main-window/03-profile-rail.html`):
   - *Default:* `desk_field` fill, 1px `desk_control_edge`, radius 8, padding 6px 12px, 34px high,
@@ -1521,8 +1529,8 @@ transparent. The selected profile tab uses the selection fill, cyan text and a f
 edge instead of an underline; the active tab and keyboard focus remain different states.
 The dimensional chassis with its soft drop shadow, artwork cover/crop and circular encoder
 material remain intact. No new fonts, heavy shadows or accent outlines; the canvas grid is the
-only background pattern, and the only accent edges are the 3px left edges of the callouts and
-the profile note.
+only background pattern. No note, hint, callout, banner or guide carries a one-sided accent edge
+(see Components); the only one-sided lines are the neutral 1px structural dividers.
 Secondary panels align their trailing edge with their trigger. Their title and subtitle head
 the body; the form below sits in a bounded vertical scroller, and Escape or an outside click is
 the exit. The scroller's natural content height is capped at 288px,
