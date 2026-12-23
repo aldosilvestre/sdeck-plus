@@ -431,13 +431,18 @@ fn the_import_confirmation_and_artwork_error_follow_the_dialog_layout() {
             &gtk::Box::new(gtk::Orientation::Vertical, 0),
         );
         menu.select_path_for_test(true, std::path::PathBuf::from("/tmp/none.sdeck-plus.json"));
-        let dialog = menu
-            .confirmation_for_test()
-            .expect("import confirmation")
-            .downcast::<gtk::MessageDialog>()
-            .expect("message dialog");
+        let dialog = menu.confirmation_for_test().expect("import confirmation");
         dialog.present();
-        assert_single_action_row(dialog.upcast_ref(), &["Cancel", "Import"], true);
+        // The shared decision: the title sits beside an icon tile, which starts the padding.
+        assert_single_action_row(dialog.upcast_ref(), &["Cancel", "Import"], false);
+        let content = dialog.child().unwrap();
+        let tile = all::<gtk::Image>(&content)
+            .into_iter()
+            .find(|image| image.has_css_class("overlay-icon"))
+            .expect("the icon tile");
+        let x = tile.compute_bounds(&content).unwrap().x()
+            - content.compute_bounds(&content).unwrap().x();
+        assert!((x - 14.0).abs() <= 1.0, "14px padding, tile at {x}");
         dialog.response(ResponseType::Cancel);
         assert_eq!(names(&fixture), before);
         show_artwork_error(&fixture.window, "Could not read the image.");
@@ -522,27 +527,30 @@ fn setup_help_pads_its_content_and_closes_with_esc() {
         let Some(fixture) = fixture("popup-help", |_| {}) else {
             return;
         };
-        let menu = crate::configuration_menu::ConfigurationMenu::new(
-            &fixture.window,
-            &gtk::Box::new(gtk::Orientation::Vertical, 0),
-        );
-        let help = all::<Button>(menu.button().popover().unwrap().upcast_ref())
+        // The window's own menu, which holds the real steps.
+        let button = &fixture.widgets.help_menu;
+        let popover = button.popover().unwrap();
+        open_popover(&popover, || button.popup());
+        let help = all::<Button>(popover.upcast_ref())
             .into_iter()
             .find(|button| caption(button) == "Help")
             .expect("Help row");
         help.emit_clicked();
-        let dialog = titled_window(&fixture.window, "Setup help").expect("Setup help dialog");
-        assert_single_action_row(&dialog, &["Close"], false);
-        let content = dialog.child().unwrap();
-        let scroller = all::<gtk::ScrolledWindow>(&content)
+        wait_for_frame(&popover);
+        let title = all::<Label>(popover.upcast_ref())
             .into_iter()
-            .next()
-            .expect("help body");
-        let own = content.compute_bounds(&content).unwrap();
-        let x = scroller.compute_bounds(&content).unwrap().x() - own.x();
-        assert!((x - 14.0).abs() <= 1.0, "14px padding, body at {x}");
-        dialog.close();
-        assert!(!dialog.is_visible());
+            .find(|label| label.is_mapped() && label.has_css_class("overlay-title"))
+            .expect("the page's title");
+        assert_eq!(title.text(), "Setup help");
+        let content = popover.child().unwrap();
+        let icon = all::<gtk::Image>(&content)
+            .into_iter()
+            .find(|image| image.is_mapped() && image.pixel_size() == 20)
+            .expect("the first step's icon");
+        let x = icon.compute_bounds(&content).unwrap().x();
+        assert!((x - 16.0).abs() <= 1.0, "16px padding, steps at {x}");
+        assert!(escape_shortcut(&popover), "Escape is handled");
+        assert!(!popover.is_visible(), "Escape closes the menu");
     });
 }
 
@@ -665,6 +673,14 @@ fn popups_capture() {
         open_popover(&panel, || anchor.popup());
         save("menu-popover", &panel);
         anchor.popdown();
+        let help = all::<Button>(panel.upcast_ref())
+            .into_iter()
+            .find(|button| caption(button) == "Help")
+            .unwrap();
+        open_popover(&panel, || anchor.popup());
+        help.emit_clicked();
+        save("setup-help", &panel);
+        anchor.popdown();
         widgets
             .binding_ui
             .select_control(ControlKind::Encoder, Some(1), true)
@@ -708,15 +724,6 @@ fn popups_capture() {
         window_save(
             "edit-profile",
             &titled_window(&fixture.window, "Edit profile").unwrap(),
-        );
-        let help = all::<Button>(configuration.button().popover().unwrap().upcast_ref())
-            .into_iter()
-            .find(|button| caption(button) == "Help")
-            .unwrap();
-        help.emit_clicked();
-        window_save(
-            "setup-help",
-            &titled_window(&fixture.window, "Setup help").unwrap(),
         );
     });
 }

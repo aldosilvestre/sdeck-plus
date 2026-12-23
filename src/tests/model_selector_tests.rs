@@ -1343,7 +1343,7 @@ fn the_configuration_menu_lists_left_aligned_borderless_rows() {
         let mut rows = Vec::new();
         let mut stack = vec![popover.upcast::<gtk::Widget>()];
         while let Some(widget) = stack.pop() {
-            if widget.has_css_class("command-row") {
+            if widget.has_css_class("overlay-row") {
                 rows.push(widget.clone());
             }
             let mut child = widget.first_child();
@@ -1352,29 +1352,26 @@ fn the_configuration_menu_lists_left_aligned_borderless_rows() {
                 child = current.next_sibling();
             }
         }
+        let caption =
+            |row: &gtk::Widget| super::preview_model_tests::descendants_of::<Label>(row).remove(0);
         let mut captions: Vec<String> = rows
             .iter()
-            .filter_map(|row| row.downcast_ref::<Button>())
-            .filter_map(button_caption)
-            .map(|caption| caption.to_string())
+            .map(|row| caption(row).text().to_string())
             .collect();
         captions.sort();
         assert_eq!(
             captions,
             [
-                "Export configuration...",
+                "Export configuration\u{2026}",
                 "Help",
-                "Import configuration...",
+                "Import configuration\u{2026}",
                 "Updates"
             ]
         );
         for row in &rows {
-            let content = row.first_child().expect("row content");
-            assert_eq!(
-                content.halign(),
-                gtk::Align::Start,
-                "rows start at the left"
-            );
+            let borderless = !row.downcast_ref::<Button>().expect("a button").has_frame();
+            assert!(borderless, "borderless rows");
+            assert_eq!(caption(row).xalign(), 0.0, "rows start at the left");
         }
         window.destroy();
     });

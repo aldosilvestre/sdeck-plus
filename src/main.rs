@@ -1065,8 +1065,10 @@ fn build_header(window: &ApplicationWindow) -> Header {
         select: steps[0].1.clone(),
         configure: steps[1].1.clone(),
         touch_pages: steps[3].0.clone(),
+        device: Rc::default(),
     };
     let configuration_menu = configuration_menu::ConfigurationMenu::new(window, &help_body);
+    configuration_menu.follow_device(setup_help.device.clone());
     let update_panel = update_check::Panel::new();
     configuration_menu.add_updates(&update_panel.body);
     update_panel.indicator.set_valign(gtk::Align::Center);
@@ -1111,6 +1113,8 @@ struct SetupHelp {
     configure: Label,
     /// The touch strip pages step, shown only for a model with a touch strip.
     touch_pages: GtkBox,
+    /// The shown model's name, which the Menu's import review names.
+    device: Rc<Cell<&'static str>>,
 }
 
 impl SetupHelp {
@@ -1119,6 +1123,7 @@ impl SetupHelp {
         self.select.set_text(&help_select(model));
         self.configure.set_text(&help_configure(model));
         self.touch_pages.set_visible(model.has_touch());
+        self.device.set(model.name);
     }
 }
 
@@ -5429,6 +5434,7 @@ mod tests {
     mod key_hold_ui_tests;
     mod library_gutter_tests;
     mod live_info_tests;
+    mod menu_pages_tests;
     mod merged_sections_editor_tests;
     mod merged_sections_tests;
     mod mixed_model_tests;

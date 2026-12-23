@@ -18,6 +18,7 @@
 //! page's challenge-response (computed here with `ring`) and watch through a
 //! tungstenite client.
 use super::model_session_tests::{header_label, scratch, stored_binding, wait_until};
+use super::preview_model_tests::descendants_of;
 use super::two_device_tests::{active, start_pair_with, wait_layer, Pair, PLUS_PATH};
 use super::*;
 use crate::virtual_deck_ui::{self, Phase, VirtualDeckPanel};
@@ -192,6 +193,76 @@ fn label_texts(widget: &gtk::Widget) -> Vec<String> {
         child = current.next_sibling();
     }
     found
+}
+
+/// The texts of the labels below `widget` that are meant to show: their own visibility flag and
+/// their parents' count, so a closed menu answers too.
+fn visible_labels(widget: &gtk::Widget) -> Vec<String> {
+    if !widget.get_visible() {
+        return Vec::new();
+    }
+    if let Some(label) = widget.downcast_ref::<Label>() {
+        return vec![label.text().to_string()];
+    }
+    let mut found = Vec::new();
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        found.extend(visible_labels(&current));
+        child = current.next_sibling();
+    }
+    found
+}
+
+/// The state line under the switch row's title.
+fn state_line(panel: &VirtualDeckPanel) -> String {
+    let row = panel
+        .test_widgets()
+        .switch
+        .parent()
+        .expect("the switch row");
+    let texts = visible_labels(&row);
+    assert_eq!(texts.first().map(String::as_str), Some("Virtual Deck"));
+    texts[1..].join("\n")
+}
+
+/// The error line under the field that holds `entry`, when it shows one.
+fn field_error(entry: &gtk::PasswordEntry) -> Option<String> {
+    let mut widget = entry.parent();
+    while let Some(current) = widget {
+        if current.has_css_class("overlay-field") {
+            return descendants_of::<gtk::Widget>(&current)
+                .into_iter()
+                .find(|line| line.has_css_class("overlay-field-error"))
+                .and_then(|line| visible_labels(&line).pop());
+        }
+        widget = current.parent();
+    }
+    None
+}
+
+/// What the visible notes of `tone` below `widget` say.
+fn notes(widget: &impl IsA<gtk::Widget>, tone: &str) -> Vec<String> {
+    let widget = widget.as_ref();
+    if !widget.get_visible() {
+        return Vec::new();
+    }
+    if widget.has_css_class("overlay-note") && widget.has_css_class(tone) {
+        return visible_labels(widget);
+    }
+    let mut found = Vec::new();
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        found.extend(notes(&current, tone));
+        child = current.next_sibling();
+    }
+    found
+}
+
+/// The password fields of `form` show no error, and no error note stands in it.
+fn assert_no_errors(form: &crate::virtual_deck_ui::PasswordForm, why: &str) {
+    assert_eq!(field_error(&form.new), None, "{why}");
+    assert_eq!(field_error(&form.repeat), None, "{why}");
+    assert!(notes(&form.root, "error").is_empty(), "{why}");
 }
 
 /// What `widget` and everything below it show: label texts and tooltips (the
@@ -485,42 +556,32 @@ fn the_menu_offers_the_switch_below_export_configuration_and_it_starts_off() {
         let _ = virtual_deck_ui::take_opened();
         let menu = pair.registry.menu();
         let panel = panel(&pair);
-        let list = menu.button().popover().unwrap().child().unwrap();
-        let mut children = Vec::new();
-        let mut child = list.first_child();
-        while let Some(current) = child {
-            child = current.next_sibling();
-            children.push(current);
-        }
-        let captions: Vec<String> = children
-            .iter()
-            .filter_map(|row| row.downcast_ref::<Button>())
-            .filter_map(button_caption)
-            .map(|caption| caption.to_string())
-            .collect();
+        let content = menu.button().popover().unwrap().child().unwrap();
         assert_eq!(
-            captions,
+            visible_labels(&content),
             [
                 "Help",
                 "Updates",
-                "Import configuration...",
-                "Export configuration..."
+                "Import configuration\u{2026}",
+                "Export configuration\u{2026}",
+                virtual_deck_ui::TITLE,
+                "Off"
             ]
         );
-        assert_eq!(children.len(), 6, "four rows, a hairline, the virtual deck");
-        assert!(children[4].is::<gtk::Separator>());
-        assert_eq!(&children[5], panel.section().upcast_ref::<gtk::Widget>());
-        let w = panel.test_widgets();
-        assert_eq!(
-            label_texts(panel.section().first_child().unwrap().upcast_ref()),
-            [virtual_deck_ui::TITLE]
+        let row = panel.test_widgets().switch.parent().unwrap();
+        assert!(
+            row.prev_sibling()
+                .is_some_and(|above| above.is::<gtk::Separator>()),
+            "a hairline above the virtual deck"
         );
+        let w = panel.test_widgets();
         // L50: the menu names it "Virtual Deck", never "Classic".
         assert_eq!(virtual_deck_ui::TITLE, "Virtual Deck");
         assert_eq!(
             w.switch.tooltip_text().as_deref(),
             Some("Serve the Virtual Deck in a web page on this network")
         );
+        assert_no_classic(&row, "the switch row");
         assert_no_classic(panel.section().upcast_ref(), "the menu section");
         assert_no_classic(menu.button().upcast_ref(), "the Menu button");
         assert!(!w.switch.is_active(), "off on every launch (S1)");
@@ -551,11 +612,18 @@ fn the_first_turn_on_of_a_session_asks_for_a_password_and_checks_it_first() {
             "no password for this session: the switch stays on and asks"
         );
         assert_eq!(panel.test_phase(), Phase::NeedsPassword);
+        assert_eq!(state_line(&panel), "Set a password to turn it on");
         assert!(w.first_time.get_visible());
         assert!(!w.running.get_visible());
+        // The length rule is said before anything fails.
         assert_eq!(
-            label_texts(w.first_time.upcast_ref())[..3],
-            [SESSION_MESSAGE, "New password", "Repeat it"]
+            visible_labels(w.first_time.upcast_ref())[..4],
+            [
+                SESSION_MESSAGE,
+                "New password",
+                "8 to 128 characters.",
+                "Repeat it"
+            ]
         );
         assert_eq!(w.first_notice.text(), SESSION_MESSAGE);
         assert_eq!(virtual_deck_ui::SESSION_PASSWORD, SESSION_MESSAGE);
@@ -566,19 +634,22 @@ fn the_first_turn_on_of_a_session_asks_for_a_password_and_checks_it_first() {
             Some("Save and turn on")
         );
         assert!(form.submit.has_css_class("suggested-action"));
-        let shows = |form: &crate::virtual_deck_ui::PasswordForm, text: &'static str| {
-            let (error, submit) = (form.error.clone(), form.submit.clone());
+        // Each error is said under its own field.
+        let shows = |entry: &gtk::PasswordEntry, text: &'static str| {
+            let (entry, submit) = (entry.clone(), form.submit.clone());
             wait_until(text, move || {
-                error.get_visible() && error.text() == text && submit.is_sensitive()
+                field_error(&entry).as_deref() == Some(text) && submit.is_sensitive()
             });
         };
         form.new.set_text("short");
         form.submit.emit_clicked();
-        shows(form, "At least 8 characters.");
+        shows(&form.new, "At least 8 characters.");
+        assert_eq!(field_error(&form.repeat), None);
         form.new.set_text("long enough");
         form.repeat.set_text("long enougj");
         form.submit.emit_clicked();
-        shows(form, virtual_deck_ui::MISMATCH);
+        shows(&form.repeat, virtual_deck_ui::MISMATCH);
+        assert_eq!(field_error(&form.new), None, "the earlier error is gone");
         // Nothing was stored, started, attached or opened; the switch stays on.
         assert!(!settings.exists());
         assert_eq!(panel.test_phase(), Phase::NeedsPassword);
@@ -592,7 +663,8 @@ fn the_first_turn_on_of_a_session_asks_for_a_password_and_checks_it_first() {
         assert!(!w.first_time.get_visible());
         assert_eq!(form.new.text(), "");
         assert_eq!(form.repeat.text(), "");
-        assert!(!form.error.get_visible());
+        assert_no_errors(form, "cancelled");
+        assert_eq!(state_line(&panel), "Off");
         assert!(!settings.exists());
     });
 }
@@ -747,6 +819,7 @@ fn save_and_turn_on_serves_the_virtual_classic_and_turning_off_removes_it() {
         assert!(header.is_visible());
         assert!(header.has_css_class("status"));
         assert_eq!(header.text(), "Virtual Deck on · 0 viewers");
+        assert_eq!(state_line(&panel), "On · 0 viewers");
         assert_eq!(w.viewers_heading.text(), "Viewers (0)");
         assert!(w.no_viewers.get_visible());
         assert_eq!(w.no_viewers.text(), virtual_deck_ui::NO_VIEWERS);
@@ -896,6 +969,7 @@ fn a_viewer_is_listed_presses_keys_sees_pictures_and_disconnect_ends_it() {
         assert_eq!(row[0], "Android · Chrome 131");
         assert!(row[1].starts_with("127.0.0.1 · since "), "{row:?}");
         assert_eq!(badge(&pair).text(), "Virtual Deck on · 1 viewer");
+        assert_eq!(state_line(&panel), "On · 1 viewer");
         // A press on the page runs the virtual Classic's binding like the real key.
         let runtime = pair.registry.runtime_of(&VIRTUAL_CLASSIC).unwrap();
         assert_eq!(active(&runtime), "Base");
@@ -965,8 +1039,10 @@ fn off_and_on_again_reuses_the_sessions_password_without_asking() {
     });
 }
 
+/// The consequence is written above a red button (no second question): Cancel changes nothing,
+/// "Change password" replaces the session's password and disconnects every viewer once.
 #[test]
-fn changing_the_password_asks_first_then_disconnects_every_viewer() {
+fn changing_the_password_warns_first_then_disconnects_every_viewer_once() {
     run_gtk_test(|| {
         let [port] = free_ports();
         let Some(pair) = start_pair_with("virtual-password", remember(port)) else {
@@ -982,50 +1058,62 @@ fn changing_the_password_asks_first_then_disconnects_every_viewer() {
             heading.text() == "Viewers (1)"
         });
         assert_eq!(button_caption(&w.change).as_deref(), Some("Change…"));
-        w.change.emit_clicked();
         let form = &w.change_form;
+        assert!(!form.root.get_visible());
+        w.change.emit_clicked();
         assert!(form.root.get_visible());
         assert_eq!(
             button_caption(&form.submit).as_deref(),
             Some("Change password")
         );
-        let before = std::fs::read(&settings).unwrap();
-        let ask = |panel: &VirtualDeckPanel| {
-            form.new.set_text("another secret");
-            form.repeat.set_text("another secret");
-            form.submit.emit_clicked();
-            let watched = panel.clone();
-            wait_until("the confirmation", move || {
-                watched.test_confirmation().is_some()
-            });
-            panel.test_confirmation().unwrap()
+        assert!(form.submit.has_css_class("destructive-action"));
+        assert_eq!(
+            notes(&form.root, "warning"),
+            [virtual_deck_ui::CHANGE_WARNING],
+            "the consequence is said before the button is pressed"
+        );
+        let windows = || {
+            gtk::Window::toplevels()
+                .snapshot()
+                .into_iter()
+                .filter_map(|window| window.downcast::<gtk::Window>().ok())
+                .filter(|window| window.is_visible())
+                .count()
         };
-        let dialog = ask(&panel);
-        assert_eq!(
-            dialog.property::<Option<String>>("text").as_deref(),
-            Some(virtual_deck_ui::CHANGE_TITLE)
-        );
-        assert_eq!(
-            dialog
-                .property::<Option<String>>("secondary-text")
-                .as_deref(),
-            Some(virtual_deck_ui::CHANGE_WARNING)
-        );
-        dialog.response(gtk::ResponseType::Cancel);
-        assert_eq!(
-            std::fs::read(&settings).unwrap(),
-            before,
-            "Cancel changes nothing"
-        );
+        let open = windows();
+        let before = std::fs::read(&settings).unwrap();
+        // Cancel changes nothing.
+        form.new.set_text(NEW_PASSWORD);
+        form.repeat.set_text(NEW_PASSWORD);
+        form.cancel.emit_clicked();
+        assert!(!form.root.get_visible());
+        assert_eq!(form.new.text(), "", "forgotten");
+        assert_eq!(form.repeat.text(), "", "forgotten");
+        assert!(panel.test_idle(), "nothing was derived");
+        assert_eq!(std::fs::read(&settings).unwrap(), before);
         assert_eq!(w.viewers_heading.text(), "Viewers (1)");
-        let dialog = ask(&panel);
-        dialog.response(gtk::ResponseType::Accept);
+        assert!(login(port, PASSWORD).is_ok());
+        assert_eq!(login(port, NEW_PASSWORD), Err(401));
+        // Confirmed, and pressed again while it is checked: once.
+        w.change.emit_clicked();
+        form.new.set_text(NEW_PASSWORD);
+        form.repeat.set_text(NEW_PASSWORD);
+        form.submit.emit_clicked();
+        assert!(!form.submit.is_sensitive(), "busy while it is checked");
+        form.submit.emit_clicked();
+        let root = form.root.clone();
+        wait_until("the password is changed", move || !root.get_visible());
         assert_eq!(viewer.next_of("bye")["reason"], "password-changed");
         let heading = w.viewers_heading.clone();
         wait_until("every viewer is gone", move || {
             heading.text() == "Viewers (0)"
         });
+        assert_eq!(windows(), open, "no second dialog");
         assert!(!form.root.get_visible());
+        assert_eq!(
+            pair.registry.toast().label.text(),
+            "Password changed. Every viewer was disconnected."
+        );
         // L40: the new password replaces the old one in memory only.
         assert_eq!(
             std::fs::read(&settings).unwrap(),
@@ -1035,6 +1123,16 @@ fn changing_the_password_asks_first_then_disconnects_every_viewer() {
         assert_port_only(&settings, port);
         assert_eq!(login(port, PASSWORD), Err(401), "the old one is refused");
         assert!(login(port, NEW_PASSWORD).is_ok());
+        // A new viewer stays: nothing changes the password a second time.
+        let again = ViewerClient::connect_with(port, MAC_SAFARI, NEW_PASSWORD);
+        again.next_of("reset");
+        let watched = panel.clone();
+        wait_until("every worker is joined", move || watched.test_idle());
+        handle_pending_events();
+        let heading = w.viewers_heading.clone();
+        wait_until("the new viewer is listed", move || {
+            heading.text() == "Viewers (1)"
+        });
         // Off and on again, the session keeps the new password.
         w.switch.set_active(false);
         wait_phase(&panel, Phase::Off);
@@ -1043,6 +1141,82 @@ fn changing_the_password_asks_first_then_disconnects_every_viewer() {
         wait_phase(&panel, Phase::On);
         assert_eq!(login(port, PASSWORD), Err(401));
         assert!(login(port, NEW_PASSWORD).is_ok());
+    });
+}
+
+/// Turning the deck off abandons a password still being checked: it never reaches the session,
+/// even when the deck is on again by the time the check ends.
+#[test]
+fn a_password_change_abandoned_by_turning_the_deck_off_changes_nothing() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-password-abandoned", remember(port)) else {
+            return;
+        };
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        w.change.emit_clicked();
+        let form = &w.change_form;
+        form.new.set_text(NEW_PASSWORD);
+        form.repeat.set_text(NEW_PASSWORD);
+        form.submit.emit_clicked();
+        w.switch.set_active(false);
+        assert!(!form.root.get_visible(), "the form closes with the deck");
+        assert_eq!(form.new.text(), "", "forgotten");
+        wait_phase(&panel, Phase::Off);
+        w.switch.set_active(true);
+        wait_phase(&panel, Phase::On);
+        let watched = panel.clone();
+        wait_until("every worker is joined", move || watched.test_idle());
+        handle_pending_events();
+        assert!(login(port, PASSWORD).is_ok(), "the password it had");
+        assert_eq!(login(port, NEW_PASSWORD), Err(401));
+    });
+}
+
+/// A short or mistyped new password is said under its field, and changes nothing.
+#[test]
+fn a_wrong_new_password_is_said_beside_its_field_and_changes_nothing() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-password-wrong", remember(port)) else {
+            return;
+        };
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        let viewer = ViewerClient::connect(port, MAC_SAFARI);
+        let heading = w.viewers_heading.clone();
+        wait_until("the viewer is listed", move || {
+            heading.text() == "Viewers (1)"
+        });
+        w.change.emit_clicked();
+        let form = &w.change_form;
+        for (new, repeat, field, message) in [
+            ("short", "short", &form.new, "At least 8 characters."),
+            (
+                NEW_PASSWORD,
+                "another secreT",
+                &form.repeat,
+                virtual_deck_ui::MISMATCH,
+            ),
+        ] {
+            form.new.set_text(new);
+            form.repeat.set_text(repeat);
+            form.submit.emit_clicked();
+            let (entry, submit) = (field.clone(), form.submit.clone());
+            wait_until(message, move || {
+                field_error(&entry).as_deref() == Some(message) && submit.is_sensitive()
+            });
+            assert!(field.has_css_class("overlay-invalid"), "{message}");
+            assert!(form.root.get_visible(), "the form stays to try again");
+        }
+        assert_eq!(w.viewers_heading.text(), "Viewers (1)");
+        assert!(login(port, PASSWORD).is_ok());
+        form.cancel.emit_clicked();
+        w.change.emit_clicked();
+        assert_no_errors(form, "the form opens clean");
+        assert!(!form.repeat.has_css_class("overlay-invalid"));
+        drop(viewer);
     });
 }
 
@@ -1058,7 +1232,8 @@ fn a_new_port_restarts_the_server_and_a_busy_one_is_reported() {
         let _ = virtual_deck_ui::take_opened();
         let w = panel.test_widgets();
         assert_eq!(w.port.text(), first.to_string());
-        assert!(label_texts(w.running.upcast_ref()).contains(&"Restarts the server".to_string()));
+        assert!(label_texts(w.running.upcast_ref())
+            .contains(&"Press Enter to restart the server on it.".to_string()));
         let stored_port = || {
             let store = SettingsStore::open(&config);
             store.settings().port
@@ -1068,6 +1243,7 @@ fn a_new_port_restarts_the_server_and_a_busy_one_is_reported() {
         w.port.emit_activate();
         assert!(w.port_feedback.get_visible());
         assert_eq!(w.port_feedback.text(), "Use a port from 1024 to 65535.");
+        assert!(w.port.has_css_class("overlay-invalid"));
         assert_eq!(panel.test_phase(), Phase::On);
         // In use: the server stays where it was.
         let blocker = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -1095,6 +1271,7 @@ fn a_new_port_restarts_the_server_and_a_busy_one_is_reported() {
         assert_eq!(w.address.text(), url);
         assert_eq!(w.qr.text(), url);
         assert!(!w.port_feedback.get_visible());
+        assert!(!w.port.has_css_class("overlay-invalid"));
         assert_eq!(stored_port(), second);
         assert!(listening(second));
         wait_until("the old server stops", move || !listening(first));
@@ -1130,21 +1307,10 @@ fn wait_port(panel: &VirtualDeckPanel, port: u16) {
     });
 }
 
-fn accept_button(dialog: &gtk::MessageDialog) -> Button {
-    dialog
-        .widget_for_response(gtk::ResponseType::Accept)
-        .and_downcast::<Button>()
-        .expect("the confirmation's Change password button")
-}
-
-fn secondary_text(dialog: &gtk::MessageDialog) -> Option<String> {
-    dialog.property::<Option<String>>("secondary-text")
-}
-
-/// L21 minor 1: a new password confirmed while the server moves to another
-/// port must not leave the new server on the old password. The confirmation
-/// acts only while the deck is on: it waits, says why, then reaches the new
-/// server, which disconnects every viewer.
+/// L21 minor 1: a new password confirmed while the server moves to another port must not leave
+/// the new server on the old password. Nothing changes while restarting: the form says why and
+/// keeps what was typed; pressed again once on, it reaches the new server, which disconnects
+/// every viewer.
 #[test]
 fn a_password_confirmed_while_the_server_restarts_waits_then_reaches_the_new_server() {
     run_gtk_test(|| {
@@ -1155,34 +1321,25 @@ fn a_password_confirmed_while_the_server_restarts_waits_then_reaches_the_new_ser
         let config = config_dir(&pair.roots);
         let panel = turn_on_and_wait(&pair);
         let w = panel.test_widgets();
-        // The new password was hashed before the restart and waits for confirmation.
         w.change.emit_clicked();
         let form = &w.change_form;
         form.new.set_text(NEW_PASSWORD);
         form.repeat.set_text(NEW_PASSWORD);
+        // Confirmed while on, and the server starts moving before the password is checked.
         form.submit.emit_clicked();
-        let watched = panel.clone();
-        wait_until("the confirmation", move || {
-            watched.test_confirmation().is_some()
-        });
-        let dialog = panel.test_confirmation().unwrap();
-        let accept = accept_button(&dialog);
-        assert!(accept.is_sensitive());
-        // The server moves to another port and its new server is held starting.
         let hold = panel.test_hold_servers();
         w.port.set_text(&second.to_string());
         w.port.emit_activate();
         assert_eq!(panel.test_phase(), Phase::Restarting);
-        let while_restarting = (
-            w.change.is_sensitive(),
-            accept.is_sensitive(),
-            secondary_text(&dialog),
-        );
-        dialog.response(gtk::ResponseType::Accept);
+        assert!(!w.change.is_sensitive());
+        assert_eq!(state_line(&panel), "Restarting…");
+        let root = form.root.clone();
+        wait_until("the form says why", move || {
+            notes(&root, "error") == [virtual_deck_ui::CHANGE_WAIT]
+        });
+        assert!(login(first, PASSWORD).is_ok(), "nothing changed yet");
         hold.release();
         wait_port(&panel, second);
-        // Nothing was confirmed while restarting: the new server takes the
-        // session's password, still the first one.
         assert!(
             login(second, PASSWORD).is_ok(),
             "the new server takes the session's password"
@@ -1190,38 +1347,20 @@ fn a_password_confirmed_while_the_server_restarts_waits_then_reaches_the_new_ser
         assert_eq!(
             login(second, NEW_PASSWORD),
             Err(401),
-            "nothing was confirmed while restarting"
+            "nothing was changed while restarting"
         );
-        // Change… and the confirmation waited and said why.
-        assert_eq!(
-            while_restarting,
-            (
-                false,
-                false,
-                Some(virtual_deck_ui::CONFIRM_WAIT.to_string())
-            )
-        );
-        assert_eq!(
-            panel.test_confirmation().as_ref(),
-            Some(&dialog),
-            "the confirmation still asks"
-        );
-        // On again: it can be confirmed, and it disconnects every viewer of the new server.
-        assert!(w.change.is_sensitive());
-        assert!(accept.is_sensitive());
-        assert_eq!(
-            secondary_text(&dialog).as_deref(),
-            Some(virtual_deck_ui::CHANGE_WARNING)
-        );
+        assert!(form.root.get_visible(), "the form still asks");
+        assert_eq!(form.new.text(), NEW_PASSWORD, "kept to try again");
+        // On again: pressed again, it disconnects every viewer of the new server.
         let viewer = ViewerClient::connect(second, MAC_SAFARI);
         let heading = w.viewers_heading.clone();
         wait_until("the viewer is listed", move || {
             heading.text() == "Viewers (1)"
         });
-        accept.emit_clicked();
+        form.submit.emit_clicked();
+        let root = form.root.clone();
+        wait_until("the password is changed", move || !root.get_visible());
         assert_eq!(viewer.next_of("bye")["reason"], "password-changed");
-        assert!(panel.test_confirmation().is_none());
-        assert!(!form.root.get_visible());
         assert_eq!(login(second, PASSWORD), Err(401), "the old one is refused");
         assert!(login(second, NEW_PASSWORD).is_ok());
         assert_port_only(&config.join(FILE_NAME), second);
@@ -1239,28 +1378,38 @@ fn a_new_password_is_refused_while_the_server_restarts() {
         let config = config_dir(&pair.roots);
         let panel = turn_on_and_wait(&pair);
         let w = panel.test_widgets();
+        let hold = panel.test_hold_servers();
+        w.port.set_text(&second.to_string());
+        w.port.emit_activate();
+        assert_eq!(panel.test_phase(), Phase::Restarting);
+        // With no form open, the wait is said in the menu.
+        assert!(notes(&w.running, "info").contains(&virtual_deck_ui::CHANGE_WAIT.to_string()));
+        hold.release();
+        wait_port(&panel, second);
+        assert!(notes(&w.running, "info").is_empty(), "and leaves once on");
         w.change.emit_clicked();
         let form = &w.change_form;
         let hold = panel.test_hold_servers();
-        w.port.set_text(&second.to_string());
+        w.port.set_text(&first.to_string());
         w.port.emit_activate();
         assert_eq!(panel.test_phase(), Phase::Restarting);
         assert!(form.root.get_visible(), "the form stays open");
         form.new.set_text(NEW_PASSWORD);
         form.repeat.set_text(NEW_PASSWORD);
         form.submit.emit_clicked();
-        assert!(form.error.get_visible());
-        assert_eq!(form.error.text(), virtual_deck_ui::CHANGE_WAIT);
-        assert!(panel.test_confirmation().is_none());
+        assert_eq!(notes(&form.root, "error"), [virtual_deck_ui::CHANGE_WAIT]);
+        assert!(
+            form.submit.is_sensitive(),
+            "refused at once: nothing is derived"
+        );
         hold.release();
-        wait_port(&panel, second);
+        wait_port(&panel, first);
         let watched = panel.clone();
         wait_until("every worker is joined", move || watched.test_idle());
-        assert!(panel.test_confirmation().is_none());
         // The session keeps the password it had.
-        assert!(login(second, PASSWORD).is_ok());
-        assert_eq!(login(second, NEW_PASSWORD), Err(401));
-        assert_port_only(&config.join(FILE_NAME), second);
+        assert!(login(first, PASSWORD).is_ok());
+        assert_eq!(login(first, NEW_PASSWORD), Err(401));
+        assert_port_only(&config.join(FILE_NAME), first);
     });
 }
 
@@ -1281,11 +1430,8 @@ fn a_server_that_restarts_takes_the_sessions_current_password() {
         form.new.set_text(NEW_PASSWORD);
         form.repeat.set_text(NEW_PASSWORD);
         form.submit.emit_clicked();
-        let watched = panel.clone();
-        wait_until("the confirmation", move || {
-            watched.test_confirmation().is_some()
-        });
-        accept_button(&panel.test_confirmation().unwrap()).emit_clicked();
+        let root = form.root.clone();
+        wait_until("the password is changed", move || !root.get_visible());
         assert!(login(first, NEW_PASSWORD).is_ok());
         w.port.set_text(&second.to_string());
         w.port.emit_activate();
@@ -1566,13 +1712,11 @@ fn an_unusable_settings_file_or_a_busy_port_says_why() {
         save_and_turn_on(&panel, PASSWORD);
         let reason = format!("Port {busy} is already in use.");
         let form = &w.first_form;
-        let (error, watched, expected) = (form.error.clone(), panel.clone(), reason.clone());
+        let (root, watched, expected) = (form.root.clone(), panel.clone(), reason.clone());
         wait_until("the busy port is said in the form", move || {
             watched.test_phase() == Phase::NeedsPassword
-                && error.get_visible()
-                && error.text() == expected
+                && notes(&root, "error") == [expected.clone()]
         });
-        assert!(form.error.has_css_class("feedback-error"));
         assert!(
             w.switch.is_active() && w.switch.is_sensitive(),
             "the switch stays on"
@@ -1593,7 +1737,7 @@ fn an_unusable_settings_file_or_a_busy_port_says_why() {
         wait_phase(&panel, Phase::On);
         assert!(listening(busy));
         assert!(!w.first_time.get_visible());
-        assert!(!form.error.get_visible());
+        assert_no_errors(form, "on");
         assert_eq!(form.new.text(), "");
         assert!(login(busy, PASSWORD).is_ok());
         // Off, and the port taken again: with the session's password the
@@ -1655,12 +1799,14 @@ fn turning_on_without_the_sessions_password_keeps_the_switch_on_and_starts_only_
         form.new.set_text(PASSWORD);
         form.repeat.set_text("correct horsf");
         form.submit.emit_clicked();
-        let (error, submit) = (form.error.clone(), form.submit.clone());
+        let (entry, submit) = (form.repeat.clone(), form.submit.clone());
         wait_until("the mismatch", move || {
-            error.get_visible() && submit.is_sensitive()
+            field_error(&entry).is_some() && submit.is_sensitive()
         });
-        assert_eq!(form.error.text(), virtual_deck_ui::MISMATCH);
-        assert!(form.error.has_css_class("feedback-error"));
+        assert_eq!(
+            field_error(&form.repeat).as_deref(),
+            Some(virtual_deck_ui::MISMATCH)
+        );
         assert_eq!(panel.test_phase(), Phase::NeedsPassword);
         assert!(w.switch.is_active() && w.switch.is_sensitive());
         assert!(w.first_time.get_visible());
@@ -1722,7 +1868,7 @@ fn cancel_or_the_switch_while_the_password_is_asked_turns_off_and_starts_nothing
             assert!(!w.first_time.get_visible(), "{why}: the form closes");
             assert_eq!(form.new.text(), "", "{why}: cleared");
             assert_eq!(form.repeat.text(), "", "{why}: cleared");
-            assert!(!form.error.get_visible(), "{why}");
+            assert_no_errors(form, why);
             assert_nothing_runs(&pair, &panel, port, why);
         };
         // Cancel.
@@ -1809,6 +1955,119 @@ fn the_current_selector_lists_the_virtual_classic_while_it_is_on() {
     });
 }
 
+/// Whether the window's focus is `widget` or inside it.
+fn focus_is_on(window: &impl IsA<gtk::Window>, widget: &impl IsA<gtk::Widget>) -> bool {
+    gtk::prelude::GtkWindowExt::focus(window.as_ref())
+        .is_some_and(|focus| focus == *widget.as_ref() || focus.is_ancestor(widget))
+}
+
+/// Opens the header Menu and waits for a painted frame.
+fn open_menu(pair: &Pair) -> gtk::Popover {
+    let menu = pair.registry.menu();
+    let popover = menu.button().popover().expect("the menu popover");
+    menu.button().popup();
+    let mapped = popover.clone();
+    wait_until("the menu", move || mapped.is_mapped());
+    super::wait_for_frame(&popover);
+    popover
+}
+
+#[test]
+fn the_menu_opens_on_the_password_it_is_asking_for() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-focus", remember(port)) else {
+            return;
+        };
+        let panel = panel(&pair);
+        let w = panel.test_widgets();
+        w.switch.set_active(true);
+        assert_eq!(panel.test_phase(), Phase::NeedsPassword);
+        let popover = open_menu(&pair);
+        assert!(focus_is_on(&pair.window, &w.first_form.new), "first time");
+        popover.popdown();
+        w.first_form.new.set_text(PASSWORD);
+        w.first_form.repeat.set_text(PASSWORD);
+        w.first_form.submit.emit_clicked();
+        wait_phase(&panel, Phase::On);
+        let popover = open_menu(&pair);
+        w.change.emit_clicked();
+        assert!(focus_is_on(&pair.window, &w.change_form.new), "Change…");
+        popover.popdown();
+        let popover = open_menu(&pair);
+        assert!(focus_is_on(&pair.window, &w.change_form.new), "reopened");
+        // Cancel gives the focus back to Change…
+        w.change_form.cancel.emit_clicked();
+        assert!(focus_is_on(&pair.window, &w.change));
+        popover.popdown();
+    });
+}
+
+/// S9/S7: in the smallest window the rows and the switch stay put and the details scroll.
+#[test]
+fn the_running_menu_fits_the_smallest_window_and_scrolls_its_details() {
+    run_gtk_test(|| {
+        let [port] = free_ports();
+        let Some(pair) = start_pair_with("virtual-small", remember(port)) else {
+            return;
+        };
+        let panel = turn_on_and_wait(&pair);
+        let w = panel.test_widgets();
+        let _viewer = ViewerClient::connect(port, ANDROID_CHROME);
+        let heading = w.viewers_heading.clone();
+        wait_until("the viewer is listed", move || {
+            heading.text() == "Viewers (1)"
+        });
+        pair.window.set_default_size(935, 480);
+        let window = pair.window.clone();
+        wait_until("the smallest window", move || window.height() <= 484);
+        super::wait_for_frame(&pair.window);
+        let popover = open_menu(&pair);
+        let menu = pair.registry.menu();
+        let button = menu.button().compute_bounds(&pair.window).unwrap();
+        let room = pair.window.height() - (button.y() + button.height()).ceil() as i32;
+        let frame = popover.child().unwrap();
+        assert!(
+            frame.height() + 2 <= room,
+            "{} tall with {room} below the button",
+            frame.height()
+        );
+        let scroller = w
+            .running
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            .expect("the details scroll");
+        let adjustment = scroller.vadjustment();
+        assert!(
+            adjustment.upper() > adjustment.page_size(),
+            "{} in {}",
+            adjustment.upper(),
+            adjustment.page_size()
+        );
+        assert!(!w.row.is_ancestor(&scroller), "the switch is pinned");
+        let pinned = w.row.compute_bounds(&frame).unwrap();
+        assert!(pinned.y() >= 0.0 && pinned.y() + pinned.height() <= frame.height() as f32);
+        // A form opened below the fold is brought into view, also when the menu reopens on it.
+        let in_view = |entry: &gtk::PasswordEntry, what: &str| {
+            let (entry, scroller) = (entry.clone(), scroller.clone());
+            wait_until(what, move || {
+                entry.compute_bounds(&scroller).is_some_and(|bounds| {
+                    bounds.height() > 0.0
+                        && bounds.y() >= 0.0
+                        && bounds.y() + bounds.height() <= scroller.height() as f32
+                })
+            });
+        };
+        w.change.emit_clicked();
+        in_view(&w.change_form.new, "the change form in view");
+        popover.popdown();
+        adjustment.set_value(0.0);
+        let popover = open_menu(&pair);
+        in_view(&w.change_form.new, "the reopened form in view");
+        popover.popdown();
+    });
+}
+
 /// Opt-in captures (STREAMDECK_VIRTUAL_QA_DIR): the menu off, first time and
 /// running with two viewers, and the window header while on.
 #[test]
@@ -1847,8 +2106,10 @@ fn virtual_deck_menu_capture() {
         w.switch.set_active(true);
         w.first_form.new.set_text("1234");
         w.first_form.submit.emit_clicked();
-        let error = w.first_form.error.clone();
-        wait_until("the first-time error", move || error.get_visible());
+        let entry = w.first_form.new.clone();
+        wait_until("the first-time error", move || {
+            field_error(&entry).is_some()
+        });
         capture("virtual-deck-menu-first-time");
         w.first_form.new.set_text(PASSWORD);
         w.first_form.repeat.set_text(PASSWORD);

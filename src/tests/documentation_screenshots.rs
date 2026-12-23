@@ -567,10 +567,21 @@ fn capture_documentation_screenshots() {
     capture("application-profile-tab");
     menu(&directory, &widgets.obs_menu, "obs-settings");
     menu(&directory, &widgets.help_menu, "configuration-menu");
-    let help = widgets._configuration_menu.help_for_test();
-    help.present();
-    save(&directory, help.upcast_ref(), "setup-help");
-    help.response(ResponseType::Close);
+    // The setup help is a page of the Menu: its row opens it there.
+    let panel = widgets.help_menu.popover().unwrap();
+    panel.set_autohide(false);
+    widgets.help_menu.popup();
+    descendants::<Button>(panel.upcast_ref())
+        .into_iter()
+        .find(|row| {
+            descendants::<Label>(row.upcast_ref())
+                .first()
+                .is_some_and(|label| label.text() == "Help")
+        })
+        .expect("the Help row")
+        .emit_clicked();
+    save(&directory, panel.upcast_ref(), "setup-help");
+    widgets.help_menu.popdown();
     let bundle = root.join("stream-deck-configuration.sdeck-plus.json");
     sdeck_plus::config_bundle::export(&configuration_root, &bundle).unwrap();
     widgets
