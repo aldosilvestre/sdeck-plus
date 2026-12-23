@@ -70,6 +70,164 @@ pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     wake.remove();
 }
 
+/// Another window takes the focus from `window`, as a file chooser does, until [`give_back`].
+pub(super) fn take_focus(window: &ApplicationWindow) -> gtk::Window {
+    let other = gtk::Window::builder()
+        .transient_for(window)
+        .modal(true)
+        .default_width(200)
+        .default_height(100)
+        .build();
+    other.present();
+    wait_until("the focus to leave", || !window.is_active());
+    other
+}
+
+pub(super) fn give_back(window: &ApplicationWindow, other: &gtk::Window) {
+    other.destroy();
+    // A display without a window manager does not hand the focus back by itself.
+    window.present();
+    wait_until("the focus to return", || window.is_active());
+}
+
+/// Hide `popover` while its window still has the focus. A compositor's `popup_done` hides the
+/// popup's surface, which closes the popover the same way, and sway can deliver it before the
+/// window hears that it lost the focus. Forced here, so that order does not depend on timing.
+pub(super) fn dismissed_before_the_focus_leaves(
+    popover: &gtk::Popover,
+    window: &ApplicationWindow,
+) {
+    assert!(window.is_active(), "the focus has not left yet");
+    popover.popdown();
+    assert!(!popover.get_visible());
+}
+
+/// An open popover of a button, holding an entry with text typed in it.
+pub(super) fn text_form(autohide: bool) -> (Mounted, Popover, Entry) {
+    let trigger = Button::with_label("Add step");
+    let popover = Popover::new(&trigger, Width::Medium, "Add step");
+    popover.widget.set_autohide(autohide);
+    let entry = Entry::new();
+    popover.frame.body.append(&entry);
+    let mounted = Mounted::new(SMALL, &[trigger.upcast_ref()]);
+    wait_until("the window to be active", || mounted.window.is_active());
+    popover.open();
+    wait_until("the popover", || popover.widget.is_mapped());
+    entry.set_text("typed");
+    (mounted, popover, entry)
+}
+
+#[test]
+fn a_form_popover_dismissed_before_the_focus_leaves_comes_back_with_its_text() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (mounted, popover, entry) = text_form(false);
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        let other = take_focus(&mounted.window);
+        give_back(&mounted.window, &other);
+        wait_until("the popover to return", || popover.widget.is_mapped());
+        assert_eq!(entry.text(), "typed");
+        assert!(mounted.focus_is_on(&entry), "with the focus");
+        popover.close();
+    });
+}
+
+#[test]
+fn a_form_popover_hidden_while_its_window_keeps_the_focus_stays_closed() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (mounted, popover, _entry) = text_form(false);
+        let trigger = popover.widget.parent().expect("the trigger");
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        // The focus never leaves, so nothing is left waiting to bring it back.
+        wait_until("it to be closed for good", || !popover.is_set_aside());
+        wait_until("the focus to go back", || mounted.focus_is_on(&trigger));
+        let other = take_focus(&mounted.window);
+        give_back(&mounted.window, &other);
+        wait_for_frame(&mounted.window);
+        wait_for_frame(&mounted.window);
+        assert!(!popover.widget.get_visible(), "no late return");
+    });
+}
+
+#[test]
+fn a_popover_the_app_closes_after_a_dismissal_stays_closed() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (mounted, popover, _entry) = text_form(false);
+        // Before the focus is seen to leave, and after it left.
+        for left in [false, true] {
+            popover.open();
+            wait_until("the popover", || popover.widget.is_mapped());
+            dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+            let other = left.then(|| take_focus(&mounted.window));
+            popover.close();
+            assert!(!popover.is_set_aside(), "closed at once");
+            let other = other.unwrap_or_else(|| take_focus(&mounted.window));
+            give_back(&mounted.window, &other);
+            wait_for_frame(&mounted.window);
+            wait_for_frame(&mounted.window);
+            assert!(!popover.widget.get_visible(), "left {left}: no return");
+        }
+    });
+}
+
+/// What a popover's owner relies on to forget its form: one call for each final close, none
+/// while the popover may still come back.
+#[test]
+fn an_owner_hears_of_each_final_close_of_a_popover_once() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let (mounted, popover, _entry) = text_form(false);
+        let trigger = popover.widget.parent().expect("the trigger");
+        let heard = Rc::new(Cell::new(0));
+        let count = heard.clone();
+        popover.connect_dismissed(move || count.set(count.get() + 1));
+        let reopen = || {
+            popover.open();
+            wait_until("the popover", || popover.widget.is_mapped());
+        };
+        let away = || {
+            let other = take_focus(&mounted.window);
+            give_back(&mounted.window, &other);
+        };
+        popover.close();
+        popover.close();
+        assert_eq!(heard.get(), 1, "closed by the app");
+        // Dismissed, then back: not closed.
+        reopen();
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        away();
+        wait_until("the popover to return", || popover.widget.is_mapped());
+        assert_eq!(heard.get(), 1, "set aside");
+        // Dismissed, then closed by the app.
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        popover.close();
+        assert_eq!(heard.get(), 2, "closed while set aside");
+        // Hidden while the window keeps the focus.
+        reopen();
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        wait_until("it to be closed for good", || !popover.is_set_aside());
+        assert_eq!(heard.get(), 3, "no focus loss");
+        // What it opened beside is gone when the window returns.
+        reopen();
+        dismissed_before_the_focus_leaves(&popover.widget, &mounted.window);
+        trigger.set_visible(false);
+        away();
+        wait_until("the return to be given up", || !popover.is_set_aside());
+        assert!(!popover.widget.get_visible());
+        assert_eq!(heard.get(), 4, "nothing to come back to");
+    });
+}
+
 /// Run the Escape shortcut `widget`'s controllers carry, as the key press would.
 fn escape(widget: &impl IsA<gtk::Widget>) -> bool {
     let widget = widget.as_ref();

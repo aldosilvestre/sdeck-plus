@@ -632,10 +632,9 @@ impl StepDialog {
             }
         });
         let weak = Rc::downgrade(&dialog.0);
-        dialog.popover.widget.connect_closed(move |_| {
-            // Set aside by the compositor, it comes back with its form. The popover's own handler,
-            // connected first, has already told the two apart.
-            if let Some(state) = weak.upgrade().filter(|state| !state.popover.is_set_aside()) {
+        // Set aside by the compositor, it comes back with its form: only a final close ends it.
+        dialog.popover.connect_dismissed(move || {
+            if let Some(state) = weak.upgrade() {
                 state.target.set(None);
                 Self(state).set_error(None);
             }

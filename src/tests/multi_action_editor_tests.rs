@@ -2,6 +2,7 @@
 //! menu, the Add/Edit step popover, waits, Save and the dedicated icon. Editing a step never
 //! runs it.
 use super::dial_action_tests::{catalog_row, choose_event, drop_on_dial};
+use super::overlay_tests::{dismissed_before_the_focus_leaves, give_back, take_focus, wait_until};
 use super::preview_model_tests::descendants_of;
 use super::shortcut_reference_tests::open_reference;
 use super::*;
@@ -1323,6 +1324,126 @@ fn an_open_edit_follows_its_step_when_the_list_changes() {
         );
         assert!(editor.commands().is_empty());
         assert_eq!(editor.stored(&key), saved);
+    });
+}
+
+/// The Add step form with a command typed, open in an active window.
+fn typed_step(editor: &Editor) -> gtk::Popover {
+    wait_until("the window to be active", || editor.window.is_active());
+    catalog_row(&editor.widgets, "Multi action").emit_clicked();
+    editor.list().add_step.emit_clicked();
+    let popover = editor.popover();
+    wait_until("the step form", || popover.is_mapped());
+    let dialog = editor.dialog();
+    dialog.form.picker.set_selected(1);
+    dialog.form.core.text_entry.set_text("echo typed");
+    popover
+}
+
+/// Wait long enough for a popover that was going to come back with its window to have done so.
+fn after_the_return(window: &ApplicationWindow) {
+    wait_for_frame(window);
+    wait_for_frame(window);
+}
+
+#[test]
+fn a_step_form_dismissed_before_the_focus_leaves_comes_back_and_saves_nothing() {
+    run_gtk_test(|| {
+        let Some(editor) = editor("multi-dismissed", |_| {}) else {
+            return;
+        };
+        let popover = typed_step(&editor);
+        let key = Trigger::KeyPress(1);
+        dismissed_before_the_focus_leaves(&popover, &editor.window);
+        let other = take_focus(&editor.window);
+        give_back(&editor.window, &other);
+        wait_until("the step form to return", || popover.is_mapped());
+        let dialog = editor.dialog();
+        assert_eq!(dialog.title.text(), "Add step");
+        assert_eq!(dialog.form.picker.selected(), 1);
+        assert_eq!(dialog.form.core.text_entry.text(), "echo typed");
+        // Coming back saves and runs nothing.
+        assert!(editor.commands().is_empty());
+        assert_eq!(editor.stored(&key), None);
+        dialog.primary.emit_clicked();
+        let added = Some(multi(vec![step(Action::Command("echo typed".into()))]));
+        assert_eq!(editor.saves(&key), std::slice::from_ref(&added));
+        assert_eq!(editor.stored(&key), added);
+    });
+}
+
+#[test]
+fn a_dismissed_step_form_stays_closed_once_its_step_or_control_is_gone() {
+    run_gtk_test(|| {
+        let steps = multi(vec![
+            step(Action::Command("a".into())),
+            step(Action::Command("b".into())),
+        ]);
+        let stored = steps.clone();
+        let Some(editor) = editor("multi-dismissed-gone", move |store| {
+            store.bind("Base", Trigger::KeyPress(2), stored).unwrap();
+        }) else {
+            return;
+        };
+        wait_until("the window to be active", || editor.window.is_active());
+        editor.select_key(2);
+        let key = Trigger::KeyPress(2);
+        let left = Some(multi(vec![step(Action::Command("b".into()))]));
+        // The edited step is removed.
+        editor.list().rows()[0].edit.emit_clicked();
+        let popover = editor.popover();
+        wait_until("the step form", || popover.is_mapped());
+        let dialog = editor.dialog();
+        dialog.form.core.text_entry.set_text("changed");
+        dismissed_before_the_focus_leaves(&popover, &editor.window);
+        editor.list().rows()[0].remove.emit_clicked();
+        assert_eq!(editor.saves(&key), std::slice::from_ref(&left));
+        let other = take_focus(&editor.window);
+        give_back(&editor.window, &other);
+        after_the_return(&editor.window);
+        assert!(editor.open_popover().is_none());
+        dialog.primary.emit_clicked();
+        // Another control is chosen.
+        editor.list().rows()[0].edit.emit_clicked();
+        let popover = editor.popover();
+        wait_until("the step form", || popover.is_mapped());
+        dialog.form.core.text_entry.set_text("changed");
+        dismissed_before_the_focus_leaves(&popover, &editor.window);
+        editor.select_key(1);
+        let other = take_focus(&editor.window);
+        give_back(&editor.window, &other);
+        after_the_return(&editor.window);
+        assert!(editor.open_popover().is_none());
+        dialog.primary.emit_clicked();
+        assert!(editor.commands().is_empty());
+        assert_eq!(editor.stored(&key), left);
+    });
+}
+
+#[test]
+fn a_step_form_hidden_while_its_window_keeps_the_focus_is_closed_for_good() {
+    run_gtk_test(|| {
+        let Some(editor) = editor("multi-hidden", |_| {}) else {
+            return;
+        };
+        let popover = typed_step(&editor);
+        let dialog = editor.dialog();
+        // Asked for again while it may still come back, it keeps what was typed.
+        dismissed_before_the_focus_leaves(&popover, &editor.window);
+        editor.list().add_step.emit_clicked();
+        wait_until("the step form", || popover.is_mapped());
+        assert_eq!(dialog.form.core.text_entry.text(), "echo typed");
+        // The focus never leaves: it is closed, as a cancelled form is.
+        dismissed_before_the_focus_leaves(&popover, &editor.window);
+        wait_until("it to be closed for good", || {
+            !dialog.popover.is_set_aside()
+        });
+        dialog.primary.emit_clicked();
+        assert!(editor.commands().is_empty(), "a late Add does nothing");
+        assert_eq!(editor.stored(&Trigger::KeyPress(1)), None);
+        editor.list().add_step.emit_clicked();
+        assert_eq!(dialog.form.picker.selected(), 3);
+        assert_eq!(dialog.form.core.text_entry.text(), "");
     });
 }
 

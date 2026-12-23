@@ -6,12 +6,16 @@ use super::*;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
 /// Free space kept between a popover and the window's edges.
 const MARGIN: i32 = 8;
 /// A side with at least this much room keeps the popover where it was asked for.
 const COMFORTABLE: i32 = 260;
+/// How long a window may keep the focus after a popover that does not autohide was hidden by
+/// something else, before that no longer counts as a dismissal for losing it.
+const FOCUS_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Width {
@@ -53,8 +57,19 @@ struct State {
     back: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     /// Set while the app itself closes the popover, to tell that from the compositor doing it.
     closing: Cell<bool>,
-    /// The window watched while the popover is set aside, waiting for its focus.
-    aside: RefCell<Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>>,
+    /// What waits to bring the popover back while it is set aside.
+    aside: RefCell<Option<Aside>>,
+    /// Who hears that the popover was closed for good.
+    dismissed: RefCell<Vec<Rc<dyn Fn()>>>,
+}
+
+/// A popover set aside: the window watched for its focus.
+struct Aside {
+    window: glib::WeakRef<gtk::Window>,
+    handler: glib::SignalHandlerId,
+    /// Running while the window still has the focus: unless it loses it first, the popover is
+    /// closed for good. `None` once the focus has left.
+    grace: Option<glib::SourceId>,
 }
 
 impl Popover {
@@ -88,22 +103,15 @@ impl Popover {
             back: RefCell::default(),
             closing: Cell::new(false),
             aside: RefCell::default(),
+            dismissed: RefCell::default(),
         });
         dismiss_on_escape(&widget, &state);
         keep_tab_inside(&widget);
         let closed = state.clone();
         widget.connect_closed(move |widget| {
-            if set_aside(widget, &closed) {
-                return;
+            if !set_aside(widget, &closed) {
+                closed_for_good(widget, &closed);
             }
-            let (widget, state) = (widget.clone(), closed.clone());
-            // Closed by GTK (a click outside): should it leave the focus nowhere, after it has
-            // finished moving it, it goes back.
-            glib::idle_add_local_once(move || {
-                if !widget.get_visible() && focused(&widget).is_none_or(|f| inside(&f, &widget)) {
-                    give_focus_back(&widget, &state);
-                }
-            });
         });
         Self {
             widget,
@@ -157,9 +165,15 @@ impl Popover {
         focus_in(&self.state);
     }
 
-    /// Whether the compositor closed it while its window was away, and it is still to come back.
+    /// Whether something other than the app hid it, without autohide, and it may still come back.
     pub(crate) fn is_set_aside(&self) -> bool {
         self.state.aside.borrow().is_some()
+    }
+
+    /// Run `notify` whenever the popover is closed for good: by the app, Escape or autohide, or
+    /// by a dismissal it does not come back from. Setting it aside is not closing it.
+    pub(crate) fn connect_dismissed(&self, notify: impl Fn() + 'static) {
+        self.state.dismissed.borrow_mut().push(Rc::new(notify));
     }
 
     /// Closes it. The focus goes back where it was if the popover had it.
@@ -187,14 +201,51 @@ impl State {
             .and_then(|anchor| anchor.upgrade())
     }
 
-    /// Stops waiting to bring the popover back.
-    fn forget_aside(&self) {
-        if let Some((window, handler)) = self.aside.take() {
-            if let Some(window) = window.upgrade() {
-                window.disconnect(handler);
-            }
+    /// Stops waiting to bring the popover back; whether it was waiting.
+    fn forget_aside(&self) -> bool {
+        let Some(aside) = self.aside.take() else {
+            return false;
+        };
+        if let Some(grace) = aside.grace {
+            grace.remove();
+        }
+        if let Some(window) = aside.window.upgrade() {
+            window.disconnect(aside.handler);
+        }
+        true
+    }
+
+    /// The window lost the focus: the popover set aside is to come back with it.
+    fn focus_left(&self) {
+        let grace = self
+            .aside
+            .borrow_mut()
+            .as_mut()
+            .and_then(|a| a.grace.take());
+        if let Some(grace) = grace {
+            grace.remove();
         }
     }
+
+    fn notify_dismissed(&self) {
+        let listeners = self.dismissed.borrow().clone();
+        for notify in listeners {
+            notify();
+        }
+    }
+}
+
+/// What follows a close that is final.
+fn closed_for_good(popover: &gtk::Popover, state: &Rc<State>) {
+    state.notify_dismissed();
+    let (widget, state) = (popover.clone(), state.clone());
+    // Closed by GTK (a click outside): should it leave the focus nowhere, after it has finished
+    // moving it, it goes back.
+    glib::idle_add_local_once(move || {
+        if !widget.get_visible() && focused(&widget).is_none_or(|f| inside(&f, &widget)) {
+            give_focus_back(&widget, &state);
+        }
+    });
 }
 
 /// Points the popover beside its anchor and bounds its height by the room there.
@@ -239,18 +290,23 @@ fn focus_in(state: &State) {
 }
 
 /// A popover that does not autohide stays open until the app closes it. When it is closed by
-/// something else while its window is away, as a Wayland compositor does to the popups of a window
-/// losing the focus to a file chooser, it waits for the window and comes back as it was.
+/// something else, as a Wayland compositor does to the popups of a window losing the focus to a
+/// file chooser, it waits for the window and comes back as it was. The compositor's dismissal
+/// may arrive while the window still reports the focus, so then the window has [`FOCUS_GRACE`]
+/// to lose it, or the popover stays closed.
 fn set_aside(popover: &gtk::Popover, state: &Rc<State>) -> bool {
     let Some(window) = popover.root().and_downcast::<gtk::Window>() else {
         return false;
     };
-    if state.closing.get() || popover.is_autohide() || window.is_active() {
+    if state.closing.get() || popover.is_autohide() {
         return false;
     }
     let (weak, waiting) = (popover.downgrade(), Rc::downgrade(state));
     let handler = window.connect_is_active_notify(move |window| {
         if !window.is_active() {
+            if let Some(state) = waiting.upgrade() {
+                state.focus_left();
+            }
             return;
         }
         let (weak, waiting) = (weak.clone(), waiting.clone());
@@ -265,9 +321,31 @@ fn set_aside(popover: &gtk::Popover, state: &Rc<State>) -> bool {
             glib::ControlFlow::Break
         });
     });
+    let grace = window.is_active().then(|| await_focus_loss(popover, state));
     state.forget_aside();
-    *state.aside.borrow_mut() = Some((window.downgrade(), handler));
+    *state.aside.borrow_mut() = Some(Aside {
+        window: window.downgrade(),
+        handler,
+        grace,
+    });
     true
+}
+
+/// Closes the popover set aside for good, unless the window loses the focus within the grace.
+fn await_focus_loss(popover: &gtk::Popover, state: &Rc<State>) -> glib::SourceId {
+    let (popover, state) = (popover.downgrade(), Rc::downgrade(state));
+    // Low priority: what the compositor already sent is handled first, however late this runs.
+    glib::timeout_add_local_full(FOCUS_GRACE, glib::Priority::LOW, move || {
+        if let (Some(popover), Some(state)) = (popover.upgrade(), state.upgrade()) {
+            // This source is ending, so it must not be removed.
+            if let Some(aside) = state.aside.borrow_mut().as_mut() {
+                aside.grace = None;
+            }
+            state.forget_aside();
+            closed_for_good(&popover, &state);
+        }
+        glib::ControlFlow::Break
+    })
 }
 
 /// Opens a popover that was set aside as it was, unless it was closed or opened since.
@@ -279,11 +357,13 @@ fn come_back(popover: &gtk::Popover, state: &State) {
     let Some(parent) = state.trigger.upgrade() else {
         return;
     };
-    // What it opened beside may be hidden by now.
+    // What it opened beside may be hidden by now: then this close was the final one.
     if state.anchor().unwrap_or_else(|| parent.clone()).is_mapped() {
         place(popover, state, &parent);
         popover.popup();
         focus_in(state);
+    } else {
+        state.notify_dismissed();
     }
 }
 
@@ -429,13 +509,17 @@ fn inside(focus: &gtk::Widget, popover: &gtk::Popover) -> bool {
 /// if it had, the focus returns where it was; if something else had it, such as the popover a
 /// menu row opened or the key just clicked, it is left alone.
 fn dismiss(popover: &gtk::Popover, state: &State) {
-    state.forget_aside();
+    // Set aside, it is hidden already and will not report `closed` again.
+    let was_aside = state.forget_aside();
     let had_focus = focused(popover).is_some_and(|focus| inside(&focus, popover));
     state.closing.set(true);
     popover.popdown();
     state.closing.set(false);
     if had_focus {
         give_focus_back(popover, state);
+    }
+    if was_aside {
+        state.notify_dismissed();
     }
 }
 

@@ -10,12 +10,9 @@
 //!         tests::overlay_wayland_tests -- --test-threads=1
 use super::dial_action_tests::catalog_row;
 use super::multi_action_editor_tests::{editor, Editor};
-use super::overlay_tests::{wait_until, Mounted};
+use super::overlay_tests::{give_back, take_focus, text_form, wait_until};
 use super::*;
-use crate::ui::overlay::{Popover, Width};
 use sdeck_plus::features::{FeatureAction, MultiStep};
-
-const SIZE: (i32, i32) = (935, 480);
 
 /// False unless the tests were asked for, on a display that can run them.
 fn wayland() -> bool {
@@ -32,37 +29,13 @@ fn wayland() -> bool {
     true
 }
 
-/// Another window takes the focus from `window`, as a file chooser does, until it is destroyed.
-fn take_focus(window: &ApplicationWindow) -> gtk::Window {
-    let other = gtk::Window::builder()
-        .transient_for(window)
-        .modal(true)
-        .default_width(200)
-        .default_height(100)
-        .build();
-    other.present();
-    wait_until("the focus to leave", || !window.is_active());
-    other
-}
-
-fn give_back(window: &ApplicationWindow, other: &gtk::Window) {
-    other.destroy();
-    wait_until("the focus to return", || window.is_active());
-}
-
-/// An open popover of a button, holding an entry with text typed in it.
-fn form(autohide: bool) -> (Mounted, Popover, Entry) {
-    let trigger = Button::with_label("Add step");
-    let popover = Popover::new(&trigger, Width::Medium, "Add step");
-    popover.widget.set_autohide(autohide);
-    let entry = Entry::new();
-    popover.frame.body.append(&entry);
-    let mounted = Mounted::new(SIZE, &[trigger.upcast_ref()]);
-    wait_until("the window to be active", || mounted.window.is_active());
-    popover.open();
-    wait_until("the popover", || popover.widget.is_mapped());
-    entry.set_text("typed");
-    (mounted, popover, entry)
+/// Press `key` on the private seat, as a user would.
+fn press_key(key: &str) {
+    let status = std::process::Command::new("wtype")
+        .args(["-k", key])
+        .status()
+        .expect("wtype, which also holds the private seat's keyboard");
+    assert!(status.success(), "wtype -k {key}");
 }
 
 /// Waits for the popover's own flag: a popover of a hidden window is not "visible" even while it
@@ -79,7 +52,7 @@ fn a_form_popover_returns_after_another_window_took_the_focus() {
         if !wayland() {
             return;
         }
-        let (mounted, popover, entry) = form(false);
+        let (mounted, popover, entry) = text_form(false);
         let other = take_focus(&mounted.window);
         dismissed(&popover.widget);
         give_back(&mounted.window, &other);
@@ -103,12 +76,45 @@ fn a_form_popover_closed_while_it_is_away_stays_closed() {
         if !wayland() {
             return;
         }
-        let (mounted, popover, _entry) = form(false);
+        let (mounted, popover, _entry) = text_form(false);
         let other = take_focus(&mounted.window);
         dismissed(&popover.widget);
         popover.close();
         give_back(&mounted.window, &other);
         assert!(!popover.widget.get_visible(), "its owner closed it");
+    });
+}
+
+/// GTK handles Escape in a popover too: the app's own close must be the one that runs, or the
+/// popover would be taken for dismissed by the compositor and could come back.
+#[test]
+fn a_real_escape_closes_a_form_popover_for_good() {
+    run_gtk_test(|| {
+        if !wayland() {
+            return;
+        }
+        let (mounted, popover, _entry) = text_form(false);
+        press_key("Escape");
+        wait_until("Escape to close it", || !popover.widget.get_visible());
+        assert!(!popover.is_set_aside(), "closed for good at once");
+        let other = take_focus(&mounted.window);
+        give_back(&mounted.window, &other);
+        wait_for_frame(&mounted.window);
+        wait_for_frame(&mounted.window);
+        assert!(!popover.widget.get_visible());
+
+        // The step form, with the focus on its action picker.
+        let (editor, popover) = step_form("wayland-step-escape");
+        editor.dialog().form.picker.grab_focus();
+        press_key("Escape");
+        wait_until("Escape to close it", || !popover.get_visible());
+        assert!(!editor.dialog().popover.is_set_aside());
+        let other = take_focus(&editor.window);
+        give_back(&editor.window, &other);
+        wait_for_frame(&editor.window);
+        wait_for_frame(&editor.window);
+        assert!(editor.open_popover().is_none());
+        assert!(editor.saves(&Trigger::KeyPress(1)).is_empty());
     });
 }
 
@@ -118,7 +124,7 @@ fn an_autohide_popover_the_compositor_dismisses_stays_closed() {
         if !wayland() {
             return;
         }
-        let (mounted, popover, _entry) = form(true);
+        let (mounted, popover, _entry) = text_form(true);
         let other = take_focus(&mounted.window);
         dismissed(&popover.widget);
         give_back(&mounted.window, &other);
