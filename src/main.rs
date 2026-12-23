@@ -24,6 +24,7 @@ use std::{
     sync::mpsc,
     time::Duration,
 };
+use ui::overlay::Tone;
 
 mod action_catalog;
 mod action_form;
@@ -155,10 +156,10 @@ enum LayerCommand {
     Shutdown,
 }
 
-/// The window text and the dialog message when a model's stores could not be opened at startup.
-/// Nothing is saved over what is on disk, so the message names the file to look at: a damaged
+/// The title and the detail of the start-up state when a model's stores could not be opened.
+/// Nothing is saved over what is on disk, so the detail names the file to look at: a damaged
 /// or newer `touchscreen.json` is not a `layers.conf` problem.
-fn open_failure_dialog(error: &feature_runtime::OpenError) -> (&'static str, String) {
+fn open_failure_state(error: &feature_runtime::OpenError) -> (&'static str, String) {
     use feature_runtime::OpenError;
     let (OpenError::Layers(cause) | OpenError::Touchscreens(cause)) = error;
     // Only a root another writer holds times out: nothing is damaged, so nothing to repair.
@@ -203,7 +204,7 @@ fn open_failure_dialog(error: &feature_runtime::OpenError) -> (&'static str, Str
 }
 
 /// What `checked_layer_store` found wrong, kept inside its `io::Error` (whose text is unchanged)
-/// so the start-up dialog can tell which file to name.
+/// so the start-up state can tell which file to name.
 #[derive(Debug)]
 struct StoreDiagnostics {
     text: String,
@@ -360,7 +361,7 @@ fn main() -> glib::ExitCode {
         build_ui_with_visibility(app, visible);
         if let Some(error) = tray_error.borrow_mut().take() {
             if let Some(window) = configuration_window(app) {
-                show_artwork_error(&window, &format!("System tray unavailable: {error}. Enable a StatusNotifier tray in your desktop and restart. Closing this window will exit the application."));
+                studio::banners::alert(&window, Tone::Warning, &format!("System tray unavailable: {error}. Enable a StatusNotifier tray in your desktop and restart. Closing this window will exit the application."));
             }
         }
     });
@@ -615,16 +616,19 @@ fn build_ui_in(
             sdeck_plus::window_float::spawn(APP_ID, APP_NAME, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
         });
     }
-    let unavailable = |label: &str, message: &str| {
-        window.set_child(Some(&Label::new(Some(label))));
+    // A configuration that cannot be opened fills the window; there is no editor behind it.
+    let unavailable = |error: &feature_runtime::OpenError, folder: Option<&std::path::Path>| {
+        let (title, detail) = open_failure_state(error);
+        let banners = studio::banners::Banners::new();
+        banners.set_content(&studio::startup_state::view(title, &detail, folder));
+        install_style(&window);
+        window.set_child(Some(&banners));
         window.present();
-        show_artwork_error(&window, message);
     };
     let roots = match roots {
         Ok(roots) => roots,
         Err(error) => {
-            let (label, message) = open_failure_dialog(&feature_runtime::OpenError::Layers(error));
-            unavailable(label, &message);
+            unavailable(&feature_runtime::OpenError::Layers(error), None);
             return None;
         }
     };
@@ -641,8 +645,7 @@ fn build_ui_in(
     let opened = match feature_runtime::open_session(model, &roots) {
         Ok(opened) => opened,
         Err(error) => {
-            let (label, message) = open_failure_dialog(&error);
-            unavailable(label, &message);
+            unavailable(&error, Some(&roots.root_for(model)));
             return None;
         }
     };
@@ -689,9 +692,12 @@ fn build_ui_in(
         .vexpand(true)
         .css_classes(["session-stack"])
         .build();
+    // Under the header, the window's banners over the shown session.
+    let banners = studio::banners::Banners::new();
+    banners.set_content(&stack);
     let shell = shell_box();
     shell.append(&header.root);
-    shell.append(&stack);
+    shell.append(&banners);
     let viewport = shell_viewport(&shell);
     let plugins = feature_runtime::PluginSidebars::new(&roots);
     // A dismissed empty page guide stays dismissed in every session until the app closes.
@@ -704,6 +710,7 @@ fn build_ui_in(
         let labels = (header.status.clone(), header.connection_detail.clone());
         let plugins = plugins.clone();
         let flushers = flushers.clone();
+        let banners = banners.clone();
         move |model, opened, send_initial| {
             let (lifecycle, shell) = lifecycle
                 .upgrade()
@@ -715,6 +722,7 @@ fn build_ui_in(
                     lifecycle: &lifecycle,
                     toast: &toast,
                     shell: &shell,
+                    banners: &banners,
                     labels: (&labels.0, &labels.1),
                     plugins: &plugins,
                     flushers: &flushers,
@@ -773,11 +781,12 @@ fn build_ui_in(
     if visible {
         window.present();
     }
+    // Told in the window, which is shown for them when it started in the tray.
     if let Some(error) = artwork_error {
-        show_artwork_error(&window, &error);
+        studio::banners::alert(&window, Tone::Error, &error);
     }
     if let Some(error) = preference_error {
-        show_artwork_error(&window, &format!("Could not read the last-used device model: {error}. Showing the Stream Deck + instead. The file was not changed; repair or remove device.json in the configuration folder."));
+        studio::banners::alert(&window, Tone::Warning, &format!("Could not read the last-used device model: {error}. Showing the Stream Deck + instead. The file was not changed; repair or remove device.json in the configuration folder."));
     }
     let polled = registry.clone();
     lifecycle.borrow_mut().polling = Some(glib::timeout_add_local(
@@ -797,6 +806,8 @@ struct SessionHost<'a> {
     toast: &'a ui::Toast,
     /// What a key swap in progress makes insensitive.
     shell: &'a GtkBox,
+    /// Where the window tells what needs no decision.
+    banners: &'a studio::banners::Banners,
     /// The window's connection status and detail labels.
     labels: (&'a Label, &'a Label),
     /// What each session's plugin sidebar is wired to as it is built.
@@ -872,6 +883,7 @@ fn build_session(
         BodyHost {
             toast: host.toast.clone(),
             shell: host.shell,
+            banners: host.banners,
             plugins: Some(host.plugins),
             guide_dismissed: host.guide_dismissed,
         },
@@ -1250,6 +1262,7 @@ fn build_widgets(
     let header = build_header(&window);
     header.setup_help.follow(layers.borrow().model());
     let shell = shell_box();
+    let banners = studio::banners::Banners::new();
     let body = studio::build_body(
         window,
         layers,
@@ -1258,14 +1271,16 @@ fn build_widgets(
         BodyHost {
             toast: toast.clone(),
             shell: &shell,
+            banners: &banners,
             plugins: None,
             guide_dismissed: &Rc::default(),
         },
         true,
     );
     header.configuration_menu.bind(body.feature_runtime.clone());
+    banners.set_content(&body.root);
     shell.append(&header.root);
-    shell.append(&body.root);
+    shell.append(&banners);
     let viewport = shell_viewport(&shell);
     body.feature_runtime
         .attach_configuration_root(viewport.upcast_ref());
@@ -1325,6 +1340,8 @@ fn build_widgets(
 struct BodyHost<'a> {
     toast: ui::Toast,
     shell: &'a GtkBox,
+    /// Where the window tells what needs no decision.
+    banners: &'a studio::banners::Banners,
     /// Whether the empty page guide was dismissed, shared by every session.
     guide_dismissed: &'a Rc<Cell<bool>>,
     /// What the plugin sidebar is wired to before anything is built from it; a body built
@@ -4933,6 +4950,9 @@ fn choose_artwork_image(parent_window: &ApplicationWindow, artwork_ref: &Artwork
     chooser.add_filter(&supported_filter);
     let artwork = artwork_ref.clone();
     let error_parent = parent_window.clone();
+    // A native chooser is not a widget, so nothing else keeps it: dropped here, it would close
+    // as soon as it opened. It holds itself until it answers.
+    let held = RefCell::new(Some(chooser.clone()));
     chooser.connect_response(move |dialog, response| {
         if response == ResponseType::Accept {
             if let Some(path) = dialog.file().and_then(|file| file.path()) {
@@ -4941,6 +4961,8 @@ fn choose_artwork_image(parent_window: &ApplicationWindow, artwork_ref: &Artwork
                 }
             }
         }
+        dialog.destroy();
+        held.take();
     });
     chooser.show();
 }
@@ -5065,18 +5087,9 @@ fn touch_strip_commands(
     commands
 }
 
+/// A picture that could not be assigned or cleared: a banner in the window, never a dialog.
 fn show_artwork_error(window: &impl IsA<gtk::Window>, message: &str) {
-    let dialog = gtk::MessageDialog::builder()
-        .transient_for(window)
-        .modal(true)
-        .message_type(gtk::MessageType::Error)
-        .text(message)
-        .build();
-    ui::style_confirm_dialog(&dialog);
-    ui::dismiss_button(dialog.upcast_ref(), "Close", gtk::ResponseType::Close);
-    dialog.set_default_response(gtk::ResponseType::Close);
-    dialog.connect_response(|dialog, _| dialog.close());
-    dialog.show();
+    studio::banners::alert(window, Tone::Error, message);
 }
 
 /// Presents the device connection in plain language: a semantic badge plus a
@@ -5600,6 +5613,7 @@ mod tests {
     mod virtual_background_preview_tests;
     mod virtual_deck_ui_tests;
     mod volume_step_tests;
+    mod window_banner_tests;
     mod xl_editor_tests;
     mod xl_event_safety_tests;
 

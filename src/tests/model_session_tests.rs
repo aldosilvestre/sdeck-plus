@@ -1,6 +1,7 @@
 //! In-process model sessions: startup, hardware changes, the 'Current' selector and the
 //! data each model keeps. No real device, HOME or network is involved: the
 //! window is built over scratch directories and a detached monitor.
+use super::window_banner_tests::banner_texts;
 use super::*;
 use feature_runtime::{FeatureRuntime, ModelSession, SessionRoots};
 use sdeck_plus::{
@@ -343,11 +344,11 @@ fn startup_with_a_damaged_preference_shows_the_plus_and_keeps_the_file() {
             std::fs::read(&harness.roots.preference).unwrap(),
             b"not json"
         );
-        let dialog = harness.dialogs();
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
         assert!(
-            dialog.iter().any(|dialog| dialog
-                .text()
-                .is_some_and(|text| text.contains("last-used device model"))),
+            banner_texts(&harness.window)
+                .iter()
+                .any(|text| text.contains("last-used device model")),
             "the damaged preference is reported"
         );
     });
@@ -600,9 +601,10 @@ fn a_failed_open_keeps_the_previous_session_and_sends_nothing_to_the_device() {
             !harness.roots.preference.exists(),
             "the model is not remembered after a failure"
         );
-        assert!(harness.dialogs().iter().any(|dialog| dialog
-            .text()
-            .is_some_and(|text| text.contains("Stream Deck + XL"))));
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
+        assert!(banner_texts(&harness.window)
+            .iter()
+            .any(|text| text.contains("Stream Deck + XL")));
 
         // The next connection event retries.
         fs_set_writable(&harness.roots.data_dir.join("devices")).unwrap();
