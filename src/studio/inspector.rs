@@ -1,23 +1,25 @@
 //! The Inspector: the selected control's heading and summary, the action form, the options, the
-//! Appearance section and the Save binding, Test action and Remove binding buttons.
+//! Appearance section, the autosave line and the Undo, Test action and Remove binding buttons.
+//! The form saves as it is edited (see `autosave`); Undo stands where Save binding stood.
 
 use crate::{
-    add_artwork_controls, binding_identity, binding_tool, button_text_editor, card,
+    add_artwork_controls, autosave, binding_identity, binding_tool, button_text_editor, card,
     control_heading,
     feature_runtime::{CommitError, FeatureRuntime},
     inspector_heading, labeled, remove_keypad_background, stable_width, studio_heading, ui,
-    undo_removal, ArtworkUi, BindingUi, INSPECTOR_WIDTH,
+    ArtworkUi, BindingUi, INSPECTOR_WIDTH,
 };
-use gtk::{prelude::*, ApplicationWindow, Box as GtkBox, Button, Label, Orientation};
+use gtk::{prelude::*, ApplicationWindow, Box as GtkBox, Label, Orientation};
 use sdeck_plus::{binding_editor::ControlKind, layers::LayerStore};
 use std::{cell::RefCell, rc::Rc};
 
 pub(super) struct Inspector {
     /// The panel, at its fixed width, in the grid's last column.
     pub(super) root: stable_width::StableWidth,
+    /// The action's fields and options.
+    pub(super) form: GtkBox,
     /// Names the control being edited; the preview and the catalog follow it.
     pub(super) heading: Label,
-    pub(super) save: Button,
     /// The Appearance section's picker of the strip and its sections.
     pub(super) target_picker: gtk::DropDown,
     pub(super) text_editor: Rc<button_text_editor::ButtonTextEditor>,
@@ -84,27 +86,22 @@ impl Inspector {
         form.append(&options_heading);
         form.append(&binding_ui.return_toggle);
         form.append(&binding_ui.return_row);
-        let save_binding = binding_tool(
-            "sdeck-save-symbolic",
-            "Save binding",
-            "Saves this control's binding without running the action.",
-        );
-        save_binding.add_css_class("suggested-action");
         let remove_binding = binding_tool(
             "sdeck-remove-symbolic",
             "Remove binding",
-            "Deletes the whole control's configuration: every event, page return and live information. You can undo it right after.",
+            "Deletes the whole control's configuration: every event, page return and live information. Undo brings it back.",
         );
         remove_binding.add_css_class("destructive-action");
         remove_binding.add_css_class("remove-binding");
         let test_action = binding_tool(
             "media-playback-start-symbolic",
             "Test action",
-            "Runs this action now. Saving a binding never runs it.",
+            "Runs the saved action now. Saving a binding never runs it.",
         );
         let binding_actions = GtkBox::new(Orientation::Vertical, 8);
         binding_actions.add_css_class("inspector-actions");
-        binding_actions.append(&save_binding);
+        // Undo stands where Save binding stood: nothing is saved by hand any more.
+        binding_actions.append(binding_ui.autosave.undo_button());
         binding_actions.append(&test_action);
         binding_actions.append(&remove_binding);
         let artwork_content = GtkBox::new(Orientation::Vertical, 12);
@@ -179,87 +176,31 @@ impl Inspector {
             let layers = layers.clone();
             let runtime = feature_runtime.clone();
             test_action.connect_clicked(move |_| {
-                match ui
-                    .binding_from_widgets(&layers)
-                    .and_then(|binding| ui.page_return_from_widgets().map(|page| (binding, page)))
-                {
-                    Ok(((layer, trigger, action), page_return)) => runtime.execute_with_return(
-                        binding_identity(&layer, &trigger),
-                        action,
-                        page_return,
-                    ),
-                    Err(error) => ui.error(&error),
-                }
-            });
-        }
-        {
-            let layers = layers.clone();
-            let runtime = feature_runtime.clone();
-            let ui = binding_ui.clone();
-            let artwork = artwork.clone();
-            save_binding.connect_clicked(move |_| {
-                // Asked first: a refusal leaves the store, the weather location and the device as
-                // they were.
-                if let Some(refusal) = runtime.binding_save_refusal() {
-                    ui.error(refusal.message());
+                // What runs is what is saved: the edit typed so far is saved first, and a form
+                // that cannot be saved refuses, saying inline what is missing.
+                if let Err(message) = ui.autosave.ready_to_test() {
+                    ui.status.set_text(&message);
                     return;
                 }
-                let selection = ui.selected_layer_and_control(&layers);
-                match ui
-                    .binding_from_widgets(&layers)
-                    .and_then(|binding| ui.page_return_from_widgets().map(|page| (binding, page)))
-                    .and_then(|(binding, page)| {
-                        ui.info_from_widgets().map(|info| (binding, page, info))
-                    })
-                    .and_then(|edit| selection.map(|selection| (edit, selection)))
-                {
-                    Ok((
-                        ((layer, trigger, action), page_return, info),
-                        (page, control, number),
-                    )) => {
-                        // Read now, written only once the rest of the edit holds.
-                        let location = matches!(
-                            &info,
-                            Some(sdeck_plus::layers::DisplayBinding::Source(
-                                sdeck_plus::info::InfoSource::Weather
-                            ))
-                        )
-                        .then(|| ui.info_location.text().to_string());
-                        // All or nothing: the edit runs on a copy of the store, which replaces
-                        // the store only when every step worked, so a failure midway leaves the
-                        // store, the organization, the weather location and the device alone.
-                        let committed =
-                            runtime.commit_binding_edit(&page, control, number, |store| {
-                                // Sounds and files are kept as app-owned links, never as the real
-                                // path.
-                                let root = store.root().to_path_buf();
-                                let action = sdeck_plus::asset_links::link_action(&root, action)?;
-                                store.set_binding(&layer, &trigger, action, page_return, info)?;
-                                if let Some(location) = location {
-                                    sdeck_plus::info::save_location(&root, &location).map_err(
-                                        |error| {
-                                            std::io::Error::new(
-                                                error.kind(),
-                                                format!(
-                                                    "the weather location was not saved: {error}"
-                                                ),
-                                            )
-                                        },
-                                    )?;
-                                }
-                                Ok(())
-                            });
-                        match committed {
-                            Ok(((), _)) => {
-                                ui.mark_clean();
-                                ui.status.set_text("Binding updated; saving to disk…");
-                                ui.refresh_summaries(&layers);
-                                artwork.refresh(true);
-                            }
-                            Err(CommitError::Refused(refusal)) => ui.error(refusal.message()),
-                            Err(CommitError::Invalid(error)) => {
-                                ui.error(&format!("Could not save binding: {error}"));
-                            }
+                match ui.selected_layer_and_trigger(&layers) {
+                    Ok((layer, trigger)) => {
+                        // The saved action, as the form shows it: a sound or a file by its
+                        // real path, not through the app's link to it.
+                        let (action, page_return) = {
+                            let store = layers.borrow();
+                            (
+                                store.binding(&layer, &trigger).map(|action| {
+                                    sdeck_plus::asset_links::unlink_action(store.root(), &action)
+                                }),
+                                store.page_return(&layer, &trigger),
+                            )
+                        };
+                        if let Some(action) = action {
+                            runtime.execute_with_return(
+                                binding_identity(&layer, &trigger),
+                                action,
+                                page_return,
+                            );
                         }
                     }
                     Err(error) => ui.error(&error),
@@ -272,45 +213,64 @@ impl Inspector {
             let ui = binding_ui.clone();
             let artwork = artwork.clone();
             let toast = toast.clone();
-            remove_binding.connect_clicked(move |_| match ui.selected_layer_and_control(&layers) {
-                // The keypad background's only configuration is its picture, on
-                // the shown page like Image… and Clear.
-                Ok((_, ControlKind::Background, _)) => {
-                    let page = layers.borrow().active().to_owned();
-                    remove_keypad_background(&artwork, &ui, &toast, &page);
-                }
-                Ok((layer, control, number)) => {
-                    // The whole control goes, whichever of its events is selected.
-                    let result = {
-                        let mut store = layers.borrow_mut();
-                        store
-                            .unbind_control(&layer, control, number)
-                            .map(|removed| (removed, store.clone()))
-                    };
-                    match result {
-                        Ok((removed, snapshot)) if !removed.is_empty() => {
-                            runtime.persist(snapshot);
-                            ui.clear_action_fields();
-                            ui.mark_clean();
-                            // Only the toast confirms the removal. Clearing the fields may have
-                            // recorded "Unsaved changes." here: the status is left empty.
-                            ui.status.set_text("");
-                            ui::clear_feedback(&ui.status);
-                            ui.refresh_summaries(&layers);
-                            artwork.refresh(true);
-                            toast.show_with_action(
-                                "Control configuration removed.",
-                                "Undo",
-                                undo_removal(removed, &layers, &runtime, &ui, &artwork),
-                            );
+            remove_binding.connect_clicked(move |_| {
+                // Remove acts on what is saved: the edit typed so far is saved first.
+                ui.autosave.flush();
+                match ui.selected_layer_and_control(&layers) {
+                    // The keypad background's only configuration is its picture, on
+                    // the shown page like Image… and Clear.
+                    Ok((_, ControlKind::Background, _)) => {
+                        // An import or a key swap is writing the pictures.
+                        if let Some(refusal) = runtime.binding_save_refusal() {
+                            ui.error(refusal.message());
+                            return;
                         }
-                        Ok(_) => ui.report("No binding exists for that control.", false),
-                        Err(error) => ui.error(&format!("Could not remove binding: {error}")),
+                        let page = layers.borrow().active().to_owned();
+                        remove_keypad_background(&artwork, &ui, &toast, &runtime, &page);
                     }
+                    Ok((page, control, number)) => {
+                        let empty = layers
+                            .borrow()
+                            .snapshot_control(&page, control, number)
+                            .is_ok_and(|snapshot| snapshot.is_empty());
+                        if empty {
+                            ui.report("No binding exists for that control.", false);
+                            return;
+                        }
+                        // The whole control goes, whichever of its events is selected, and the
+                        // history takes it back like any other edit.
+                        let committed =
+                            runtime.commit_recorded_edit(&page, control, number, |store| {
+                                store.unbind_control(&page, control, number).map(|_| ())
+                            });
+                        match committed {
+                            Ok(((), id, edit)) => {
+                                // An unfinished form goes with the control it was for.
+                                ui.autosave.discard_draft();
+                                let step = ui.autosave.recorded(edit, id, true);
+                                ui.clear_action_fields();
+                                ui.mark_clean();
+                                // Only the toast confirms the removal. Clearing the fields may
+                                // have recorded a status here: the status is left empty.
+                                ui.status.set_text("");
+                                ui::clear_feedback(&ui.status);
+                                ui.refresh_summaries(&layers);
+                                artwork.refresh(true);
+                                ui.autosave
+                                    .offer("Control configuration removed.", step, false);
+                            }
+                            Err(CommitError::Refused(refusal)) => ui.error(refusal.message()),
+                            Err(CommitError::Invalid(error)) => {
+                                ui.error(&format!("Could not remove binding: {error}"));
+                            }
+                        }
+                    }
+                    Err(error) => ui.error(&error),
                 }
-                Err(error) => ui.error(&error),
             });
         }
+        // Ctrl+Z undoes outside text fields.
+        autosave::install_shortcut(&binding_ui.autosave, window);
         form.set_margin_end(16);
         // Let GTK allocate all remaining height to the form, keeping its actions fixed. The form
         // scrolls vertically only: sideways it always shows whole.
@@ -323,13 +283,17 @@ impl Inspector {
             .build();
         settings_scroll.add_css_class("settings-scroll");
         settings_card.append(&settings_scroll);
+        // What autosave says about the form: Autosaved, or what is missing.
+        let autosave_line = binding_ui.autosave.status();
+        autosave_line.set_margin_end(16);
+        settings_card.append(autosave_line);
         settings_card.append(&binding_actions);
         let inspector = stable_width::StableWidth::fixed(&settings_card, INSPECTOR_WIDTH);
         inspector.set_vexpand(true);
         Self {
             root: inspector,
+            form,
             heading: settings_heading,
-            save: save_binding,
             target_picker,
             text_editor,
             #[cfg(test)]

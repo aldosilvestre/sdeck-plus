@@ -4,7 +4,7 @@ use sdeck_plus::{
         format_application_args, trigger_from_selection_for, ActionKind, ControlKind, EventKind,
     },
     binding_icons::BindingIcon,
-    layers::{Action, LayerStore, RemovedBinding, SectionSpan, Trigger},
+    layers::{Action, LayerStore, SectionSpan, Trigger},
     local_artwork::{ArtworkStore, ArtworkTarget},
     preview_layout::ControlRef,
     protocol,
@@ -27,6 +27,7 @@ use std::{
 mod action_catalog;
 mod action_form;
 mod app_icon;
+mod autosave;
 mod autostart;
 mod button_swap;
 mod button_text_editor;
@@ -106,6 +107,13 @@ enum LayerCommand {
         done: mpsc::Sender<Result<(), String>>,
     },
     SaveBinding(LayerStore, Option<sdeck_plus::organization::Organization>),
+    /// The write that closes an episode of failed writes, answered with
+    /// `MonitorEvent::Reconciled`: what `controls` hold on disk goes back when it fails.
+    Reconcile {
+        store: LayerStore,
+        organization: Option<sdeck_plus::organization::Organization>,
+        controls: Vec<(String, ControlKind, u8)>,
+    },
     SaveProfile(LayerStore, Option<sdeck_plus::organization::Organization>),
     SwapKeys {
         store: LayerStore,
@@ -448,6 +456,18 @@ fn install_device_cleanup(app: &Application, lifecycle: Rc<RefCell<DeviceLifecyc
     app.connect_shutdown(move |_| lifecycle.borrow_mut().shutdown());
 }
 
+/// What saves each session's pending edit, as the sessions are built.
+type Flushers = Rc<RefCell<Vec<Rc<dyn Fn()>>>>;
+
+/// Save every session's pending edit: before the window hides and before the app closes, so
+/// what was typed last is not lost with the window.
+fn flush_all(flushers: &Flushers) {
+    let all: Vec<_> = flushers.borrow().clone();
+    for flush in all {
+        flush();
+    }
+}
+
 /// The virtual deck's way into the HID hub the window owns.
 struct LifecycleHub(std::rc::Weak<RefCell<DeviceLifecycle>>);
 
@@ -568,6 +588,16 @@ fn build_ui_in(
         .default_width(DEFAULT_WIDTH)
         .default_height(DEFAULT_HEIGHT)
         .build();
+    // Connected before the close handler, which may stop the signal: closing the window, which
+    // hides it or quits, first saves what was typed last.
+    let flushers = Flushers::default();
+    {
+        let flushers = flushers.clone();
+        window.connect_close_request(move |_| {
+            flush_all(&flushers);
+            glib::Propagation::Proceed
+        });
+    }
     configure_window_close(&window, app);
     if float_window {
         // Once per map: first show and every show again from the tray; never
@@ -613,6 +643,12 @@ fn build_ui_in(
         hid: Some(hid),
         ..DeviceLifecycle::default()
     }));
+    // Before the hub and the workers stop: the last edit is queued while the layer worker still
+    // takes it, and it writes it as it closes.
+    {
+        let flushers = flushers.clone();
+        app.connect_shutdown(move |_| flush_all(&flushers));
+    }
     install_device_cleanup(app, lifecycle.clone());
 
     let toast = ui::Toast::new();
@@ -656,6 +692,7 @@ fn build_ui_in(
         let shell = shell.downgrade();
         let labels = (header.status.clone(), header.connection_detail.clone());
         let plugins = plugins.clone();
+        let flushers = flushers.clone();
         move |model, opened, send_initial| {
             let (lifecycle, shell) = lifecycle
                 .upgrade()
@@ -669,6 +706,7 @@ fn build_ui_in(
                     shell: &shell,
                     labels: (&labels.0, &labels.1),
                     plugins: &plugins,
+                    flushers: &flushers,
                 },
                 model,
                 opened,
@@ -752,6 +790,8 @@ struct SessionHost<'a> {
     labels: (&'a Label, &'a Label),
     /// What each session's plugin sidebar is wired to as it is built.
     plugins: &'a feature_runtime::PluginSidebars,
+    /// Where each session registers what saves its pending edit.
+    flushers: &'a Flushers,
 }
 
 /// One model's session: its action worker, channel, stores and editor. Its
@@ -845,6 +885,12 @@ fn build_session(
         }
     }
     let surface = EventSurface::new(host.labels, host.toast, &body, &artwork);
+    {
+        let runtime = body.feature_runtime.clone();
+        host.flushers.borrow_mut().push(Rc::new(move || {
+            runtime.flush_autosave();
+        }));
+    }
     Ok(feature_runtime::Created {
         session: feature_runtime::Session::new(model, body, surface, receiver),
         artwork_error,
@@ -914,7 +960,6 @@ struct MonitorWidgets {
     /// The frame of the three panels (see `Body::content_scroll`); it never scrolls.
     scroller: gtk::ScrolledWindow,
     toast: ui::Toast,
-    binding_status: Label,
     status: Label,
     connection_detail: Label,
     #[cfg(test)]
@@ -1005,7 +1050,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
     for (icon, title, explanation) in [
         ("input-gaming-symbolic", "1. Select a control", HELP_SELECT),
         ("preferences-system-symbolic", "2. Configure an action", HELP_CONFIGURE),
-        ("document-save-symbolic", "3. Save or test", "Save binding stores your configuration. Test action runs it immediately. Artwork is configured separately."),
+        ("document-save-symbolic", "3. Test or undo", "Changes are saved as you make them, and Undo takes them back. Test action runs the saved action immediately. Artwork is configured separately."),
         ("view-grid-symbolic", "Touch strip pages", "Touchscreen pages belong to the profile. Select the touch strip to add or choose a Touch page. Swiping left or right changes page unless you bind those swipes to something else."),
     ] {
         let step = GtkBox::new(Orientation::Vertical, 8);
@@ -1057,7 +1102,7 @@ fn build_header(window: &ApplicationWindow) -> Header {
 /// Setup help, step 1, for a model with dials and a touch strip.
 const HELP_SELECT: &str = "Click a key, dial or the touch strip on the preview. Dials have separate press and rotation events.";
 /// Setup help, step 2, for a model with dials.
-const HELP_CONFIGURE: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. Actions without parameters save on drop. Otherwise, complete the settings in the Inspector and choose Save binding. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
+const HELP_CONFIGURE: &str = "Drag an action from the Action library onto a key or dial. For a dial, choose clockwise, counterclockwise or press. It saves as soon as it is complete; otherwise the Inspector says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key or dial. For touch events, use the Action selector in the Inspector.";
 
 /// The steps of the setup help that name the shown model's controls.
 #[derive(Clone)]
@@ -1117,7 +1162,7 @@ fn help_configure(model: &sdeck_plus::device_model::DeviceModel) -> String {
     if model.dials > 0 {
         return HELP_CONFIGURE.to_owned();
     }
-    let mut text = "Drag an action from the Action library onto a key. Actions without parameters save on drop. Otherwise, complete the settings in the Inspector and choose Save binding. You can also click an action for the selected key.".to_owned();
+    let mut text = "Drag an action from the Action library onto a key. It saves as soon as it is complete; otherwise the Inspector says what is missing and saves once you fill that in. Undo takes a change back. You can also click an action for the selected key.".to_owned();
     if model.has_touch() || model.touch_buttons > 0 {
         text.push_str(" For touch events, use the Action selector in the Inspector.");
     }
@@ -1172,7 +1217,6 @@ fn shell_viewport(shell: &GtkBox) -> clamp::Clamp {
 /// One model's complete editor: everything below the header.
 struct Body {
     root: GtkBox,
-    binding_status: Label,
     preview: Rc<preview::PreviewView>,
     touch_status: Label,
     feature_runtime: feature_runtime::FeatureRuntime,
@@ -1227,7 +1271,6 @@ fn build_widgets(
         .attach_configuration_root(viewport.upcast_ref());
     let Body {
         content_scroll,
-        binding_status,
         preview,
         touch_status,
         feature_runtime,
@@ -1249,7 +1292,6 @@ fn build_widgets(
         root: viewport,
         scroller: content_scroll,
         toast,
-        binding_status,
         status: header.status,
         connection_detail: header.connection_detail,
         #[cfg(test)]
@@ -1303,61 +1345,16 @@ fn dial_totals() -> RefCell<Vec<i64>> {
     RefCell::new(vec![0; dials])
 }
 
-/// The toast's Undo for a Remove. It puts `removed` back once, into the profiles and pages
-/// that owned it, whatever is selected by then; restoring never overwrites a later edit.
-/// Dropping it, when its toast closes or another message replaces it, releases the bindings.
-fn undo_removal(
-    removed: Vec<RemovedBinding>,
-    layers: &Rc<RefCell<LayerStore>>,
-    runtime: &feature_runtime::FeatureRuntime,
-    ui: &BindingUi,
-    artwork: &ArtworkUi,
-) -> Rc<dyn Fn()> {
-    let pending = Cell::new(Some(removed));
-    let (layers, runtime, ui, artwork) =
-        (layers.clone(), runtime.clone(), ui.clone(), artwork.clone());
-    Rc::new(move || {
-        // Asked before anything is taken: a refusal leaves the store as it was.
-        if let Some(refusal) = runtime.binding_save_refusal() {
-            ui.error(refusal.message());
-            return;
-        }
-        let Some(removed) = pending.take() else {
-            return;
-        };
-        let snapshot = {
-            let mut store = layers.borrow_mut();
-            store.restore_removed(&removed).map(|_| store.clone())
-        };
-        match snapshot {
-            Ok(snapshot) => {
-                let saving = runtime.save_binding(snapshot);
-                ui.load_selected_binding(&layers);
-                ui.refresh_summaries(&layers);
-                artwork.refresh(true);
-                if saving {
-                    ui.status.set_text("Binding restored; saving to disk…");
-                } else {
-                    ui.error("Could not save binding: saving worker is unavailable.");
-                }
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                // The removal can no longer be undone safely; keep the user's edits.
-                ui.error("Cannot undo: this control was changed after it was removed.");
-            }
-            Err(error) => {
-                // Restoring checks against the current configuration (a deleted page, say):
-                // the same Undo would fail again, so it is not offered twice.
-                ui.error(&format!("Could not restore binding: {error}"));
-            }
-        }
-    })
-}
-
 /// Remove the keypad background of keypad page `layer` (the Stream Deck
 /// Classic's), with the toast's Undo, which puts the same picture back once
 /// unless the page got another background since.
-fn remove_keypad_background(artwork: &ArtworkUi, ui: &BindingUi, toast: &ui::Toast, layer: &str) {
+fn remove_keypad_background(
+    artwork: &ArtworkUi,
+    ui: &BindingUi,
+    toast: &ui::Toast,
+    runtime: &feature_runtime::FeatureRuntime,
+    layer: &str,
+) {
     let target = ArtworkTarget::TouchStripBackground;
     let owner = artwork
         .layers
@@ -1396,53 +1393,79 @@ fn remove_keypad_background(artwork: &ArtworkUi, ui: &BindingUi, toast: &ui::Toa
         Ok((bytes, extension)) => {
             artwork.refresh(true);
             ui.status.set_text("");
-            let pending = Cell::new(Some((bytes, extension)));
-            let (artwork, ui) = (artwork.clone(), ui.clone());
+            let removed = Rc::new(RemovedBackground {
+                artwork: artwork.clone(),
+                ui: ui.clone(),
+                runtime: runtime.clone(),
+                owner,
+                picture: Cell::new(Some((bytes, extension))),
+            });
             toast.show_with_action(
                 "Background removed.",
                 "Undo",
-                Rc::new(move || {
-                    let Some((bytes, extension)) = pending.take() else {
-                        return;
-                    };
-                    let restored = {
-                        let mut store = artwork.store.borrow_mut();
-                        match store.as_mut() {
-                            None => Err("Artwork storage is unavailable.".to_owned()),
-                            // Undo never replaces a background chosen since.
-                            Some(store)
-                                if store.assigned_path_in_layer(&owner, target).is_some() =>
-                            {
-                                Err(
-                                    "Cannot undo: the background was changed after it was removed."
-                                        .to_owned(),
-                                )
-                            }
-                            Some(_) if !artwork.layers.borrow().has_configuration_owner(&owner) => {
-                                Err(
-                                    "Could not restore the background: its page no longer exists."
-                                        .to_owned(),
-                                )
-                            }
-                            Some(store) => store
-                                .assign_bytes_in_layer(&owner, target, &bytes, &extension)
-                                .map(|_| ())
-                                .map_err(|error| {
-                                    format!("Could not restore the background: {error}")
-                                }),
-                        }
-                    };
-                    match restored {
-                        Ok(()) => {
-                            artwork.refresh(true);
-                            ui.report("Background restored.", false);
-                        }
-                        Err(error) => ui.error(&error),
-                    }
-                }),
+                Rc::new(move || restore_background(&removed)),
             );
         }
         Err(error) => ui.error(&format!("Could not remove the background: {error}")),
+    }
+}
+
+/// The keypad background a Remove took away, for its toast's Undo.
+struct RemovedBackground {
+    artwork: ArtworkUi,
+    ui: BindingUi,
+    runtime: feature_runtime::FeatureRuntime,
+    owner: String,
+    /// The picture's bytes and extension, until they are put back.
+    picture: Cell<Option<(Vec<u8>, String)>>,
+}
+
+/// Put the removed background back, once. While an import or a key swap writes the pictures
+/// nothing is restored and Undo stays on offer.
+fn restore_background(removed: &Rc<RemovedBackground>) {
+    let RemovedBackground {
+        artwork,
+        ui,
+        runtime,
+        owner,
+        picture,
+    } = &**removed;
+    if let Some(refusal) = runtime.binding_save_refusal() {
+        let again = removed.clone();
+        ui.toast.show_refused(
+            refusal.message(),
+            "Undo",
+            Rc::new(move || restore_background(&again)),
+        );
+        return;
+    }
+    let Some((bytes, extension)) = picture.take() else {
+        return;
+    };
+    let target = ArtworkTarget::TouchStripBackground;
+    let restored = {
+        let mut store = artwork.store.borrow_mut();
+        match store.as_mut() {
+            None => Err("Artwork storage is unavailable.".to_owned()),
+            // Undo never replaces a background chosen since.
+            Some(store) if store.assigned_path_in_layer(owner, target).is_some() => {
+                Err("Cannot undo: the background was changed after it was removed.".to_owned())
+            }
+            Some(_) if !artwork.layers.borrow().has_configuration_owner(owner) => {
+                Err("Could not restore the background: its page no longer exists.".to_owned())
+            }
+            Some(store) => store
+                .assign_bytes_in_layer(owner, target, &bytes, &extension)
+                .map(|_| ())
+                .map_err(|error| format!("Could not restore the background: {error}")),
+        }
+    };
+    match restored {
+        Ok(()) => {
+            artwork.refresh(true);
+            ui.report("Background restored.", false);
+        }
+        Err(error) => ui.error(&error),
     }
 }
 
@@ -1452,7 +1475,6 @@ struct EventSurface {
     status: Label,
     connection_detail: Label,
     toast: ui::Toast,
-    binding_status: Label,
     feature_runtime: feature_runtime::FeatureRuntime,
     preview: Rc<preview::PreviewView>,
     touch_status: Label,
@@ -1467,7 +1489,6 @@ impl EventSurface {
             status: header.0.clone(),
             connection_detail: header.1.clone(),
             toast: toast.clone(),
-            binding_status: body.binding_status.clone(),
             feature_runtime: body.feature_runtime.clone(),
             preview: body.preview.clone(),
             touch_status: body.touch_status.clone(),
@@ -1498,7 +1519,6 @@ impl EventSurface {
             status,
             connection_detail,
             toast,
-            binding_status,
             feature_runtime,
             preview,
             touch_status,
@@ -1677,11 +1697,18 @@ impl EventSurface {
                 feature_runtime.step_finished(step, result);
             }
             MonitorEvent::BindingSaveResult(result) => {
-                // A failed write is taken back and named by control before it is shown.
-                let (message, failed) = feature_runtime.finish_binding_save(result).message();
-                binding_status.set_text(&message);
-                ui::feedback(binding_status, failed);
-                toast.show(&message, failed);
+                // A failed write is taken back and named by control before it is shown; a
+                // success never replaces the "Saved" that offers Undo.
+                feature_runtime.binding_save_answered(result);
+            }
+            MonitorEvent::Reconciled { result, on_disk } => {
+                feature_runtime.closing_save_answered(result, on_disk);
+            }
+            MonitorEvent::LayerSaveFailed(error) => {
+                // In the toast, where the outcome of the write that closes it shows too.
+                feature_runtime.report(&error, true);
+                toast.show(&error, true);
+                feature_runtime.layer_save_failed(&error);
             }
             MonitorEvent::ProfileSaveResult(result) => {
                 let (message, failed) = match result {
@@ -1689,7 +1716,8 @@ impl EventSurface {
                     Err(error) => (format!("Could not save profile: {error}"), true),
                 };
                 feature_runtime.report_profile_save(&message, failed);
-                toast.show(&message, failed);
+                // A success never replaces the "Saved" that offers Undo.
+                toast.show_background(&message, failed);
             }
             MonitorEvent::LayerError(error) => {
                 connection_detail.set_text(&error);
@@ -1723,7 +1751,6 @@ fn start_event_updates(
         status: widgets.status.clone(),
         connection_detail: widgets.connection_detail.clone(),
         toast: widgets.toast.clone(),
-        binding_status: widgets.binding_status.clone(),
         feature_runtime: widgets.feature_runtime.clone(),
         preview: widgets.preview.clone(),
         touch_status: widgets.touch_status.clone(),
@@ -1803,6 +1830,8 @@ struct BindingUi {
     inspector_summary: Label,
     /// Fingerprint of the editor as last loaded or saved; `None` until the first load.
     baseline: std::rc::Rc<RefCell<Option<String>>>,
+    /// Saves what is edited as it is edited, and takes it back.
+    autosave: autosave::Autosave,
     /// Where results and errors show: the editor has no inline message line.
     toast: ui::Toast,
 }
@@ -2049,6 +2078,7 @@ impl BindingUi {
             inspector_icon: binding_icon::binding_icon(BindingIcon::NoAction),
             inspector_summary: Label::new(None),
             baseline: std::rc::Rc::new(RefCell::new(None)),
+            autosave: autosave::Autosave::new(),
             toast,
         };
         ui.inspector_icon.set_size_request(28, 28);
@@ -2298,6 +2328,7 @@ impl BindingUi {
     }
 
     fn populate_info(&self, value: Option<sdeck_plus::layers::DisplayBinding>, location: &str) {
+        let _quiet = self.autosave.quiet();
         let selected = value.is_some();
         match value {
             Some(sdeck_plus::layers::DisplayBinding::Source(source)) => {
@@ -2351,6 +2382,7 @@ impl BindingUi {
     }
 
     fn update_for_control(&self, reset_event: bool) {
+        let _quiet = self.autosave.quiet();
         self.hold_toggle
             .set_visible(self.control_kind() == ControlKind::Button);
         // The window's option names it; every other control keeps its wording.
@@ -2563,6 +2595,8 @@ impl BindingUi {
     }
 
     fn update_action_visibility(&self) {
+        // Showing the form for the chosen action sets fields: not an edit by itself.
+        let _quiet = self.autosave.quiet();
         let kind = self.action_kind();
         self.update_inspector_summary();
         self.return_toggle.set_visible(kind != ActionKind::None);
@@ -2610,6 +2644,8 @@ impl BindingUi {
     }
 
     fn refresh_layer_targets(&self, names: &[String]) {
+        // Refilling the page lists moves the pickers: that is not an edit.
+        let _quiet = self.autosave.quiet();
         replace_string_list(&self.layer_target_model, names);
         self.layer_target_picker.set_selected(0);
         replace_string_list(&self.return_model, names);
@@ -2631,6 +2667,12 @@ impl BindingUi {
     }
 
     fn load_selected_binding(&self, layers: &RefCell<LayerStore>) {
+        // What was typed for the control the form shows now is saved to it before the form
+        // shows another; a draft that cannot be saved is dropped, and the status says so.
+        self.autosave.leave();
+        self.autosave.filled(self.selection());
+        // Loading fills the form: nothing in it is an edit, so nothing here saves.
+        let _quiet = self.autosave.quiet();
         self.sync_plugin_control();
         self.feature_editor
             .set_touchscreen(self.control_kind() == ControlKind::Touch);
@@ -2739,22 +2781,20 @@ impl BindingUi {
     }
 
     /// The fields hold an edit that is not on disk (its write failed): they read as changed,
-    /// so nothing treats them as saved and leaving them asks first.
+    /// so nothing treats them as saved.
     fn mark_unsaved(&self) {
         // A fingerprint joins every field with a separator, so no editor state equals this.
         *self.baseline.borrow_mut() = Some(String::from("unsaved"));
     }
 
-    fn on_edited(&self) {
+    fn on_edited(&self, kind: autosave::EditKind) {
         self.update_shortcut_preview();
-        if self.is_dirty() {
-            self.status.set_text("Unsaved changes.");
-            // Set after the text: any status change clears earlier feedback tones.
-            self.status.add_css_class("feedback-warning");
-        }
+        self.autosave.edited(kind);
     }
 
-    /// True when an editor field differs from the binding last loaded or saved.
+    /// True when an editor field differs from the binding last loaded or saved: an edit that
+    /// waits for its pause, cannot be saved yet, or whose write failed.
+    #[cfg(test)]
     fn is_dirty(&self) -> bool {
         self.baseline
             .borrow()
@@ -2772,10 +2812,14 @@ impl BindingUi {
         self.shortcut_preview.set_visible(!text.is_empty());
     }
 
+    /// Every field of the form reports its edits to autosave: free text after a pause (or
+    /// Enter, or leaving the field), everything else at once. The action picker is connected
+    /// by [`Self::connect_action_picker`], after the handler that shows its form.
     fn connect_dirty_tracking(&self) {
+        use autosave::EditKind::{Choice, Text};
         let notify = {
             let ui = self.clone();
-            move || ui.on_edited()
+            move |kind| ui.on_edited(kind)
         };
         for entry in [
             &self.text_entry,
@@ -2784,17 +2828,20 @@ impl BindingUi {
             &self.info_location,
         ] {
             let notify = notify.clone();
-            entry.connect_changed(move |_| notify());
+            entry.connect_changed(move |_| notify(Text));
+            let autosave = self.autosave.clone();
+            entry.connect_activate(move |_| {
+                autosave.flush();
+            });
         }
         for picker in [
-            &self.action_picker,
             &self.layer_target_picker,
             &self.return_target,
             &self.info_source,
             &self.info_kind,
         ] {
             let notify = notify.clone();
-            picker.connect_selected_notify(move |_| notify());
+            picker.connect_selected_notify(move |_| notify(Choice));
         }
         for toggle in [
             &self.super_mod,
@@ -2803,25 +2850,36 @@ impl BindingUi {
             &self.alt_mod,
         ] {
             let notify = notify.clone();
-            toggle.connect_toggled(move |_| notify());
+            toggle.connect_toggled(move |_| notify(Choice));
         }
         for check in [&self.return_toggle, &self.info_toggle] {
             let notify = notify.clone();
-            check.connect_toggled(move |_| notify());
+            check.connect_toggled(move |_| notify(Choice));
         }
-        self.info_plugin_editor.connect_changed(notify.clone());
-        self.info_obs.connect_changed(notify.clone());
+        self.info_plugin_editor.connect_edited(notify.clone());
+        let obs_notify = notify.clone();
+        self.info_obs.connect_changed(move || obs_notify(Choice));
         let args_notify = notify.clone();
         self.args_view
             .buffer()
-            .connect_changed(move |_| args_notify());
-        self.plugin_editor.connect_changed(notify.clone());
+            .connect_changed(move |_| args_notify(Text));
+        self.plugin_editor.connect_edited(notify.clone());
         let ui = self.clone();
-        self.feature_editor.connect_changed(move || {
+        self.feature_editor.connect_edited(move |kind| {
             if ui.action_picker.selected() == 5 {
                 ui.update_inspector_summary();
             }
-            notify();
+            notify(kind);
+        });
+    }
+
+    /// The action picker reports its edits once its form shows the chosen action, so what is
+    /// read is the form of that action, not the one it replaced.
+    fn connect_action_picker(&self) {
+        let ui = self.clone();
+        self.action_picker.connect_selected_notify(move |_| {
+            ui.update_action_visibility();
+            ui.on_edited(autosave::EditKind::Choice);
         });
     }
 
@@ -2944,6 +3002,7 @@ impl BindingUi {
     }
 
     fn populate_return(&self, value: Option<sdeck_plus::layers::PageReturn>) {
+        let _quiet = self.autosave.quiet();
         match &value {
             Some(value) => select_string(&self.return_model, &self.return_target, &value.layer),
             None => self.return_target.set_selected(0),
@@ -2954,6 +3013,7 @@ impl BindingUi {
     }
 
     fn clear_action_fields(&self) {
+        let _quiet = self.autosave.quiet();
         self.populate_info(None, "");
         self.populate_return(None);
         self.feature_editor.reset();
@@ -2962,6 +3022,7 @@ impl BindingUi {
     }
 
     fn populate_action(&self, action: &Action) {
+        let _quiet = self.autosave.quiet();
         match action {
             Action::None => self.action_picker.set_selected(7),
             Action::Feature(sdeck_plus::features::FeatureAction::Plugin(binding)) => {
@@ -3158,58 +3219,6 @@ fn set_selected_control(widgets: &[gtk::Widget], selected_index: usize) {
             widget.remove_css_class("control-selected");
         }
     }
-}
-
-/// Selecting another control reloads the editor, so unsaved edits need a choice first.
-fn confirm_discard(anchor: &Button, proceed: Rc<dyn Fn()>) {
-    let Some(parent) = anchor
-        .root()
-        .and_then(|root| root.downcast::<gtk::Window>().ok())
-    else {
-        proceed();
-        return;
-    };
-    confirm_discard_in(
-        &parent,
-        "You edited this binding without saving it. Selecting another control discards those edits.",
-        proceed,
-        Rc::new(|| {}),
-    );
-}
-
-/// Ask whether to discard unsaved edits: `proceed` on Discard, else `cancel`.
-fn confirm_discard_in(
-    parent: &gtk::Window,
-    explanation: &str,
-    proceed: Rc<dyn Fn()>,
-    cancel: Rc<dyn Fn()>,
-) {
-    let dialog = gtk::MessageDialog::builder()
-        .transient_for(parent)
-        .modal(true)
-        .destroy_with_parent(true)
-        .message_type(gtk::MessageType::Question)
-        .text("Discard unsaved changes?")
-        .secondary_text(explanation)
-        .build();
-    ui::style_confirm_dialog(&dialog);
-    ui::add_key_hint(
-        &dialog.add_button("Keep editing", gtk::ResponseType::Cancel),
-        "Esc",
-    );
-    dialog
-        .add_button("Discard changes", gtk::ResponseType::Accept)
-        .add_css_class("destructive-action");
-    dialog.set_default_response(gtk::ResponseType::Cancel);
-    dialog.connect_response(move |dialog, response| {
-        dialog.close();
-        if response == gtk::ResponseType::Accept {
-            proceed();
-        } else {
-            cancel();
-        }
-    });
-    dialog.present();
 }
 
 fn event_label(event: EventKind) -> &'static str {
@@ -4528,7 +4537,6 @@ struct PreviewWiring {
     text_editor: Rc<button_text_editor::ButtonTextEditor>,
     root: glib::WeakRef<GtkBox>,
     heading: Label,
-    save: Button,
     target_picker: gtk::DropDown,
     actions_page: GtkBox,
     dials_page: GtkBox,
@@ -4578,7 +4586,6 @@ impl PreviewWiring {
                     &self.ui,
                     &self.layers,
                     &self.heading,
-                    &self.save,
                 ),
             );
             if model.dials > 0 {
@@ -5397,6 +5404,7 @@ mod tests {
     mod action_catalog_tests;
     mod asset_link_save_tests;
     mod audit_layout_tests;
+    mod autosave_tests;
     mod binding_icon_tests;
     mod binding_toolbar_tests;
     mod button_swap_tests;
@@ -5832,7 +5840,6 @@ mod tests {
         assert!(!ui.modifier_row.is_visible());
         assert_legacy_keys_load_without_rewriting_and_save_as_shortcuts(&ui);
         assert_unsaved_edits_are_flagged_and_shortcut_is_previewed(&ui);
-        assert_discard_prompt_guards_unsaved_edits();
         ui.control_picker.set_selected(2);
         ui.update_for_control(true);
         assert!(ui.control_number_row.is_visible());
@@ -6283,7 +6290,7 @@ mod tests {
         );
         widgets.binding_ui.action_picker.set_selected(4);
         widgets.binding_ui.text_entry.set_text("manual-page-save");
-        button("Save binding").emit_clicked();
+        commit_edits(&widgets.binding_ui);
         assert_eq!(layers.borrow().active(), studio_page);
         assert_eq!(tabs.current_page(), Some(1));
         let saved = commands
@@ -6408,10 +6415,6 @@ mod tests {
         for body in profile_dialog_bodies(&window) {
             collect_layout_buttons(&body, &mut buttons);
         }
-        let save = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .unwrap();
         let create_profile = buttons
             .iter()
             .find(|button| button_caption(button).as_deref() == Some("Create profile"))
@@ -6460,6 +6463,10 @@ mod tests {
                 std::fs::write(path.join("sentinel"), b"keep").unwrap();
             }
             toast.root.set_reveal_child(false);
+            if scenario == 1 {
+                // The binding is saved already: a write that fails needs an edit to write.
+                ui.text_entry.set_text("toast-test-lost");
+            }
             if scenario == 2 {
                 profile_name.set_text("Saved profile");
             } else if scenario == 3 {
@@ -6486,7 +6493,7 @@ mod tests {
                 done.quit();
             });
             match scenario {
-                0 | 1 => save.emit_clicked(),
+                0 | 1 => commit_edits(&ui),
                 2 => create_profile.emit_clicked(),
                 3 | 4 => save_profile.emit_clicked(),
                 _ => unreachable!(),
@@ -6585,14 +6592,22 @@ mod tests {
         ui.action_picker.set_selected(1);
         ui.update_action_visibility();
         ui.text_entry.set_text("");
-        save.emit_clicked();
-        assert!(toast.root.reveals_child());
-        assert!(toast.tone.has_css_class("feedback-error"));
+        toast.root.set_reveal_child(false);
+        commit_edits(&ui);
+        // An invalid form is not an error to dismiss: it says inline what is missing, and the
+        // previous binding stays active and on disk.
+        assert!(
+            ui.autosave.status().text().starts_with("Not saved yet: "),
+            "{}",
+            ui.autosave.status().text()
+        );
+        assert!(!toast.root.reveals_child());
         assert_eq!(std::fs::read(&path).unwrap(), saved);
         commands.send(LayerCommand::Shutdown).unwrap();
         worker.join().unwrap();
         ui.text_entry.set_text("toast-test");
-        save.emit_clicked();
+        toast.root.set_reveal_child(false);
+        commit_edits(&ui);
         assert!(toast.root.reveals_child());
         assert!(toast.tone.has_css_class("feedback-error"));
         assert_eq!(std::fs::read(&path).unwrap(), saved);
@@ -6841,47 +6856,24 @@ mod tests {
             .unwrap();
         ui.load_selected_binding(&layers);
         assert!(!ui.is_dirty(), "loading must leave the editor clean");
-        assert_ne!(ui.status.text(), "Unsaved changes.");
         ui.action_picker.set_selected(3);
         ui.text_entry.set_text("p");
         ui.ctrl_mod.set_active(true);
-        assert_eq!(ui.status.text(), "Unsaved changes.");
+        assert!(ui.is_dirty(), "an edit that is not saved is flagged");
         assert_eq!(ui.shortcut_preview.text(), "Presses Ctrl + P");
         // Saving treats the current fields as the new baseline.
         ui.mark_clean();
-        ui.status.set_text("Binding updated; saving to disk…");
-        assert_eq!(ui.status.text(), "Binding updated; saving to disk…");
+        assert!(!ui.is_dirty());
         ui.text_entry.set_text("q");
-        assert_eq!(ui.status.text(), "Unsaved changes.");
+        assert!(ui.is_dirty());
         // Reloading the control discards the edits and clears the flag.
         ui.load_selected_binding(&layers);
-        assert_ne!(ui.status.text(), "Unsaved changes.");
+        assert!(!ui.is_dirty());
         ui.action_picker.set_selected(3);
         ui.text_entry.set_text("not-a-key");
         assert_eq!(ui.shortcut_preview.text(), "");
         assert!(!ui.shortcut_preview.is_visible());
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    fn assert_discard_prompt_guards_unsaved_edits() {
-        let window = gtk::Window::new();
-        let anchor = Button::new();
-        window.set_child(Some(&anchor));
-        let switched = Rc::new(Cell::new(0));
-        let proceed: Rc<dyn Fn()> = {
-            let switched = switched.clone();
-            Rc::new(move || switched.set(switched.get() + 1))
-        };
-        confirm_discard(&anchor, proceed.clone());
-        discard_dialog().response(ResponseType::Cancel);
-        assert_eq!(switched.get(), 0, "Keep editing must not switch controls");
-        confirm_discard(&anchor, proceed.clone());
-        discard_dialog().response(ResponseType::Accept);
-        assert_eq!(switched.get(), 1, "Discard changes must switch controls");
-        // With no window there is nobody to ask, so the switch just happens.
-        confirm_discard(&Button::new(), proceed);
-        assert_eq!(switched.get(), 2);
-        window.destroy();
     }
 
     fn assert_legacy_keys_load_without_rewriting_and_save_as_shortcuts(ui: &BindingUi) {
@@ -7064,6 +7056,9 @@ mod tests {
         };
         let (sender, commands) = mpsc::channel();
         let widgets = build_widgets(window.clone(), layers.clone(), artwork.clone(), sender);
+        // What follows fills and pokes the editor as code does, to lay it out: none of it is the
+        // user's edit, so none of it is saved.
+        let looking = widgets.binding_ui.autosave.quiet();
         let shell = widgets.root.first_child().unwrap();
         let motion = shell.settings();
         let animations = motion.is_gtk_enable_animations();
@@ -7439,6 +7434,7 @@ mod tests {
         eprintln!("GTK production selection and full-editor assertions executed");
         assert_scrollable_workspace(&widgets, &content, &artwork, "cleared long values");
         capture_frontend_matrix(&window, &widgets, &artwork);
+        drop(looking);
         assert_feature_integration(&window, &widgets, &layers, &commands);
         window.close();
     }
@@ -7668,7 +7664,7 @@ mod tests {
                 .find(|button| button_caption(button).as_deref() == Some(label))
                 .unwrap()
         };
-        find("Save binding").emit_clicked();
+        commit_edits(ui);
         assert!(matches!(
             commands.try_recv().unwrap(),
             LayerCommand::SaveBinding(_, Some(_))
@@ -7707,7 +7703,7 @@ mod tests {
                 path: filename.into(),
             }));
             assert_eq!(ui.binding_from_widgets(layers).unwrap().2, expected);
-            find("Save binding").emit_clicked();
+            commit_edits(ui);
             let LayerCommand::SaveBinding(snapshot, Some(_)) = commands.try_recv().unwrap() else {
                 panic!("sound save must persist without executing");
             };
@@ -8693,6 +8689,25 @@ mod tests {
         eprintln!("GTK rendered inactive background equality and keyboard-focus distinction assertions executed");
     }
 
+    /// Commit what is in the form to the control it shows, as the tests that used to click
+    /// Save binding need: the form was filled by code, which is not an edit, so this reads the
+    /// form and saves it like an edit that completed it (see `autosave`).
+    fn commit_edits(ui: &BindingUi) {
+        ui.autosave.commit_form();
+    }
+
+    /// The store of the last binding save queued since the last call, if any. Autosave queues a
+    /// write for each step as it is made, so the latest one holds them all.
+    fn last_save(requests: &mpsc::Receiver<LayerCommand>) -> Option<LayerStore> {
+        requests
+            .try_iter()
+            .filter_map(|command| match command {
+                LayerCommand::SaveBinding(store, _) => Some(store),
+                _ => None,
+            })
+            .last()
+    }
+
     fn button_caption(button: &Button) -> Option<glib::GString> {
         button
             .label()
@@ -8710,20 +8725,6 @@ mod tests {
                     .tooltip_text()
                     .map(|tip| tip.lines().next().unwrap_or_default().into())
             })
-    }
-
-    /// The discard prompt specifically, so a stray dialog from another test cannot answer it.
-    fn discard_dialog() -> gtk::MessageDialog {
-        gtk::Window::toplevels()
-            .snapshot()
-            .into_iter()
-            .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
-            .find(|dialog| {
-                dialog.is_visible()
-                    && dialog.property::<Option<String>>("text").as_deref()
-                        == Some("Discard unsaved changes?")
-            })
-            .expect("unsaved edits must prompt before switching")
     }
 
     fn current_dialog() -> gtk::Dialog {
@@ -9207,7 +9208,7 @@ mod tests {
                 Some(
                     "Image…"
                         | "Clear"
-                        | "Save binding"
+                        | "Undo"
                         | "Remove binding"
                         | "Create profile"
                         | "Delete profile"

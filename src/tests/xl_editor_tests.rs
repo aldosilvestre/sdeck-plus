@@ -108,7 +108,7 @@ fn every_xl_control_can_be_edited_saved_and_read_back_from_disk() {
             ui.action_picker.set_selected(1);
             ui.text_entry.set_text(&command);
             while requests(&f).try_recv().is_ok() {}
-            click(&f, "Save binding");
+            commit_edits(&f.widgets.binding_ui);
             assert!(
                 executed(&f).is_empty(),
                 "{control:?}: saving never runs the action"
@@ -155,7 +155,7 @@ fn test_action_runs_the_xl_binding_and_saving_never_does() {
             ui.action_picker.set_selected(1);
             ui.text_entry.set_text("echo guarded");
             while requests(&f).try_recv().is_ok() {}
-            click(&f, "Save binding");
+            commit_edits(&f.widgets.binding_ui);
             assert!(executed(&f).is_empty(), "{control:?}");
             click(&f, "Test action");
             assert_eq!(

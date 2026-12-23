@@ -39,9 +39,14 @@ impl FeatureRuntime {
         if let Some(root) = self.configuration_root.borrow().upgrade() {
             root.set_sensitive(true);
         }
+        // Failed writes waited for it, and so did the edits it held back.
+        self.close_failures();
+        self.ui.autosave.retry();
     }
 
     pub(crate) fn export_configuration(&self, destination: PathBuf) {
+        // What was typed last is in the bundle.
+        self.flush_autosave();
         if !self.begin_configuration(Operation::Export) {
             return;
         }
@@ -59,6 +64,8 @@ impl FeatureRuntime {
     }
 
     pub(crate) fn import_configuration(&self, source: PathBuf) {
+        // The import replaces the stores: what was typed is saved before, not lost in them.
+        self.flush_autosave();
         if !self.begin_configuration(Operation::Import) {
             return;
         }
@@ -151,6 +158,7 @@ impl FeatureRuntime {
         self.endpoint.set_text(&obs.endpoint);
         self.password.set_text(&obs.password);
         self.sync_info_from(&self.layers.borrow());
+        self.forget_history();
         self.refresh_selection();
         if let Some(editor) = self.artwork.text_editor.borrow().upgrade() {
             editor.load_context(true);

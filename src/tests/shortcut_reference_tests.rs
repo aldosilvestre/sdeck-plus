@@ -133,6 +133,8 @@ pub(super) fn assert_reference_dialog() {
                 commands.try_recv().is_err(),
                 "reference must not save or execute"
             );
+            // Looking at another action's guidance, as code does: not an edit, so not saved.
+            let _looking = ui.autosave.quiet();
             ui.action_picker.set_selected(1);
             ui.update_action_visibility();
             assert!(!ui.action_guidance.uses_markup());

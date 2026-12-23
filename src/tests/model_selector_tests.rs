@@ -436,7 +436,8 @@ fn choosing_a_model_shows_its_session_remembers_it_and_keeps_the_other_alive() {
         assert_eq!(pair.registry.model().id, "plus");
         // A draft in the + survives it being hidden; nothing asks.
         let ui = plus.binding_ui();
-        ui.text_entry.set_text("echo draft");
+        // Unfinished, so not saved: a command with no text yet.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty());
 
@@ -1031,7 +1032,8 @@ fn switching_back_and_forth_leaves_every_root_byte_identical_and_asks_nothing() 
         pair.settle();
         let plus = pair.runtime(&PLUS);
         let ui = plus.binding_ui();
-        ui.text_entry.set_text("echo draft");
+        // Unfinished, so not saved: a command with no text yet.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty());
         let (plus_root, xl_root) = (pair.roots.data_dir.clone(), pair.roots.root_for(&PLUS_XL));

@@ -46,24 +46,33 @@ fn choosing_an_action_for_a_saved_one_overwrites_it() {
 }
 
 #[test]
-fn dropping_on_another_key_asks_before_discarding_a_draft() {
+fn dropping_on_another_key_drops_an_unfinished_draft_without_asking() {
     run_gtk_test(|| {
         catalog_fixture("overwrite-confirm", |widgets, layers, _requests| {
+            let ui = &widgets.binding_ui;
             catalog_row(widgets, "Run command").emit_clicked();
+            assert_eq!(ui.action_kind(), ActionKind::RunCommand);
             assert!(catalog_drop(widgets, "Mute", 1), "drop is accepted");
-            // Nothing changes until the prompt is answered; declining keeps the draft.
-            discard_dialog().response(ResponseType::Cancel);
-            assert_eq!(
-                layers.borrow().binding("Base", &Trigger::KeyPress(2)),
-                Some(Action::Command("original".into()))
+            // There is nothing to ask: the draft was never saved, so nothing is lost, and the
+            // drop applies at once.
+            assert!(
+                gtk::Window::toplevels()
+                    .snapshot()
+                    .into_iter()
+                    .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
+                    .all(|dialog| !dialog.is_visible()),
+                "no prompt"
             );
-            assert_eq!(widgets.binding_ui.action_kind(), ActionKind::RunCommand);
-            assert!(catalog_drop(widgets, "Mute", 1));
-            discard_dialog().response(ResponseType::Accept);
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(2)),
                 Some(media(MediaCommand::Mute))
             );
+            assert_eq!(
+                layers.borrow().binding("Base", &Trigger::KeyPress(1)),
+                None,
+                "the unfinished draft saved nothing"
+            );
+            assert!(!ui.is_dirty());
         })
     });
 }

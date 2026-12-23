@@ -52,6 +52,8 @@ impl FeatureRuntime {
             };
             artwork.root().to_path_buf()
         };
+        // What was typed for a key is saved before the keys trade places.
+        self.flush_autosave();
         let store = self.layers.borrow().clone();
         self.key_swap_pending.set(true);
         if !self.submit(LayerCommand::SwapKeys {
@@ -125,5 +127,8 @@ impl FeatureRuntime {
         if self.key_swap_deferred_persist.replace(false) {
             self.persist(self.layers.borrow().clone());
         }
+        // Failed writes waited for the swap, and so did the edits it held back.
+        self.close_failures();
+        self.ui.autosave.retry();
     }
 }

@@ -11,13 +11,23 @@
 //! back only while the control still equals the state the edit left, and otherwise changes
 //! nothing. [`LayerStore::edit_control`] is the matching commit: it applies an edit to a copy
 //! and swaps the copy in only when every step succeeded.
+//!
+//! # When equal rows are not the same control
+//!
+//! Page names are reused, and no stored format gives a page an identity. So each snapshot also
+//! carries which opening of the store it came from and how often the store had removed each page
+//! it names (the one that stores it, and those its actions and returns lead to). A step from
+//! before a removal, a reload or an import is refused, however the rows compare. A copy of a
+//! store is the same opening.
 use super::*;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Why [`LayerStore::restore_control`] changed nothing.
 #[derive(Debug)]
 pub enum RestoreError {
-    /// The control no longer holds what the edit left: it was edited again, or the page that
-    /// stored it is gone.
+    /// The control no longer holds what the edit left: it was edited again, a page it names was
+    /// removed, or the store was opened again.
     Conflict,
     /// The state to put back no longer validates (a page it names is gone, say).
     Invalid(io::Error),
@@ -37,6 +47,68 @@ impl std::error::Error for RestoreError {}
 /// Why [`LayerStore::restore_control`] refused with [`RestoreError::Conflict`].
 pub const EDIT_CONFLICT: &str = "this control was changed after that edit";
 
+/// Which opening of a store this is, and the pages it has removed since.
+#[derive(Clone)]
+pub(super) struct Lineage {
+    opening: u64,
+    removals: HashMap<String, u32>,
+}
+
+/// A store's `Debug` output describes what it holds, not where it came from.
+impl std::fmt::Debug for Lineage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Lineage")
+    }
+}
+
+impl Lineage {
+    /// The lineage of a store just opened, like no other.
+    pub(super) fn new() -> Self {
+        static OPENINGS: AtomicU64 = AtomicU64::new(0);
+        Self {
+            opening: OPENINGS.fetch_add(1, Ordering::Relaxed),
+            removals: HashMap::new(),
+        }
+    }
+
+    pub(super) fn note_removed(&mut self, name: &str) {
+        *self.removals.entry(name.to_owned()).or_default() += 1;
+    }
+
+    fn removals_of(&self, name: &str) -> u32 {
+        self.removals.get(name).copied().unwrap_or_default()
+    }
+
+    fn stamp(&self, rows: &[TriggerRows]) -> Stamp {
+        let mut names: Vec<&str> = rows.iter().flat_map(TriggerRows::pages).collect();
+        names.sort_unstable();
+        names.dedup();
+        Stamp {
+            opening: self.opening,
+            removals: names
+                .into_iter()
+                .map(|name| (name.to_owned(), self.removals_of(name)))
+                .collect(),
+        }
+    }
+
+    /// Whether every page `stamp` names is still the one it was.
+    fn holds(&self, stamp: &Stamp) -> bool {
+        stamp.opening == self.opening
+            && stamp
+                .removals
+                .iter()
+                .all(|(name, count)| self.removals_of(name) == *count)
+    }
+}
+
+/// The [`Lineage`] of the pages one snapshot names, at one moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Stamp {
+    opening: u64,
+    removals: Vec<(String, u32)>,
+}
+
 /// A kept row's place among the rows kept, so putting it back restores the file as it was.
 /// Never compared: the others around it may have come or gone since.
 #[derive(Clone, Copy, Debug)]
@@ -48,14 +120,16 @@ impl PartialEq for Position {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Eq for Position {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Placed {
     at: Position,
     row: KeptRow,
 }
 
 /// What one trigger stores on the configuration that owns it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TriggerRows {
     /// The keypad layer, or the touch page for dials and touch gestures.
     owner: String,
@@ -69,6 +143,21 @@ struct TriggerRows {
 }
 
 impl TriggerRows {
+    /// The pages the row names: its owner, and those its action and return lead to.
+    fn pages(&self) -> impl Iterator<Item = &str> {
+        let targets = self
+            .action
+            .iter()
+            .flat_map(Action::leaves)
+            .filter_map(|leaf| match leaf {
+                Action::SwitchLayer(target) => Some(target.as_str()),
+                _ => None,
+            });
+        std::iter::once(self.owner.as_str())
+            .chain(targets)
+            .chain(self.page_return.iter().map(|value| value.layer.as_str()))
+    }
+
     /// The same trigger with nothing stored.
     fn emptied(&self) -> Self {
         Self {
@@ -96,17 +185,34 @@ impl TriggerRows {
     }
 }
 
-/// Everything one control stores, as it was at one moment.
-#[derive(Clone, Debug, PartialEq)]
+/// Everything one control stores, as it was at one moment. Equality compares what is stored,
+/// not when it was read.
+#[derive(Clone, Debug)]
 pub struct ControlSnapshot {
     layer: String,
     control: ControlKind,
     /// The control's number; a section a merge took in names the merged section's first.
     number: u8,
     rows: Vec<TriggerRows>,
+    stamp: Stamp,
 }
 
+impl PartialEq for ControlSnapshot {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.layer, self.control, self.number, &self.rows)
+            == (&other.layer, other.control, other.number, &other.rows)
+    }
+}
+
+impl Eq for ControlSnapshot {}
+
 impl ControlSnapshot {
+    /// Whether `now` is this state still: the same rows, with no page it names removed and the
+    /// store not opened again in between.
+    pub fn still_holds(&self, now: &Self) -> bool {
+        self == now && self.stamp == now.stamp
+    }
+
     /// The layer or page the control was asked for on.
     pub fn layer(&self) -> &str {
         &self.layer
@@ -118,6 +224,14 @@ impl ControlSnapshot {
 
     pub fn number(&self) -> u8 {
         self.number
+    }
+
+    /// The configuration that stores the control: the layer, or the touch page for dials and
+    /// touch gestures.
+    pub fn owner(&self) -> &str {
+        self.rows
+            .first()
+            .map_or(self.layer.as_str(), |row| row.owner.as_str())
     }
 
     /// Whether the control stores nothing: no action, return, information or kept row.
@@ -137,6 +251,29 @@ impl ControlEdit {
     /// Whether the edit changed anything the control stores.
     pub fn changed(&self) -> bool {
         self.before != self.after
+    }
+
+    /// One step for a burst of saves: from the start of this edit to the end of `later`.
+    ///
+    /// `None` when `later` does not start where this edit ended: it is of another control, a
+    /// page was removed or the store opened again in between, or something else changed the
+    /// control, which one Undo must not take back too.
+    pub fn then(&self, later: &Self) -> Option<Self> {
+        self.after.still_holds(&later.before).then(|| Self {
+            before: self.before.clone(),
+            after: later.after.clone(),
+        })
+    }
+
+    /// Whether undoing the edit would put something back on the keypad page or touch page
+    /// `layer`.
+    pub fn concerns(&self, layer: &str) -> bool {
+        self.before.owner() == layer || self.after.owner() == layer
+    }
+
+    /// The bytes a history keeps for the edit beside its rows: none, no picture is copied.
+    pub fn retained_bytes(&self) -> usize {
+        0
     }
 }
 
@@ -215,11 +352,13 @@ impl LayerStore {
                     .ok_or_else(|| invalid("unknown layer"))?,
             );
         }
+        let stamp = self.lineage.stamp(&rows);
         Ok(ControlSnapshot {
             layer: layer.to_owned(),
             control,
             number,
             rows,
+            stamp,
         })
     }
 
@@ -253,9 +392,10 @@ impl LayerStore {
     /// Rows kept from newer builds go back as they were. In memory only, and all or nothing.
     ///
     /// # Errors
-    /// [`RestoreError::Conflict`] when the control differs from `after`, or the configuration
-    /// that stored it is gone; [`RestoreError::Invalid`] when `before` no longer validates.
-    /// The store is unchanged either way.
+    /// [`RestoreError::Conflict`] when the control differs from `after`, a page either state
+    /// names was removed (a new page of its name is another page), or the states are of another
+    /// opening of the store; [`RestoreError::Invalid`] when `before` no longer validates. The
+    /// store is unchanged either way.
     pub fn restore_control(
         &mut self,
         before: &ControlSnapshot,
@@ -268,7 +408,10 @@ impl LayerStore {
                 "the two states are not of the same control",
             )));
         }
-        if self.rows_like(after).as_ref() != Some(&after.rows) {
+        if !self.lineage.holds(&before.stamp)
+            || !self.lineage.holds(&after.stamp)
+            || self.rows_like(after).as_ref() != Some(&after.rows)
+        {
             return Err(RestoreError::Conflict);
         }
         // What the edit added is cleared; what it changed or removed goes back.
@@ -391,10 +534,16 @@ impl LayerStore {
                 return Err(invalid("unknown return page"));
             }
         }
-        // A return follows a binding, and the window's reading needs the window's own entry.
+        // A return follows a binding, and the window's reading needs the window's own entry,
+        // which may be one this build cannot read.
+        let unreadable_entry = row
+            .kept
+            .iter()
+            .any(|placed| placed.row.kind == KeptKind::Binding);
         if (row.page_return.is_some()
             || (row.display.is_some() && needs_entry_for_information(&row.trigger)))
             && row.action.is_none()
+            && !unreadable_entry
         {
             return Err(invalid("no binding for this control"));
         }

@@ -379,6 +379,7 @@ impl FeatureRuntime {
                 &format!("The merge of sections {sections} was not saved: {error}.{kept}"),
                 true,
             );
+            self.layer_save_failed(&error);
             return;
         }
         let Some(unsaved) = unsaved else {

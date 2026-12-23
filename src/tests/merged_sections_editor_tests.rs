@@ -64,7 +64,6 @@ fn surface(f: &ModelFixture) -> EventSurface {
         status: f.widgets.status.clone(),
         connection_detail: f.widgets.connection_detail.clone(),
         toast: f.widgets.toast.clone(),
-        binding_status: f.widgets.binding_status.clone(),
         feature_runtime: f.widgets.feature_runtime.clone(),
         preview: f.widgets.preview.clone(),
         touch_status: f.widgets.touch_status.clone(),

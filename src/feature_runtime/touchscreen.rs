@@ -202,6 +202,8 @@ impl FeatureRuntime {
         dialog.present();
     }
     fn remove_touchscreen_page(&self, profile: &str, owner: &str) -> Result<(), String> {
+        // What was typed is saved before the page it belongs to goes.
+        self.flush_autosave();
         let mut layers = self.layers.borrow().clone();
         layers
             .remove_touchscreen_page(profile, owner)
@@ -209,6 +211,7 @@ impl FeatureRuntime {
         self.artwork.remove_layers(&[owner.to_owned()])?;
         self.cancel_key_holds();
         *self.layers.borrow_mut() = layers;
+        self.forget_layers(&[owner.to_owned()]);
         self.refresh_selection();
         self.persist(self.layers.borrow().clone());
         Ok(())

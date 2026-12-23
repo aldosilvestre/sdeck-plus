@@ -188,11 +188,11 @@ fn the_neo_window_is_selected_like_a_control_and_saves_its_information_per_page(
             .touchscreen_controls()
             .is_visible());
 
-        ui.info_toggle.set_active(true);
-        ui.info_source.set_selected(position(InfoSource::Clock));
         while f.requests.as_ref().unwrap().try_recv().is_ok() {}
         sent(&f);
-        click(&f, "Save binding");
+        // Choosing saves it: there is nothing to press.
+        ui.info_toggle.set_active(true);
+        ui.info_source.set_selected(position(InfoSource::Clock));
         let saved: Vec<_> = f.requests.as_ref().unwrap().try_iter().collect();
         assert!(saved
             .iter()

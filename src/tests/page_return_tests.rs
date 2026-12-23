@@ -51,6 +51,7 @@ fn assert_page_return_option_is_saved_reloaded_and_tested_with_any_action() {
         layer: "Base".into(),
         seconds: 60,
     };
+    while requests.try_recv().is_ok() {}
     ui.action_picker.set_selected(1);
     ui.text_entry.set_text("true");
     assert!(!ui.return_row.is_visible(), "off until the user opts in");
@@ -67,13 +68,10 @@ fn assert_page_return_option_is_saved_reloaded_and_tested_with_any_action() {
             .find(|button| button_caption(button).as_deref() == Some(label))
             .unwrap()
     };
-    while requests.try_recv().is_ok() {}
 
     // Saving stores the option without starting it.
-    find("Save binding").emit_clicked();
-    let LayerCommand::SaveBinding(snapshot, Some(_)) = requests.try_recv().unwrap() else {
-        panic!("save must persist the binding");
-    };
+    commit_edits(ui);
+    let snapshot = last_save(&requests).expect("save must persist the binding");
     assert_eq!(
         snapshot.page_return("Base", &trigger),
         Some(expected.clone())
@@ -87,14 +85,17 @@ fn assert_page_return_option_is_saved_reloaded_and_tested_with_any_action() {
     );
 
     // Reloading the control restores the option in the editor.
-    ui.return_toggle.set_active(false);
+    {
+        let _not_an_edit = ui.autosave.quiet();
+        ui.return_toggle.set_active(false);
+    }
     ui.load_selected_binding(&layers);
     assert!(ui.return_toggle.is_active() && ui.return_row.is_visible());
     assert_eq!(ui.return_seconds.text(), "60");
 
     // An invalid delay saves nothing.
     ui.return_seconds.set_text("0");
-    find("Save binding").emit_clicked();
+    commit_edits(ui);
     assert!(requests.try_recv().is_err());
     ui.return_seconds.set_text("60");
 
@@ -109,7 +110,7 @@ fn assert_page_return_option_is_saved_reloaded_and_tested_with_any_action() {
 
     // Opting out removes it.
     ui.return_toggle.set_active(false);
-    find("Save binding").emit_clicked();
+    commit_edits(ui);
     let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
         panic!("save must persist the binding");
     };

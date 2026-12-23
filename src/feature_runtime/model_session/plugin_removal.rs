@@ -54,6 +54,8 @@ fn read_stored(model: &'static DeviceModel, root: &Path) -> Result<LayerStore, B
 impl FeatureRuntime {
     /// Whether this session's bindings of plugin `id` can be removed now; changes nothing.
     fn check_plugin_removal(&self, id: &str) -> Result<PluginBindingCounts, String> {
+        // What was typed counts, and goes to the disk before any plugin binding is removed.
+        self.flush_autosave();
         if self.configuration_operation.get().is_some() || self.key_swap_pending.get() {
             return Err("wait for the current import, export or key swap to finish".into());
         }
@@ -71,6 +73,7 @@ impl FeatureRuntime {
         &self,
         id: &str,
     ) -> Result<Option<(PluginBindingCounts, Saved)>, String> {
+        self.flush_autosave();
         let mut layers = self.layers.borrow().clone();
         let counts = layers
             .remove_plugin_bindings(id)

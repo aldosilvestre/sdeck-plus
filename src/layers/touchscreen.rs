@@ -689,6 +689,16 @@ impl LayerStore {
             return Ok(());
         }
         let profiles = organization.profiles();
+        let removed: Vec<String> = self
+            .touchscreens
+            .profiles
+            .iter()
+            .filter(|(name, _)| !profiles.contains(*name))
+            .flat_map(|(_, profile)| profile.pages.iter().map(|page| page.name.clone()))
+            .collect();
+        for page in removed {
+            self.lineage.note_removed(&page);
+        }
         self.touchscreens
             .profiles
             .retain(|name, _| profiles.contains(name));
@@ -778,6 +788,7 @@ impl LayerStore {
             return Err(invalid("a profile must keep at least one touchscreen page"));
         }
         data.pages.remove(index);
+        self.lineage.note_removed(owner);
         if index < data.selected {
             data.selected -= 1;
         }

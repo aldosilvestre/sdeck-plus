@@ -1,17 +1,7 @@
 //! Saving a sound or file binding stores an app-owned link, not the real path.
-use super::action_catalog_tests::{catalog_fixture, collect_catalog_buttons};
+use super::action_catalog_tests::catalog_fixture;
 use super::*;
 use sdeck_plus::{desktop_actions::DesktopAction, features::FeatureAction};
-
-fn press_save(widgets: &MonitorWidgets) {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .iter()
-        .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-        .unwrap()
-        .emit_clicked();
-}
 
 fn desktop(action: DesktopAction) -> FeatureAction {
     FeatureAction::Desktop(action)
@@ -30,7 +20,7 @@ fn saving_a_sound_stores_a_link_in_the_data_directory_and_the_editor_shows_the_r
                 .populate(&desktop(DesktopAction::PlayAudio {
                     path: original.clone(),
                 }));
-            press_save(widgets);
+            commit_edits(&widgets.binding_ui);
             let stored = layers.borrow().binding("Base", &Trigger::KeyPress(1));
             let Some(Action::Feature(FeatureAction::Desktop(DesktopAction::PlayAudio { path }))) =
                 stored
@@ -67,7 +57,7 @@ fn saving_a_file_to_open_stores_a_link_too() {
             ui.feature_editor.populate(&desktop(DesktopAction::Open {
                 target: original.to_string_lossy().into_owned(),
             }));
-            press_save(widgets);
+            commit_edits(&widgets.binding_ui);
             let stored = layers.borrow().binding("Base", &Trigger::KeyPress(1));
             let Some(Action::Feature(FeatureAction::Desktop(DesktopAction::Open { target }))) =
                 stored
@@ -88,13 +78,16 @@ fn a_link_that_cannot_be_created_keeps_the_previous_binding_and_says_why() {
             // A regular file where the links directory must go blocks linking.
             std::fs::write(layers.borrow().root().join("links"), b"in the way").unwrap();
             let ui = &widgets.binding_ui;
+            // Code fills the form, which saves nothing until it is committed.
+            let filling = ui.autosave.quiet();
             ui.action_picker.set_selected(6);
             ui.update_action_visibility();
             ui.feature_editor
                 .populate(&desktop(DesktopAction::PlayAudio {
                     path: "/tmp/anything.wav".into(),
                 }));
-            press_save(widgets);
+            drop(filling);
+            commit_edits(&widgets.binding_ui);
             assert_eq!(layers.borrow().binding("Base", &Trigger::KeyPress(1)), None);
             assert!(
                 ui.status.text().contains("Could not save binding"),

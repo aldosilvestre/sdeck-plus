@@ -16,6 +16,8 @@ pub(super) struct Library {
     /// preview controls that a model change replaces.
     pub(super) actions_page: GtkBox,
     pub(super) dials_page: GtkBox,
+    /// The live information fields of the selected control's binding.
+    pub(super) binding_page: GtkBox,
 }
 
 impl Library {
@@ -61,7 +63,7 @@ impl Library {
         let binding_page = GtkBox::new(Orientation::Vertical, 12);
         binding_page.set_margin_end(LIBRARY_GUTTER);
         binding_page.append(&ui::helper(
-            "Options saved with the selected control's binding. Use Save binding to apply them.",
+            "Options of the selected control's binding. They save as you change them.",
         ));
         binding_page.append(&binding_ui.info_toggle);
         binding_page.append(&binding_ui.info_row);
@@ -105,6 +107,7 @@ impl Library {
             root: sidebar,
             actions_page,
             dials_page,
+            binding_page,
         }
     }
 }

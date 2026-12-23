@@ -401,6 +401,8 @@ pub struct LayerStore {
     diagnostics: Vec<String>,
     touchscreens: touchscreen::Touchscreens,
     model: &'static DeviceModel,
+    /// Which opening this is and what it removed since, to refuse stale Undo steps.
+    lineage: control_edit::Lineage,
 }
 
 #[cfg(test)]
@@ -435,6 +437,7 @@ impl LayerStore {
             kept: Vec::new(),
             touchscreens: touchscreen::Touchscreens::default(),
             model,
+            lineage: control_edit::Lineage::new(),
         };
         store.layers.insert(
             DEFAULT_LAYER.into(),
@@ -521,6 +524,7 @@ impl LayerStore {
             return Ok(false);
         }
         self.layers.remove(name).expect("checked");
+        self.lineage.note_removed(name);
         self.kept.retain(|row| row.layer != name);
         self.touchscreens.remove_references(name);
         for layer in self.layers.values_mut() {
@@ -787,6 +791,10 @@ impl LayerStore {
                 "live information is available on keys, dials and the touch strip only",
             ));
         }
+        // An entry this build cannot read is an entry all the same.
+        let unreadable_entry = self
+            .binding_layer(layer, trigger)
+            .is_some_and(|data| has_kept_binding(&self.kept, &data.name, trigger));
         let data = self
             .binding_layer_mut(layer, trigger)
             .ok_or_else(|| invalid("unknown layer"))?;
@@ -794,6 +802,7 @@ impl LayerStore {
         if value.is_some()
             && needs_entry_for_information(trigger)
             && !data.bindings.contains_key(trigger)
+            && !unreadable_entry
         {
             return Err(invalid("no binding for this control"));
         }
@@ -1650,7 +1659,14 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
     let mut active = DEFAULT_LAYER.to_string();
     let mut conflicts = Vec::new();
     let mut kept = Vec::new();
+    // The window's information rows: whether the window has its entry is known only once every
+    // row is read, since an entry this build cannot read is written after them.
+    let mut window_information = Vec::new();
     for row in lines {
+        let mut cells = row.split('\t');
+        if matches!(cells.next(), Some("info" | "info2")) && cells.nth(1) == Some("window") {
+            window_information.push(row);
+        }
         match apply_row(model, &mut layers, &mut active, &mut kept, row) {
             Ok(None) => {}
             Ok(Some(reason)) => {
@@ -1659,6 +1675,28 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
                 conflicts.push(conflict);
             }
             Err(reason) => conflicts.push(conflict_for(row, reason)),
+        }
+    }
+    for row in window_information {
+        let Some(name) = row
+            .split('\t')
+            .nth(1)
+            .and_then(|cell| unhex(cell).ok())
+            .map(|name| canonical_layer_name(&name))
+        else {
+            continue;
+        };
+        let has_entry = has_kept_binding(&kept, &name, &Trigger::Window);
+        if let Some(data) = layers.get_mut(&name) {
+            if !has_entry
+                && !data.bindings.contains_key(&Trigger::Window)
+                && data.displays.remove(&Trigger::Window).is_some()
+            {
+                conflicts.push(conflict_for(
+                    row,
+                    "invalid or duplicate live information".into(),
+                ));
+            }
         }
     }
     let names: Vec<String> = layers.keys().cloned().collect();
@@ -1840,10 +1878,7 @@ fn apply_row(
                 }
                 None => return Err("unknown information source".into()),
             };
-            if !shows_information(&trigger)
-                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
-                || data.displays.contains_key(&trigger)
-            {
+            if !shows_information(&trigger) || data.displays.contains_key(&trigger) {
                 return Err("invalid or duplicate live information".into());
             }
             data.displays
@@ -1880,10 +1915,7 @@ fn apply_row(
                 return Ok(Some(format!("unknown information binding kind '{kind}'")));
             }
             let binding = decode_display_binding(value)?;
-            if !shows_information(&trigger)
-                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
-                || data.displays.contains_key(&trigger)
-            {
+            if !shows_information(&trigger) || data.displays.contains_key(&trigger) {
                 return Err("invalid or duplicate live information".into());
             }
             data.displays.insert(trigger, binding);

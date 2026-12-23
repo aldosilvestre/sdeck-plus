@@ -591,6 +591,34 @@ fn merging_after_an_edit_of_a_taken_in_section_is_a_conflict() {
 #[test]
 fn state_that_no_longer_validates_is_refused_and_changes_nothing() {
     let fixture = Fixture::new();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    store
+        .bind("Base", Trigger::ZoneTap(2), emit("tap"))
+        .unwrap();
+    let ((), removal) = store
+        .edit_control("Base", ControlKind::Touch, 2, |store| {
+            store
+                .unbind_control("Base", ControlKind::Touch, 2)
+                .map(drop)
+        })
+        .unwrap();
+    // A merge takes the section in: it holds nothing still, so only putting the removed
+    // binding back on it no longer validates.
+    store.merge_sections("Base", 1, 2).unwrap();
+    let held = state(&store);
+
+    let result = store.restore_control(&removal.before, &removal.after);
+
+    assert!(
+        matches!(result, Err(RestoreError::Invalid(_))),
+        "{result:?}"
+    );
+    assert_eq!(state(&store), held);
+}
+
+#[test]
+fn a_removed_page_an_earlier_state_names_is_a_conflict() {
+    let fixture = Fixture::new();
     let mut store = LayerStore::open_at(&fixture.0).unwrap();
     store.create("Studio").unwrap();
     store.bind("Base", Trigger::KeyPress(1), emit("a")).unwrap();
@@ -606,13 +634,68 @@ fn state_that_no_longer_validates_is_refused_and_changes_nothing() {
     store.remove("Studio").unwrap();
     let held = state(&store);
 
-    let result = store.restore_control(&edit.before, &edit.after);
+    assert!(is_conflict(
+        store.restore_control(&edit.before, &edit.after)
+    ));
 
-    assert!(
-        matches!(result, Err(RestoreError::Invalid(_))),
-        "{result:?}"
-    );
     assert_eq!(state(&store), held);
+}
+
+#[test]
+fn a_burst_joins_into_one_step_only_while_nothing_came_between() {
+    let fixture = Fixture::new();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    store.create("Studio").unwrap();
+    let typed = |store: &mut LayerStore, text: &str| {
+        store
+            .edit_control("Base", ControlKind::Button, 1, |store| {
+                store.bind("Base", Trigger::KeyPress(1), emit(text))
+            })
+            .unwrap()
+            .1
+    };
+    let first = typed(&mut store, "s");
+    let second = typed(&mut store, "st");
+    let burst = first.then(&second).expect("one field, typed on");
+    assert_eq!(burst.retained_bytes(), 0);
+    assert!(burst.concerns("Base"));
+    assert!(!burst.concerns("Studio"));
+    // Another control, and a change between two edits, do not join.
+    let other = store
+        .edit_control("Base", ControlKind::Button, 2, |store| {
+            store.bind("Base", Trigger::KeyPress(2), emit("other"))
+        })
+        .unwrap()
+        .1;
+    assert!(burst.then(&other).is_none());
+    store
+        .bind("Base", Trigger::KeyPress(1), emit("elsewhere"))
+        .unwrap();
+    let later = typed(&mut store, "stu");
+    assert!(burst.then(&later).is_none());
+    // Nor across the removal of their page, however equal the rows: here both are empty.
+    let page = store.create_touchscreen_page("Base").unwrap();
+    store
+        .bind("Base", Trigger::EncoderPress(1), emit("old"))
+        .unwrap();
+    let removal = remove_dial_one(&mut store);
+    assert!(removal.concerns(&page));
+    assert!(!removal.concerns("Base"));
+    store.remove_touchscreen_page("Base", &page).unwrap();
+    assert_eq!(store.create_touchscreen_page("Base").unwrap(), page);
+    let again = store
+        .edit_control("Base", ControlKind::Encoder, 1, |store| {
+            store.bind("Base", Trigger::EncoderPress(1), emit("new"))
+        })
+        .unwrap()
+        .1;
+    assert_eq!(removal.after, again.before, "what is stored is the same");
+    assert!(removal.then(&again).is_none());
+    let restored = burst.then(&second);
+    assert!(
+        restored.is_none(),
+        "a step does not continue an earlier one"
+    );
 }
 
 #[test]
@@ -944,4 +1027,149 @@ fn saving_a_form_stores_exactly_what_the_old_sequence_did_when_nothing_is_unread
         neo.info_source("Base", &Trigger::Window),
         Some(InfoSource::Clock)
     );
+}
+
+// --- A removed page's name is free again -----------------------------------------------------
+
+/// Remove everything dial 1 holds on the touch page in view, as one edit.
+fn remove_dial_one(store: &mut LayerStore) -> sdeck_plus::layers::ControlEdit {
+    store
+        .edit_control("Base", ControlKind::Encoder, 1, |store| {
+            store
+                .unbind_control("Base", ControlKind::Encoder, 1)
+                .map(drop)
+        })
+        .unwrap()
+        .1
+}
+
+#[test]
+fn undo_never_lands_on_a_touch_page_that_reused_a_removed_pages_name() {
+    let fixture = Fixture::new();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    let page = store.create_touchscreen_page("Base").unwrap();
+    store
+        .bind("Base", Trigger::EncoderPress(1), emit("old"))
+        .unwrap();
+    let removal = remove_dial_one(&mut store);
+    store.remove_touchscreen_page("Base", &page).unwrap();
+    assert_eq!(store.create_touchscreen_page("Base").unwrap(), page);
+    let held = state(&store);
+
+    // The new page holds what the edit left, nothing, so only its lineage tells them apart.
+    assert!(is_conflict(
+        store.restore_control(&removal.before, &removal.after)
+    ));
+
+    assert_eq!(state(&store), held);
+    assert_eq!(store.binding(&page, &Trigger::EncoderPress(1)), None);
+}
+
+#[test]
+fn undo_never_lands_on_a_keypad_page_that_reused_a_removed_pages_name() {
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let mut organization = Organization::open_at(&fixture.0, &store).unwrap();
+    let page = organization.create_page(&mut store).unwrap();
+    store
+        .bind(&page, Trigger::KeyPress(1), emit("old"))
+        .unwrap();
+    let ((), removal) = store
+        .edit_control(&page, ControlKind::Button, 1, |store| {
+            store
+                .unbind_control(&page, ControlKind::Button, 1)
+                .map(drop)
+        })
+        .unwrap();
+    store.select(&page);
+    organization.remove_page(&mut store).unwrap();
+    assert_eq!(organization.create_page(&mut store).unwrap(), page);
+    let held = state(&store);
+
+    assert!(is_conflict(
+        store.restore_control(&removal.before, &removal.after)
+    ));
+
+    assert_eq!(state(&store), held);
+    assert_eq!(store.binding(&page, &Trigger::KeyPress(1)), None);
+}
+
+#[test]
+fn undo_never_points_a_control_at_a_page_that_reused_a_removed_pages_name() {
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    store.create("Studio").unwrap();
+    for (key, action, page_return) in [
+        (1, Action::SwitchLayer("Studio".into()), None),
+        (2, emit("returns"), Some(back("Studio", 5))),
+    ] {
+        store.bind("Base", Trigger::KeyPress(key), action).unwrap();
+        store
+            .set_return("Base", &Trigger::KeyPress(key), page_return)
+            .unwrap();
+        let ((), edit) = store
+            .edit_control("Base", ControlKind::Button, key, |store| {
+                store.set_binding("Base", &Trigger::KeyPress(key), emit("now"), None, None)
+            })
+            .unwrap();
+        store.remove("Studio").unwrap();
+        store.create("Studio").unwrap();
+
+        assert!(is_conflict(
+            store.restore_control(&edit.before, &edit.after)
+        ));
+        assert_eq!(
+            store.binding("Base", &Trigger::KeyPress(key)),
+            Some(emit("now"))
+        );
+    }
+}
+
+#[test]
+fn a_store_opened_again_refuses_earlier_steps() {
+    let fixture = Fixture::new();
+    let mut store = LayerStore::open_at(&fixture.0).unwrap();
+    let ((), edit) = store
+        .edit_control("Base", ControlKind::Button, 1, |store| {
+            store.bind("Base", Trigger::KeyPress(1), emit("new"))
+        })
+        .unwrap();
+    store.persist().unwrap();
+    // An import or a reload opens the store anew: equal rows do not say nothing happened.
+    let mut reloaded = LayerStore::open_at(&fixture.0).unwrap();
+
+    assert!(is_conflict(
+        reloaded.restore_control(&edit.before, &edit.after)
+    ));
+    // A copy of the store is the same opening.
+    store
+        .clone()
+        .restore_control(&edit.before, &edit.after)
+        .unwrap();
+}
+
+#[test]
+fn removing_another_page_leaves_a_controls_steps_usable() {
+    let fixture = Fixture::new();
+    let mut store = with_touch_pages(&fixture.0, &PLUS);
+    store.create("Studio").unwrap();
+    let other = store.create_touchscreen_page("Base").unwrap();
+    assert!(store.step_touchscreen_page("Base", false));
+    let ((), key) = store
+        .edit_control("Base", ControlKind::Button, 1, |store| {
+            store.bind("Base", Trigger::KeyPress(1), emit("key"))
+        })
+        .unwrap();
+    let ((), dial) = store
+        .edit_control("Base", ControlKind::Encoder, 1, |store| {
+            store.bind("Base", Trigger::EncoderPress(1), emit("dial"))
+        })
+        .unwrap();
+    store.remove("Studio").unwrap();
+    store.remove_touchscreen_page("Base", &other).unwrap();
+
+    store.restore_control(&dial.before, &dial.after).unwrap();
+    store.restore_control(&key.before, &key.after).unwrap();
+    assert_eq!(store.binding("Base", &Trigger::KeyPress(1)), None);
+    assert_eq!(store.binding("Base", &Trigger::EncoderPress(1)), None);
 }

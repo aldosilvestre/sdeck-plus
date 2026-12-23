@@ -113,11 +113,6 @@ impl FeatureRuntime {
     }
 
     #[cfg(test)]
-    pub(crate) fn layers(&self) -> &Rc<RefCell<LayerStore>> {
-        &self.layers
-    }
-
-    #[cfg(test)]
     pub(crate) fn binding_ui(&self) -> &BindingUi {
         &self.ui
     }
@@ -667,6 +662,8 @@ impl ModelSession {
                 return Outcome::Blocked;
             }
         };
+        // What was typed in the session being left is saved to its control first.
+        self.shown_session().runtime.flush_autosave();
         self.stack.set_visible_child(&session.root);
         self.shown.set(model);
         self.header.menu.bind(session.runtime.clone());

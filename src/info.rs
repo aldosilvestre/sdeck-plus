@@ -659,9 +659,11 @@ pub fn load_location(root: &Path) -> Option<String> {
         .filter(|location| !location.is_empty())
 }
 
+/// Whether `location` can be saved: what [`save_location`] accepts, checked without writing.
+///
 /// # Errors
-/// Rejects empty, oversized or control-character locations and write failures.
-pub fn save_location(root: &Path, location: &str) -> io::Result<()> {
+/// Rejects empty, oversized or control-character locations.
+pub fn check_location(location: &str) -> io::Result<()> {
     let location = location.trim();
     if location.is_empty() || location.len() > 100 || location.chars().any(char::is_control) {
         return Err(io::Error::new(
@@ -669,11 +671,27 @@ pub fn save_location(root: &Path, location: &str) -> io::Result<()> {
             "weather location must be 1-100 printable characters",
         ));
     }
+    Ok(())
+}
+
+/// # Errors
+/// Rejects empty, oversized or control-character locations and write failures.
+pub fn save_location(root: &Path, location: &str) -> io::Result<()> {
+    check_location(location)?;
+    write_settings(root, &serde_json::json!({ "location": location.trim() }))
+}
+
+/// Save that no weather location is set.
+///
+/// # Errors
+/// Write failures.
+pub fn clear_location(root: &Path) -> io::Result<()> {
+    write_settings(root, &serde_json::json!({}))
+}
+
+fn write_settings(root: &Path, settings: &Value) -> io::Result<()> {
     let temporary = root.join("info.json.tmp");
-    fs::write(
-        &temporary,
-        serde_json::json!({ "location": location }).to_string(),
-    )?;
+    fs::write(&temporary, settings.to_string())?;
     fs::rename(temporary, root.join(SETTINGS))
 }
 

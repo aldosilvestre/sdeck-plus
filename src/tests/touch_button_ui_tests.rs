@@ -254,7 +254,7 @@ fn a_touch_button_is_selected_edited_saved_and_run_once_per_touch() {
         ui.action_picker.set_selected(1);
         ui.text_entry.set_text("echo touched");
         while f.requests.as_ref().unwrap().try_recv().is_ok() {}
-        click(&f, "Save binding");
+        commit_edits(&f.widgets.binding_ui);
         assert!(executed(&f).is_empty(), "saving never runs the action");
         let action = Action::Command("echo touched".into());
         assert_eq!(

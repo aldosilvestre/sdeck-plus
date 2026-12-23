@@ -228,7 +228,7 @@ fn removing_a_key_with_a_single_event_works_as_before() {
 }
 
 #[test]
-fn removing_a_control_says_so_only_in_the_toast_and_leaves_no_undo_button() {
+fn removing_a_control_says_so_only_in_the_toast_and_enables_the_one_undo_button() {
     run_gtk_test(|| {
         catalog_fixture("remove-toast-only", |widgets, layers, _requests| {
             let ui = &widgets.binding_ui;
@@ -255,7 +255,10 @@ fn removing_a_control_says_so_only_in_the_toast_and_leaves_no_undo_button() {
                 .filter_map(button_caption)
                 .filter(|caption| caption.contains("Undo"))
                 .collect();
-            assert!(undo_buttons.is_empty(), "{undo_buttons:?}");
+            // The one Undo button stands where Save binding stood (the history's, as the
+            // toast's is), and the removal is its latest step.
+            assert_eq!(undo_buttons, ["Undo"]);
+            assert!(ui.autosave.undo_button().is_sensitive());
         })
     });
 }

@@ -1,7 +1,6 @@
 //! Committing an edit from the Inspector all or nothing, refusing it while an import or a key
 //! swap runs, and what a failed write leaves behind (odd/tasks/guided-workspace.md T2, S4, S5,
 //! S8). Saving never runs an action: every test here queues writes and starts nothing.
-use super::action_catalog_tests::collect_catalog_buttons;
 use super::*;
 use sdeck_plus::{
     info::InfoSource,
@@ -10,16 +9,6 @@ use sdeck_plus::{
 
 fn emit(text: &str) -> Action {
     Action::Emit(text.into())
-}
-
-fn click(widgets: &MonitorWidgets, caption: &str) {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .iter()
-        .find(|button| button_caption(button).as_deref() == Some(caption))
-        .unwrap_or_else(|| panic!("{caption} button"))
-        .emit_clicked();
 }
 
 /// What the store holds, kept rows and touch pages included.
@@ -115,9 +104,11 @@ impl Drop for Fixture {
     }
 }
 
-/// Fill key 1's form with the text action `text`.
+/// Fill key 1's form with the text action `text` without saving it: code fills it (see
+/// `autosave`), and `commit_edits` then saves what it holds.
 fn type_into_key_one(widgets: &MonitorWidgets, layers: &Rc<RefCell<LayerStore>>, text: &str) {
     let ui = &widgets.binding_ui;
+    let _filling = ui.autosave.quiet();
     ui.select_control(ControlKind::Button, Some(1), true)
         .unwrap();
     ui.load_selected_binding(layers);
@@ -181,22 +172,39 @@ fn assert_an_edit_that_fails_midway_changes_nothing() {
     let ui = &widgets.binding_ui;
     let runtime = &widgets.feature_runtime;
     type_into_key_one(&widgets, &layers, "midway");
-    ui.return_toggle.set_active(true);
-    select_string(&ui.return_model, &ui.return_target, "Studio");
-    ui.info_toggle.set_active(true);
-    ui.info_kind.set_selected(0);
-    ui.info_source.set_selected(weather_position());
-    ui.info_location.set_text("Madrid");
-    // The page to return to goes away behind the form's back: the binding is valid, the return
-    // is refused after it, so the edit fails after its first step.
+    {
+        let _filling = ui.autosave.quiet();
+        ui.return_toggle.set_active(true);
+        select_string(&ui.return_model, &ui.return_target, "Studio");
+        ui.info_toggle.set_active(true);
+        ui.info_kind.set_selected(0);
+        ui.info_source.set_selected(weather_position());
+        ui.info_location.set_text("Madrid");
+    }
+    // The page to return to goes away behind the form's back: the form cannot be saved, and
+    // says so inline.
     layers.borrow_mut().remove("Studio").unwrap();
+    let before = held(&layers);
+    while requests.try_recv().is_ok() {}
+    drained(&hardware);
+    commit_edits(ui);
+    assert_eq!(held(&layers), before, "nothing of the edit stays");
+    assert!(requests.try_recv().is_err(), "nothing is queued to save");
+    let line = ui.autosave.status().text();
+    assert!(line.starts_with("Not saved yet: "), "{line}");
+    assert!(line.contains("unknown return page"), "{line}");
+
+    // The page comes back, but the weather location cannot be written: the edit fails after its
+    // first step.
+    layers.borrow_mut().create("Studio").unwrap();
+    let blocked = layers.borrow().root().join("info.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
     let store = held(&layers);
     let organization = format!("{:?}", runtime.organization_snapshot());
     let location = layers.borrow().root().join("info.json");
-    while requests.try_recv().is_ok() {}
     drained(&hardware);
 
-    click(&widgets, "Save binding");
+    commit_edits(ui);
 
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::KeyPress(1)),
@@ -213,13 +221,13 @@ fn assert_an_edit_that_fails_midway_changes_nothing() {
     assert!(requests.try_recv().is_err(), "nothing is queued to save");
     assert_eq!(drained(&hardware), 0, "the device runs what it ran");
     assert!(ui.status.text().contains("Could not save binding"));
-    assert!(ui.status.text().contains("unknown return page"));
+    assert!(ui.status.text().contains("weather location was not saved"));
     assert!(widgets.toast.tone.has_css_class("feedback-error"));
     assert!(ui.is_dirty(), "the form does not claim it is saved");
 
     // Once the cause is gone the same form saves, whole.
-    layers.borrow_mut().create("Studio").unwrap();
-    click(&widgets, "Save binding");
+    std::fs::remove_dir(&blocked).unwrap();
+    commit_edits(ui);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::KeyPress(1)),
         Some(emit("midway"))
@@ -274,7 +282,7 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     runtime.import_configuration(fixture.root.join("bundle.sdeck-plus.json"));
     while requests.try_recv().is_ok() {}
     drained(&hardware);
-    click(&widgets, "Save binding");
+    commit_edits(ui);
     assert_eq!(
         queued(),
         0,
@@ -282,7 +290,11 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     );
     assert_eq!(held(&layers), store);
     assert!(ui.status.text().contains("import is in progress"));
-    assert!(widgets.toast.tone.has_css_class("feedback-error"));
+    // The edit waits, and the line under the form says so.
+    assert_eq!(
+        ui.autosave.status().text(),
+        "Not saved yet: an import is running. Your edit saves when it ends."
+    );
     assert!(ui.is_dirty());
     assert_eq!(drained(&hardware), 0, "the device runs what it ran");
     // The same refusal for a caller that edited the store itself.
@@ -294,10 +306,17 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     assert_eq!(queued(), 0);
     assert!(runtime.status.text().is_empty() || !runtime.status.text().contains("saved"));
     runtime.complete_configuration_import(&fixture.root, Err("test".into()));
+    assert_eq!(queued(), 1, "the edit held back saves once the import ends");
+    assert_eq!(
+        layers.borrow().binding("Base", &Trigger::KeyPress(1)),
+        Some(emit("guarded"))
+    );
 
     assert!(runtime.swap_keys("Base", 1, 2));
     while requests.try_recv().is_ok() {}
-    click(&widgets, "Save binding");
+    type_into_key_one(&widgets, &layers, "guarded again");
+    let store = held(&layers);
+    commit_edits(ui);
     assert_eq!(
         queued(),
         0,
@@ -307,13 +326,10 @@ fn assert_a_save_is_refused_while_an_import_or_a_key_swap_runs() {
     assert!(ui.status.text().contains("key swap is in progress"));
     assert!(ui.is_dirty());
     runtime.complete_key_swap("Base", 1, 2, Err("test".into()));
-    while requests.try_recv().is_ok() {}
-
-    click(&widgets, "Save binding");
-    assert_eq!(queued(), 1, "saving works again once they finish");
+    assert_eq!(queued(), 1, "saving works again once it finishes");
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::KeyPress(1)),
-        Some(emit("guarded"))
+        Some(emit("guarded again"))
     );
 }
 
@@ -353,12 +369,6 @@ fn assert_a_failed_write_is_named_taken_back_and_leaves_the_form_unsaved() {
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let worker_output = output.clone();
     let worker = thread::spawn(move || feature_runtime::run_worker(requests, worker_output, stop));
-    let mut save = Vec::new();
-    collect_catalog_buttons(viewport.upcast_ref(), &mut save);
-    let save = save
-        .into_iter()
-        .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-        .unwrap();
     let polling = start_event_updates(
         widgets,
         events,
@@ -374,7 +384,7 @@ fn assert_a_failed_write_is_named_taken_back_and_leaves_the_form_unsaved() {
     std::fs::create_dir(&path).unwrap();
     std::fs::write(path.join("sentinel"), b"keep").unwrap();
 
-    wait_for_toast(&toast, || save.emit_clicked());
+    wait_for_toast(&toast, || commit_edits(&ui));
 
     assert!(toast.tone.has_css_class("feedback-error"));
     let message = ui.status.text().to_string();
@@ -396,7 +406,7 @@ fn assert_a_failed_write_is_named_taken_back_and_leaves_the_form_unsaved() {
 
     // With the disk back, the same form saves and reads as saved.
     std::fs::remove_dir_all(&path).unwrap();
-    wait_for_toast(&toast, || save.emit_clicked());
+    wait_for_toast(&toast, || commit_edits(&ui));
     assert!(!toast.tone.has_css_class("feedback-error"));
     assert!(!ui.is_dirty());
     let reopened = LayerStore::open_at(layers.borrow().root()).unwrap();
@@ -458,27 +468,32 @@ fn assert_each_answer_is_matched_to_its_edit() {
         Some(emit("two")),
         "another control's edit stays"
     );
-    // The second write was queued after the first, so it saved the first edit too: a corrective
-    // write of the final state follows it.
-    let corrective = requests
-        .try_iter()
-        .filter_map(|command| match command {
-            LayerCommand::Persist(store, _) => Some(store),
-            _ => None,
-        })
-        .last()
-        .expect("a corrective write is queued behind the pending one");
-    assert_eq!(corrective.binding("Base", &Trigger::KeyPress(1)), None);
-    assert_eq!(
-        corrective.binding("Base", &Trigger::KeyPress(2)),
-        Some(emit("two"))
-    );
+    assert!(requests.try_recv().is_err(), "a write is still waiting");
+    // The second write was queued after the first, so it saved the first edit too: once it has
+    // answered, a closing write of the final state follows it.
     let report = runtime.finish_binding_save(Ok(()));
     assert_eq!(report.id, Some(second));
     assert_eq!(report.outcome, SaveOutcome::Saved);
     assert_eq!(
         report.message(),
         ("Binding saved successfully.".into(), false)
+    );
+    let Ok(LayerCommand::Reconcile { store: closing, .. }) = requests.try_recv() else {
+        panic!("a closing write follows the last answer");
+    };
+    assert_eq!(closing.binding("Base", &Trigger::KeyPress(1)), None);
+    assert_eq!(
+        closing.binding("Base", &Trigger::KeyPress(2)),
+        Some(emit("two"))
+    );
+    let report = runtime.closing_save_answered(Ok(()), Vec::new());
+    assert_eq!(report.outcome, SaveOutcome::Settled);
+    assert_eq!(
+        report.message(),
+        (
+            "Could not save binding: disk full. Key 1 keeps its previous settings.".into(),
+            true
+        )
     );
 
     // A failure for a control edited again since is not taken back over the newer edit.
@@ -500,6 +515,7 @@ fn assert_each_answer_is_matched_to_its_edit() {
         Some(fourth),
         "answers come in the order the writes were queued"
     );
+    runtime.closing_save_answered(Ok(()), Vec::new());
     // An answer nobody queued through the runtime still reports, without a control.
     let report = runtime.finish_binding_save(Err("disk full".into()));
     assert_eq!(report.id, None);
@@ -536,7 +552,7 @@ fn assert_saving_a_key_keeps_the_rows_this_build_cannot_read() {
     type_into_key_one(&widgets, &layers, "edited");
     while requests.try_recv().is_ok() {}
 
-    click(&widgets, "Save binding");
+    commit_edits(&widgets.binding_ui);
 
     let Ok(LayerCommand::SaveBinding(snapshot, _)) = requests.try_recv() else {
         panic!("a save is queued");
@@ -550,4 +566,100 @@ fn assert_saving_a_key_keeps_the_rows_this_build_cannot_read() {
         );
     }
     assert!(saved.contains(&format!("binding\t{BASE}\tk:1\temit:656469746564\n")));
+}
+// Append to src/tests/control_edit_tests.rs. They cover S4 and S5 (B1-B3) and fail at 5c944be.
+
+/// Run the real layer worker over `commands` and give each save answer back to the runtime.
+fn answer_writes(runtime: &feature_runtime::FeatureRuntime, commands: Vec<LayerCommand>) {
+    let (sender, receiver) = mpsc::channel();
+    let (output, events) = mpsc::channel();
+    commands
+        .into_iter()
+        .for_each(|command| sender.send(command).unwrap());
+    drop(sender);
+    feature_runtime::run_worker(receiver, output, std::sync::Arc::default());
+    for event in events.try_iter() {
+        if let MonitorEvent::BindingSaveResult(result) = event {
+            runtime.finish_binding_save(result);
+        }
+    }
+}
+
+/// S4/S5: after failed writes, memory and disk agree. `second` is the key of a second edit
+/// queued behind the first; `blocked` is the file whose write fails, restored before any
+/// corrective write runs.
+fn assert_memory_matches_disk(tag: &str, blocked: &str, second: Option<u8>) {
+    let mut fixture = Fixture::new(tag, |_| {});
+    let (widgets, requests, _hardware) = fixture.open();
+    let layers = fixture.layers.clone();
+    let runtime = &widgets.feature_runtime;
+    let root = layers.borrow().root().to_path_buf();
+    layers.borrow().persist().unwrap();
+    let (device, _device) = mpsc::channel();
+    let (output, _events) = mpsc::channel();
+    runtime.configure(
+        sdeck_plus::organization::Organization::open_at(&root, &layers.borrow()),
+        Ok(sdeck_plus::obs::ObsConfig::default()),
+        device,
+        output,
+    );
+    while requests.try_recv().is_ok() {}
+    let commit = |key: u8, text: &str| {
+        runtime
+            .commit_binding_edit("Base", ControlKind::Button, key, |store| {
+                store.set_binding("Base", &Trigger::KeyPress(key), emit(text), None, None)
+            })
+            .unwrap();
+    };
+    commit(1, "A");
+    if let Some(key) = second {
+        commit(key, "B");
+    }
+    let path = root.join(blocked);
+    let previous = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("sentinel"), b"keep").unwrap();
+    answer_writes(runtime, requests.try_iter().collect());
+    std::fs::remove_dir_all(&path).unwrap();
+    if let Some(previous) = previous {
+        std::fs::write(&path, previous).unwrap();
+    }
+    answer_writes(runtime, requests.try_iter().collect());
+    let reopened = LayerStore::open_at(&root).unwrap();
+    for key in [1, second.unwrap_or(1)] {
+        let trigger = Trigger::KeyPress(key);
+        assert_eq!(
+            layers.borrow().binding("Base", &trigger),
+            reopened.binding("Base", &trigger),
+            "key {key}: memory and disk differ"
+        );
+    }
+}
+
+#[test]
+fn two_failed_writes_of_one_control_leave_memory_and_disk_equal() {
+    run_gtk_test(|| {
+        if init_gtk_for_test() {
+            assert_memory_matches_disk("twice", "layers.conf", Some(1));
+        }
+    });
+}
+
+#[test]
+fn a_disk_that_recovers_before_the_corrective_write_matches_memory() {
+    run_gtk_test(|| {
+        if init_gtk_for_test() {
+            assert_memory_matches_disk("recovers", "layers.conf", Some(2));
+        }
+    });
+}
+
+#[test]
+fn a_failed_organization_write_leaves_memory_and_disk_equal() {
+    run_gtk_test(|| {
+        if init_gtk_for_test() {
+            assert_memory_matches_disk("organization", "organization.json", None);
+        }
+    });
 }

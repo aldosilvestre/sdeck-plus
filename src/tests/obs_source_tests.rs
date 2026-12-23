@@ -124,16 +124,6 @@ impl Window {
         self.ui().load_selected_binding(&self.layers);
     }
 
-    pub(super) fn click(&self, caption: &str) {
-        let mut buttons = Vec::new();
-        collect_layout_buttons(self.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some(caption))
-            .unwrap_or_else(|| panic!("no {caption} button"))
-            .emit_clicked();
-    }
-
     /// Runs the main loop until the picker lists exactly `labels`.
     fn await_labels(&self, labels: &[&str]) {
         let picker = self.ui().info_obs.clone();
@@ -298,12 +288,9 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                     "nothing is chosen yet"
                 );
 
-                // Choosing one makes it the meter's source, and saving writes that name.
-                ui.mark_clean();
+                // Choosing one makes it the meter's source, and saves that name at once.
                 ui.info_obs.dropdown().set_selected(2);
                 assert_eq!(ui.info_obs.chosen(), "Mic/Aux");
-                assert!(ui.is_dirty(), "choosing a source is an edit");
-                window.click("Save binding");
                 assert_eq!(
                     window
                         .layers
@@ -340,7 +327,7 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                         input: "Mic/Aux".into()
                     })
                 );
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -472,7 +459,7 @@ fn offline_the_dropdown_is_disabled_with_a_helper_and_a_saved_source_is_kept() {
                         input: "Mic/Aux".into()
                     })
                 );
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -535,10 +522,25 @@ fn the_list_arriving_or_changing_leaves_an_idle_editor_clean_and_follows_obs() {
                 ]);
                 assert_eq!(ui.info_obs.chosen(), "Music");
                 assert!(!ui.is_dirty());
-                // Only the user's own choice makes the editor dirty.
+                let saves = || {
+                    window
+                        .requests
+                        .try_iter()
+                        .filter(|command| matches!(command, LayerCommand::SaveBinding(..)))
+                        .count()
+                };
+                assert_eq!(saves(), 0, "the list changing saves nothing");
+                // Only the user's own choice is an edit, and it is saved at once.
                 ui.info_obs.dropdown().set_selected(2);
-                assert!(ui.is_dirty());
                 assert_eq!(ui.info_obs.chosen(), "Tunes");
+                assert_eq!(saves(), 1);
+                assert_eq!(
+                    window
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(meter("Tunes"))
+                );
             },
         );
     });

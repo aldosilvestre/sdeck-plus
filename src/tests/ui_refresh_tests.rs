@@ -431,10 +431,15 @@ fn assert_inspector_grouping() {
         previous_end = current.x() + current.width();
     }
     ui.ctrl_mod.set_active(true);
-    assert_eq!(ui.status.text(), "Unsaved changes.");
+    let line = ui.autosave.status();
     assert!(
-        ui.status.has_css_class("feedback-warning"),
-        "unsaved edits stand out"
+        line.text().starts_with("Not saved yet: "),
+        "{}",
+        line.text()
+    );
+    assert!(
+        line.has_css_class("feedback-warning"),
+        "unfinished edits stand out"
     );
 
     // Options: a small heading groups the page-return choice; live information
@@ -450,8 +455,8 @@ fn assert_inspector_grouping() {
     assert!(!ui.status.has_css_class("muted"));
     assert!(ui.status.has_css_class("binding-status"));
     assert!(ui.status.parent().is_none(), "no inline status line");
-    // Save/Test/Remove stay below the form; the plugin controls fill the toolbar.
-    let save = find_button(widgets, "Save binding");
+    // Undo/Test/Remove stay below the form; the plugin controls fill the toolbar.
+    let save = find_button(widgets, "Undo");
     assert!(save.parent().unwrap().has_css_class("inspector-actions"));
     let mut buttons = Vec::new();
     super::action_catalog_tests::collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);

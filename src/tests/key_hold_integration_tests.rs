@@ -40,22 +40,14 @@ fn physical_channel_tap_then_hold_cancels_countdown_without_second_tap() {
         let mut fixture = HoldFixture::new("hold-channel");
         let widgets = fixture.widgets.as_ref().unwrap();
         let ui = &widgets.binding_ui;
-        let mut buttons = Vec::new();
-        collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-        let save = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .unwrap();
         assert!(super::action_catalog_tests::catalog_drop(
             widgets,
             "Start timer",
             0
         ));
         ui.populate_action(&Action::Feature(FeatureAction::Timer { seconds: 45 }));
-        save.emit_clicked();
-        let LayerCommand::SaveBinding(primary, _) = fixture.requests.try_recv().unwrap() else {
-            panic!("expected primary save")
-        };
+        commit_edits(ui);
+        let primary = last_save(&fixture.requests).expect("expected primary save");
         primary.persist().unwrap();
         ui.hold_toggle.set_active(true);
         // Parameterless catalog actions use the real auto-save path.
