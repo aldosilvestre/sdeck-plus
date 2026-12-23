@@ -175,7 +175,13 @@ impl Sidebar {
         let weak = Rc::downgrade(&inner);
         add.set_create_popup_func(move |button| {
             if let Some(inner) = weak.upgrade() {
-                button.set_popover(Some(&menu::popover(None, inner.additions(), &inner.emit)));
+                let popover = menu::popover(None, inner.additions(), &inner.emit);
+                let button_weak = button.downgrade();
+                popover.connect_closed(move |popover| {
+                    let (button, popover) = (button_weak.clone(), popover.downgrade());
+                    glib::idle_add_local_once(move || let_go(&button, &popover));
+                });
+                button.set_popover(Some(&popover));
             }
         });
         Self { inner }
@@ -357,20 +363,36 @@ fn connect_row(inner: &Rc<Inner>, item: &gtk::ListItem, view: &Rc<RowView>) {
             &inner.emit,
         );
         let view = Rc::downgrade(&view);
-        popover.connect_closed(move |_| {
+        let button_weak = button.downgrade();
+        popover.connect_closed(move |popover| {
             // GTK hands the keyboard back to the menu button; it belongs to the row. Only
             // then, so an intent that moved the focus elsewhere keeps it there.
             let view = view.clone();
+            let (button, popover) = (button_weak.clone(), popover.downgrade());
             glib::idle_add_local_once(move || {
                 if let Some(view) = view.upgrade().filter(|view| view.more_has_focus()) {
                     if let Some(row) = view.row() {
                         row.grab_focus();
                     }
                 }
+                let_go(&button, &popover);
             });
         });
         button.set_popover(Some(&popover));
     });
+}
+
+/// Takes a closed menu off its button. Once shown it keeps a surface of its own for as long
+/// as it stays there, so the menus of a tree would add up row by row; the next press builds a
+/// new one anyway.
+fn let_go(button: &glib::WeakRef<gtk::MenuButton>, popover: &glib::WeakRef<gtk::Popover>) {
+    let (Some(button), Some(popover)) = (button.upgrade(), popover.upgrade()) else {
+        return;
+    };
+    // Not one opened meanwhile.
+    if button.popover().as_ref() == Some(&popover) && !popover.is_visible() {
+        button.set_popover(gtk::Popover::NONE);
+    }
 }
 
 fn connect_list(inner: &Rc<Inner>) {

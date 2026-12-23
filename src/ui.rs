@@ -651,20 +651,28 @@ pub(crate) fn field_help(row: &GtkBox, title: &str, explanation: &str) {
 }
 
 pub(crate) fn track_motion(widget: &impl IsA<gtk::Widget>) {
+    let widget: &gtk::Widget = widget.as_ref();
     let settings = widget.settings();
     if settings.is_gtk_enable_animations() {
         widget.add_css_class("motion-enabled");
     }
-    let weak = widget.as_ref().downgrade();
-    settings.connect_gtk_enable_animations_notify(move |settings| {
-        if let Some(widget) = weak.upgrade() {
-            if settings.is_gtk_enable_animations() {
-                widget.add_css_class("motion-enabled");
-            } else {
-                widget.remove_css_class("motion-enabled");
+    // The settings outlive every menu and dialog: the handler is watched by the widget, so it
+    // is disconnected with it instead of staying on the settings for the rest of the run.
+    settings.connect_closure(
+        "notify::gtk-enable-animations",
+        false,
+        glib::closure_local!(
+            #[watch]
+            widget,
+            move |settings: gtk::Settings, _: glib::ParamSpec| {
+                if settings.is_gtk_enable_animations() {
+                    widget.add_css_class("motion-enabled");
+                } else {
+                    widget.remove_css_class("motion-enabled");
+                }
             }
-        }
-    });
+        ),
+    );
 }
 
 const FEEDBACK_CLASSES: [&str; 3] = ["feedback-error", "feedback-success", "feedback-warning"];
