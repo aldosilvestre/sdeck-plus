@@ -6,6 +6,7 @@ use sdeck_plus::{
     binding_icons::BindingIcon,
     layers::{Action, LayerStore, SectionSpan, Trigger},
     local_artwork::{ArtworkStore, ArtworkTarget},
+    organization::PageNames,
     preview_layout::ControlRef,
     protocol,
 };
@@ -2638,6 +2639,13 @@ impl BindingUi {
         }
     }
 
+    /// The destination pickers show what `pages` calls each layer key they hold.
+    fn name_destinations(&self, pages: &PageNames) {
+        let _quiet = self.autosave.quiet();
+        bound_page_picker(&self.layer_target_picker, pages);
+        bound_page_picker(&self.return_target, pages);
+    }
+
     fn refresh_layer_targets(&self, names: &[String]) {
         // Refilling the page lists moves the pickers: that is not an edit.
         let _quiet = self.autosave.quiet();
@@ -3094,17 +3102,43 @@ fn add_plugin_row(picker: &gtk::DropDown) {
 
 // Layer names remain lossless in the model/editor; they must not resize the canvas.
 fn bound_layer_picker(picker: &gtk::DropDown) {
+    let factory = picker_entries(gtk::pango::EllipsizeMode::End, 18, str::to_owned);
+    picker.set_factory(Some(&factory));
+    picker.set_list_factory(Some(&factory));
+}
+
+/// A destination picker: its model holds layer keys, its entries show what `pages` calls them.
+/// Set again when the names change. The page's own name ends the text, so a line that is too
+/// long loses its middle; the list has room for longer ones than the closed button.
+fn bound_page_picker(picker: &gtk::DropDown, pages: &PageNames) {
+    let pages = Rc::new(pages.clone());
+    let entries = |widest| {
+        let pages = pages.clone();
+        picker_entries(gtk::pango::EllipsizeMode::Middle, widest, move |key| {
+            pages.label(key).to_owned()
+        })
+    };
+    picker.set_factory(Some(&entries(18)));
+    picker.set_list_factory(Some(&entries(40)));
+}
+
+/// One line per string of a picker's model, as `shown` words it, at most `widest` characters.
+fn picker_entries(
+    ellipsize: gtk::pango::EllipsizeMode,
+    widest: i32,
+    shown: impl Fn(&str) -> String + 'static,
+) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, object| {
+    factory.connect_setup(move |_, object| {
         let item = object.downcast_ref::<gtk::ListItem>().unwrap();
         let label = Label::new(None);
         label.set_xalign(0.0);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_ellipsize(ellipsize);
         label.set_width_chars(14);
-        label.set_max_width_chars(18);
+        label.set_max_width_chars(widest);
         item.set_child(Some(&label));
     });
-    factory.connect_bind(|_, object| {
+    factory.connect_bind(move |_, object| {
         let item = object.downcast_ref::<gtk::ListItem>().unwrap();
         let value = item
             .item()
@@ -3112,11 +3146,11 @@ fn bound_layer_picker(picker: &gtk::DropDown) {
             .downcast::<gtk::StringObject>()
             .unwrap();
         let label = item.child().unwrap().downcast::<Label>().unwrap();
-        label.set_text(&value.string());
-        label.set_tooltip_text(Some(&value.string()));
+        let text = shown(&value.string());
+        label.set_text(&text);
+        label.set_tooltip_text(Some(&text));
     });
-    picker.set_factory(Some(&factory));
-    picker.set_list_factory(Some(&factory));
+    factory
 }
 
 /// A shortcut modifier as a named toggle; it joins a linked row in the editor.
@@ -3375,6 +3409,8 @@ fn remove_selected_layer(layers: &RefCell<LayerStore>, index: usize) -> Option<L
 struct ChooserOwner {
     target: ArtworkTarget,
     name: String,
+    /// What the page was called when the chooser opened, to say which one is gone.
+    shown: String,
     incarnation: Rc<()>,
 }
 
@@ -4041,11 +4077,10 @@ impl ArtworkUi {
     }
 
     fn capture_owner(&self) -> ChooserOwner {
-        let name = {
+        let (name, shown) = {
             let layers = self.layers.borrow();
-            layers
-                .artwork_owner(layers.active(), self.selected_target.get())
-                .to_owned()
+            let name = layers.artwork_owner(layers.active(), self.selected_target.get());
+            (name.to_owned(), layers.page_names().label(name).to_owned())
         };
         let incarnation = self
             .chooser_owners
@@ -4056,6 +4091,7 @@ impl ArtworkUi {
         ChooserOwner {
             target: self.selected_target.get(),
             name,
+            shown,
             incarnation,
         }
     }
@@ -4202,7 +4238,10 @@ impl ArtworkUi {
             caption: if icon == BindingIcon::MissingFile {
                 "Missing file".to_owned()
             } else {
-                sdeck_plus::binding_editor::action_caption(&action)
+                sdeck_plus::binding_editor::action_caption(
+                    &action,
+                    &self.layers.borrow().page_names(),
+                )
             },
             previous,
             next,
@@ -4321,13 +4360,13 @@ impl ArtworkUi {
             .get(&owner.name)
             .is_some_and(|incarnation| Rc::ptr_eq(incarnation, &owner.incarnation));
         if !current {
-            return Err(format!("The chooser's layer '{}' was removed or replaced. Close it and choose an image for an existing layer.", owner.name));
+            return Err(format!("The chooser's layer '{}' was removed or replaced. Close it and choose an image for an existing layer.", owner.shown));
+        }
+        if !self.layers.borrow().has_configuration_owner(&owner.name) {
+            return Err(removed_layer(&owner.shown));
         }
         let shown = match self.autosave() {
             Some(autosave) => {
-                if !self.layers.borrow().has_configuration_owner(&owner.name) {
-                    return Err(removed_layer(&owner.name));
-                }
                 autosave.edit_artwork(&owner.name, owner.target, "Saved", false, |store| {
                     store
                         .assign_in_layer(&owner.name, owner.target, path)
@@ -4824,8 +4863,13 @@ fn add_artwork_controls(
                 ArtworkTarget::TouchStripBackground => None,
             }?;
             let icon = BindingIcon::for_action(&action);
-            icon.shown_on_controls()
-                .then(|| (icon, sdeck_plus::binding_editor::action_caption(&action)))
+            icon.shown_on_controls().then(|| {
+                let pages = layers.page_names();
+                (
+                    icon,
+                    sdeck_plus::binding_editor::action_caption(&action, &pages),
+                )
+            })
         }),
         Rc::new(move || {
             let layers = marker_layers.borrow();
@@ -5509,6 +5553,7 @@ mod tests {
     mod organize_popover_tests;
     mod overlay_tests;
     mod overlay_wayland_tests;
+    mod page_names_tests;
     mod page_return_tests;
     mod page_ui_tests;
     mod plugin_add_ui_tests;

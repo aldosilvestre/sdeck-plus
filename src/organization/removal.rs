@@ -82,7 +82,8 @@ impl Organization {
     /// # Errors
     /// Those of [`Self::remove_page_at`]. Nothing is changed either way.
     pub fn page_removal(&self, layers: &LayerStore, key: &str) -> io::Result<RemovalPlan> {
-        let name = self.page_view(layers, key, PAGE_GONE)?.page_name();
+        self.page_view(layers, key, PAGE_GONE)?;
+        let name = self.page_names().name(key).to_owned();
         self.plan(layers, RemovalTarget::Page, name, |organization, layers| {
             organization.remove_page_at(layers, key)
         })

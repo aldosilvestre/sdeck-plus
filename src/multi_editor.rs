@@ -7,8 +7,11 @@ use crate::stable_width::StableWidth;
 use crate::ui::overlay::{menu, ErrorLine, Field, Popover, Width};
 use crate::*;
 use action_form::ActionForm;
-use sdeck_plus::features::{FeatureAction, MultiStep, MAX_MULTI_STEPS, MULTI_WAIT_RANGE};
-use std::ops::Deref;
+use sdeck_plus::{
+    features::{FeatureAction, MultiStep, MAX_MULTI_STEPS, MULTI_WAIT_RANGE},
+    organization::PageNames,
+};
+use std::{ops::Deref, sync::Arc};
 
 type Callback = Rc<dyn Fn()>;
 
@@ -278,12 +281,17 @@ impl StepList {
             MultiStep::Wait { .. } => BindingIcon::Timer,
         };
         root.append(&binding_icon::binding_icon(icon));
-        let text = sdeck_plus::binding_editor::step_summary(step);
+        let text = sdeck_plus::binding_editor::step_summary(step, &self.page_names());
         let summary = Label::new(Some(&text));
         summary.add_css_class("multi-step-summary");
         summary.set_xalign(0.0);
         summary.set_hexpand(true);
-        summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // A number that tells two pages apart ends the text: the cut then goes in the middle.
+        summary.set_ellipsize(if text.ends_with(')') {
+            gtk::pango::EllipsizeMode::Middle
+        } else {
+            gtk::pango::EllipsizeMode::End
+        });
         summary.set_width_chars(6);
         summary.set_max_width_chars(20);
         let open = Button::new();
@@ -469,7 +477,7 @@ impl StepList {
         dialog.popover.close();
         let names = layers.borrow().names();
         let count = self.0.steps.borrow().len();
-        dialog.show(target, step.as_ref(), count, &names);
+        dialog.show(target, step.as_ref(), count, (&names, &self.page_names()));
         dialog.popover.set_anchor(anchor);
         dialog.popover.open();
     }
@@ -491,6 +499,13 @@ impl StepList {
         };
         self.rebuild(Some((index, Focus::Step)));
         self.emit();
+    }
+
+    /// What the steps and their destination picker call the pages.
+    fn page_names(&self) -> Arc<PageNames> {
+        self.layers()
+            .and_then(|layers| Some(layers.try_borrow().ok()?.page_names()))
+            .unwrap_or_default()
     }
 
     /// The layers the popover builds its step against.
@@ -643,9 +658,15 @@ impl StepDialog {
     }
 
     /// Fill the popover for `target`: `step` is the edited step, `count` the list's length.
-    fn show(&self, target: Target, step: Option<&MultiStep>, count: usize, pages: &[String]) {
+    fn show(
+        &self,
+        target: Target,
+        step: Option<&MultiStep>,
+        count: usize,
+        (keys, pages): (&[String], &PageNames),
+    ) {
         self.set_error(None);
-        self.form.set_destinations(pages);
+        self.form.set_destinations(keys, pages);
         let waiting = matches!(
             (target, step),
             (Target::AddWait, _) | (Target::Edit(_), Some(MultiStep::Wait { .. }))

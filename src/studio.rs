@@ -365,6 +365,7 @@ fn binding_editor(
     }
     binding_ui.set_model(layers.borrow().model());
     binding_ui.refresh_layer_targets(&layers.borrow().names());
+    binding_ui.name_destinations(&layers.borrow().page_names());
     binding_ui.update_for_control(false);
     binding_ui.update_action_visibility();
     binding_ui.load_selected_binding(layers);

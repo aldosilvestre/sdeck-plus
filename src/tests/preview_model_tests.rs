@@ -452,7 +452,7 @@ fn plus_preview_retains_the_shipped_geometry_and_renders_the_studio_theme() {
         for (index, zone) in buttons[9..13].iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         assert!(buttons[0].has_css_class("control-selected"));
@@ -507,7 +507,7 @@ fn xl_preview_has_36_keys_six_dials_and_six_aligned_sections() {
         for (index, zone) in zones.iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         // Each section is centred over its dial.

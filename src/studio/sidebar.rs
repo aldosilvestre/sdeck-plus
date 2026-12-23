@@ -112,8 +112,8 @@ impl Sidebar {
         let scroll = gtk::ScrolledWindow::builder()
             .vexpand(true)
             .min_content_height(72)
-            // Sideways only for folders nested deeper than the panel is wide.
-            .hscrollbar_policy(gtk::PolicyType::Automatic)
+            // Never sideways: rows ellipsize, and deep levels stop indenting (ui.css).
+            .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&list)
             .build();
         scroll.add_css_class("sidebar-scroll");

@@ -465,7 +465,13 @@ impl FeatureRuntime {
     }
 
     fn ask_page_name(&self, key: String) {
-        let (Some(navigation), Some(name)) = (self.navigation(), self.page_name(&key)) else {
+        // The page's own name, without the number that tells it from another of that name.
+        let own = self
+            .organization
+            .borrow()
+            .as_ref()
+            .and_then(|organization| organization.own_page_name(&key));
+        let (Some(navigation), Some(name)) = (self.navigation(), own) else {
             return;
         };
         let runtime = self.clone();

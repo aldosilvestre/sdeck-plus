@@ -4,7 +4,8 @@
 use sdeck_plus::{
     layers::LayerStore,
     organization::{
-        Crumb, FocusRule, Organization, OrganizationTree, TreeFolder, TreePage, TreeProfile,
+        Crumb, FocusRule, Organization, OrganizationTree, PageNames, TreeFolder, TreePage,
+        TreeProfile,
     },
 };
 use std::{
@@ -622,4 +623,148 @@ fn two_calls_give_equal_trees_and_a_change_makes_them_differ() {
     let again = f.tree();
     f.page();
     assert_eq!((first == again, first == f.tree()), (true, false));
+}
+
+/// The name and the full label of each page in `keys`.
+fn shown<'a>(names: &'a PageNames, keys: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    keys.iter()
+        .map(|key| (names.name(key), names.label(key)))
+        .collect()
+}
+
+#[test]
+fn a_page_is_named_by_its_own_name_behind_its_profile_and_folders() {
+    let mut f = Fixture::new();
+    // Created unnamed and named afterwards: its layer key still reads "Base / Page 2".
+    let power = f.page();
+    assert_eq!(power, "Base / Page 2");
+    f.organization
+        .rename_page_at(&f.layers, &power, "Power Menu")
+        .unwrap();
+    f.select("Base");
+    let sounds = f.folder("sonidos");
+    f.organization
+        .rename_page_at(&f.layers, &sounds, "Pagina 1")
+        .unwrap();
+    f.profile("OBS");
+    let names = f.organization.page_names();
+    assert_eq!(
+        shown(&names, &["Base", &power, &sounds, "OBS"]),
+        [
+            // A page without a name is its number, behind its profile even when it is the
+            // profile's first page.
+            ("Page 1", "Base / Page 1"),
+            ("Power Menu", "Base / Power Menu"),
+            ("Pagina 1", "Base / sonidos / Pagina 1"),
+            ("Page 1", "OBS / Page 1"),
+        ]
+    );
+}
+
+#[test]
+fn pages_of_a_profile_that_share_a_name_carry_their_number() {
+    let mut f = Fixture::new();
+    f.profile("OBS");
+    f.select("OBS");
+    f.organization.rename_page(&f.layers, "Scenes").unwrap();
+    let second = f.named_page("Scenes");
+    let third = f.named_page("Mics");
+    f.organization
+        .rename_page_at(&f.layers, "Base", "Scenes")
+        .unwrap();
+    // Each profile counts its own names.
+    assert_eq!(
+        shown(
+            &f.organization.page_names(),
+            &["OBS", &second, &third, "Base"]
+        ),
+        [
+            ("Scenes (1)", "OBS / Scenes (1)"),
+            ("Scenes (2)", "OBS / Scenes (2)"),
+            ("Mics", "OBS / Mics"),
+            ("Scenes", "Base / Scenes"),
+        ]
+    );
+    let plan = f.organization.page_removal(&f.layers, &second).unwrap();
+    assert_eq!(plan.name, "Scenes (2)");
+    // Another folder of the same profile counts too.
+    f.select("Base");
+    let folder = f.folder("Tools");
+    f.organization
+        .rename_page_at(&f.layers, &folder, "Scenes")
+        .unwrap();
+    assert_eq!(
+        shown(&f.organization.page_names(), &["Base", &folder]),
+        [
+            ("Scenes (1)", "Base / Scenes (1)"),
+            ("Scenes (1)", "Base / Tools / Scenes (1)"),
+        ]
+    );
+}
+
+#[test]
+fn a_number_is_not_added_to_a_name_that_already_says_it() {
+    let mut f = Fixture::new();
+    // What the rename form offers back, saved unchanged.
+    f.organization.rename_page(&f.layers, "Page 1").unwrap();
+    let second = f.page();
+    f.select("Base");
+    let third = f.named_page("Page 2");
+    f.select("Base");
+    let folder = f.folder("Tools");
+    assert_eq!(
+        shown(
+            &f.organization.page_names(),
+            &["Base", &second, &third, &folder]
+        ),
+        [
+            ("Page 1", "Base / Page 1"),
+            ("Page 2", "Base / Page 2"),
+            ("Page 2 (3)", "Base / Page 2 (3)"),
+            ("Page 1", "Base / Tools / Page 1"),
+        ]
+    );
+}
+
+#[test]
+fn folders_of_one_name_on_two_pages_are_told_apart_by_the_page_that_holds_them() {
+    let mut f = Fixture::new();
+    let second = f.page();
+    f.select("Base");
+    let first_sounds = f.folder("sonidos");
+    f.select(&second);
+    let second_sounds = f.folder("sonidos");
+    let names = f.organization.page_names();
+    assert_eq!(
+        shown(&names, &[&first_sounds, &second_sounds]),
+        [
+            ("Page 1", "Base / Page 1 / sonidos / Page 1"),
+            ("Page 1", "Base / Page 2 / sonidos / Page 1"),
+        ]
+    );
+}
+
+#[test]
+fn renaming_a_page_renames_it_everywhere_and_keeps_its_layer_key() {
+    let mut f = Fixture::new();
+    let second = f.page();
+    let keys = f.layers.names();
+    f.organization
+        .rename_page_at(&f.layers, &second, "Power Menu")
+        .unwrap();
+    assert_eq!(
+        f.organization.page_names().label(&second),
+        "Base / Power Menu"
+    );
+    f.organization
+        .rename_page_at(&f.layers, &second, "Lights")
+        .unwrap();
+    assert_eq!(f.organization.page_names().label(&second), "Base / Lights");
+    assert_eq!(f.layers.names(), keys);
+    // What is no page of the organization reads as itself.
+    let names = f.organization.page_names();
+    assert_eq!(
+        (names.name("@touchscreen:2"), names.label("Gone")),
+        ("@touchscreen:2", "Gone")
+    );
 }

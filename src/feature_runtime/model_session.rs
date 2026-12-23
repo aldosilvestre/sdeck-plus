@@ -87,6 +87,10 @@ pub(crate) fn open_session(
             .initialize_touchscreens(organization, store)
             .map_err(OpenError::Touchscreens)?;
     }
+    // Before the editor is built and the first pictures are sent: both name pages.
+    if let Ok(organization) = &organization {
+        layers.set_page_names(organization.page_names());
+    }
     let obs = ObsConfig::load_at(&root);
     Ok(OpenedSession {
         layers,

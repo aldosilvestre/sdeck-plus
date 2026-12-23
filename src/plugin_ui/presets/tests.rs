@@ -362,6 +362,34 @@ fn a_presets_page_says_what_apply_would_create_and_binds_and_changes_nothing() {
 }
 
 #[test]
+fn the_report_names_the_new_page_with_its_number_when_the_profile_has_a_namesake() {
+    let plugins = Plugins::new();
+    let session = Session::new(&PLUS);
+    {
+        // In another folder, so the new page takes the preset's name unchanged.
+        let (organization, layers) = &mut *session.stores.borrow_mut();
+        let inside = organization
+            .create_folder_on(layers, "Base", "Tools")
+            .unwrap();
+        organization
+            .rename_page_at(layers, &inside, "Streaming")
+            .unwrap();
+        assert!(layers.select("Base"));
+    }
+    let hub = hub(&plugins, &session, true);
+
+    manage::apply_preset(&hub, "demo", "streaming");
+
+    assert_eq!(
+        session.last_report(),
+        Some((
+            "Preset \u{201c}Streaming\u{201d} applied: new page \u{201c}Streaming (2)\u{201d} and a new touch page.".to_owned(),
+            false
+        ))
+    );
+}
+
+#[test]
 fn applying_creates_the_new_pages_and_leaves_the_existing_ones_alone() {
     let plugins = Plugins::new();
     let session = Session::new(&PLUS);

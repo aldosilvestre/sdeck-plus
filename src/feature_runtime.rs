@@ -8,7 +8,7 @@ use sdeck_plus::{
     info::{Glyph, InfoSource, InfoValue},
     layers::{Action, LayerStore, PageReturn},
     obs::ObsConfig,
-    organization::{NavigationAction, Organization},
+    organization::{NavigationAction, Organization, PageNames},
 };
 
 /// How long the connection a dial turns OBS volumes over is kept after its last turn.
@@ -806,6 +806,9 @@ impl FeatureRuntime {
         self.sync_info_from(&self.layers.borrow());
         self.apply_organization(organization, false);
         self.apply_obs(config);
+        if self.name_pages() {
+            self.refresh_selection();
+        }
         self.reconcile_focus();
         self.refresh_indicator();
     }
@@ -1014,15 +1017,45 @@ impl FeatureRuntime {
         self.organization.borrow().clone().expect("organization")
     }
 
+    /// What the organization calls each page now; empty while it cannot be used.
+    fn current_page_names(&self) -> PageNames {
+        self.organization
+            .borrow()
+            .as_ref()
+            .map(|organization| {
+                let mut synced = organization.clone();
+                synced.sync(&self.layers.borrow());
+                synced.page_names()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Gives the store those names, for everything that shows or offers a page; `true` when one
+    /// changed.
+    fn name_pages(&self) -> bool {
+        let names = self.current_page_names();
+        if !self.layers.borrow().set_page_names(names) {
+            return false;
+        }
+        let names = self.layers.borrow().page_names();
+        self.ui.name_destinations(&names);
+        // Captions name pages: what was drawn with the old names is drawn again.
+        *self.artwork.last_layer.borrow_mut() = None;
+        true
+    }
+
     pub(crate) fn refresh_indicator(&self) {
         match self.organization.borrow().as_ref() {
             Some(organization) => {
-                let info = organization.current(&self.layers.borrow());
+                let names = self.current_page_names();
+                let layers = self.layers.borrow();
+                let info = organization.current(&layers);
+                let label = names.label(layers.active());
                 self.indicator.set_text(&format!(
-                    "{}  ·  Page {} of {}",
-                    info.label, info.page, info.page_count
+                    "{label}  ·  Page {} of {}",
+                    info.page, info.page_count
                 ));
-                self.indicator.set_tooltip_text(Some(&info.label));
+                self.indicator.set_tooltip_text(Some(label));
             }
             None => {
                 self.indicator
@@ -1041,6 +1074,7 @@ impl FeatureRuntime {
     /// Reload the editor and preview; `send_artwork` also pushes the pictures
     /// to the device.
     fn refresh_selection_for(&self, send_artwork: bool) {
+        self.name_pages();
         let names = self.layers.borrow().names();
         self.updating.set(true);
         crate::replace_string_list(&self.ui.layer_model, &names);
@@ -1331,7 +1365,11 @@ impl FeatureRuntime {
                     runtime.manual_profile.set(true);
                     runtime.refresh_selection();
                     runtime.persist(runtime.layers.borrow().clone());
-                    runtime.report(&format!("Returned to {}.", value.layer), false);
+                    let message = format!(
+                        "Returned to {}.",
+                        runtime.layers.borrow().page_names().label(&value.layer)
+                    );
+                    runtime.report(&message, false);
                 } else {
                     runtime.report("Return page is no longer available.", true);
                 }

@@ -113,11 +113,11 @@ fn controls_follow_the_widget_order_keys_strip_sections_dials() {
 
 #[test]
 fn accessible_names_follow_the_device_numbering() {
-    assert_eq!(ControlRef::Key(36).accessible_name().unwrap(), "Button 36");
-    assert_eq!(ControlRef::Dial(6).accessible_name().unwrap(), "Encoder 6");
+    assert_eq!(ControlRef::Key(36).accessible_name().unwrap(), "Key 36");
+    assert_eq!(ControlRef::Dial(6).accessible_name().unwrap(), "Dial 6");
     assert_eq!(
         ControlRef::Zone(6).accessible_name().unwrap(),
-        "Touch zone 6"
+        "Touch section 6"
     );
     assert_eq!(ControlRef::Strip.accessible_name(), None);
 }

@@ -19,6 +19,7 @@ use std::{
 
 mod action;
 mod creation;
+mod names;
 mod navigation;
 mod ownership;
 mod preset;
@@ -26,6 +27,7 @@ mod removal;
 mod storage;
 mod tree;
 pub use action::NavigationAction;
+pub use names::PageNames;
 pub use preset::{
     describe_missing_controls, missing_preset_controls, preset_needs_touch_page, AppliedPreset,
     MissingControl, PresetPlan,

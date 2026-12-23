@@ -135,9 +135,9 @@ impl ControlRef {
     /// The accessible name of a control; the strip has none of its own.
     pub fn accessible_name(&self) -> Option<String> {
         match self {
-            Self::Key(number) => Some(format!("Button {number}")),
-            Self::Dial(number) => Some(format!("Encoder {number}")),
-            Self::Zone(number) => Some(format!("Touch zone {number}")),
+            Self::Key(number) => Some(format!("Key {number}")),
+            Self::Dial(number) => Some(format!("Dial {number}")),
+            Self::Zone(number) => Some(format!("Touch section {number}")),
             Self::TouchButton(number) => Some(format!("Touch button {number}")),
             Self::Window => Some("Info window".into()),
             Self::Background => Some("Background".into()),

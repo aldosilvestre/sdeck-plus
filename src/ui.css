@@ -751,16 +751,26 @@ listview.sidebar-tree > row.sidebar-active {
     box-shadow: inset 0 0 0 1px @desk_cyan;
 }
 listview.sidebar-tree > row:focus-visible { outline: 2px solid @desk_cyan; outline-offset: -2px; }
-listview.sidebar-tree treeexpander { border-spacing: 2px; }
+/* The gap is each part's own margin, so a level that no longer indents takes no room. */
+listview.sidebar-tree treeexpander { border-spacing: 0; }
 /* Each level is one arrow wide, with the artboard's guide line under the parent's arrow. */
 listview.sidebar-tree treeexpander > indent {
     -gtk-icon-size: 16px;
+    margin-right: 2px;
     background-image: linear-gradient(@desk_edge, @desk_edge);
     background-size: 1px 100%;
     background-position: center;
     background-repeat: no-repeat;
 }
-listview.sidebar-tree treeexpander > expander { -gtk-icon-size: 16px; color: @desk_muted; }
+/* Deeper than three levels the indent narrows, and past six it stops, so a row at any depth
+   still fits the sidebar with its menu button. */
+listview.sidebar-tree treeexpander > indent:nth-child(n+4) { -gtk-icon-size: 2px; }
+listview.sidebar-tree treeexpander > indent:nth-child(n+7) { -gtk-icon-size: 0; margin-right: 0; }
+listview.sidebar-tree treeexpander > expander {
+    -gtk-icon-size: 16px;
+    margin-right: 2px;
+    color: @desk_muted;
+}
 /* The room of the arrow a row does not have. */
 .sidebar-row.sidebar-leaf { margin-left: 18px; }
 .sidebar-row { min-height: 30px; padding: 3px 0 3px 2px; }

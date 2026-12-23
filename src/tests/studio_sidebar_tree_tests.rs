@@ -1439,27 +1439,177 @@ fn long_names_ellipsize_with_a_tooltip_and_never_widen_the_sidebar() {
     });
 }
 
-#[test]
-fn deep_folders_scroll_sideways_instead_of_being_cut() {
-    run_gtk_test(|| {
-        let Some(h) = harness(700) else { return };
-        let mut pages = vec![page("d11", "Deepest", 1, Vec::new())];
-        for depth in (0..11).rev() {
-            pages = vec![page(
-                &format!("d{depth}"),
-                "Level",
-                1,
-                vec![folder("Folder", pages)],
-            )];
-        }
-        let tree = OrganizationTree {
-            profiles: vec![profile("Base", None, pages)],
+/// The structure of a real setup: Base with "Inicio" (which holds the folder "sonidos" of two
+/// pages), "Power Menu" and "Aplicaciones", then three more profiles. `levels` more folders
+/// hang one inside another from "Pagina 2", the deepest page taking the key "deepest".
+fn real_structure(model: &'static DeviceModel, levels: usize) -> (OrganizationTree, Minis) {
+    let mut below = Vec::new();
+    for level in (0..levels).rev() {
+        let key = if level + 1 == levels {
+            "deepest".to_owned()
+        } else {
+            format!("level {level}")
         };
-        h.show(&tree, &Minis::new(), "d11");
-        assert_eq!(h.root().width(), SIDEBAR_WIDTH);
-        let scroll = h.tree_scroll();
-        assert!(scroll.hadjustment().upper() > scroll.hadjustment().page_size());
-        assert_eq!(h.active(), ["Deepest"]);
+        below = vec![folder(
+            "Una carpeta con un nombre muy largo",
+            vec![page(&key, "Una pagina con un nombre muy largo", 1, below)],
+        )];
+    }
+    let sounds = folder(
+        "sonidos",
+        vec![
+            page("p1", "Pagina 1", 1, Vec::new()),
+            page("p2", "Pagina 2", 2, below),
+        ],
+    );
+    let tree = OrganizationTree {
+        profiles: vec![
+            profile(
+                "Base",
+                None,
+                vec![
+                    page("Base", "Inicio", 1, vec![sounds]),
+                    page("Base (2)", "Power Menu", 2, Vec::new()),
+                    page("Base (3)", "Aplicaciones", 3, Vec::new()),
+                ],
+            ),
+            profile(
+                "Domotics",
+                Some("org.example.AnApplicationWithAnExtremelyLongIdentifier"),
+                vec![page("Domotics", "Page 1", 1, Vec::new())],
+            ),
+            profile(
+                "IntelliJ",
+                None,
+                vec![page("IntelliJ", "Page 1", 1, Vec::new())],
+            ),
+            profile("OBS", None, vec![page("OBS", "Page 1", 1, Vec::new())]),
+        ],
+    };
+    let mut full = PageMini::blank(model);
+    full.keys.fill(MiniKey::Filled);
+    let minis = ["Base", "p1", "p2", "deepest", "OBS"]
+        .into_iter()
+        .map(|key| (key.to_owned(), full.clone()))
+        .collect();
+    (tree, minis)
+}
+
+/// What scrolls sideways, sticks out of the tree or lacks its name, in the rows now realized.
+fn sideways_problems(h: &Harness) -> Vec<String> {
+    let scroll = h.tree_scroll();
+    let adjustment = scroll.hadjustment();
+    let mut problems = Vec::new();
+    if adjustment.upper() > adjustment.page_size() + 0.5 {
+        problems.push(format!(
+            "the tree is {} px wide in a {} px view",
+            adjustment.upper(),
+            adjustment.page_size()
+        ));
+    }
+    if h.root().width() != SIDEBAR_WIDTH {
+        problems.push(format!("the sidebar is {} px wide", h.root().width()));
+    }
+    // The overlay scrollbar lies over the last 14 px; one of its own takes them from the list.
+    let list = h.list().compute_bounds(&scroll).unwrap();
+    let clear = (list.x() + list.width()).min(scroll.width() as f32 - 14.0);
+    for row in h.rows() {
+        let name = name_of(&row);
+        let tooltip = class_in(&row, "sidebar-row")
+            .tooltip_text()
+            .map_or_else(String::new, |text| text.to_string());
+        if name != "New page" && !tooltip.starts_with(&name) {
+            problems.push(format!("{name}: its tooltip is {tooltip:?}"));
+        }
+        let more = more_of(&row);
+        if more.is_visible() {
+            let bounds = more.compute_bounds(&scroll).unwrap();
+            if bounds.x() < 0.0
+                || bounds.x() + bounds.width() > clear + 0.5
+                || bounds.width() < 20.0
+            {
+                problems.push(format!("{name}: its menu button is at {bounds:?}"));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn the_tree_never_scrolls_sideways_at_any_depth_with_or_without_a_scrollbar() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        let _look = ExplicitLook::apply();
+        // The desktop's own font, larger than GTK's default.
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_font_name(Some("Adwaita Sans 11"));
+        for model in [&PLUS, &PLUS_XL, &CLASSIC, &XL, &MINI, &NEO] {
+            // 1400 px show every row; 420 px need the vertical scrollbar.
+            for (levels, height, overlay) in [
+                (0, 1400, true),
+                (0, 420, true),
+                (0, 420, false),
+                (12, 1400, true),
+                (12, 420, false),
+            ] {
+                let Some(h) = harness(height) else { return };
+                h.tree_scroll().set_overlay_scrolling(overlay);
+                let (tree, minis) = real_structure(model, levels);
+                let deepest = if levels == 0 { "p2" } else { "deepest" };
+                h.show(&tree, &minis, deepest);
+                let mut problems = sideways_problems(&h);
+                let adjustment = h.vadjustment();
+                adjustment.set_value(0.0);
+                h.settle();
+                problems.extend(sideways_problems(&h));
+                assert_eq!(
+                    problems,
+                    Vec::<String>::new(),
+                    "{}: {levels} more levels, {height} px, overlay scrollbar {overlay}",
+                    model.name
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn a_cut_name_keeps_the_number_that_tells_two_pages_apart() {
+    run_gtk_test(|| {
+        let Some(h) = harness(600) else { return };
+        let long = |number| format!("A very long name that two pages share ({number})");
+        let tree = OrganizationTree {
+            profiles: vec![profile(
+                "Base",
+                None,
+                vec![
+                    page("a", &long(1), 1, Vec::new()),
+                    page("b", &long(2), 2, Vec::new()),
+                    page(
+                        "c",
+                        "A very long name that only one page has",
+                        3,
+                        Vec::new(),
+                    ),
+                ],
+            )],
+        };
+        h.show(&tree, &Minis::new(), "a");
+        let cut: Vec<_> = h.rows()[1..4]
+            .iter()
+            .map(|row| {
+                let name = descendants_of::<Label>(row)
+                    .into_iter()
+                    .find(|label| label.has_css_class("sidebar-name"))
+                    .unwrap();
+                (name.layout().is_ellipsized(), name.ellipsize())
+            })
+            .collect();
+        use gtk::pango::EllipsizeMode::{End, Middle};
+        assert_eq!(cut, [(true, Middle), (true, Middle), (true, End)]);
     });
 }
 

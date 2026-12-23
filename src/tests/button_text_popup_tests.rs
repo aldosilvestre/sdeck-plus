@@ -346,7 +346,7 @@ fn button_text_preview_uses_the_keys_real_background() {
         open(&f, 2);
         assert_eq!(text_of(&f, 1), "Art", "the draft went to its key");
         let icon = BindingIcon::for_action(&action);
-        let caption = sdeck_plus::binding_editor::action_caption(&action);
+        let caption = sdeck_plus::binding_editor::action_caption(&action, &Default::default());
         let expected = |value: &ButtonText| {
             composed(
                 &sdeck_plus::binding_icons::compose_key_image(icon, &caption, Some(value))

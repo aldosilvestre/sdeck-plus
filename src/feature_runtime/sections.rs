@@ -270,6 +270,7 @@ impl FeatureRuntime {
                 .map(|action| {
                     sdeck_plus::binding_editor::action_caption(
                         &sdeck_plus::asset_links::unlink_action(layers.root(), &action),
+                        &layers.page_names(),
                     )
                 })
                 .unwrap_or_default()

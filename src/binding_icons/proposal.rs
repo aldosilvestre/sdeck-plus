@@ -677,7 +677,7 @@ fn on_device_sheet_when_explicitly_requested() {
         Item::Live(value) => live_section(&scratch, backdrop, value),
         Item::Action(action) => {
             let icon = BindingIcon::for_action(action);
-            let caption = crate::binding_editor::action_caption(action);
+            let caption = crate::binding_editor::action_caption(action, &Default::default());
             let image = compose_span_image_for(
                 &crate::device_model::PLUS,
                 SectionSpan::single(2),
@@ -734,7 +734,8 @@ fn on_device_sheet_when_explicitly_requested() {
                 Item::Live(value) => live_key(&scratch, backdrop, value),
                 Item::Action(action) => {
                     let icon = BindingIcon::for_action(action);
-                    let caption = crate::binding_editor::action_caption(action);
+                    let caption =
+                        crate::binding_editor::action_caption(action, &Default::default());
                     compose_key_image_over_for(
                         &crate::device_model::PLUS,
                         icon,

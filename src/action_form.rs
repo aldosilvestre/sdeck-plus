@@ -531,9 +531,11 @@ impl ActionForm {
         }
     }
 
-    /// The profiles and pages a Go to profile or page step may go to.
-    pub(crate) fn set_destinations(&self, names: &[String]) {
-        replace_string_list(&self.core.layer_target_model, names);
+    /// The profiles and pages a Go to profile or page step may go to: the layer `keys`, shown
+    /// as `pages` calls them.
+    pub(crate) fn set_destinations(&self, keys: &[String], pages: &PageNames) {
+        bound_page_picker(&self.core.layer_target_picker, pages);
+        replace_string_list(&self.core.layer_target_model, keys);
         self.core.layer_target_picker.set_selected(0);
     }
 

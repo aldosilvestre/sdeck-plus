@@ -5,7 +5,7 @@
 //! key the organization knows appears exactly once. Call [`Organization::sync`] first so layers
 //! deleted behind its back disappear from the tree.
 
-use super::{Organization, View};
+use super::{Organization, PageNames, View};
 use crate::layers::DEFAULT_LAYER;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,7 +44,7 @@ pub struct FocusRule {
 pub struct TreePage {
     /// The layer key that selects the page.
     pub key: String,
-    /// The display name: the page's own name, or "Page N".
+    /// What to show for the page; see [`PageNames`].
     pub name: String,
     /// The stored page number in its folder; deleted slots stay gaps.
     pub number: u16,
@@ -150,18 +150,24 @@ impl Organization {
                 .or_default()
                 .push(Entry { key, view });
         }
+        let names = self.page_names();
         let profiles = self
             .profiles()
             .into_iter()
             .map(|name| {
                 let entries = by_profile.remove(name.as_str()).unwrap_or_default();
-                self.profile_tree(name, entries)
+                self.profile_tree(name, entries, &names)
             })
             .collect();
         OrganizationTree { profiles }
     }
 
-    fn profile_tree(&self, name: String, entries: Vec<Entry<'_>>) -> TreeProfile {
+    fn profile_tree(
+        &self,
+        name: String,
+        entries: Vec<Entry<'_>>,
+        names: &PageNames,
+    ) -> TreeProfile {
         let page_keys: BTreeSet<&str> = entries.iter().map(|entry| entry.key).collect();
         let mut roots = Vec::new();
         let mut grouped: BTreeMap<(Option<&str>, &[String]), Vec<Entry<'_>>> = BTreeMap::new();
@@ -204,6 +210,7 @@ impl Organization {
             placed: vec![false; groups.len()],
             groups,
             children,
+            names,
         };
         let pages = roots.into_iter().map(|root| builder.page(root)).collect();
         let mut loose_folders = Vec::new();
@@ -258,6 +265,7 @@ struct Builder<'a> {
     /// Group indexes by parent page key, in folder-name order.
     children: BTreeMap<&'a str, Vec<usize>>,
     placed: Vec<bool>,
+    names: &'a PageNames,
 }
 
 impl<'a> Builder<'a> {
@@ -272,7 +280,7 @@ impl<'a> Builder<'a> {
             .collect();
         TreePage {
             key: entry.key.to_owned(),
-            name: entry.view.page_name(),
+            name: self.names.name(entry.key).to_owned(),
             number: entry.view.page,
             folders,
         }

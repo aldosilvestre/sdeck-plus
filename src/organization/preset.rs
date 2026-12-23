@@ -161,7 +161,7 @@ pub struct PresetPlan {
 pub struct AppliedPreset {
     /// Layer key of the new keypad page.
     pub page: String,
-    /// Its display name.
+    /// What to show for it; see [`super::PageNames`].
     pub page_name: String,
     /// Owner of the new touch page, when the preset has dial or touch content.
     pub touch_page: Option<String>,
@@ -249,9 +249,11 @@ impl Organization {
         }
         *self = organization;
         *layers = next;
+        // The plan's name is unique in its folder only; a namesake elsewhere adds the number.
+        let page_name = self.page_names().name(&page).to_owned();
         Ok(AppliedPreset {
             page,
-            page_name: plan.page_name,
+            page_name,
             touch_page,
         })
     }

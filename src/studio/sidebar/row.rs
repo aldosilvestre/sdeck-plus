@@ -38,8 +38,8 @@ impl RowView {
             let label = Label::new(None);
             label.set_xalign(0.0);
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            // Room for a few letters however deep the row is; past that the tree scrolls.
-            label.set_width_chars(8);
+            // A deep row keeps a few letters and ellipsizes the rest; the tooltip has it all.
+            label.set_width_chars(3);
             label.add_css_class(class);
             label
         };
@@ -132,6 +132,12 @@ impl RowView {
             return;
         }
         self.name.set_text(data.title());
+        // A number that tells two pages apart ends the name: the cut then goes in the middle.
+        self.name.set_ellipsize(if data.title().ends_with(')') {
+            gtk::pango::EllipsizeMode::Middle
+        } else {
+            gtk::pango::EllipsizeMode::End
+        });
         let detail = data.detail();
         self.detail.set_visible(!detail.is_empty());
         self.detail.set_text(&detail);

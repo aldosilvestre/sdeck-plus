@@ -4,13 +4,16 @@ use crate::{
     binding_editor::{control_triggers, ControlKind},
     device_model::{DeviceModel, PLUS},
     keyboard::{parse_chord, supported_key_names, Chord, Keyboard, Modifier},
+    organization::PageNames,
     protocol::Event,
 };
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
     process::{Child, Command},
+    sync::Arc,
 };
 
 mod control_edit;
@@ -405,7 +408,17 @@ pub struct LayerStore {
     model: &'static DeviceModel,
     /// Which opening this is and what it removed since, to refuse stale Undo steps.
     lineage: control_edit::Lineage,
+    /// What the pages are called where one is chosen or named. Never stored: whoever holds the
+    /// organization sets it, and without it a page reads as its layer key.
+    page_names: PageNameCell,
 }
+
+/// The pages' names, replaceable through a shared reference, so naming them never needs the
+/// store for writing. Only ever swapped whole: a panic cannot leave them half written.
+#[derive(Clone, Debug, Default)]
+struct PageNameCell(RefCell<Arc<PageNames>>);
+
+impl std::panic::RefUnwindSafe for PageNameCell {}
 
 #[cfg(test)]
 thread_local! {
@@ -450,6 +463,7 @@ impl LayerStore {
             touchscreens: touchscreen::Touchscreens::default(),
             model,
             lineage: control_edit::Lineage::new(),
+            page_names: PageNameCell::default(),
         };
         store.layers.insert(
             DEFAULT_LAYER.into(),
@@ -484,6 +498,19 @@ impl LayerStore {
     /// The device model whose controls this store accepts.
     pub fn model(&self) -> &'static DeviceModel {
         self.model
+    }
+
+    /// What to show for a page's layer key.
+    pub fn page_names(&self) -> Arc<PageNames> {
+        Arc::clone(&self.page_names.0.borrow())
+    }
+    /// Takes the pages' names from the organization; `true` when they differ from those held.
+    pub fn set_page_names(&self, names: PageNames) -> bool {
+        let changed = **self.page_names.0.borrow() != names;
+        if changed {
+            self.page_names.0.replace(Arc::new(names));
+        }
+        changed
     }
 
     /// Shared storage root for organization and integration settings.
