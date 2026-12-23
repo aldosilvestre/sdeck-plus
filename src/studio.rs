@@ -1,10 +1,10 @@
-//! The Studio body: one model's complete editor under the header. The Action library, the canvas
-//! and the Inspector sit side by side under the profile tabs, so actions drag straight onto the
+//! The Studio body: one model's complete editor under the header. The tree sidebar, the canvas,
+//! the Action library and the Inspector sit side by side, so actions drag straight onto the
 //! deck.
 //!
 //! Each part lives in its own module and hands back a small struct of the widgets the rest needs,
-//! so a part can be re-parented or replaced alone: [`library::Library`], [`canvas::Canvas`],
-//! [`inspector::Inspector`], and the profile bar in [`profiles`].
+//! so a part can be re-parented or replaced alone: [`sidebar::Sidebar`] (built and fed by the
+//! feature runtime), [`canvas::Canvas`], [`library::Library`] and [`inspector::Inspector`].
 //!
 //! # Order
 //!
@@ -18,7 +18,8 @@
 //!   number picker's: the runtime's, then `connect_selection`'s. Reloading the editor first
 //!   saves what was typed for the control it showed (`autosave`), so those handlers may run
 //!   before or after the pickers show another control: the edit carries its own control.
-//! - `FeatureRuntime::new` attaches the editor's autosave to the runtime, so an edit of a form
+//! - `FeatureRuntime::new` builds the sidebar, the breadcrumb and the guide, fills them from the
+//!   stores and attaches the editor's autosave to the runtime, so an edit of a form
 //!   built earlier saves nothing until then. The action picker reports its edits from
 //!   `connect_selection`, after the form of the chosen action is shown, so autosave reads that
 //!   form and not the one it replaced.
@@ -27,8 +28,6 @@
 //!   Appearance picker.
 //! - `PreviewWiring::connect` runs once the canvas and the library exist; it fills the library's
 //!   pages and registers the catalog's plugin-list listener last.
-//! - `attach_profile_content` is the last call on the runtime: it fills the profile tabs from
-//!   everything connected above.
 
 pub(crate) mod action_card;
 pub(crate) mod breadcrumb;
@@ -38,12 +37,15 @@ pub(crate) mod guide;
 pub(crate) mod idle_panel;
 mod inspector;
 mod library;
+pub(crate) mod manage_plugins;
+pub(crate) mod obs_settings;
 pub(crate) mod page_minis;
 mod profiles;
 pub(crate) mod removal_summary;
 pub(super) mod sidebar;
 pub(crate) mod steps;
 pub(crate) mod text_options;
+pub(crate) mod tree_menus;
 
 use crate::{
     action_catalog, action_form, autosave,
@@ -69,15 +71,15 @@ pub(super) fn build_body(
     let BodyHost {
         toast,
         shell,
-        connection_badge,
         plugins,
+        guide_dismissed,
     } = host;
     let updating_layers = Rc::new(Cell::new(false));
     report_conflicts(&layers, &toast);
     let root = GtkBox::new(Orientation::Vertical, 0);
 
-    let profile_form = profiles::ProfileForm::new(&layers);
-    let binding_ui = binding_editor(&layers, &profile_form, plugins, &toast);
+    let page_picker = profiles::PagePicker::new(&layers);
+    let binding_ui = binding_editor(&layers, &page_picker, plugins, &toast);
     let feature_runtime = feature_runtime::FeatureRuntime::new(
         layers.clone(),
         binding_ui.clone(),
@@ -85,13 +87,7 @@ pub(super) fn build_body(
         layer_sender.clone(),
         updating_layers.clone(),
     );
-    let rail = profiles::Rail::new(
-        &window,
-        &layers,
-        &feature_runtime,
-        &profile_form,
-        connection_badge,
-    );
+    feature_runtime.share_guide_dismissal(guide_dismissed);
     stop_on_shutdown(&window, &feature_runtime);
 
     // The Inspector is built before the canvas (see the module's "Order"). Its control picker
@@ -105,15 +101,7 @@ pub(super) fn build_body(
         &feature_runtime,
         &toast,
     );
-    profile_form.connect_picker(
-        &layers,
-        &feature_runtime,
-        &binding_ui,
-        &artwork,
-        &updating_layers,
-    );
-    profile_form.connect_create(
-        &rail,
+    page_picker.connect(
         &layers,
         &feature_runtime,
         &binding_ui,
@@ -121,24 +109,9 @@ pub(super) fn build_body(
         &updating_layers,
     );
     connect_selection(&layers, &binding_ui);
-    let feedback = GtkBox::new(Orientation::Horizontal, 8);
-    feature_runtime.status.set_hexpand(true);
-    feedback.append(&feature_runtime.status);
-    feedback.append(&feature_runtime.timer_status);
-    root.append(&feedback);
-    feedback.set_visible(false);
-    for changing in [&feature_runtime.status, &feature_runtime.timer_status] {
-        let feedback = feedback.downgrade();
-        let status = feature_runtime.status.clone();
-        let timer = feature_runtime.timer_status.clone();
-        changing.connect_visible_notify(move |_| {
-            if let Some(feedback) = feedback.upgrade() {
-                feedback.set_visible(status.get_visible() || timer.get_visible());
-            }
-        });
-    }
 
-    // Library, canvas and inspector side by side, so actions drag straight onto the deck.
+    // Sidebar, canvas, library and inspector side by side, so actions drag straight onto the
+    // deck.
     // The side panels keep their width at every window size; the canvas takes the rest and
     // its preview shrinks to fit.
     let canvas = canvas::Canvas::new(
@@ -178,8 +151,11 @@ pub(super) fn build_body(
     let body = GtkBox::new(Orientation::Horizontal, 0);
     body.set_vexpand(true);
     body.add_css_class("configuration-grid");
-    body.append(&library.root);
+    if let Some(sidebar) = feature_runtime.sidebar_root() {
+        body.append(&sidebar);
+    }
     body.append(&canvas.root);
+    body.append(&library.root);
     body.append(&inspector.root);
     // The panels never pan or scroll as a whole: panning cut the side panels at the window
     // edges (L-sidebars). Without scrollbars this frame's minimum is the panels' minimum, so
@@ -192,13 +168,9 @@ pub(super) fn build_body(
         .child(&body)
         .build();
     content_scroll.add_css_class("content-scroll");
-    let content_column = GtkBox::new(Orientation::Vertical, 0);
-    content_column.set_hexpand(true);
-    content_column.set_vexpand(true);
-    content_column.append(&content_scroll);
-    feature_runtime.attach_profile_content(&content_column);
     root.set_vexpand(true);
-    root.append(feature_runtime.profile_tabs());
+    root.append(&content_scroll);
+    profile_keys(&root, &feature_runtime);
 
     // All thirteen pictures are registered independently of the shared editor.
     // A session whose device is not there has nothing to send yet.
@@ -208,21 +180,40 @@ pub(super) fn build_body(
         touch_status: canvas.preview.touch_status().clone(),
         preview: canvas.preview,
         feature_runtime,
-        organization_writes: vec![profile_form.create],
         #[cfg(test)]
         content_scroll,
         _text_editor: inspector.text_editor,
         #[cfg(test)]
-        layer_picker: profile_form.picker,
+        layer_picker: page_picker.picker,
         #[cfg(test)]
         binding_ui,
-        #[cfg(test)]
-        obs_menu: rail.obs_menu,
         #[cfg(test)]
         artwork_section: inspector.artwork_section,
         #[cfg(test)]
         target_picker: inspector.target_picker,
     }
+}
+
+/// Ctrl+Page Up and Ctrl+Page Down show the previous and the next profile while the keyboard is
+/// anywhere in the body, as they moved along the profile tabs.
+fn profile_keys(root: &GtkBox, feature_runtime: &feature_runtime::FeatureRuntime) {
+    let actions = gtk::gio::SimpleActionGroup::new();
+    let shortcuts = gtk::ShortcutController::new();
+    for (name, forward, trigger) in [
+        ("previous", false, "<Control>Page_Up|<Control>KP_Page_Up"),
+        ("next", true, "<Control>Page_Down|<Control>KP_Page_Down"),
+    ] {
+        let action = gtk::gio::SimpleAction::new(name, None);
+        let runtime = feature_runtime.clone();
+        action.connect_activate(move |_, _| runtime.step_profile(forward));
+        actions.add_action(&action);
+        shortcuts.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string(trigger),
+            Some(gtk::NamedAction::new(&format!("profiles.{name}"))),
+        ));
+    }
+    root.insert_action_group("profiles", Some(&actions));
+    root.add_controller(shortcuts);
 }
 
 /// The toast about the stores' conflicts: rows removed, or rows kept from a newer version.
@@ -252,11 +243,11 @@ fn report_conflicts(layers: &RefCell<LayerStore>, toast: &ui::Toast) {
 /// The editor of the selected control: its pickers and fields, set up for the shown model.
 fn binding_editor(
     layers: &Rc<RefCell<LayerStore>>,
-    profile_form: &profiles::ProfileForm,
+    page_picker: &profiles::PagePicker,
     plugins: Option<&PluginSidebars>,
     toast: &ui::Toast,
 ) -> BindingUi {
-    let (layer_picker, layer_model) = (&profile_form.picker, &profile_form.model);
+    let (layer_picker, layer_model) = (&page_picker.picker, &page_picker.model);
     // Indexes follow `BindingUi::control_kind`.
     let control_model = gtk::StringList::new(&[
         "Button",

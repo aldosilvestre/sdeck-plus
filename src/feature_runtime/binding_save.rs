@@ -149,7 +149,7 @@ pub(crate) struct SaveReport {
 }
 
 /// "Key 1", "Dial 2", "Touchpad section 3".
-fn control_label(control: ControlKind, number: u8) -> String {
+pub(super) fn control_label(control: ControlKind, number: u8) -> String {
     crate::control_heading(control, Some(number))
         .trim_start_matches("Configuring: ")
         .to_owned()

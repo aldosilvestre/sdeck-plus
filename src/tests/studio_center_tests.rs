@@ -486,6 +486,72 @@ fn very_long_names_are_shortened_and_kept_whole_in_the_tooltips() {
 }
 
 #[test]
+fn a_narrow_line_puts_the_position_under_the_path_so_the_names_stay_whole() {
+    run_gtk_test(|| {
+        // Both names fit this line, not the position beside them.
+        let path = PagePath {
+            trail: vec![profile("Everyday", "Everyday"), page("Page 1", "Everyday")],
+            page: 1,
+            pages: 3,
+            previous: false,
+            next: true,
+            parent: false,
+        };
+        let (mounted, breadcrumb) = mounted_breadcrumb(&path, 320);
+        let first = with_class::<Button>(breadcrumb.root(), "crumb").remove(0);
+        let name = descendants_of::<Label>(first.upcast_ref()).remove(0);
+        let current = current_label(&breadcrumb);
+        assert!(
+            !name.layout().is_ellipsized(),
+            "the profile's name is whole"
+        );
+        assert!(
+            !current.layout().is_ellipsized(),
+            "the page's name is whole"
+        );
+        let position = one::<Label>(breadcrumb.root(), "page-position");
+        assert!(position.is_mapped());
+        assert_eq!(position.text(), "Page 1 of 3");
+        let under = rect(&position, breadcrumb.root());
+        assert!(
+            under[1] >= rect(&current, breadcrumb.root())[3],
+            "the position is on its own line: {under:?}"
+        );
+        let mut drawn: Vec<gtk::Widget> = ["Previous", "Next", "Parent"]
+            .iter()
+            .map(|caption| nav(&breadcrumb, caption).upcast())
+            .collect();
+        drawn.extend([first.upcast(), current.upcast(), position.upcast()]);
+        assert_inside_and_apart(&drawn, &mounted.column);
+        // With room again it reads on from the page.
+        mounted.resize(700, 120);
+        assert_position_follows_the_page(&breadcrumb);
+    });
+}
+
+#[test]
+fn the_narrowest_line_still_names_the_page() {
+    run_gtk_test(|| {
+        let path = PagePath {
+            trail: vec![profile("Everyday", "Everyday"), page("Page 1", "Everyday")],
+            page: 1,
+            pages: 3,
+            previous: false,
+            next: true,
+            parent: false,
+        };
+        let (mounted, breadcrumb) = mounted_breadcrumb(&path, 120);
+        assert!(mounted.column.width() > 120, "it keeps its least width");
+        let current = current_label(&breadcrumb);
+        assert!(
+            !current.layout().is_ellipsized(),
+            "the page's name is whole"
+        );
+        assert!(one::<Label>(breadcrumb.root(), "page-position").is_mapped());
+    });
+}
+
+#[test]
 fn a_message_without_a_position_shows_alone() {
     run_gtk_test(|| {
         let message = "Organization unavailable · page bindings remain editable";
@@ -912,6 +978,35 @@ fn guide_parts(guide: &EmptyPageGuide) -> Vec<gtk::Widget> {
     parts.extend(guide_choices(guide).into_iter().map(Cast::upcast));
     parts.extend(quick_menu(guide).map(Cast::upcast));
     parts
+}
+
+#[test]
+fn the_narrowest_guide_adds_no_width_and_never_shows_a_bare_ellipsis() {
+    run_gtk_test(|| {
+        let (guide, _) = guide(&PLUS, &choices());
+        guide.show(true, false);
+        let mounted = Mounted::new(100, 120, &[guide.root().upcast_ref()]);
+        // The deck and the path need about 250 px: the guide must not need more.
+        assert!(
+            mounted.column.width() <= 250,
+            "the narrowest guide is {} px wide",
+            mounted.column.width()
+        );
+        let title = one::<Label>(guide.root(), "page-guide-title");
+        let readable = title
+            .create_pango_layout(Some("This p\u{2026}"))
+            .pixel_size()
+            .0;
+        assert!(
+            !title.is_child_visible() || title.width() >= readable,
+            "{} px of title",
+            title.width()
+        );
+        assert!(one::<gtk::MenuButton>(guide.root(), "page-guide-menu").is_mapped());
+        // With room the title is back, whole.
+        mounted.resize(400, 120);
+        assert!(title.is_child_visible() && !title.layout().is_ellipsized());
+    });
 }
 
 #[test]

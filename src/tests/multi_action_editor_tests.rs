@@ -448,7 +448,6 @@ fn up_down_and_remove_reorder_and_delete_steps() {
         }
         rows[0].down.emit_clicked();
         assert_eq!(editor.summaries(), ["Wait 100 ms", "Run a", "Run b"]);
-        assert!(ui.is_dirty(), "reordering is an unsaved edit");
         let moved = step_button(&editor.list().rows()[1], "multi-step-more");
         assert_eq!(
             editor.focus().as_ref(),

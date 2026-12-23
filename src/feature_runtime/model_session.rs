@@ -204,7 +204,7 @@ pub(crate) type SessionFactory =
 pub(crate) enum SwitchReason {
     /// The connected hardware decides which model is shown.
     Device,
-    /// The user picked a model in the header's 'Current' selector.
+    /// The user picked a model in the footer's 'Current' selector.
     Selector,
 }
 
@@ -238,13 +238,11 @@ pub(crate) enum Outcome {
     Blocked,
 }
 
-/// The window's connection labels, 'Current' selector and menu: shared by
-/// every session, bound to the shown one.
+/// The window's connection labels and menu: shared by every session, bound to the shown one.
 #[derive(Clone)]
 pub(crate) struct SharedHeader {
     pub(crate) status: Label,
     pub(crate) detail: Label,
-    pub(crate) selector: crate::ModelSelector,
     pub(crate) menu: crate::configuration_menu::ConfigurationMenu,
     /// The setup help's steps that name the shown model's controls.
     pub(crate) help: crate::SetupHelp,
@@ -275,7 +273,6 @@ pub(crate) struct ModelSession {
     /// is the one the hardware wants and nothing else is running.
     failed: Cell<Option<&'static DeviceModel>>,
     last_focus: RefCell<Option<Result<Option<sdeck_plus::app_focus::FocusedApplication>, String>>>,
-    syncing: Cell<bool>,
 }
 
 impl ModelSession {
@@ -315,32 +312,9 @@ impl ModelSession {
             last_state: RefCell::new(ConnectionState::Searching),
             failed: Cell::new(None),
             last_focus: RefCell::new(None),
-            syncing: Cell::new(false),
         });
         plugins.bind(&registry);
-        let weak = Rc::downgrade(&registry);
-        registry
-            .header
-            .selector
-            .dropdown
-            .connect_selected_notify(move |dropdown| {
-                let Some(registry) = weak.upgrade() else {
-                    return;
-                };
-                if registry.syncing.get() {
-                    return;
-                }
-                let model = registry
-                    .header
-                    .selector
-                    .entries
-                    .borrow()
-                    .get(dropdown.selected() as usize)
-                    .copied();
-                if let Some(model) = model {
-                    registry.choose(model);
-                }
-            });
+        registry.adopt(&first);
         registry.sync_selector();
         registry
     }
@@ -357,9 +331,16 @@ impl ModelSession {
         self.shown.get()
     }
 
+    /// The device row of the shown session's sidebar footer.
     #[cfg(test)]
-    pub(crate) fn selector(&self) -> &crate::ModelSelector {
-        &self.header.selector
+    pub(crate) fn selector(&self) -> crate::studio::sidebar::DeviceSelector {
+        self.shown_session()
+            .runtime
+            .navigation()
+            .expect("a session has its sidebar")
+            .sidebar
+            .footer()
+            .device_selector()
     }
 
     #[cfg(test)]
@@ -618,7 +599,7 @@ impl ModelSession {
 
     /// The session of `model`, built on first use. Nothing is sent to a device
     /// while it is built: the model's device gets its picture once it connects.
-    fn ensure_session(&self, model: &'static DeviceModel) -> Result<Rc<Session>, String> {
+    fn ensure_session(self: &Rc<Self>, model: &'static DeviceModel) -> Result<Rc<Session>, String> {
         if let Some(session) = self.session(model) {
             return Ok(session);
         }
@@ -628,6 +609,7 @@ impl ModelSession {
             artwork_error,
         } = (self.factory)(model, opened, false)?;
         let session = Rc::new(session);
+        self.adopt(&session);
         self.stack.add_named(&session.root, Some(model.id));
         if let Some(focus) = self.last_focus.borrow().clone() {
             session.runtime.focus_changed(focus);
@@ -663,7 +645,10 @@ impl ModelSession {
             }
         };
         // What was typed in the session being left is saved to its control first.
-        self.shown_session().runtime.flush_autosave();
+        let leaving = self.shown_session();
+        leaving.runtime.flush_autosave();
+        // The footer's selector is each session's own: the keyboard follows it across.
+        let keyboard = leaving.runtime.device_picker_has_focus();
         self.stack.set_visible_child(&session.root);
         self.shown.set(model);
         self.header.menu.bind(session.runtime.clone());
@@ -682,6 +667,10 @@ impl ModelSession {
             );
         }
         self.sync_selector();
+        session.runtime.refresh_navigation();
+        if keyboard {
+            session.runtime.focus_device_picker();
+        }
         self.toast
             .show(&format!("Switched to {}.", model.name), false);
         Outcome::Switched
@@ -749,15 +738,24 @@ impl ModelSession {
         }
     }
 
-    /// List the connected models in the selector, show the shown one in it and
-    /// reveal it only when there is a choice to make.
+    /// Show the connected models and the shown one in every session's footer: a selector
+    /// only when there is a choice to make.
     pub(crate) fn sync_selector(&self) {
         let shown = self.shown.get();
-        let selector = &self.header.selector;
         let connected = self.connected_models();
-        self.syncing.set(true);
-        selector.set_entries(&connected, shown);
-        self.syncing.set(false);
+        for session in self.sessions.borrow().iter() {
+            session.runtime.show_devices(&connected, shown);
+        }
+    }
+
+    /// Lets a session's footer selector switch the model the window shows.
+    fn adopt(self: &Rc<Self>, session: &Session) {
+        let weak = Rc::downgrade(self);
+        session.runtime.set_device_chooser(Rc::new(move |model| {
+            if let Some(registry) = weak.upgrade() {
+                registry.choose(model);
+            }
+        }));
     }
 }
 

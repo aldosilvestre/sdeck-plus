@@ -8,7 +8,7 @@ use super::accessible_name::assert_label;
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
 use crate::studio::sidebar::{
-    MiniKey, ObsState, PageMini, Rgb, Sidebar, SidebarIntent, SIDEBAR_WIDTH,
+    LinkTarget, MiniKey, ObsState, PageMini, Rgb, Sidebar, SidebarIntent, SIDEBAR_WIDTH,
 };
 use gtk::{gdk, glib::translate::IntoGlib};
 use sdeck_plus::{
@@ -511,6 +511,8 @@ fn folders_without_a_parent_page_hang_from_their_profile() {
         assert_eq!(
             captions(&menu),
             [
+                ("Open folder".to_owned(), true),
+                ("Link to the selected control".to_owned(), false),
                 ("Rename folder…".to_owned(), false),
                 ("New page in folder".to_owned(), true),
                 ("Delete folder…".to_owned(), false),
@@ -981,11 +983,11 @@ fn profile_and_page_menus_offer_what_the_app_can_do() {
         let menu = h.open_menu("OBS");
         assert_eq!(
             captions(&menu),
-            enabled(&["Auto-switch rule…", "Delete OBS…"])
+            enabled(&["Automatic switching…", "Delete profile…"])
         );
-        choose(&menu, "Auto-switch rule…");
+        choose(&menu, "Automatic switching…");
         assert!(!menu.is_visible(), "a choice closes the menu");
-        choose(&h.open_menu("OBS"), "Delete OBS…");
+        choose(&h.open_menu("OBS"), "Delete profile…");
         assert_eq!(
             h.taken(),
             [
@@ -1002,8 +1004,8 @@ fn profile_and_page_menus_offer_what_the_app_can_do() {
         assert_eq!(
             captions(&menu),
             [
-                ("Auto-switch rule…".to_owned(), false),
-                ("Delete Base…".to_owned(), false)
+                ("Automatic switching…".to_owned(), false),
+                ("Delete profile…".to_owned(), false)
             ]
         );
         assert_eq!(
@@ -1054,11 +1056,48 @@ fn a_folder_menu_names_the_page_that_owns_the_folder() {
         let Some(h) = harness(700) else { return };
         let (tree, minis) = sample();
         h.show(&tree, &minis, MIC);
+        // While another page shows, its folder cannot be linked, and the menu says why.
         let menu = h.open_menu("Audio mix");
         assert_eq!(
             captions(&menu),
-            enabled(&["Rename folder…", "New page in folder", "Delete folder…"])
+            [
+                ("Open folder".to_owned(), true),
+                ("Link to the selected control".to_owned(), false),
+                ("Rename folder…".to_owned(), true),
+                ("New page in folder".to_owned(), true),
+                ("Delete folder…".to_owned(), true),
+            ]
         );
+        assert_eq!(notes(&menu), ["Open its page to link it."]);
+        menu.popdown();
+        // On its page, with a control selected, it links to that control.
+        h.sidebar
+            .set_link_source(|| LinkTarget::Control("Key 1".into()));
+        h.show(&tree, &minis, "Base");
+        let menu = h.open_menu("Audio mix");
+        assert_eq!(
+            captions(&menu),
+            enabled(&[
+                "Open folder",
+                "Link to Key 1",
+                "Rename folder…",
+                "New page in folder",
+                "Delete folder…",
+            ])
+        );
+        choose(&menu, "Open folder");
+        choose(&h.open_menu("Audio mix"), "Link to Key 1");
+        assert_eq!(
+            h.taken(),
+            [
+                SidebarIntent::SelectPage { key: MIXER.into() },
+                SidebarIntent::LinkFolder {
+                    page: "Base".into(),
+                    name: "Audio mix".into()
+                },
+            ]
+        );
+        let menu = h.open_menu("Audio mix");
         choose(&menu, "Rename folder…");
         choose(&h.open_menu("Audio mix"), "New page in folder");
         choose(&h.open_menu("Audio mix"), "Delete folder…");
@@ -1210,7 +1249,7 @@ fn the_footer_reports_plugins_and_obs_and_sends_their_intents() {
         h.settle();
         assert_eq!(footer_text(&h, "sidebar-plugins-detail"), "1 on");
         footer.set_plugins(0, 0);
-        assert_eq!(footer_text(&h, "sidebar-plugins-detail"), "None installed");
+        assert_eq!(footer_text(&h, "sidebar-plugins-detail"), "None");
         let add = footer_button(&h, "sidebar-plugin-add");
         let update = footer_button(&h, "sidebar-plugin-update");
         assert_label(&add, "Add plugin");
@@ -1330,6 +1369,23 @@ fn the_active_page_is_revealed_first_and_on_demand() {
         h.sidebar.reveal_active();
         h.settle();
         assert!(h.rows_in_view().contains(&"Page 60".to_owned()));
+    });
+}
+
+#[test]
+fn a_page_shown_from_elsewhere_is_scrolled_into_view() {
+    run_gtk_test(|| {
+        let Some(h) = harness(380) else { return };
+        let tree = many_pages(64);
+        h.show(&tree, &Minis::new(), "p1");
+        // Profile keys, the path or the focused application move the shown page.
+        h.show(&tree, &Minis::new(), "p60");
+        assert!(h.rows_in_view().contains(&"Page 60".to_owned()));
+        // A redraw of the same page leaves the tree where the user scrolled it.
+        h.vadjustment().set_value(0.0);
+        h.settle();
+        h.show(&tree, &Minis::from([("p1".to_owned(), mini(1))]), "p60");
+        assert!(!h.rows_in_view().contains(&"Page 60".to_owned()));
     });
 }
 

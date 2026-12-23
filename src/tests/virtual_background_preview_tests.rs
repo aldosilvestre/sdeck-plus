@@ -251,6 +251,21 @@ fn capture(window: &ApplicationWindow, model: &DeviceModel, name: &str) {
         .unwrap();
 }
 
+/// Until the right panel replaces the library and the Inspector, the default window leaves the
+/// deck a narrower column than the final one; the widest shell gives it room for 100%.
+fn give_the_deck_its_room(window: &ApplicationWindow) {
+    window.set_default_size(SHELL_MAX_WIDTH, DEFAULT_HEIGHT);
+    if let Some(shell) = super::preview_model_tests::descendants_of::<GtkBox>(window.upcast_ref())
+        .into_iter()
+        .find(|widget| widget.has_css_class("app-shell"))
+    {
+        shell.set_size_request(SHELL_MAX_WIDTH, DEFAULT_HEIGHT);
+    }
+    for _ in 0..3 {
+        wait_for_frame(window);
+    }
+}
+
 /// Choose each sample in turn as the shown page's background, as Appearance's
 /// Image… does, and check that the preview keeps its geometry and shows the
 /// picture only in the bar's thumbnail and each key's share.
@@ -262,6 +277,7 @@ fn check_backgrounds(
 ) {
     let model = preview.model();
     assert!(model.has_keypad_background(), "{}", model.id);
+    give_the_deck_its_room(window);
     let layout = PreviewLayout::for_model(model);
     let bar = preview
         .control(ControlRef::Background)
@@ -396,7 +412,7 @@ fn the_virtual_classic_shown_over_the_real_hub_keeps_its_preview_with_a_backgrou
         );
         let window = pair.window.clone();
         wait_until("the header names the Virtual Deck", move || {
-            header_label(&window, "muted")
+            header_label(&window, "connection-detail")
                 .text()
                 .starts_with("Virtual Deck — served at ")
         });
@@ -471,6 +487,9 @@ fn every_model_keeps_its_preview_at_its_layout() {
             let Some(f) = model_fixture("layout-geometry", model, |_, _| {}) else {
                 return;
             };
+            if model.has_keypad_background() {
+                give_the_deck_its_room(&f.window);
+            }
             let geometry = geometry(&f.window, &f.widgets.preview);
             let layout = PreviewLayout::for_model(model);
             if model.has_keypad_background() {

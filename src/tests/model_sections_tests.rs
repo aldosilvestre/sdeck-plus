@@ -288,7 +288,8 @@ fn each_model_shows_the_sections_of_the_controls_it_has() {
             );
             assert!(!class_of(&root, "appearance-section").is_visible(), "{id}");
             // The texts name only what the model has.
-            let new_profile = class_of(&root, "rail-new-profile").tooltip_text().unwrap();
+            let new_profile =
+                super::tree_support::new_profile_description(&f.widgets.feature_runtime);
             let info = f.widgets.binding_ui.info_toggle.tooltip_text().unwrap();
             let help = help_texts(&f.widgets._configuration_menu.help_for_test());
             if model.dials > 0 && model.has_touch() {
@@ -338,42 +339,45 @@ fn the_texts_of_each_model_name_only_its_own_controls() {
                 &CLASSIC,
                 "New profile: add a profile with its own keys and pages.",
                 "Click a key or the background on the preview.",
-                "key",
+                &[(ControlRef::Key(1), "Link to Key 1")][..],
             ),
             (
                 &XL,
                 "New profile: add a profile with its own keys and pages.",
                 "Click a key on the preview.",
-                "key",
+                &[(ControlRef::Key(32), "Link to Key 32")],
             ),
             (
                 &MINI,
                 "New profile: add a profile with its own keys and pages.",
                 "Click a key on the preview.",
-                "key",
+                &[(ControlRef::Key(6), "Link to Key 6")],
             ),
             (
                 neo(),
                 "New profile: add a profile with its own keys, pages and touch buttons.",
                 "Click a key, the info window or a touch button on the preview.",
-                "key or touch button",
+                &[
+                    (ControlRef::Key(1), "Link to Key 1"),
+                    (ControlRef::TouchButton(2), "Link to Touch button 2"),
+                ],
             ),
             (
                 &PLUS,
                 "New profile: add a profile with its own keys, dials, pages and touch strip.",
                 PLUS_SELECT_HELP,
-                "key or dial",
+                &[
+                    (ControlRef::Key(1), "Link to Key 1"),
+                    (ControlRef::Dial(3), "Link to Dial 3"),
+                ],
             ),
         ] {
             let Some(f) = model_fixture("texts", model, |_, _| {}) else {
                 return;
             };
-            let root: gtk::Widget = f.widgets.root.clone().upcast();
+            let runtime = &f.widgets.feature_runtime;
             assert_eq!(
-                class_of(&root, "rail-new-profile")
-                    .tooltip_text()
-                    .unwrap()
-                    .as_str(),
+                super::tree_support::new_profile_description(runtime),
                 new_profile
             );
             if model.dials == 0 {
@@ -394,16 +398,27 @@ fn the_texts_of_each_model_name_only_its_own_controls() {
                 model.has_touch(),
                 "{help:?}"
             );
-            // The page folders say where a link is saved.
-            let linking =
-                format!("Link saves navigation on the selected {link} without opening it.");
-            assert!(
-                descendants_of::<Label>(&root)
-                    .iter()
-                    .any(|label| label.text() == linking.as_str()),
-                "{}: {linking}",
-                model.id
-            );
+            // A folder's link names the selected control, one the model has.
+            super::tree_support::run(runtime, "Page 1", "New folder on this page…");
+            super::tree_support::submit_name(runtime, "Audio");
+            super::tree_support::expand(runtime, "Page 1", true);
+            for (control, named) in link {
+                f.widgets
+                    .preview
+                    .control(*control)
+                    .unwrap()
+                    .downcast::<Button>()
+                    .unwrap()
+                    .emit_clicked();
+                let menu = super::tree_support::menu_of(runtime, "Audio");
+                let caption = super::tree_support::commands(&menu)
+                    .into_iter()
+                    .map(|(caption, _)| caption)
+                    .find(|caption| caption.starts_with("Link to "))
+                    .unwrap();
+                assert_eq!(caption, *named, "{}", model.id);
+                menu.popdown();
+            }
         }
     });
 }

@@ -94,7 +94,7 @@ impl PluginHub {
         self.attached();
     }
 
-    fn preset_host(&self) -> Option<Host> {
+    pub(crate) fn preset_host(&self) -> Option<Host> {
         self.0.preset_host.borrow().clone()
     }
 
@@ -106,7 +106,7 @@ impl PluginHub {
 }
 
 /// "Needs controls the Stream Deck Classic lacks: dial 1 and a touch strip."
-fn unavailable(model: &DeviceModel, missing: &[MissingControl]) -> String {
+pub(crate) fn unavailable(model: &DeviceModel, missing: &[MissingControl]) -> String {
     format!(
         "Needs controls the {} lacks: {}.",
         model.name,
@@ -258,13 +258,13 @@ fn created(plan: &PresetPlan) -> String {
 }
 
 /// What `plan` creates, in one sentence.
-fn what_is_created(plan: &PresetPlan) -> String {
+pub(crate) fn what_is_created(plan: &PresetPlan) -> String {
     format!("Creates {}. No existing page is changed.", created(plan))
 }
 
 /// One line per merge and per binding: "Sections 1-2 become one section", "Key 1: Mute",
 /// "Dial 1 turn: Volume", "Sections 1-2 tap: Show".
-fn binding_lines(manifest: &PluginManifest, preset: &PluginPreset) -> Vec<String> {
+pub(crate) fn binding_lines(manifest: &PluginManifest, preset: &PluginPreset) -> Vec<String> {
     let merges = preset.merges();
     let section = |n: u8| match merges.iter().find(|(first, _)| *first == n) {
         Some((first, last)) => format!("Sections {first}-{last}"),
@@ -393,7 +393,7 @@ pub(super) fn close_confirmation(state: &HubState) {
 
 /// The user confirmed: checks the plugin, the preset and every binding against the installed
 /// plugins again, then creates the pages through the session's edit.
-fn apply(hub: &PluginHub, plugin_id: &str, preset_id: &str) {
+pub(crate) fn apply(hub: &PluginHub, plugin_id: &str, preset_id: &str) {
     let Some(host) = hub.preset_host() else {
         return;
     };

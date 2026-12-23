@@ -1,4 +1,5 @@
 //! Explicitly opted-in native documentation captures; never starts device/action workers.
+use super::tree_support;
 use super::*;
 use sdeck_plus::{button_text::ButtonText, features::FeatureAction, obs::ObsAction};
 
@@ -39,16 +40,6 @@ fn right_click(widget: &gtk::Widget) {
         .find(|gesture| gesture.button() == 3)
         .expect("right-click gesture");
     gesture.emit_by_name::<()>("pressed", &[&1i32, &30.0f64, &30.0f64]);
-}
-
-fn click(widgets: &MonitorWidgets, caption: &str) {
-    let mut buttons = Vec::new();
-    collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-    buttons
-        .iter()
-        .find(|button| button_caption(button).as_deref() == Some(caption))
-        .unwrap_or_else(|| panic!("missing production button: {caption}"))
-        .emit_clicked();
 }
 
 pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str) {
@@ -101,11 +92,6 @@ pub(super) fn save(directory: &std::path::Path, widget: &gtk::Widget, name: &str
 
 pub(super) fn menu(directory: &std::path::Path, button: &gtk::MenuButton, name: &str) {
     let panel = button.popover().unwrap();
-    if name == "page-folders" {
-        for scroller in descendants::<gtk::ScrolledWindow>(panel.upcast_ref()) {
-            scroller.set_max_content_height(600);
-        }
-    }
     panel.set_autohide(false);
     button.popup();
     save(directory, panel.upcast_ref(), name);
@@ -489,44 +475,21 @@ fn capture_documentation_screenshots() {
         .expect("the reference popover");
     save(&directory, reference.upcast_ref(), "shortcut-reference");
     reference.popdown();
-    widgets.feature_runtime.edit_profile("Studio");
-    // Studio is the current profile; its row shows Edit and Delete next to the name.
-    widgets
-        .feature_runtime
-        .profile_tabs()
-        .set_current_page(Some(2));
+    let runtime = &widgets.feature_runtime;
+    // Studio is the shown profile; its row is named in cyan and its page filled.
+    tree_support::choose_profile(runtime, "Studio");
     wait_for_frame(&widgets.root);
-    // The rail head and every profile row, each with its own Edit and Delete icons.
-    let rail = {
-        let mut child = widgets.feature_runtime.profile_tabs().first_child();
-        loop {
-            let current = child.expect("the tab strip");
-            if current.css_name() == "header" {
-                break current;
-            }
-            child = current.next_sibling();
-        }
+    save(
+        &directory,
+        &runtime.sidebar_root().expect("the sidebar"),
+        "profile-rail",
+    );
+    // Automatic switching is in the profile row's menu, a new profile in the New menu.
+    let open_rule = || {
+        tree_support::run(runtime, "Studio", "Automatic switching\u{2026}");
+        runtime.rule_form().popover().clone()
     };
-    save(&directory, &rail, "profile-rail");
-    // The rail opens each profile dialog: a row's pencil edits that profile, "+" creates one.
-    let open_profile_dialog = |command: &str| {
-        if command == "New profile" {
-            super::rail_tests::new_profile_button(&widgets).emit_clicked();
-        } else {
-            super::profile_row_tests::edit_button(&widgets, "Studio").emit_clicked();
-        }
-        gtk::Window::toplevels()
-            .snapshot()
-            .into_iter()
-            .filter_map(|candidate| candidate.downcast::<gtk::Window>().ok())
-            .find(|candidate| {
-                candidate.is_visible()
-                    && candidate.title().as_deref() == Some(command)
-                    && candidate.transient_for().as_ref() == Some(window.upcast_ref())
-            })
-            .unwrap_or_else(|| panic!("{command} dialog opens"))
-    };
-    let edit = open_profile_dialog("Edit profile");
+    let edit = open_rule();
     save(&directory, edit.upcast_ref(), "organize-profiles-pages");
     // The information icon reveals its help on hover.
     let help_icon = descendants::<gtk::MenuButton>(edit.upcast_ref())
@@ -548,24 +511,25 @@ fn capture_documentation_screenshots() {
     hover.emit_by_name::<()>("enter", &[&2.0f64, &2.0f64]);
     save(&directory, help_tip.upcast_ref(), "field-help");
     hover.emit_by_name::<()>("leave", &[]);
-    edit.close();
-    let new = open_profile_dialog("New profile");
+    edit.popdown();
+    tree_support::run_new(runtime, "New profile\u{2026}");
+    let new = runtime.new_profile_form().popover().clone();
     save(&directory, new.upcast_ref(), "organize-new-profile");
-    new.close();
+    new.popdown();
     settings.set_gtk_theme_name(Some("Adwaita"));
     settings.set_gtk_application_prefer_dark_theme(false);
     wait_for_frame(&widgets.root);
-    let edit = open_profile_dialog("Edit profile");
+    let edit = open_rule();
     save(&directory, edit.upcast_ref(), "organize-light-theme");
-    edit.close();
+    edit.popdown();
     settings.set_gtk_theme_name(Some("Adwaita-dark"));
     settings.set_gtk_application_prefer_dark_theme(true);
-    widgets
-        .feature_runtime
-        .profile_tabs()
-        .set_current_page(Some(1));
+    tree_support::choose_profile(runtime, "OBS");
     capture("application-profile-tab");
-    menu(&directory, &widgets.obs_menu, "obs-settings");
+    runtime.obs_form().open();
+    let obs = runtime.obs_form().popover().clone();
+    save(&directory, obs.upcast_ref(), "obs-settings");
+    obs.popdown();
     menu(&directory, &widgets.help_menu, "configuration-menu");
     let help = widgets._configuration_menu.help_for_test();
     help.present();
@@ -583,26 +547,26 @@ fn capture_documentation_screenshots() {
         "import-configuration",
     );
     confirmation.response(ResponseType::Cancel);
-    widgets
-        .feature_runtime
-        .profile_tabs()
-        .set_current_page(Some(0));
+    tree_support::choose_profile(runtime, "Base");
 
-    click(&widgets, "New page");
-    let dialog = current_dialog();
-    page_dialog_entry(&dialog).set_text("Editing tools");
-    save(&directory, dialog.upcast_ref(), "new-page-name");
-    dialog.response(ResponseType::Cancel);
-    click(&widgets, "Rename page");
-    let dialog = current_dialog();
-    page_dialog_entry(&dialog).set_text("Everyday controls");
-    save(&directory, dialog.upcast_ref(), "rename-page");
-    dialog.response(ResponseType::Cancel);
-    menu(
-        &directory,
-        widgets.feature_runtime.folder_menu(),
-        "page-folders",
-    );
+    tree_support::run_new(runtime, "New page in Base");
+    let form = tree_support::name_form(runtime);
+    tree_support::entries(&form)[0].set_text("Editing tools");
+    save(&directory, form.upcast_ref(), "new-page-name");
+    form.popdown();
+    let page = runtime
+        .organization_snapshot()
+        .current(&artwork.layers.borrow())
+        .page_name;
+    tree_support::run(runtime, &page, "Rename page\u{2026}");
+    let form = tree_support::name_form(runtime);
+    tree_support::entries(&form)[0].set_text("Everyday controls");
+    save(&directory, form.upcast_ref(), "rename-page");
+    form.popdown();
+    // Folders hang from their page in the tree; the page's menu creates one.
+    let page_menu = tree_support::menu_of(runtime, &page);
+    save(&directory, page_menu.upcast_ref(), "page-folders");
+    page_menu.popdown();
 
     key_button(&widgets.key_labels[0]).emit_clicked();
     widgets.scroller.vadjustment().set_value(0.0);

@@ -95,7 +95,7 @@ impl PluginHub {
         self.attached();
     }
 
-    fn removal_host(&self) -> Option<Host> {
+    pub(crate) fn removal_host(&self) -> Option<Host> {
         self.0.removal_host.borrow().clone()
     }
 
@@ -248,13 +248,13 @@ pub(crate) fn button(hub: &PluginHub, manifest: &PluginManifest) -> Option<Butto
 
 /// The plugin's config folder when something is there (a symbolic link counts; it is never
 /// followed).
-fn existing_config_folder(host: &Host, id: &str) -> Option<PathBuf> {
+pub(crate) fn existing_config_folder(host: &Host, id: &str) -> Option<PathBuf> {
     let folder = plugin_config_folder(&host.0.config_dir().ok()?, id);
     std::fs::symlink_metadata(&folder).ok().map(|_| folder)
 }
 
 /// Opens the single confirmation for plugin `id`; nothing changes until the user confirms.
-fn confirm(hub: &PluginHub, anchor: &Button, id: &str) {
+pub(crate) fn confirm(hub: &PluginHub, anchor: &Button, id: &str) {
     let (Some(host), Some(root)) = (hub.removal_host(), hub.root()) else {
         return;
     };

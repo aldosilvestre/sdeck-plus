@@ -75,7 +75,7 @@ const DEFAULT_HEIGHT: i32 = 884;
 const PREVIEW_MAX_SCALE: f64 = 1.35;
 /// In small windows the preview shrinks, down to this scale, so the Action library and the
 /// Inspector beside it always keep their full width (L-sidebars).
-const PREVIEW_MIN_SCALE: f64 = 0.6;
+const PREVIEW_MIN_SCALE: f64 = 0.55;
 /// The empty strip at the right of the Action library's content that its scrollbars live in
 /// (odd/tasks/plugin-sidebar-style.md S10). The scrollbars overlay the content they scroll: 6px
 /// wide at rest and 16px while the pointer is on one (Adwaita), so a row, grip, count or chevron
@@ -685,6 +685,8 @@ fn build_ui_in(
     shell.append(&stack);
     let viewport = shell_viewport(&shell);
     let plugins = feature_runtime::PluginSidebars::new(&roots);
+    // A dismissed empty page guide stays dismissed in every session until the app closes.
+    let guide_dismissed = Rc::new(Cell::new(false));
     let factory: feature_runtime::SessionFactory = Box::new({
         let window = window.clone();
         let lifecycle = Rc::downgrade(&lifecycle);
@@ -707,6 +709,7 @@ fn build_ui_in(
                     labels: (&labels.0, &labels.1),
                     plugins: &plugins,
                     flushers: &flushers,
+                    guide_dismissed: &guide_dismissed,
                 },
                 model,
                 opened,
@@ -737,7 +740,6 @@ fn build_ui_in(
         feature_runtime::SharedHeader {
             status: header.status.clone(),
             detail: header.connection_detail.clone(),
-            selector: header.selector.clone(),
             menu: header.configuration_menu.clone(),
             help: header.setup_help.clone(),
         },
@@ -792,6 +794,8 @@ struct SessionHost<'a> {
     plugins: &'a feature_runtime::PluginSidebars,
     /// Where each session registers what saves its pending edit.
     flushers: &'a Flushers,
+    /// Whether the empty page guide was dismissed, shared by every session.
+    guide_dismissed: &'a Rc<Cell<bool>>,
 }
 
 /// One model's session: its action worker, channel, stores and editor. Its
@@ -859,8 +863,8 @@ fn build_session(
         BodyHost {
             toast: host.toast.clone(),
             shell: host.shell,
-            connection_badge: host.labels.0,
             plugins: Some(host.plugins),
+            guide_dismissed: host.guide_dismissed,
         },
         send_initial,
     );
@@ -879,11 +883,6 @@ fn build_session(
     }
     body.feature_runtime
         .configure(organization, obs, device_sender, events);
-    if !body.feature_runtime.organization_available() {
-        for button in &body.organization_writes {
-            button.set_sensitive(false);
-        }
-    }
     let surface = EventSurface::new(host.labels, host.toast, &body, &artwork);
     {
         let runtime = body.feature_runtime.clone();
@@ -895,61 +894,6 @@ fn build_session(
         session: feature_runtime::Session::new(model, body, surface, receiver),
         artwork_error,
     })
-}
-
-/// The 'Current' selector: which connected Stream Deck the window configures.
-/// It is only there while two or more models are connected; the session lists
-/// the models and positions it.
-#[derive(Clone)]
-struct ModelSelector {
-    root: GtkBox,
-    dropdown: gtk::DropDown,
-    names: gtk::StringList,
-    /// The models the drop-down lists, in order.
-    entries: Rc<RefCell<Vec<&'static sdeck_plus::device_model::DeviceModel>>>,
-}
-
-impl ModelSelector {
-    fn new() -> Self {
-        let names = gtk::StringList::new(&[]);
-        let dropdown = gtk::DropDown::new(Some(names.clone()), gtk::Expression::NONE);
-        dropdown.update_property(&[gtk::accessible::Property::Label("Current device")]);
-        dropdown.set_tooltip_text(Some("Choose the Stream Deck to configure"));
-        let caption = Label::new(Some("Current"));
-        caption.add_css_class("muted");
-        let root = GtkBox::new(Orientation::Horizontal, 6);
-        root.add_css_class("model-selector");
-        root.set_valign(gtk::Align::Center);
-        root.append(&caption);
-        root.append(&dropdown);
-        root.set_visible(false);
-        dropdown.set_focusable(false);
-        Self {
-            root,
-            dropdown,
-            names,
-            entries: Rc::default(),
-        }
-    }
-
-    /// List `connected`, select `shown` and appear only with a choice to make.
-    fn set_entries(
-        &self,
-        connected: &[&'static sdeck_plus::device_model::DeviceModel],
-        shown: &sdeck_plus::device_model::DeviceModel,
-    ) {
-        if *self.entries.borrow() != connected {
-            let names: Vec<&str> = connected.iter().map(|model| model.name).collect();
-            self.names.splice(0, self.names.n_items(), &names);
-            *self.entries.borrow_mut() = connected.to_vec();
-        }
-        if let Some(index) = connected.iter().position(|model| *model == shown) {
-            self.dropdown.set_selected(index as u32);
-        }
-        let visible = connected.len() >= 2;
-        self.root.set_visible(visible);
-        self.dropdown.set_focusable(visible);
-    }
 }
 
 // One window around a single model's editor, as the tests build it: no HID,
@@ -966,8 +910,6 @@ struct MonitorWidgets {
     layer_picker: gtk::DropDown,
     #[cfg(test)]
     binding_ui: BindingUi,
-    #[cfg(test)]
-    obs_menu: gtk::MenuButton,
     #[cfg(test)]
     help_menu: gtk::MenuButton,
     #[cfg(test)]
@@ -989,21 +931,19 @@ struct MonitorWidgets {
     #[cfg(test)]
     zone_widgets: Vec<gtk::Widget>,
     feature_runtime: feature_runtime::FeatureRuntime,
-    organization_writes: Vec<Button>,
     // Keep the weakly referenced editor callbacks alive with the monitor widgets.
     _text_editor: Rc<button_text_editor::ButtonTextEditor>,
     _configuration_menu: configuration_menu::ConfigurationMenu,
 }
 
 /// What belongs to the window rather than to a model: the title, the
-/// connection status, the 'Current' selector, the update indicator and the menus.
+/// connection status, the update indicator and the menus.
 struct Header {
     root: GtkBox,
     status: Label,
     /// "Virtual Deck on · N viewers" while the Virtual Deck is on.
     virtual_badge: Label,
     connection_detail: Label,
-    selector: ModelSelector,
     configuration_menu: configuration_menu::ConfigurationMenu,
     setup_help: SetupHelp,
     update_panel: RefCell<Option<update_check::Panel>>,
@@ -1025,18 +965,16 @@ fn build_header(window: &ApplicationWindow) -> Header {
     title.set_hexpand(false);
     title.set_valign(gtk::Align::Center);
     title_row.append(&title);
+    let spacer = GtkBox::new(Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    title_row.append(&spacer);
+    // What the badge says in words, with the USB ids or the reason, opens from it.
     let connection_detail = Label::new(None);
-    connection_detail.set_hexpand(true);
-    connection_detail.set_xalign(1.0);
-    connection_detail.set_ellipsize(gtk::pango::EllipsizeMode::End);
     connection_detail.add_css_class("muted");
-    title_row.append(&connection_detail);
-    // The badge itself lives in the profile bar (see `studio::build_body`); this label stays the
-    // source of truth the connection code writes to, so it is kept but not shown.
+    connection_detail.add_css_class("connection-detail");
     let status = Label::new(None);
     status.add_css_class("status");
-    status.set_visible(false);
-    title_row.append(&status);
+    title_row.append(&connection_button(&status, &connection_detail));
     // Shown by the virtual deck while it is on, in the badge style, violet.
     let virtual_badge = Label::new(None);
     virtual_badge.add_css_class("status");
@@ -1044,7 +982,6 @@ fn build_header(window: &ApplicationWindow) -> Header {
     virtual_badge.set_valign(gtk::Align::Center);
     virtual_badge.set_visible(false);
     title_row.append(&virtual_badge);
-    let selector = ModelSelector::new();
     let help_body = GtkBox::new(Orientation::Vertical, 16);
     let mut steps = Vec::new();
     for (icon, title, explanation) in [
@@ -1071,8 +1008,6 @@ fn build_header(window: &ApplicationWindow) -> Header {
     configuration_menu.add_updates(&update_panel.body);
     update_panel.indicator.set_valign(gtk::Align::Center);
     title_row.append(&update_panel.indicator);
-    selector.root.set_valign(gtk::Align::Center);
-    title_row.append(&selector.root);
     // The one Menu button stays here for every model shown: far right, level with the title.
     let help_menu = configuration_menu.button().clone();
     help_menu.set_halign(gtk::Align::End);
@@ -1090,13 +1025,49 @@ fn build_header(window: &ApplicationWindow) -> Header {
         status,
         virtual_badge,
         connection_detail,
-        selector,
         configuration_menu,
         setup_help,
         update_panel: RefCell::new(Some(update_panel)),
         #[cfg(test)]
         help_menu,
     }
+}
+
+/// The header's connection badge. Activating it opens what the state means: the advice or what
+/// is live (with several decks, how many of each), then the USB ids or the technical reason.
+fn connection_button(status: &Label, detail: &Label) -> Button {
+    let button = Button::new();
+    button.add_css_class("connection-button");
+    button.set_has_frame(false);
+    button.set_valign(gtk::Align::Center);
+    button.set_child(Some(status));
+    let popover = ui::overlay::Popover::new(&button, ui::overlay::Width::Medium, "Connection");
+    popover.widget.add_css_class("connection-popover");
+    detail.set_xalign(0.0);
+    detail.set_wrap(true);
+    detail.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    detail.set_max_width_chars(36);
+    popover.frame.body.append(detail);
+    let hint = ui::helper("");
+    // The USB ids and the reason can be copied; opening shows no text caret.
+    hint.set_selectable(true);
+    hint.set_focusable(false);
+    detail
+        .bind_property("tooltip-text", &hint, "label")
+        .sync_create()
+        .build();
+    popover.frame.body.append(&hint);
+    let weak = button.downgrade();
+    status.connect_label_notify(move |status| {
+        if let Some(button) = weak.upgrade() {
+            button.update_property(&[gtk::accessible::Property::Label(&format!(
+                "Connection: {}. Show details",
+                status.text()
+            ))]);
+        }
+    });
+    button.connect_clicked(move |_| popover.open());
+    button
 }
 
 /// Setup help, step 1, for a model with dials and a touch strip.
@@ -1220,8 +1191,7 @@ struct Body {
     preview: Rc<preview::PreviewView>,
     touch_status: Label,
     feature_runtime: feature_runtime::FeatureRuntime,
-    organization_writes: Vec<Button>,
-    /// The frame of the three panels. It never scrolls: the window cannot get smaller than
+    /// The frame of the panels. It never scrolls: the window cannot get smaller than
     /// the panels, and each panel scrolls inside itself.
     #[cfg(test)]
     content_scroll: gtk::ScrolledWindow,
@@ -1231,8 +1201,6 @@ struct Body {
     layer_picker: gtk::DropDown,
     #[cfg(test)]
     binding_ui: BindingUi,
-    #[cfg(test)]
-    obs_menu: gtk::MenuButton,
     #[cfg(test)]
     artwork_section: gtk::Expander,
     #[cfg(test)]
@@ -1258,8 +1226,8 @@ fn build_widgets(
         BodyHost {
             toast: toast.clone(),
             shell: &shell,
-            connection_badge: &header.status,
             plugins: None,
+            guide_dismissed: &Rc::default(),
         },
         true,
     );
@@ -1274,14 +1242,11 @@ fn build_widgets(
         preview,
         touch_status,
         feature_runtime,
-        organization_writes,
         _text_editor,
         #[cfg(test)]
         layer_picker,
         #[cfg(test)]
         binding_ui,
-        #[cfg(test)]
-        obs_menu,
         #[cfg(test)]
         artwork_section,
         #[cfg(test)]
@@ -1298,8 +1263,6 @@ fn build_widgets(
         layer_picker,
         #[cfg(test)]
         binding_ui,
-        #[cfg(test)]
-        obs_menu,
         #[cfg(test)]
         help_menu: header.help_menu,
         #[cfg(test)]
@@ -1319,7 +1282,6 @@ fn build_widgets(
         zone_widgets: preview.zone_widgets(),
         preview,
         feature_runtime,
-        organization_writes,
         _text_editor,
         _configuration_menu: header.configuration_menu,
     }
@@ -1329,8 +1291,8 @@ fn build_widgets(
 struct BodyHost<'a> {
     toast: ui::Toast,
     shell: &'a GtkBox,
-    /// The header's connection label, which the rail's badge mirrors.
-    connection_badge: &'a Label,
+    /// Whether the empty page guide was dismissed, shared by every session.
+    guide_dismissed: &'a Rc<Cell<bool>>,
     /// What the plugin sidebar is wired to before anything is built from it; a body built
     /// without a window around it (tests) has none and loads no plugins.
     plugins: Option<&'a feature_runtime::PluginSidebars>,
@@ -1479,7 +1441,6 @@ struct EventSurface {
     preview: Rc<preview::PreviewView>,
     touch_status: Label,
     artwork: ArtworkUi,
-    organization_writes: Vec<Button>,
     ticks: RefCell<Vec<i64>>,
 }
 
@@ -1493,8 +1454,20 @@ impl EventSurface {
             preview: body.preview.clone(),
             touch_status: body.touch_status.clone(),
             artwork: artwork.clone(),
-            organization_writes: body.organization_writes.clone(),
             ticks: dial_totals(),
+        }
+    }
+
+    /// A failure of a picture or a worker: on the session's status line until dismissed, and
+    /// in the toast too when another session is on screen.
+    fn alert(&self, message: &str) {
+        self.feature_runtime.report(message, true);
+        if self
+            .feature_runtime
+            .sidebar_root()
+            .is_some_and(|root| !root.is_mapped())
+        {
+            self.toast.show(message, true);
         }
     }
 
@@ -1523,7 +1496,6 @@ impl EventSurface {
             preview,
             touch_status,
             artwork,
-            organization_writes,
             ticks,
         } = self;
         match message {
@@ -1539,11 +1511,6 @@ impl EventSurface {
             }
             MonitorEvent::ConfigurationImportResult { root, result } => {
                 let imported = feature_runtime.complete_configuration_import(&root, result);
-                if imported {
-                    for button in organization_writes {
-                        button.set_sensitive(true);
-                    }
-                }
                 toast.show(&feature_runtime.status.text(), !imported);
             }
             MonitorEvent::KeySwapResult {
@@ -1669,11 +1636,9 @@ impl EventSurface {
             }
             MonitorEvent::ArtworkResult { target, result, .. } => match result {
                 Ok(()) => {}
-                Err(error) => {
-                    connection_detail.set_text(&format!(
-                        "Artwork update failed for {target:?} (local assignment retained): {error}",
-                    ));
-                }
+                Err(error) => self.alert(&format!(
+                    "Artwork update failed for {target:?} (local assignment retained): {error}",
+                )),
             },
             MonitorEvent::DeviceResult { action, result, .. } => match result {
                 Ok(()) => {
@@ -1719,10 +1684,7 @@ impl EventSurface {
                 // A success never replaces the "Saved" that offers Undo.
                 toast.show_background(&message, failed);
             }
-            MonitorEvent::LayerError(error) => {
-                connection_detail.set_text(&error);
-                feature_runtime.report(&error, true);
-            }
+            MonitorEvent::LayerError(error) => self.alert(&error),
         }
     }
 }
@@ -1755,7 +1717,6 @@ fn start_event_updates(
         preview: widgets.preview.clone(),
         touch_status: widgets.touch_status.clone(),
         artwork,
-        organization_writes: widgets.organization_writes.clone(),
         ticks: dial_totals(),
     };
     glib::timeout_add_local(Duration::from_millis(40), move || {
@@ -3379,6 +3340,8 @@ struct InfoState {
     /// Whether the last picture snapshot sent a keypad background (the Stream
     /// Deck Classic's), which the next page without one must clear.
     keypad_background_sent: bool,
+    /// Told when the pictures are repainted: the tree's miniatures follow the artwork.
+    repainted: Option<Rc<dyn Fn()>>,
 }
 
 impl std::ops::Deref for InfoState {
@@ -4061,8 +4024,17 @@ impl ArtworkUi {
         self.refresh_with(force, true);
     }
 
+    /// Tells whoever shows the artwork beside the preview that it may have changed.
+    fn repainted(&self) {
+        let told = self.info.borrow().repainted.clone();
+        if let Some(told) = told {
+            told();
+        }
+    }
+
     /// Repaint the preview; `send` also pushes the pictures to the device.
     fn refresh_with(&self, force: bool, send: bool) {
+        self.repainted();
         let layer = self.layers.borrow().active().to_owned();
         // The touchscreen page on a touch strip; the keypad page itself for
         // an information window (the Neo's).
@@ -4283,6 +4255,8 @@ impl ArtworkUi {
         };
         if active {
             self.refresh(true);
+        } else {
+            self.repainted();
         }
         Ok(())
     }
@@ -5469,6 +5443,7 @@ mod tests {
     mod shortcut_table_tests;
     mod simulated_device_tests;
     mod studio_center_tests;
+    mod studio_footer_popovers_tests;
     mod studio_page_minis_tests;
     mod studio_panel_parts_tests;
     mod studio_removal_summary_tests;
@@ -5476,11 +5451,13 @@ mod tests {
     mod studio_sidebar_tree_tests;
     mod studio_steps_tests;
     mod studio_text_options_tests;
+    mod studio_wiring_tests;
     mod timer_countdown_tests;
     mod timer_notification_tests;
     mod touch_button_ui_tests;
     mod touchscreen_tests;
     mod tray_startup;
+    mod tree_support;
     mod two_device_tests;
     mod type_text_keys_tests;
     mod ui_refresh_tests;
@@ -5871,7 +5848,7 @@ mod tests {
         shortcut_reference_tests::assert_reference_dialog();
         profile_organize_dialog_tests::assert_compact_profile_manager();
         control_feedback_tests::assert_control_feedback();
-        assert_profile_tabs_and_focus();
+        assert_profile_tree_and_focus();
         assert_return_to_previous_profile();
         assert_binding_save_toasts();
         assert_select_control_validates_ranges_and_preserves_valid_events();
@@ -5893,50 +5870,42 @@ mod tests {
         assert_production_layout_fits();
     }
 
-    fn collect_check_buttons(widget: &gtk::Widget, found: &mut Vec<gtk::CheckButton>) {
-        if let Some(check) = widget.downcast_ref::<gtk::CheckButton>() {
-            found.push(check.clone());
-        }
-        let mut child = widget.first_child();
-        while let Some(current) = child {
-            child = current.next_sibling();
-            collect_check_buttons(&current, found);
-        }
+    /// Opens the automatic switching popover of `profile` from its row's menu, and gives its
+    /// application entry, its return option and its Save changes button.
+    fn open_rule(
+        runtime: &feature_runtime::FeatureRuntime,
+        profile: &str,
+    ) -> (Entry, gtk::CheckButton, Button) {
+        runtime.rule_form().popover().popdown();
+        tree_support::run(runtime, profile, "Automatic switching\u{2026}");
+        let popover = runtime.rule_form().popover().clone();
+        assert!(popover.is_visible(), "the popover of {profile} opens");
+        let application = tree_support::entries(&popover).remove(0);
+        let check =
+            preview_model_tests::descendants_of::<gtk::CheckButton>(popover.upcast_ref()).remove(0);
+        assert_eq!(
+            check
+                .child()
+                .and_downcast::<Label>()
+                .map(|label| label.text().to_string())
+                .as_deref(),
+            Some(studio::tree_menus::RETURN_OPTION_LABEL)
+        );
+        (application, check, tree_support::primary(&popover))
     }
 
-    fn profile_picker(manager: &GtkBox) -> gtk::DropDown {
-        let mut child = manager.first_child();
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<GtkBox>() {
-                if row
-                    .first_child()
-                    .and_then(|child| child.downcast::<Label>().ok())
-                    .is_some_and(|label| label.text() == "Profile to edit")
-                {
-                    return row
-                        .last_child()
-                        .and_then(|child| child.downcast::<gtk::DropDown>().ok())
-                        .unwrap();
-                }
-            }
-            child = widget.next_sibling();
-        }
-        panic!("the profile picker is part of the Edit profile panel");
+    /// Whether the menu of `profile` offers the automatic switching at all.
+    fn rule_offered(runtime: &feature_runtime::FeatureRuntime, profile: &str) -> bool {
+        let menu = tree_support::menu_of(runtime, profile);
+        let offered = tree_support::command(&menu, "Automatic switching\u{2026}").is_sensitive();
+        menu.popdown();
+        offered
     }
 
-    fn profile_names(picker: &gtk::DropDown) -> Vec<String> {
-        let model = picker.model().unwrap();
-        (0..model.n_items())
-            .map(|index| {
-                model
-                    .item(index)
-                    .unwrap()
-                    .downcast::<gtk::StringObject>()
-                    .unwrap()
-                    .string()
-                    .to_string()
-            })
-            .collect()
+    /// Chooses `profile` in the tree, as its tab was.
+    fn choose(runtime: &feature_runtime::FeatureRuntime, profile: &str) {
+        runtime.rule_form().popover().popdown();
+        tree_support::choose_profile(runtime, profile);
     }
 
     fn assert_return_to_previous_profile() {
@@ -5969,42 +5938,12 @@ mod tests {
         let widgets = build_widgets(window.clone(), layers.clone(), artwork, requests);
         window.set_child(Some(&widgets.root));
         window.present();
+        wait_for_frame(&window);
         let runtime = &widgets.feature_runtime;
-        let tabs = runtime.profile_tabs();
-        let picker = profile_picker(runtime.management());
-        assert_eq!(profile_names(&picker), ["Base", "Music", "Studio"]);
-        let mut buttons = Vec::new();
-        collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-        for body in profile_dialog_bodies(&window) {
-            collect_layout_buttons(&body, &mut buttons);
-        }
-        let save = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save changes"))
-            .unwrap();
-        let mut entries = Vec::new();
-        collect_entries(widgets.root.upcast_ref(), &mut entries);
-        for body in profile_dialog_bodies(&window) {
-            collect_entries(&body, &mut entries);
-        }
-        let application = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("Window class or executable"))
-            .unwrap();
-        let mut checks = Vec::new();
-        collect_check_buttons(widgets.root.upcast_ref(), &mut checks);
-        for body in profile_dialog_bodies(&window) {
-            collect_check_buttons(&body, &mut checks);
-        }
-        let check = checks
-            .iter()
-            .find(|check| {
-                check
-                    .child()
-                    .and_then(|child| child.downcast::<Label>().ok())
-                    .is_some_and(|label| label.text() == feature_runtime::RETURN_OPTION_LABEL)
-            })
-            .expect("the return option sits in the Edit profile panel");
+        assert_eq!(
+            tree_support::profile_names(runtime),
+            ["Base", "Music", "Studio"]
+        );
         let saved_organization = || {
             let mut saved = None;
             while let Ok(command) = commands.try_recv() {
@@ -6016,9 +5955,11 @@ mod tests {
         };
 
         // Base can never have the option; a profile needs text in the application field first.
-        picker.set_selected(0);
-        assert!(!check.is_sensitive(), "Base has no application rule");
-        picker.set_selected(2);
+        assert!(
+            !rule_offered(runtime, "Base"),
+            "Base has no application rule"
+        );
+        let (application, check, save) = open_rule(runtime, "Studio");
         assert_eq!(application.text(), "");
         assert!(!check.is_sensitive(), "no application, no option");
         assert!(!save.is_sensitive());
@@ -6036,12 +5977,12 @@ mod tests {
         assert!(save.is_sensitive(), "the option alone is a change");
         check.set_active(true);
         assert!(!save.is_sensitive(), "back to the saved state");
-        picker.set_selected(1);
+        let (_, check, _) = open_rule(runtime, "Music");
         assert!(
             !check.is_active() && !check.is_sensitive(),
             "Music has no rule"
         );
-        picker.set_selected(2);
+        let (_, check, _) = open_rule(runtime, "Studio");
         assert!(check.is_active() && check.is_sensitive(), "Studio keeps it");
 
         // From Music, the application shows Studio; leaving it brings Music back, not Base.
@@ -6058,7 +5999,7 @@ mod tests {
             let active = layers.active().to_owned();
             active
         };
-        tabs.set_current_page(Some(1));
+        choose(runtime, "Music");
         assert_eq!(active_profile(), "Music");
         runtime.focus_changed(Ok(Some(ui_showcase.clone())));
         assert_eq!(active_profile(), "Studio");
@@ -6070,43 +6011,44 @@ mod tests {
         })));
         assert_eq!(active_profile(), "Music", "and it stays there");
         // Without a previous profile (started on Base) it is Base again.
-        tabs.set_current_page(Some(0));
+        choose(runtime, "Base");
         runtime.focus_changed(Ok(Some(ui_showcase.clone())));
         assert_eq!(active_profile(), "Studio");
         runtime.focus_changed(Err("test unavailable".into()));
         assert_eq!(active_profile(), "Base");
-        // A tab the user clicks while the application is focused is kept.
-        tabs.set_current_page(Some(1));
+        // A profile the user chooses while the application is focused is kept.
+        choose(runtime, "Music");
         runtime.focus_changed(Ok(Some(ui_showcase.clone())));
         assert_eq!(active_profile(), "Studio");
-        tabs.set_current_page(Some(0));
+        choose(runtime, "Base");
         runtime.focus_changed(Ok(Some(other.clone())));
         assert_eq!(active_profile(), "Base");
-        // A tab picked by hand while the application is shown is where the user is after leaving,
-        // and the next visit remembers that tab, not the profile of an earlier visit.
+        // A profile picked by hand while the application is shown is where the user is after
+        // leaving, and the next visit remembers that one, not the profile of an earlier visit.
         runtime.focus_changed(Ok(Some(ui_showcase.clone())));
         assert_eq!(active_profile(), "Studio");
-        tabs.set_current_page(Some(1));
+        choose(runtime, "Music");
         runtime.focus_changed(Ok(Some(other.clone())));
-        assert_eq!(active_profile(), "Music", "the user's own tab stays");
+        assert_eq!(active_profile(), "Music", "the user's own choice stays");
         runtime.focus_changed(Ok(Some(ui_showcase.clone())));
         assert_eq!(active_profile(), "Studio");
         runtime.focus_changed(Ok(Some(other.clone())));
         assert_eq!(active_profile(), "Music", "remembered from this visit");
-        tabs.set_current_page(Some(0));
+        choose(runtime, "Base");
 
         // Turned off, leaving goes to Base as it always did.
-        picker.set_selected(2);
+        let (_, check, save) = open_rule(runtime, "Studio");
         check.set_active(false);
         save.emit_clicked();
         assert!(!saved_organization().profile_returns_to_previous("Studio"));
-        tabs.set_current_page(Some(1));
+        choose(runtime, "Music");
         runtime.focus_changed(Ok(Some(ui_showcase)));
         assert_eq!(active_profile(), "Studio");
         runtime.focus_changed(Ok(Some(other)));
         assert_eq!(active_profile(), "Base");
 
         // Clearing the application removes the option with it.
+        let (application, check, save) = open_rule(runtime, "Studio");
         check.set_active(true);
         application.set_text("");
         assert!(!check.is_sensitive());
@@ -6117,7 +6059,7 @@ mod tests {
         eprintln!("GTK return-to-previous option executed: enablement, saving and focus behaviour");
     }
 
-    fn assert_profile_tabs_and_focus() {
+    fn assert_profile_tree_and_focus() {
         let (root, mut store, artwork_store, _) = artwork_fixture("profile-focus");
         if !store.layers().contains_key("Studio") {
             store.create("Studio").unwrap();
@@ -6145,71 +6087,34 @@ mod tests {
         let widgets = build_widgets(window.clone(), layers.clone(), artwork, requests);
         window.set_child(Some(&widgets.root));
         window.present();
+        wait_for_frame(&window);
         let runtime = &widgets.feature_runtime;
-        let tabs = runtime.profile_tabs();
-        assert_eq!(tabs.n_pages(), 2);
-        tabs.set_current_page(Some(1));
+        let profiles = || tree_support::profile_names(runtime);
+        assert_eq!(profiles(), ["Base", "Studio"]);
+        choose(runtime, "Studio");
         assert_eq!(layers.borrow().active(), "Studio");
-        let mut buttons = Vec::new();
-        collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-        for body in profile_dialog_bodies(&window) {
-            collect_layout_buttons(&body, &mut buttons);
-        }
-        let button = |caption: &str| {
-            buttons
-                .iter()
-                .find(|button| button_caption(button).as_deref() == Some(caption))
-                .unwrap()
-        };
-        button("New page").emit_clicked();
-        let dialog = current_dialog();
+        tree_support::run_new(runtime, "New page in Studio");
         assert_eq!(
             layers.borrow().active(),
             "Studio",
             "opening must not create a page"
         );
-        page_dialog_entry(&dialog).set_text("Studio tools");
-        dialog.response(ResponseType::Accept);
+        tree_support::submit_name(runtime, "Studio tools");
         let studio_page = layers.borrow().active().to_owned();
         assert_ne!(studio_page, "Studio");
-        assert_eq!(tabs.n_pages(), 2, "pages must not become profile tabs");
-        tabs.set_current_page(Some(0));
+        assert_eq!(profiles().len(), 2, "pages must not become profiles");
+        choose(runtime, "Base");
         assert_eq!(layers.borrow().active(), "Base");
-        tabs.set_current_page(Some(1));
-        assert_eq!(layers.borrow().active(), studio_page);
-        let manager = runtime.management();
-        let mut child = manager.first_child();
-        let mut picker = None;
-        while let Some(widget) = child {
-            if let Some(row) = widget.downcast_ref::<GtkBox>() {
-                if row
-                    .first_child()
-                    .and_then(|child| child.downcast::<Label>().ok())
-                    .is_some_and(|label| label.text() == "Profile to edit")
-                {
-                    picker = row
-                        .last_child()
-                        .and_then(|child| child.downcast::<gtk::DropDown>().ok());
-                }
-            }
-            child = widget.next_sibling();
-        }
-        let picker = picker.unwrap();
-        let mut entries = Vec::new();
-        collect_entries(manager.upcast_ref(), &mut entries);
-        let application = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("Window class or executable"))
-            .unwrap();
-        picker.set_selected(0);
+        choose(runtime, "Studio");
+        assert_eq!(layers.borrow().active(), studio_page, "where it was left");
         assert!(
-            !application.is_sensitive(),
+            !rule_offered(runtime, "Base"),
             "Base must remain unconditional"
         );
-        picker.set_selected(1);
+        let (application, _, save) = open_rule(runtime, "Studio");
         application.set_text("ui_showcase");
-        button("Save changes").emit_clicked();
-        assert_eq!(tabs.n_pages(), 2, "configured profiles must stay visible");
+        save.emit_clicked();
+        assert_eq!(profiles().len(), 2, "configured profiles must stay visible");
         assert_eq!(layers.borrow().active(), studio_page);
         assert!(
             application.is_sensitive(),
@@ -6227,29 +6132,30 @@ mod tests {
             Some("ui_showcase")
         );
         assert_eq!(snapshot.active(), studio_page);
+        runtime.rule_form().popover().popdown();
         let focus = sdeck_plus::app_focus::FocusedApplication {
             window_class: "dev.streamdeck.UiShowcase".into(),
             executable: Some("ui_showcase".into()),
         };
         runtime.focus_changed(Ok(Some(focus.clone())));
-        assert_eq!(tabs.n_pages(), 2);
+        assert_eq!(profiles().len(), 2);
         assert_eq!(layers.borrow().active(), studio_page);
-        for (caption, invalid) in [
-            ("New page", false),
-            ("New page", true),
-            ("Rename page", false),
-            ("Rename page", true),
-        ] {
+        for (rename, invalid) in [(false, false), (false, true), (true, false), (true, true)] {
             runtime.focus_changed(Ok(Some(focus.clone())));
             while commands.try_recv().is_ok() {}
-            button(caption).emit_clicked();
-            let dialog = current_dialog();
-            if invalid {
-                page_dialog_entry(&dialog).set_text("");
-                dialog.response(ResponseType::Accept);
-                assert!(dialog.is_visible());
+            if rename {
+                tree_support::run(runtime, "Studio tools", "Rename page\u{2026}");
+            } else {
+                tree_support::run_new(runtime, "New page in Studio");
             }
-            dialog.response(ResponseType::Cancel);
+            let form = tree_support::name_form(runtime);
+            if invalid {
+                tree_support::entries(&form)[0].set_text("");
+                tree_support::primary(&form).emit_clicked();
+                assert!(form.is_visible(), "an invalid name keeps the form open");
+            }
+            tree_support::cancel(&form).emit_clicked();
+            assert!(!form.is_visible());
             assert!(
                 commands.try_recv().is_err(),
                 "cancel/invalid input must not persist"
@@ -6265,7 +6171,7 @@ mod tests {
             );
         }
         runtime.focus_changed(Ok(Some(focus.clone())));
-        tabs.set_current_page(Some(0));
+        choose(runtime, "Base");
         runtime.focus_changed(Ok(Some(focus.clone())));
         assert_eq!(
             layers.borrow().active(),
@@ -6273,12 +6179,16 @@ mod tests {
             "duplicate focus must preserve manual choice"
         );
         runtime.focus_changed(Ok(None));
-        assert_eq!(tabs.n_pages(), 2, "focus changes must not remove tabs");
-        tabs.set_current_page(Some(1));
+        assert_eq!(
+            profiles().len(),
+            2,
+            "focus changes must not remove profiles"
+        );
+        choose(runtime, "Studio");
         assert_eq!(
             layers.borrow().active(),
             studio_page,
-            "associated tabs remain manually selectable without focus"
+            "associated profiles remain manually selectable without focus"
         );
         runtime.focus_changed(Ok(Some(sdeck_plus::app_focus::FocusedApplication {
             window_class: "unrelated-app".into(),
@@ -6293,7 +6203,7 @@ mod tests {
         widgets.binding_ui.text_entry.set_text("manual-page-save");
         commit_edits(&widgets.binding_ui);
         assert_eq!(layers.borrow().active(), studio_page);
-        assert_eq!(tabs.current_page(), Some(1));
+        assert_eq!(tree_support::active_rows(runtime), ["Studio tools"]);
         let saved = commands
             .try_iter()
             .find_map(|command| match command {
@@ -6306,7 +6216,7 @@ mod tests {
             saved.layers()[&studio_page].bindings[&Trigger::KeyPress(1)],
             Action::Emit("manual-page-save".into())
         );
-        tabs.set_current_page(Some(0));
+        choose(runtime, "Base");
         runtime.execute(
             "blocked-switch".into(),
             Action::SwitchLayer(studio_page.clone()),
@@ -6315,9 +6225,9 @@ mod tests {
         runtime.focus_changed(Ok(Some(focus)));
         assert_eq!(layers.borrow().active(), studio_page);
         runtime.focus_changed(Err("test unavailable".into()));
-        assert_eq!(tabs.n_pages(), 2);
+        assert_eq!(profiles().len(), 2);
         assert_eq!(layers.borrow().active(), "Base");
-        picker.set_selected(1);
+        let (application, _, save) = open_rule(runtime, "Studio");
         application.set_text("unsaved-app");
         runtime.focus_changed(Ok(Some(sdeck_plus::app_focus::FocusedApplication {
             window_class: "other-app".into(),
@@ -6329,36 +6239,22 @@ mod tests {
             "focus refresh must preserve the application draft"
         );
         application.set_text("");
-        button("Save changes").emit_clicked();
-        assert_eq!(tabs.n_pages(), 2);
-        let mut entries = Vec::new();
-        collect_entries(widgets.root.upcast_ref(), &mut entries);
-        for body in profile_dialog_bodies(&window) {
-            collect_entries(&body, &mut entries);
-        }
-        let name = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("New profile name"))
-            .unwrap();
-        name.set_text("Manual");
-        button("Create profile").emit_clicked();
-        assert_eq!(tabs.n_pages(), 3);
+        save.emit_clicked();
+        assert_eq!(profiles().len(), 2);
+        runtime.rule_form().popover().popdown();
+        tree_support::run_new(runtime, "New profile\u{2026}");
+        let form = runtime.new_profile_form().popover().clone();
+        tree_support::entries(&form)[0].set_text("Manual");
+        tree_support::primary(&form).emit_clicked();
+        assert_eq!(profiles(), ["Base", "Manual", "Studio"]);
         assert_eq!(layers.borrow().active(), "Manual");
-        assert_eq!(
-            picker
-                .selected_item()
-                .unwrap()
-                .downcast::<gtk::StringObject>()
-                .unwrap()
-                .string(),
-            "Manual"
-        );
+        assert!(!form.is_visible(), "creating closes the form");
         runtime.focus_changed(Ok(None));
-        assert_eq!(tabs.n_pages(), 3);
+        assert_eq!(profiles().len(), 3);
         assert!(layers.borrow().layers().contains_key("Manual"));
         window.destroy();
         std::fs::remove_dir_all(root).unwrap();
-        eprintln!("GTK profile tabs executed: saved creation, grouped pages, persistent tabs, manual selection and drafts across focus changes");
+        eprintln!("GTK profile tree executed: saved creation, grouped pages, persistent profiles, manual selection and drafts across focus changes");
     }
 
     fn assert_binding_save_toasts() {
@@ -6392,7 +6288,7 @@ mod tests {
         let ui = widgets.binding_ui.clone();
         let toast = widgets.toast.clone();
         let viewport = widgets.root.clone();
-        let tabs = widgets.feature_runtime.profile_tabs().clone();
+        let runtime = widgets.feature_runtime.clone();
         let surface = toast.wrap(&viewport);
         let stage = gtk::Fixed::new();
         stage.put(&surface, 0.0, 0.0);
@@ -6411,32 +6307,6 @@ mod tests {
         key_button(&widgets.key_labels[0]).emit_clicked();
         ui.action_picker.set_selected(4);
         ui.text_entry.set_text("toast-test");
-        let mut buttons = Vec::new();
-        collect_layout_buttons(viewport.upcast_ref(), &mut buttons);
-        for body in profile_dialog_bodies(&window) {
-            collect_layout_buttons(&body, &mut buttons);
-        }
-        let create_profile = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Create profile"))
-            .unwrap();
-        let save_profile = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save changes"))
-            .unwrap();
-        let mut entries = Vec::new();
-        collect_entries(viewport.upcast_ref(), &mut entries);
-        for body in profile_dialog_bodies(&window) {
-            collect_entries(&body, &mut entries);
-        }
-        let profile_name = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("New profile name"))
-            .unwrap();
-        let profile_application = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("Window class or executable"))
-            .unwrap();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let worker_output = output.clone();
         let worker =
@@ -6468,13 +6338,24 @@ mod tests {
                 // The binding is saved already: a write that fails needs an edit to write.
                 ui.text_entry.set_text("toast-test-lost");
             }
-            if scenario == 2 {
-                profile_name.set_text("Saved profile");
-            } else if scenario == 3 {
-                profile_application.set_text("ui_showcase");
-            } else if scenario == 4 {
-                profile_application.set_text("firefox");
-            }
+            // The profile forms open from the tree; their button is what saves.
+            let press = if scenario == 2 {
+                tree_support::run_new(&runtime, "New profile\u{2026}");
+                let form = runtime.new_profile_form().popover().clone();
+                tree_support::entries(&form)[0].set_text("Saved profile");
+                Some(tree_support::primary(&form))
+            } else if profile {
+                let application = if scenario == 3 {
+                    "ui_showcase"
+                } else {
+                    "firefox"
+                };
+                let (entry, _, save) = open_rule(&runtime, "Saved profile");
+                entry.set_text(application);
+                Some(save)
+            } else {
+                None
+            };
             // Subscribe before clicking, then wait for the actual worker result.
             let loop_ = glib::MainLoop::new(None, false);
             let arrived = Rc::new(Cell::new(false));
@@ -6493,11 +6374,9 @@ mod tests {
                 flag.set(true);
                 done.quit();
             });
-            match scenario {
-                0 | 1 => commit_edits(&ui),
-                2 => create_profile.emit_clicked(),
-                3 | 4 => save_profile.emit_clicked(),
-                _ => unreachable!(),
+            match &press {
+                Some(button) => button.emit_clicked(),
+                None => commit_edits(&ui),
             }
             assert!(
                 !toast.root.reveals_child(),
@@ -6560,31 +6439,31 @@ mod tests {
                         .unwrap();
                 }
                 if scenario == 3 {
-                    // The rail opens the profile forms in modal dialogs: each shows its primary
-                    // button completely, with no scrolling.
-                    for (command, button, file) in [
-                        ("New profile", create_profile, "profile-create-panel"),
-                        ("Edit profile", save_profile, "profile-save-panel"),
+                    // The profile forms are popovers: each shows its primary button whole.
+                    for (form, file) in [
+                        ("new", "profile-create-panel"),
+                        ("rule", "profile-save-panel"),
                     ] {
-                        if command == "New profile" {
-                            rail_tests::new_profile_button_in(&tabs).emit_clicked();
+                        let popover = if form == "new" {
+                            tree_support::run_new(&runtime, "New profile\u{2026}");
+                            runtime.new_profile_form().popover().clone()
                         } else {
-                            profile_row_tests::edit_button_in(&tabs, "Saved profile")
-                                .emit_clicked();
-                        }
-                        let dialog = button.root().and_downcast::<gtk::Window>().unwrap();
-                        assert!(dialog.is_visible() && dialog.is_modal());
-                        wait_for_frame(&dialog);
-                        let content = dialog.child().unwrap();
+                            open_rule(&runtime, "Saved profile");
+                            runtime.rule_form().popover().clone()
+                        };
+                        assert!(popover.is_visible());
+                        wait_for_frame(&popover);
+                        let button = tree_support::primary(&popover);
+                        let content = popover.child().unwrap();
                         let bounds = button.compute_bounds(&content).unwrap();
                         assert!(bounds.y() >= 0.0);
                         assert!(bounds.y() + bounds.height() <= content.height() as f32 + 1.0);
                         if let Some(directory) = &directory {
-                            rendered_texture(&dialog, &content)
+                            rendered_texture(&window, &popover)
                                 .save_to_png(directory.join(format!("{file}-{width}x{height}.png")))
                                 .unwrap();
                         }
-                        dialog.close();
+                        popover.popdown();
                     }
                 }
             }
@@ -7145,19 +7024,26 @@ mod tests {
         assert_compact_responsive_regions(&widgets, &content);
         assert_sidebar_hierarchy(&widgets, &content);
         assert_shared_artwork_editor(&widgets, &content, &artwork, &source);
-        let (content_minimum, content_natural, _, _) = content.measure(Orientation::Horizontal, -1);
-        eprintln!("GTK production content horizontal minimum={content_minimum}, natural={content_natural}");
+        // This side of the body, the sidebar and the canvas, leaves 340 px of a 935 px window
+        // to the panel that replaces the library and the Inspector.
+        let sidebar = widgets.feature_runtime.sidebar_root().unwrap();
+        let canvas = descendant_with_class(&content, "studio-canvas").unwrap();
+        let side = sidebar.measure(Orientation::Horizontal, -1).0
+            + canvas.measure(Orientation::Horizontal, -1).0;
+        eprintln!("GTK sidebar and canvas horizontal minimum={side}");
         assert!(
-            content_minimum <= 936,
-            "compact canvas and sidebar exceed 960px: {content_minimum}"
+            side <= 935 - 340,
+            "the sidebar and canvas leave no room for the right panel in 935px: {side}"
         );
+        // Until that panel lands, the old two panels set the rest of the least width.
         let (minimum, natural, _, _) = widgets.root.measure(Orientation::Horizontal, -1);
         eprintln!("GTK production layout horizontal minimum={minimum}, natural={natural}");
         assert!(
-            minimum <= 960,
+            minimum <= DEFAULT_WIDTH,
             "production layout forces an oversized window: {minimum}"
         );
-        widgets.root.allocate(960, 640, -1, None);
+        let compact = minimum.max(960);
+        widgets.root.allocate(compact, 640, -1, None);
         assert_artwork_geometry(&artwork, &content, false);
         let empty_sizes: Vec<_> = artwork
             .pictures
@@ -7219,7 +7105,7 @@ mod tests {
             assert!(picture.is_visible());
         }
         eprintln!("GTK production image payload assertions executed: 8 keys 120x120, strip 800x100, 4 zones 200x100");
-        widgets.root.allocate(960, 640, -1, None);
+        widgets.root.allocate(compact, 640, -1, None);
         for ((_, picture), empty_size) in artwork.pictures.borrow().iter().zip(empty_sizes) {
             let surface = picture.parent().unwrap();
             assert_eq!(
@@ -7232,13 +7118,14 @@ mod tests {
         // Down to the smallest window the panels allow (L-sidebars).
         let smallest = widgets.root.measure(Orientation::Horizontal, -1).0;
         let lowest = widgets.root.measure(Orientation::Vertical, smallest).0;
-        for (width, height) in [(1840, 980), (1280, 720), (960, 640), (smallest, lowest)] {
+        for (width, height) in [(1840, 980), (1280, 720), (compact, 640), (smallest, lowest)] {
             widgets.root.allocate(width, height, -1, None);
             assert_eq!(widgets.root.width(), width);
             assert_eq!(widgets.root.height(), height);
             // Keys take their action from the catalog, so the selector stays hidden.
             assert!(!widgets.binding_ui.action_picker.is_visible());
-            assert!(widgets.feature_runtime.profile_tabs().is_visible());
+            let sidebar = widgets.feature_runtime.sidebar_root().unwrap();
+            assert!(sidebar.is_visible());
             assert_eq!(artwork.pictures.borrow().len(), 13);
             assert_artwork_geometry(&artwork, &content, true);
             assert_sidebar_geometry(&widgets, &content);
@@ -7249,11 +7136,7 @@ mod tests {
             assert_horizontal_overflow_is_layout_minimum(&widgets, width);
             assert_catalog_beside_preview(&widgets, &content, width);
             assert!(ui.action_picker.compute_bounds(&content).is_some());
-            assert!(widgets
-                .feature_runtime
-                .profile_tabs()
-                .compute_bounds(&content)
-                .is_some());
+            assert!(sidebar.compute_bounds(&content).is_some());
             for (_, picture) in artwork.pictures.borrow().iter() {
                 let controls = picture.parent().unwrap();
                 assert!(controls.compute_bounds(&content).is_some());
@@ -7300,7 +7183,7 @@ mod tests {
                 }
                 let (action_minimum, _, _, _) = content.measure(Orientation::Horizontal, -1);
                 assert!(
-                    action_minimum <= 936,
+                    action_minimum <= DEFAULT_WIDTH,
                     "action {action} has oversized editor: {action_minimum}"
                 );
                 eprintln!("GTK production image-backed action {action} at {width}x{height}: content {}x{}, minimum {action_minimum}, horizontal upper/page={}/{}, vertical upper/page={}/{}",
@@ -7321,12 +7204,11 @@ mod tests {
                 }
                 let mut buttons = Vec::new();
                 collect_layout_buttons(&content, &mut buttons);
-                for button in buttons {
-                    assert_reachable(&button, &widgets.scroller);
+                for button in buttons.iter().filter(|button| !in_popover(button)) {
+                    assert_reachable(button, &widgets.scroller);
                 }
                 eprintln!("GTK production image-backed action {action} editor/button reachability assertions executed at {width}x{height}");
             }
-            assert_reachable(&widgets.layer_picker, &widgets.scroller);
             let mut buttons = Vec::new();
             collect_layout_buttons(&content, &mut buttons);
             assert_eq!(
@@ -7336,8 +7218,8 @@ mod tests {
                     .count(),
                 1
             );
-            for button in buttons {
-                assert_reachable(&button, &widgets.scroller);
+            for button in buttons.iter().filter(|button| !in_popover(button)) {
+                assert_reachable(button, &widgets.scroller);
             }
             vertical.set_value(0.0);
             eprintln!("GTK production layer/editor/artwork reachability assertions executed at {width}x{height}");
@@ -7577,11 +7459,8 @@ mod tests {
             widgets.root.set_size_request(width, height);
             widgets.scroller.vadjustment().set_value(0.0);
             wait_for_frame(&widgets.root);
-            for (name, menu) in [
-                ("help", &widgets.help_menu),
-                ("folders", widgets.feature_runtime.folder_menu()),
-                ("obs", &widgets.obs_menu),
-            ] {
+            {
+                let (name, menu) = ("help", &widgets.help_menu);
                 let panel = menu.popover().unwrap();
                 // Capture on a shared desktop without outside focus changes
                 // dismissing the panel between its top and scrolled-end frames.
@@ -7748,35 +7627,37 @@ mod tests {
 
         let original = layers.borrow().active().to_owned();
         let keys = layers.borrow().names();
-        let folder_count = widgets
-            .feature_runtime
-            .folder_menu()
-            .child()
-            .unwrap()
-            .last_child()
-            .unwrap()
-            .downcast::<Label>()
-            .unwrap();
-        let previous_count = folder_count.text().parse::<usize>().unwrap();
-        find("New page").emit_clicked();
-        let dialog = current_dialog();
+        let runtime = &widgets.feature_runtime;
+        let folder_count = || {
+            runtime
+                .organization_snapshot()
+                .folders(&layers.borrow())
+                .len()
+        };
+        let new_page = || {
+            let profile = runtime
+                .organization_snapshot()
+                .current(&layers.borrow())
+                .profile;
+            tree_support::run_new(runtime, &format!("New page in {profile}"));
+            tree_support::name_form(runtime)
+        };
+        let previous_count = folder_count();
+        let form = new_page();
         assert_eq!(
             layers.borrow().names(),
             keys,
             "prompting must not create a page"
         );
-        dialog.response(ResponseType::Cancel);
+        tree_support::cancel(&form).emit_clicked();
         assert_eq!(layers.borrow().active(), original);
         assert!(commands.try_recv().is_err());
-        find("New page").emit_clicked();
-        let dialog = current_dialog();
-        let page_name = page_dialog_entry(&dialog);
-        dialog.response(ResponseType::Accept);
-        assert!(dialog.is_visible(), "invalid names keep the prompt open");
+        let form = new_page();
+        tree_support::primary(&form).emit_clicked();
+        assert!(form.is_visible(), "invalid names keep the form open");
         assert_eq!(layers.borrow().names(), keys);
         assert!(commands.try_recv().is_err());
-        page_name.set_text("Audio Mix");
-        dialog.response(ResponseType::Accept);
+        tree_support::submit_name(runtime, "Audio Mix");
         let active = layers.borrow().active().to_owned();
         assert_ne!(active, original);
         let LayerCommand::Persist(snapshot, Some(metadata)) = commands.try_recv().unwrap() else {
@@ -7787,63 +7668,58 @@ mod tests {
         assert_eq!(ui.layer_picker.selected(), layer_index(layers, &active));
         assert!(commands.try_recv().is_err());
 
-        find("Rename page").emit_clicked();
-        let dialog = current_dialog();
-        let page_name = page_dialog_entry(&dialog);
+        tree_support::run(runtime, "Audio Mix", "Rename page\u{2026}");
+        let form = tree_support::name_form(runtime);
+        let page_name = tree_support::entries(&form).remove(0);
         assert_eq!(page_name.text(), "Audio Mix");
         page_name.set_text("");
-        dialog.response(ResponseType::Accept);
-        assert!(dialog.is_visible());
+        tree_support::primary(&form).emit_clicked();
+        assert!(form.is_visible());
         assert_eq!(layers.borrow().active(), active);
         assert!(commands.try_recv().is_err());
         page_name.set_text("Keyboard Mix");
         page_name.emit_activate();
         let LayerCommand::Persist(snapshot, Some(metadata)) = commands.try_recv().unwrap() else {
-            panic!("Enter must save the valid page name from its dialog");
+            panic!("Enter must save the valid page name from its form");
         };
         assert_eq!(metadata.current(&snapshot).page_name, "Keyboard Mix");
         assert_eq!(snapshot.active(), active);
         assert!(commands.try_recv().is_err());
 
-        let mut entries = Vec::new();
-        let folder_panel = widgets.feature_runtime.folder_menu().popover().unwrap();
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 0);
-        collect_entries(folder_panel.upcast_ref(), &mut entries);
-        let folder_name = entries
-            .iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("New folder name"))
-            .unwrap();
-        folder_name.set_text("Studio");
-        find("New folder").emit_clicked();
+        assert_eq!(folder_count(), 0);
+        tree_support::run(runtime, "Keyboard Mix", "New folder on this page\u{2026}");
+        tree_support::submit_name(runtime, "Studio");
         assert_eq!(
             layers.borrow().active(),
             active,
             "creating keeps the owning page selected"
         );
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 1);
-        assert_eq!(folder_name.text(), "", "a created name is cleared");
-        folder_button(widgets, "Open folder Studio").emit_clicked();
+        assert_eq!(folder_count(), 1);
+        while commands.try_recv().is_ok() {}
+        tree_support::run(runtime, "Studio", "Open folder");
         let folder_key = layers.borrow().active().to_owned();
         assert_ne!(folder_key, active);
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 0);
-        find("Parent").emit_clicked();
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 1);
+        assert_eq!(folder_count(), 0);
+        tree_support::arrow(runtime, "Parent").emit_clicked();
+        assert_eq!(folder_count(), 1);
         assert_eq!(
             layers.borrow().active(),
             active,
             "Parent returns to the owning page"
         );
-        find("Previous").emit_clicked();
+        tree_support::arrow(runtime, "Previous").emit_clicked();
         assert_eq!(layers.borrow().active(), original);
-        assert_eq!(
-            folder_count.text().parse::<usize>().unwrap(),
-            previous_count
-        );
-        find("Next").emit_clicked();
+        assert_eq!(folder_count(), previous_count);
+        tree_support::arrow(runtime, "Next").emit_clicked();
         assert_eq!(layers.borrow().active(), active);
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 1);
+        assert_eq!(folder_count(), 1);
         while commands.try_recv().is_ok() {}
-        folder_button(widgets, "Link folder Studio to selected key or dial").emit_clicked();
+        let menu = tree_support::menu_of(runtime, "Studio");
+        let (_, link) = tree_support::commands(&menu)
+            .into_iter()
+            .find(|(caption, _)| caption.starts_with("Link to "))
+            .expect("the folder's Link command");
+        link.emit_clicked();
         let LayerCommand::SaveBinding(snapshot, Some(_)) = commands.try_recv().unwrap() else {
             panic!("linking must save without entering the folder");
         };
@@ -7856,32 +7732,32 @@ mod tests {
             )))
         );
         assert!(commands.try_recv().is_err());
-        folder_button(widgets, "Open folder Studio").emit_clicked();
+        tree_support::run(runtime, "Studio", "Open folder");
         assert_eq!(layers.borrow().active(), folder_key);
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 0);
-        find("Parent").emit_clicked();
+        assert_eq!(folder_count(), 0);
+        tree_support::arrow(runtime, "Parent").emit_clicked();
         while commands.try_recv().is_ok() {}
-        folder_button(widgets, "Delete folder Studio").emit_clicked();
-        current_dialog().response(ResponseType::Cancel);
+        tree_support::run(runtime, "Studio", "Delete folder\u{2026}");
+        tree_support::question(runtime).response(ResponseType::Cancel);
         assert!(layers.borrow().layers().contains_key(&folder_key));
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 1);
+        assert_eq!(folder_count(), 1);
         assert!(commands.try_recv().is_err());
-        folder_button(widgets, "Delete folder Studio").emit_clicked();
-        current_dialog().response(ResponseType::Accept);
+        tree_support::run(runtime, "Studio", "Delete folder\u{2026}");
+        tree_support::question(runtime).response(ResponseType::Accept);
         assert!(!layers.borrow().layers().contains_key(&folder_key));
         assert_eq!(layers.borrow().active(), active);
-        assert_eq!(folder_count.text().parse::<usize>().unwrap(), 0);
+        assert_eq!(folder_count(), 0);
         assert!(matches!(
             commands.try_recv().unwrap(),
             LayerCommand::Persist(_, Some(_))
         ));
         assert!(commands.try_recv().is_err());
-        find("Delete page").emit_clicked();
-        current_dialog().response(ResponseType::Cancel);
+        tree_support::run(runtime, "Keyboard Mix", "Delete page\u{2026}");
+        tree_support::question(runtime).response(ResponseType::Cancel);
         assert!(layers.borrow().layers().contains_key(&active));
         assert!(commands.try_recv().is_err());
-        find("Delete page").emit_clicked();
-        current_dialog().response(ResponseType::Accept);
+        tree_support::run(runtime, "Keyboard Mix", "Delete page\u{2026}");
+        tree_support::question(runtime).response(ResponseType::Accept);
         assert!(!layers.borrow().layers().contains_key(&active));
         assert_eq!(layers.borrow().active(), original);
         assert!(matches!(
@@ -7889,7 +7765,7 @@ mod tests {
             LayerCommand::Persist(_, Some(_))
         ));
         assert!(commands.try_recv().is_err());
-        eprintln!("GTK named-page prompts, rename, local folder links, parent navigation and confirmed deletions executed");
+        eprintln!("GTK named-page forms, rename, local folder links, parent navigation and confirmed deletions executed");
 
         widgets.feature_runtime.execute(
             "timer-test".into(),
@@ -7958,11 +7834,8 @@ mod tests {
             .has_css_class("feedback-success"));
         assert!(!widgets.feature_runtime.timer_active());
         widgets.feature_runtime.cancel_timer();
-        let mut obs_entries = Vec::new();
-        collect_entries(
-            widgets.feature_runtime.obs_panel.upcast_ref(),
-            &mut obs_entries,
-        );
+        widgets.feature_runtime.obs_form().open();
+        let obs_entries = tree_support::entries(widgets.feature_runtime.obs_form().popover());
         assert_eq!(obs_entries.len(), 2);
         assert!(
             !obs_entries[1].property::<bool>("visibility"),
@@ -7978,6 +7851,11 @@ mod tests {
         assert_eq!(config.endpoint, "ws://127.0.0.1:4456");
         assert_eq!(config.password, "fixture-password");
         assert!(commands.try_recv().is_err());
+        // The form takes the next request once the test has answered.
+        widgets.feature_runtime.report(
+            "OBS connected · Scene: Main · Recording: off · Streaming: off",
+            false,
+        );
         find("Save settings").emit_clicked();
         assert!(matches!(
             commands.try_recv().unwrap(),
@@ -7997,42 +7875,6 @@ mod tests {
         widgets.feature_runtime.cancel_timer();
         assert!(!widgets.feature_runtime.timer_active());
         eprintln!("GTK feature integration: all typed roundtrips, save/reload, explicit Test dispatch, organization controls, timer completion/cancel/hide");
-    }
-
-    /// A "Page folders" row action, looked up fresh because rows rebuild
-    /// whenever the selected page's folders change.
-    fn folder_button(widgets: &MonitorWidgets, caption: &str) -> Button {
-        fn collect(widget: &gtk::Widget, buttons: &mut Vec<Button>) {
-            if let Some(button) = widget.downcast_ref::<Button>() {
-                buttons.push(button.clone());
-            }
-            let mut child = widget.first_child();
-            while let Some(current) = child {
-                child = current.next_sibling();
-                collect(&current, buttons);
-            }
-        }
-        let panel = widgets.feature_runtime.folder_menu().popover().unwrap();
-        let mut buttons = Vec::new();
-        collect(panel.upcast_ref(), &mut buttons);
-        buttons
-            .into_iter()
-            .find(|button| button.tooltip_text().as_deref() == Some(caption))
-            .unwrap_or_else(|| panic!("folder action {caption:?} is listed"))
-    }
-
-    /// The forms of the New/Edit profile dialogs of `window`, shown or not.
-    fn profile_dialog_bodies(window: &ApplicationWindow) -> Vec<gtk::Widget> {
-        gtk::Window::toplevels()
-            .snapshot()
-            .into_iter()
-            .filter_map(|candidate| candidate.downcast::<gtk::Window>().ok())
-            .filter(|candidate| {
-                candidate.has_css_class("profile-dialog")
-                    && candidate.transient_for().as_ref() == Some(window.upcast_ref())
-            })
-            .filter_map(|candidate| candidate.child())
-            .collect()
     }
 
     fn collect_entries(widget: &gtk::Widget, entries: &mut Vec<Entry>) {
@@ -8074,13 +7916,13 @@ mod tests {
             widgets.binding_ui.action_picker.set_selected(0);
             widgets.binding_ui.update_action_visibility();
             capture("main-navigation");
-            widgets.obs_menu.popup();
-            let popover = widgets.obs_menu.popover().unwrap();
+            widgets.feature_runtime.obs_form().open();
+            let popover = widgets.feature_runtime.obs_form().popover().clone();
             let texture = rendered_texture(window, &popover);
             texture
                 .save_to_png(directory.join(format!("obs-settings-{width}x{height}.png")))
                 .unwrap();
-            widgets.obs_menu.popdown();
+            popover.popdown();
             widgets.binding_ui.action_picker.set_selected(5);
             widgets.binding_ui.update_action_visibility();
             for category in 0..5 {
@@ -8438,12 +8280,7 @@ mod tests {
                     "artwork controls stay inside their collapsed disclosure"
                 );
             }
-            assert!(widgets.feature_runtime.profile_tabs().is_visible());
-            assert!(widgets
-                .feature_runtime
-                .profile_tabs()
-                .current_page()
-                .is_some());
+            assert!(widgets.feature_runtime.sidebar_root().unwrap().is_visible());
             // A selected key has one event and takes its action from the catalog.
             assert!(!widgets.binding_ui.action_picker.is_visible());
             assert!(!widgets.binding_ui.event_picker.is_visible());
@@ -8624,7 +8461,7 @@ mod tests {
         if let Some(directory) = std::env::var_os("STREAMDECK_QA_DIR") {
             std::fs::create_dir_all(&directory).unwrap();
             rendered_texture(window, &widgets.root)
-                .save_to_png(std::path::PathBuf::from(directory).join("profile-tabs-shell.png"))
+                .save_to_png(std::path::PathBuf::from(directory).join("studio-shell.png"))
                 .unwrap();
         }
         let background = |widget: &gtk::Widget, x: usize, y: usize| {
@@ -8737,15 +8574,6 @@ mod tests {
             .expect("the action opens a native dialog")
     }
 
-    fn page_dialog_entry(dialog: &gtk::Dialog) -> Entry {
-        let mut entries = Vec::new();
-        collect_entries(dialog.content_area().upcast_ref(), &mut entries);
-        entries
-            .into_iter()
-            .find(|entry| entry.placeholder_text().as_deref() == Some("Page name"))
-            .expect("the dialog contains its named-page input")
-    }
-
     fn device_canvas(widgets: &MonitorWidgets) -> gtk::Widget {
         key_button(&widgets.key_labels[0])
             .parent()
@@ -8821,11 +8649,11 @@ mod tests {
         let canvas = bounds("studio-canvas");
         let inspector = settings_region(widgets).compute_bounds(content).unwrap();
         assert!(
-            (library.x() + library.width() - canvas.x()).abs() < 1.0,
+            (canvas.x() + canvas.width() - library.x()).abs() < 1.0,
             "library at {width}"
         );
         assert!(
-            (canvas.x() + canvas.width() - inspector.x()).abs() < 1.0,
+            (library.x() + library.width() - inspector.x()).abs() < 1.0,
             "inspector at {width}"
         );
         for panel in [library, inspector] {
@@ -8862,18 +8690,22 @@ mod tests {
                 .unwrap()
                 .compute_bounds(content)
                 .unwrap();
-            let tabs = widgets.feature_runtime.profile_tabs();
-            let tab_header = tabs.first_child().unwrap().compute_bounds(content).unwrap();
-            let pagebar = descendant_with_class(content, "navigation-card")
+            let sidebar = widgets
+                .feature_runtime
+                .sidebar_root()
                 .unwrap()
+                .compute_bounds(content)
+                .unwrap();
+            let pagebar = widgets
+                .feature_runtime
+                .breadcrumb_root()
                 .compute_bounds(content)
                 .unwrap();
             assert!(header.x().abs() <= 1.0);
             assert!((header.width() - shell.width()).abs() <= 1.0);
-            assert!(tab_header.x().abs() <= 1.0);
-            assert!((tab_header.width() - shell.width()).abs() <= 1.0);
-            assert!(tab_header.y() >= header.y() + header.height() - 1.0);
-            assert!(tab_header.height() < 60.0, "profile tools stay compact");
+            assert!(sidebar.x().abs() <= 1.0);
+            assert_eq!(sidebar.width(), studio::sidebar::SIDEBAR_WIDTH as f32);
+            assert!(sidebar.y() >= header.y() + header.height() - 1.0);
             let canvas = descendant_with_class(content, "studio-canvas")
                 .unwrap()
                 .compute_bounds(content)
@@ -8972,12 +8804,17 @@ mod tests {
         assert_eq!(body.orientation(), Orientation::Horizontal);
         assert_eq!(body.spacing(), 0);
         assert!(body.has_css_class("configuration-grid"));
-        let library = body.first_child().unwrap();
-        assert!(library.has_css_class("settings-sidebar"));
-        assert!(library
+        let sidebar = body.first_child().unwrap();
+        assert_eq!(
+            Some(sidebar.clone()),
+            widgets.feature_runtime.sidebar_root()
+        );
+        let canvas = sidebar.next_sibling().unwrap();
+        assert!(canvas.has_css_class("studio-canvas"));
+        assert!(canvas
             .next_sibling()
             .unwrap()
-            .has_css_class("studio-canvas"));
+            .has_css_class("settings-sidebar"));
         assert_eq!(body.last_child(), Some(frame));
         let shell = content.clone().downcast::<GtkBox>().unwrap();
         assert_eq!(shell.spacing(), 0);
@@ -9021,7 +8858,7 @@ mod tests {
         // The editor card: fixed heading row, then the scrolling form.
         let settings = settings_region(widgets);
         let device = device_canvas(widgets);
-        let navigation = descendant_with_class(content, "navigation-card").expect("navigation");
+        let navigation = widgets.feature_runtime.breadcrumb_root();
         let bounds = navigation.compute_bounds(content).unwrap();
         let preview = device.compute_bounds(content).unwrap();
         assert!(
@@ -9234,6 +9071,11 @@ mod tests {
             collect_layout_buttons(&widget, buttons);
             child = widget.next_sibling();
         }
+    }
+
+    /// Whether the button belongs to a popover, which has a surface and a size of its own.
+    fn in_popover(button: &Button) -> bool {
+        button.ancestor(gtk::Popover::static_type()).is_some()
     }
 
     fn assert_reachable(widget: &impl IsA<gtk::Widget>, viewport: &gtk::ScrolledWindow) {

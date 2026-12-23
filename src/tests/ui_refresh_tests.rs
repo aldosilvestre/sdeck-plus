@@ -1,4 +1,6 @@
 //! Main-window hierarchy and legibility contract (feature: UI refresh).
+use super::preview_model_tests;
+use super::tree_support;
 use super::*;
 use sdeck_plus::features::FeatureAction;
 
@@ -74,7 +76,7 @@ fn find_button(widgets: &MonitorWidgets, caption: &str) -> Button {
 }
 
 #[test]
-fn page_toolbar_separates_navigation_from_page_management() {
+fn page_navigation_stands_beside_the_path_and_management_in_the_tree() {
     run_gtk_test(assert_page_toolbar_hierarchy);
 }
 
@@ -83,13 +85,14 @@ fn assert_page_toolbar_hierarchy() {
         return;
     };
     let widgets = &fixture.widgets;
+    let runtime = &widgets.feature_runtime;
     let content = widgets.scroller.child().unwrap();
     let bounds = |widget: &gtk::Widget| widget.compute_bounds(&content).unwrap();
 
-    // Navigation: previous/next/parent are flat icon buttons (not linked) before the breadcrumb.
+    // Navigation: previous/next/parent are flat icon buttons (not linked) before the path.
     let navigation: Vec<Button> = ["Previous", "Next", "Parent"]
         .iter()
-        .map(|caption| find_button(widgets, caption))
+        .map(|caption| tree_support::arrow(runtime, caption))
         .collect();
     let group = navigation[0].parent().unwrap();
     assert!(
@@ -98,44 +101,33 @@ fn assert_page_toolbar_hierarchy() {
     );
     for button in &navigation {
         assert_eq!(button.parent().as_ref(), Some(&group));
+        assert!(button.has_css_class("flat"));
     }
-    let breadcrumb = bounds(widgets.feature_runtime.indicator.upcast_ref());
+    let path = group.next_sibling().expect("the path follows");
     let group_bounds = bounds(&group);
     assert!(
-        group_bounds.x() + group_bounds.width() <= breadcrumb.x(),
-        "breadcrumb follows its navigation: {group_bounds:?}, {breadcrumb:?}"
+        group_bounds.x() + group_bounds.width() <= bounds(&path).x(),
+        "the path follows its navigation"
     );
+    assert_eq!(tree_support::crumbs(runtime), ["Base", "Page 1"]);
+    assert_eq!(tree_support::page_position(runtime), "Page 1 of 1");
 
-    // Management: New page keeps its caption, on its own row under the breadcrumb, so the
-    // canvas stays narrow enough for both side panels; rename/delete are lighter icon actions.
-    let create = find_button(widgets, "New page");
-    assert!(
-        bounds(create.upcast_ref()).y() >= breadcrumb.y() + breadcrumb.height(),
-        "page management sits under the breadcrumb"
-    );
-    for (caption, destructive) in [("Rename page", false), ("Delete page", true)] {
-        let button = find_button(widgets, caption);
-        assert!(
-            button.child().unwrap().downcast::<gtk::Image>().is_ok(),
-            "{caption} is icon-only"
-        );
-        assert!(
-            button.has_css_class("flat"),
-            "{caption} is visually lighter"
-        );
-        assert!(button.has_css_class("icon-only"));
-        assert_eq!(button.tooltip_text().as_deref(), Some(caption));
-        assert_eq!(button.has_css_class("destructive-action"), destructive);
-        assert_eq!(button.width(), button.height(), "{caption} square hit area");
+    // Management is in the tree, away from the deck: the page row's menu.
+    let menu = tree_support::menu_of(runtime, "Page 1");
+    for (caption, destructive) in [("Rename page…", false), ("Delete page…", true)] {
+        let command = tree_support::command(&menu, caption);
+        assert_eq!(command.has_css_class("destructive"), destructive);
     }
+    menu.popdown();
 
-    // Profile tools beside the tabs are secondary to the tabs themselves.
-    {
-        let menu = &widgets.obs_menu;
-        assert!(!menu.has_frame(), "profile tools are frameless");
-        assert!(menu.tooltip_text().is_some());
-    }
-    eprintln!("GTK page toolbar hierarchy assertions executed");
+    // The footer's tools are quiet rows, secondary to the tree above them.
+    let obs = preview_model_tests::descendants_of::<Button>(&runtime.sidebar_root().unwrap())
+        .into_iter()
+        .find(|button| button.has_css_class("sidebar-obs"))
+        .expect("the OBS row");
+    assert!(obs.has_css_class("flat"), "footer tools are frameless");
+    assert!(obs.tooltip_text().is_some());
+    eprintln!("GTK page navigation hierarchy assertions executed");
 }
 
 #[test]
@@ -458,15 +450,16 @@ fn assert_inspector_grouping() {
     // Undo/Test/Remove stay below the form; the plugin controls fill the toolbar.
     let save = find_button(widgets, "Undo");
     assert!(save.parent().unwrap().has_css_class("inspector-actions"));
-    let mut buttons = Vec::new();
-    super::action_catalog_tests::collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let add_plugin = buttons
-        .iter()
+    let toolbar = super::preview_model_tests::descendants_of::<GtkBox>(widgets.root.upcast_ref())
+        .into_iter()
+        .find(|part| part.has_css_class("binding-toolbar"))
+        .expect("the library's toolbar");
+    let add_plugin = super::preview_model_tests::descendants_of::<Button>(toolbar.upcast_ref())
+        .into_iter()
         .find(|button| button.tooltip_text().as_deref() == Some("Add plugin…"))
         .expect("the Add plugin button");
     let actions = add_plugin.parent().expect("the plugin buttons row");
     assert_ne!(save.parent().as_ref(), Some(&actions));
-    assert!(actions.parent().unwrap().has_css_class("binding-toolbar"));
 
     // Appearance: a clearly separated section with an ink heading.
     let appearance = widgets.artwork_section.parent().unwrap();

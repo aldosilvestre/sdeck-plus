@@ -148,15 +148,8 @@ impl FeatureRuntime {
         self.artwork.info.borrow_mut().clear();
         self.profile_memory.borrow_mut().clear();
         self.manual_profile.set(true);
-        self.page_controls.root.set_sensitive(true);
-        self.page_controls.navigation_group.set_sensitive(true);
-        self.page_controls.folders.set_sensitive(true);
-        self.organization_management.set_sensitive(true);
-        self.obs_valid.set(true);
-        self.obs_save.set_sensitive(true);
-        self.obs_test.set_sensitive(true);
-        self.endpoint.set_text(&obs.endpoint);
-        self.password.set_text(&obs.password);
+        self.apply_obs(Ok(obs));
+        self.forget_page_colours();
         self.sync_info_from(&self.layers.borrow());
         self.forget_history();
         self.refresh_selection();

@@ -39,11 +39,12 @@ struct UnsavedMerge {
 
 impl SectionControls {
     pub(super) fn new() -> Self {
-        let root = GtkBox::new(Orientation::Horizontal, 6);
+        let root = GtkBox::new(Orientation::Horizontal, 4);
+        root.add_css_class("canvas-tools");
         let label = Label::new(Some("Section"));
         label.set_xalign(0.0);
         // "Sections 2–3" fits, so the buttons stay put as the text changes.
-        label.set_width_chars(12);
+        label.set_width_chars(10);
         let merge = crate::ui::button("insert-link-symbolic", MERGE);
         merge.update_property(&[gtk::accessible::Property::Label(MERGE_NAME)]);
         let split = crate::ui::button("edit-cut-symbolic", SPLIT);

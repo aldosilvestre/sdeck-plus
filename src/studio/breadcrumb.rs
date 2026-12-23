@@ -3,13 +3,11 @@
 //!
 //! The ancestors are buttons. When the path is too long for the line, the steps in the middle
 //! move into a "…" menu, the ones farthest from the page first, so the profile and the current
-//! page stay; only then are those two shortened, their names kept whole in their tooltips.
+//! page stay; if their names still cannot stand whole beside the position, it moves under the
+//! path; only then are they shortened, their names kept whole in their tooltips.
 //!
 //! [`Breadcrumb`] holds no state of the application: the caller hands it a [`PagePath`] and
 //! receives one [`BreadcrumbIntent`] per action.
-// Remove when the guided workspace wires this component (odd/tasks/guided-workspace.md, T5).
-#![allow(dead_code)]
-
 use crate::ui;
 use gtk::{glib, prelude::*, subclass::prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::organization::{Crumb, NavigationAction};
@@ -53,9 +51,9 @@ pub(crate) struct Breadcrumb {
 impl Breadcrumb {
     pub(crate) fn new(on_intent: impl Fn(BreadcrumbIntent) + 'static) -> Self {
         let report: Report = Rc::new(on_intent);
+        // Vertical, so the trail is measured at the width it gets and can take a second line.
         let root = GtkBox::builder()
-            .orientation(Orientation::Horizontal)
-            .spacing(8)
+            .orientation(Orientation::Vertical)
             .accessible_role(gtk::AccessibleRole::Group)
             .build();
         root.add_css_class("studio-breadcrumb");
@@ -82,9 +80,8 @@ impl Breadcrumb {
             navigation.append(&button);
             button
         });
-        root.append(&navigation);
         let trail: Trail = glib::Object::new();
-        trail.set_valign(gtk::Align::Center);
+        trail.set_lead(navigation);
         let position = Label::new(None);
         position.add_css_class("page-position");
         position.set_visible(false);
@@ -278,8 +275,14 @@ pub struct Parts {
     separators: Vec<Label>,
 }
 
+/// The gap between the arrows and the path.
+const LEAD_GAP: i32 = 8;
 /// The gap between the current page and its position.
 const TAIL_GAP: i32 = 10;
+/// Where the position starts when it stands on its own line, under the path's names.
+const TAIL_INDENT: i32 = 4;
+/// The least of the current page's name a narrow window keeps readable.
+const CURRENT_MIN: i32 = 64;
 
 mod imp {
     use super::*;
@@ -291,6 +294,8 @@ mod imp {
         pub(super) parts: RefCell<Parts>,
         /// How many of the middle steps are in the menu.
         pub(super) hidden: Cell<usize>,
+        /// What stands before the path: the arrows.
+        pub(super) lead: OnceCell<GtkBox>,
         /// What follows the current page on the same line: its position.
         pub(super) tail: OnceCell<Label>,
     }
@@ -305,6 +310,9 @@ mod imp {
     impl ObjectImpl for Trail {
         fn dispose(&self) {
             self.obj().set_parts(Parts::default());
+            if let Some(lead) = self.lead.get() {
+                lead.unparent();
+            }
             if let Some(tail) = self.tail.get() {
                 tail.unparent();
             }
@@ -325,7 +333,7 @@ mod imp {
         current: (i32, i32),
         more: i32,
         separator: i32,
-        /// The position and its gap; 0 while it is hidden.
+        /// The position; 0 while it is hidden.
         tail: i32,
     }
 
@@ -347,7 +355,7 @@ mod imp {
                     .map_or(0, |separator| widths(separator).1),
                 tail: tail
                     .filter(|tail| tail.is_visible())
-                    .map_or(0, |tail| TAIL_GAP + widths(tail).1),
+                    .map_or(0, |tail| widths(tail).1),
             })
         }
 
@@ -362,9 +370,29 @@ mod imp {
             shown.sum::<i32>() + menu * self.more + separators * self.separator
         }
 
-        fn width(&self, hidden: usize, natural: bool) -> i32 {
+        /// The path alone, without the position.
+        fn path(&self, hidden: usize, natural: bool) -> i32 {
             let end = |(minimum, nat): (i32, i32)| if natural { nat } else { minimum };
-            self.first.map_or(0, end) + self.between(hidden) + end(self.current) + self.tail
+            self.first.map_or(0, end) + self.between(hidden) + end(self.current)
+        }
+
+        /// The position and its gap when it follows the path.
+        fn beside(&self) -> i32 {
+            if self.tail > 0 {
+                TAIL_GAP + self.tail
+            } else {
+                0
+            }
+        }
+
+        /// The fewest middle steps in the menu for the whole names to fit `room`, or `None`.
+        fn fits(&self, room: i32) -> Option<usize> {
+            (0..=self.middle.len()).find(|hidden| self.path(*hidden, true) <= room)
+        }
+
+        /// The position stands under the path: no line of `width` holds it beside whole names.
+        fn wraps(&self, width: i32) -> bool {
+            self.tail > 0 && self.fits(width - self.beside()).is_none()
         }
     }
 
@@ -382,41 +410,99 @@ mod imp {
         tail.allocate(widths(tail).1, tail_height, -1, Some(transform));
     }
 
+    /// The height of the tallest of `widgets`.
+    fn tallest<'a>(widgets: impl Iterator<Item = &'a gtk::Widget>) -> i32 {
+        widgets
+            .map(|widget| widget.measure(gtk::Orientation::Vertical, -1).1)
+            .max()
+            .unwrap_or(0)
+    }
+
     impl WidgetImpl for Trail {
-        fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
             let parts = self.parts.borrow();
+            let line = Line::of(&parts, self.tail.get());
+            let lead = self.lead.get().map_or(0, |lead| widths(lead).1 + LEAD_GAP);
             if orientation == gtk::Orientation::Vertical {
-                let height = parts
-                    .steps
-                    .iter()
-                    .chain(parts.more.as_ref().map(Cast::upcast_ref))
-                    .chain(self.tail.get().map(Cast::upcast_ref))
-                    .map(|widget| widget.measure(orientation, -1).1)
-                    .max()
-                    .unwrap_or(0);
-                return (height, height, -1, -1);
+                let path = tallest(
+                    parts
+                        .steps
+                        .iter()
+                        .chain(parts.more.as_ref().map(Cast::upcast_ref)),
+                );
+                let tail = tallest(self.tail.get().map(Cast::upcast_ref).into_iter());
+                let arrows = tallest(self.lead.get().map(Cast::upcast_ref).into_iter());
+                // Without a width, make room for the narrowest layout.
+                // One line at least, the second only asked for: a horizontal box measures the
+                // least height at the least width, which must not exceed the natural height.
+                let first = path.max(arrows);
+                let one = first.max(tail);
+                let wraps = for_size >= 0
+                    && line
+                        .as_ref()
+                        .is_some_and(|line| line.wraps(for_size - lead));
+                let natural = if wraps { first + tail } else { one };
+                return (one, natural, -1, -1);
             }
-            let Some(line) = Line::of(&parts, self.tail.get()) else {
-                return (0, 0, -1, -1);
+            let Some(line) = line else {
+                return (lead, lead, -1, -1);
             };
-            let natural = line.width(0, true);
-            let minimum = line.width(line.middle.len(), false).min(natural);
-            (minimum, natural, -1, -1)
+            let natural = line.path(0, true) + line.beside();
+            let under = if line.tail > 0 {
+                TAIL_INDENT + line.tail
+            } else {
+                0
+            };
+            let (current_minimum, current_natural) = line.current;
+            let readable = current_natural.min(CURRENT_MIN) - current_minimum;
+            let minimum = (line.path(line.middle.len(), false) + readable.max(0))
+                .max(under)
+                .min(natural);
+            (lead + minimum, lead + natural, -1, -1)
         }
 
         fn size_allocate(&self, width: i32, height: i32, _baseline: i32) {
             let parts = self.parts.borrow();
-            let Some(line) = Line::of(&parts, self.tail.get()) else {
+            let lead = self.lead.get().map_or(0, |lead| widths(lead).1);
+            let start = lead + LEAD_GAP;
+            let width = width - start;
+            let tail = self.tail.get().filter(|tail| tail.is_visible());
+            let line = Line::of(&parts, self.tail.get());
+            // The position goes under the path only with the room for a second line.
+            let tail_height = tail.map_or(0, |tail| tail.measure(gtk::Orientation::Vertical, -1).1);
+            let first = tallest(
+                parts
+                    .steps
+                    .iter()
+                    .chain(parts.more.as_ref().map(Cast::upcast_ref))
+                    .chain(self.lead.get().map(Cast::upcast_ref)),
+            );
+            let wraps = line
+                .as_ref()
+                .is_some_and(|line| line.wraps(width) && height >= first + tail_height);
+            // The path's line; the position takes the rest of the height when under it.
+            let height = if wraps { height - tail_height } else { height };
+            if let Some(arrows) = self.lead.get() {
+                let (_, own, _, _) = arrows.measure(gtk::Orientation::Vertical, -1);
+                let y = (height - own) / 2;
+                let transform =
+                    gsk::Transform::new().translate(&graphene::Point::new(0.0, y as f32));
+                arrows.allocate(lead, own, -1, Some(transform));
+            }
+            let Some(line) = line else {
                 return;
             };
             // As few middle steps as needed go into the menu, the farthest first.
-            let hidden = (0..line.middle.len())
-                .find(|hidden| line.width(*hidden, true) <= width)
-                .unwrap_or(line.middle.len());
+            let line_width = if wraps { width } else { width - line.beside() };
+            let hidden = line.fits(line_width).unwrap_or(line.middle.len());
             self.hidden.set(hidden);
             // The two ends share what is left when even the collapsed line is too long: the
             // current page first, keeping the first step up to a third.
-            let room = width - line.between(hidden) - line.tail;
+            let room = line_width - line.between(hidden);
             let first = line.first.map(|(minimum, natural)| {
                 (room - line.current.1)
                     .max(natural.min(room / 3))
@@ -453,7 +539,7 @@ mod imp {
             items.push((last, current));
 
             let mut separators = parts.separators.iter();
-            let mut x = 0;
+            let mut x = start;
             let mut place = |widget: &gtk::Widget, child_width: i32| {
                 let transform =
                     gsk::Transform::new().translate(&graphene::Point::new(x as f32, 0.0));
@@ -472,8 +558,14 @@ mod imp {
             for unused in separators {
                 unused.set_child_visible(false);
             }
-            if let Some(tail) = self.tail.get().filter(|tail| tail.is_visible()) {
-                place_tail(tail, last, x + TAIL_GAP, height);
+            match tail {
+                Some(tail) if wraps => {
+                    let under = graphene::Point::new((start + TAIL_INDENT) as f32, height as f32);
+                    let transform = gsk::Transform::new().translate(&under);
+                    tail.allocate(widths(tail).1, tail_height, -1, Some(transform));
+                }
+                Some(tail) => place_tail(tail, last, x + TAIL_GAP, height),
+                None => {}
             }
         }
     }
@@ -487,6 +579,12 @@ glib::wrapper! {
 }
 
 impl Trail {
+    /// The widget that stands before the path; set once, before anything else.
+    fn set_lead(&self, lead: GtkBox) {
+        lead.set_parent(self);
+        let _ = self.imp().lead.set(lead);
+    }
+
     /// The label that follows the path; set once, before the first path.
     fn set_tail(&self, tail: Label) {
         tail.set_parent(self);

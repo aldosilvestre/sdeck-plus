@@ -901,21 +901,9 @@ fn assert_icon_action_consistency() {
         return;
     };
     let root = fixture.widgets.root.upcast_ref::<gtk::Widget>();
-    // Folder actions live on folder rows, so list one folder first.
-    let folder_name = descendants::<Entry>(root)
-        .into_iter()
-        .find(|entry| entry.placeholder_text().as_deref() == Some("New folder name"))
-        .expect("folder create entry");
-    folder_name.set_text("Icons");
-    folder_name.emit_activate();
+    let runtime = &fixture.widgets.feature_runtime;
     let mut deletes = Vec::new();
-    // The profile forms live in hidden modal dialogs, not under the root.
-    let scanned = descendants::<Button>(root).into_iter().chain(
-        profile_dialog_bodies(&fixture.window)
-            .into_iter()
-            .flat_map(|body| descendants::<Button>(&body)),
-    );
-    for button in scanned {
+    for button in descendants::<Button>(root) {
         if !button.has_css_class("icon-action") {
             continue;
         }
@@ -931,28 +919,27 @@ fn assert_icon_action_consistency() {
             deletes.push((caption, image_names(button.upcast_ref())));
         }
     }
-    for caption in ["Delete page", "Delete folder", "Delete touchscreen page"] {
-        assert!(
-            deletes.iter().any(|(shown, _)| shown.starts_with(caption)),
-            "{caption} is an icon action: {deletes:?}"
-        );
+    assert!(
+        deletes
+            .iter()
+            .any(|(shown, _)| shown.starts_with("Delete touchscreen page")),
+        "Delete touchscreen page is an icon action: {deletes:?}"
+    );
+    // Pages, folders and profiles are deleted from their row's menu, with the same trash.
+    super::tree_support::run(runtime, "Page 1", "New folder on this page…");
+    super::tree_support::submit_name(runtime, "Icons");
+    for (row, command) in [
+        ("Page 1", "Delete page…"),
+        ("Icons", "Delete folder…"),
+        ("Studio", "Delete profile…"),
+    ] {
+        let menu = super::tree_support::menu_of(runtime, row);
+        let delete = super::tree_support::command(&menu, command);
+        deletes.push((command.to_owned(), image_names(delete.upcast_ref())));
+        menu.popdown();
     }
     for (caption, names) in &deletes {
         assert_eq!(names, &["user-trash-symbolic"], "{caption}");
-    }
-    // Profile editing and deleting are the rows' pencil and trash, the same icons as the page bar.
-    let rows = descendants::<Button>(root)
-        .into_iter()
-        .filter(|button| button.has_css_class("rail-row-action"))
-        .collect::<Vec<_>>();
-    assert!(!rows.is_empty(), "profile rows carry icon actions");
-    for button in rows {
-        let expected = if button.has_css_class("profile-row-edit") {
-            "document-edit-symbolic"
-        } else {
-            "user-trash-symbolic"
-        };
-        assert_eq!(image_names(button.upcast_ref()), [expected]);
     }
     assert!(
         !descendants::<gtk::MenuButton>(root)

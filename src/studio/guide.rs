@@ -7,9 +7,6 @@
 //!
 //! [`EmptyPageGuide`] stores nothing: the caller says whether the page is empty and whether the
 //! guide was dismissed, and receives one [`GuideIntent`] per action.
-// Remove when the guided workspace wires this component (odd/tasks/guided-workspace.md, T8).
-#![allow(dead_code)]
-
 use crate::{binding_icon::binding_icon, ui};
 use gtk::{glib, prelude::*, subclass::prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::{binding_icons::BindingIcon, device_model::DeviceModel};
@@ -452,10 +449,11 @@ mod imp {
             let Some(parts) = self.parts.get() else {
                 return (0, 0, -1, -1);
             };
-            // The icon leads the title line.
+            // The icon leads the title line. The narrowest card drops the title, so it asks
+            // for no width of its own.
             let lead = width_range(&parts.icon).1 + LINE_GAP;
             let title = width_range(&parts.title);
-            let title = (lead + title.0, lead + title.1);
+            let title = (lead, lead + title.1);
             let dismiss = width_range(&parts.dismiss);
             let steps = width_range(&parts.steps);
             let (row, menu) = parts.quick.as_ref().map_or(((0, 0), (0, 0)), |quick| {
@@ -508,8 +506,18 @@ mod imp {
                 icon_height,
             );
             let start = icon_width + LINE_GAP;
-            let title_width = (end - LINE_GAP - start).max(width_range(&parts.title).0);
-            place(&parts.title, start, 0, title_width, line);
+            let title_width = end - LINE_GAP - start;
+            // A title with no room to be read is left out rather than cut to an ellipsis.
+            let readable = parts
+                .title
+                .create_pango_layout(Some("This p\u{2026}"))
+                .pixel_size()
+                .0;
+            let shown = title_width >= readable;
+            parts.title.set_child_visible(shown);
+            if shown {
+                place(&parts.title, start, 0, title_width, line);
+            }
 
             let mut y = line;
             parts.steps.set_child_visible(steps);

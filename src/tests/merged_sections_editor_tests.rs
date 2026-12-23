@@ -68,7 +68,6 @@ fn surface(f: &ModelFixture) -> EventSurface {
         preview: f.widgets.preview.clone(),
         touch_status: f.widgets.touch_status.clone(),
         artwork: f.artwork.clone(),
-        organization_writes: f.widgets.organization_writes.clone(),
         ticks: dial_totals(),
     }
 }
