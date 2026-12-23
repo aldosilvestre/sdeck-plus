@@ -544,15 +544,94 @@ fn sentence(text: &str) -> String {
 /// show and the actions its controls ask for.
 pub(crate) mod manage;
 
+/// A field's widget and what it shows when the settings have no value for it.
 enum Input {
-    Text(Entry),
-    Integer(gtk::SpinButton),
-    Boolean(CheckButton),
+    Text {
+        entry: Entry,
+        default: String,
+    },
+    Integer {
+        spin: gtk::SpinButton,
+        min: i64,
+        max: i64,
+        default: i64,
+    },
+    Boolean {
+        check: CheckButton,
+        default: bool,
+    },
+}
+
+impl Input {
+    fn widget(&self) -> &gtk::Widget {
+        match self {
+            Self::Text { entry, .. } => entry.upcast_ref(),
+            Self::Integer { spin, .. } => spin.upcast_ref(),
+            Self::Boolean { check, .. } => check.upcast_ref(),
+        }
+    }
 }
 
 struct FieldWidget {
     id: String,
     input: Input,
+}
+
+impl FieldWidget {
+    /// Shows `settings`' value, or the default, as a newly built field would.
+    fn fill(&self, settings: Option<&Settings>) {
+        let saved = settings.and_then(|settings| settings.get(&self.id));
+        match &self.input {
+            Input::Text { entry, default } => {
+                entry.set_text(saved.and_then(Value::as_str).unwrap_or(default));
+                start_over(entry);
+            }
+            Input::Integer {
+                spin,
+                min,
+                max,
+                default,
+            } => {
+                let number = saved
+                    .and_then(Value::as_i64)
+                    .unwrap_or(*default)
+                    .clamp(*min, *max);
+                spin.set_value(number as f64);
+                start_over(spin);
+            }
+            Input::Boolean { check, default } => {
+                check.set_active(saved.and_then(Value::as_bool).unwrap_or(*default));
+            }
+        }
+    }
+}
+
+/// Puts the caret of a refilled `field` at its start and forgets what was typed in it, so that
+/// its own Undo never brings back what another control held.
+fn start_over(field: &impl IsA<gtk::Editable>) {
+    field.set_position(0);
+    field.set_enable_undo(false);
+    field.set_enable_undo(true);
+}
+
+/// Everything a set of fields is built from; they are reused only while all of it is the same.
+#[derive(PartialEq, Eq)]
+struct FormKey {
+    plugin: String,
+    version: String,
+    enabled: bool,
+    choice: Choice,
+    definitions: Vec<SettingField>,
+}
+
+/// The setting fields of one entry of the second list. They are kept and refilled rather than
+/// built each time: some input method modules (fcitx5) never free a text field that has been
+/// on screen, so every new one would stay for the rest of the run.
+struct Form {
+    key: FormKey,
+    /// Each field under its label, in the manifest's order.
+    rows: Vec<GtkBox>,
+    fields: Vec<FieldWidget>,
 }
 
 type Callback = Rc<dyn Fn(EditKind)>;
@@ -578,7 +657,10 @@ struct EditorState {
     description: Label,
     notice: Label,
     form: GtkBox,
-    fields: RefCell<Vec<FieldWidget>>,
+    /// The fields built so far, at most one set per plugin entry.
+    built: RefCell<Vec<Rc<Form>>>,
+    /// The set whose rows are in `form`.
+    shown: RefCell<Option<Rc<Form>>>,
     plugin_ids: RefCell<Vec<String>>,
     /// What the second list offers for the selected plugin, in list order.
     offers: RefCell<Vec<Offer>>,
@@ -709,7 +791,8 @@ impl PluginEditor {
             description,
             notice,
             form,
-            fields: RefCell::default(),
+            built: RefCell::default(),
+            shown: RefCell::default(),
             plugin_ids: RefCell::default(),
             offers: RefCell::default(),
             preserved: RefCell::default(),
@@ -848,6 +931,13 @@ impl PluginEditor {
         let state = &self.0;
         let was_quiet = state.quiet.replace(true);
         let all_plugins = state.hub.plugins();
+        // The fields of a plugin that was updated, turned off or on, or removed are let go.
+        state.built.borrow_mut().retain(|form| {
+            all_plugins.iter().any(|(manifest, enabled)| {
+                (&manifest.id, &manifest.version, *enabled)
+                    == (&form.key.plugin, &form.key.version, form.key.enabled)
+            })
+        });
         let plugins: Vec<_> = if state.display_only {
             all_plugins
                 .into_iter()
@@ -928,7 +1018,22 @@ impl PluginEditor {
         });
         let chosen = offered.get(index).cloned();
         *state.offers.borrow_mut() = offered;
-        self.build_form(chosen.as_ref(), settings);
+        let entry =
+            plugins
+                .get(plugin_index)
+                .zip(chosen.as_ref())
+                .map(|((manifest, enabled), offer)| FormKey {
+                    plugin: manifest.id.clone(),
+                    version: manifest.version.clone(),
+                    enabled: *enabled,
+                    choice: offer.choice(),
+                    definitions: offer.fields().to_vec(),
+                });
+        self.show_form(
+            entry,
+            chosen.as_ref().and_then(Offer::description),
+            settings,
+        );
         let disabled = plugins
             .get(plugin_index)
             .is_some_and(|(_, enabled)| !enabled);
@@ -964,21 +1069,72 @@ impl PluginEditor {
         self.0.notice.add_css_class("feedback-warning");
     }
 
-    fn build_form(&self, offer: Option<&Offer>, settings: Option<&Settings>) {
+    /// Puts the fields of `key` in the form, filled from `settings`; none without a key. The
+    /// caller holds `quiet`: filling is not an edit.
+    fn show_form(
+        &self,
+        key: Option<FormKey>,
+        description: Option<&str>,
+        settings: Option<&Settings>,
+    ) {
         let state = &self.0;
+        let typing_in = state
+            .form
+            .root()
+            .and_downcast::<gtk::Window>()
+            .filter(|window| {
+                gtk::prelude::GtkWindowExt::focus(window)
+                    .is_some_and(|focus| focus.is_ancestor(&state.form))
+            });
+        // The rows leave even when they come straight back, so that they start as new ones.
         while let Some(child) = state.form.first_child() {
             state.form.remove(&child);
         }
-        state.fields.borrow_mut().clear();
-        state
-            .description
-            .set_text(offer.and_then(Offer::description).unwrap_or(""));
+        state.shown.take();
+        // Rows that come back would keep the keyboard where it was. It is dropped while they
+        // are away, so that nothing reads this as a field being left.
+        if let Some(window) = &typing_in {
+            gtk::prelude::GtkWindowExt::set_focus(window, gtk::Widget::NONE);
+        }
+        state.description.set_text(description.unwrap_or(""));
         state
             .description
             .set_visible(!state.description.text().is_empty());
-        let Some(offer) = offer else { return };
-        for field in offer.fields() {
-            let saved = settings.and_then(|settings| settings.get(field.id()));
+        let Some(key) = key else { return };
+        let form = self.form_for(key);
+        for field in &form.fields {
+            field.fill(settings);
+        }
+        for row in &form.rows {
+            state.form.append(row);
+        }
+        *state.shown.borrow_mut() = Some(form.clone());
+        // Then it goes to the first field shown, as GTK moves it when fields are built anew.
+        if let (Some(_), Some(first)) = (typing_in, form.fields.first()) {
+            first.input.widget().grab_focus();
+        }
+    }
+
+    /// The fields for `key`: those built before from the same, else new ones.
+    fn form_for(&self, key: FormKey) -> Rc<Form> {
+        if let Some(form) = self.0.built.borrow().iter().find(|form| form.key == key) {
+            return form.clone();
+        }
+        let form = Rc::new(self.build_form(key));
+        let mut built = self.0.built.borrow_mut();
+        // The same entry, defined differently until now: its old fields do not fit it.
+        built.retain(|old| {
+            (&old.key.plugin, &old.key.choice) != (&form.key.plugin, &form.key.choice)
+        });
+        built.push(form.clone());
+        form
+    }
+
+    /// New, empty fields for `key`, reporting what the user changes in them.
+    fn build_form(&self, key: FormKey) -> Form {
+        let mut rows = Vec::new();
+        let mut fields = Vec::new();
+        for field in &key.definitions {
             let input = match field {
                 SettingField::Text {
                     max_length,
@@ -989,26 +1145,22 @@ impl PluginEditor {
                         .hexpand(true)
                         .max_length(*max_length as i32)
                         .build();
-                    let text = saved
-                        .and_then(Value::as_str)
-                        .or(default.as_deref())
-                        .unwrap_or("");
-                    entry.set_text(text);
                     let weak = Rc::downgrade(&self.0);
                     entry.connect_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
                             Self(state).emit_as(EditKind::Text);
                         }
                     });
-                    Input::Text(entry)
+                    Input::Text {
+                        entry,
+                        default: default.clone().unwrap_or_default(),
+                    }
                 }
                 SettingField::Integer {
                     min, max, default, ..
                 } => {
                     let spin = gtk::SpinButton::with_range(*min as f64, *max as f64, 1.0);
                     spin.set_hexpand(true);
-                    let value = saved.and_then(Value::as_i64).or(*default).unwrap_or(0);
-                    spin.set_value(value.clamp(*min, *max) as f64);
                     let weak = Rc::downgrade(&self.0);
                     spin.connect_value_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
@@ -1023,42 +1175,46 @@ impl PluginEditor {
                             Self(state).emit_as(EditKind::Text);
                         }
                     });
-                    Input::Integer(spin)
+                    Input::Integer {
+                        spin,
+                        min: *min,
+                        max: *max,
+                        default: default.unwrap_or(0),
+                    }
                 }
                 SettingField::Boolean { default, .. } => {
                     let check = CheckButton::new();
-                    check.set_active(saved.and_then(Value::as_bool).or(*default).unwrap_or(false));
                     let weak = Rc::downgrade(&self.0);
                     check.connect_toggled(move |_| {
                         if let Some(state) = weak.upgrade() {
                             Self(state).emit();
                         }
                     });
-                    Input::Boolean(check)
+                    Input::Boolean {
+                        check,
+                        default: default.unwrap_or(false),
+                    }
                 }
             };
-            let widget: gtk::Widget = match &input {
-                Input::Text(widget) => widget.clone().upcast(),
-                Input::Integer(widget) => widget.clone().upcast(),
-                Input::Boolean(widget) => widget.clone().upcast(),
-            };
-            state.form.append(&crate::labeled(field.label(), &widget));
-            state.fields.borrow_mut().push(FieldWidget {
+            rows.push(crate::labeled(field.label(), input.widget()));
+            fields.push(FieldWidget {
                 id: field.id().to_owned(),
                 input,
             });
         }
+        Form { key, rows, fields }
     }
 
     /// The form's values as settings; empty optional text is left out.
     fn current_settings(&self) -> Settings {
         let mut settings = Settings::new();
-        for field in self.0.fields.borrow().iter() {
+        let shown = self.0.shown.borrow();
+        for field in shown.iter().flat_map(|form| &form.fields) {
             let value = match &field.input {
-                Input::Text(entry) if entry.text().is_empty() => continue,
-                Input::Text(entry) => Value::from(entry.text().to_string()),
-                Input::Integer(spin) => Value::from(spin_number(spin)),
-                Input::Boolean(check) => Value::from(check.is_active()),
+                Input::Text { entry, .. } if entry.text().is_empty() => continue,
+                Input::Text { entry, .. } => Value::from(entry.text().to_string()),
+                Input::Integer { spin, .. } => Value::from(spin_number(spin)),
+                Input::Boolean { check, .. } => Value::from(check.is_active()),
             };
             settings.insert(field.id.clone(), value);
         }
@@ -1107,7 +1263,7 @@ impl PluginEditor {
         let was_quiet = self.0.quiet.replace(true);
         self.0.plugin.set_selected(gtk::INVALID_LIST_POSITION);
         self.0.action.set_selected(gtk::INVALID_LIST_POSITION);
-        self.build_form(None, None);
+        self.show_form(None, None, None);
         self.0.quiet.set(was_quiet);
         let (plugin_id, saved_id) = match display {
             PluginDisplay::Action(binding) => (&binding.plugin_id, &binding.action_id),
@@ -1231,7 +1387,11 @@ impl PluginEditor {
 
     #[cfg(test)]
     pub(crate) fn field_count(&self) -> usize {
-        self.0.fields.borrow().len()
+        self.0
+            .shown
+            .borrow()
+            .as_ref()
+            .map_or(0, |form| form.fields.len())
     }
 
     #[cfg(test)]
@@ -1249,8 +1409,9 @@ impl PluginEditor {
 
     #[cfg(test)]
     pub(crate) fn set_text(&self, id: &str, text: &str) {
-        for field in self.0.fields.borrow().iter() {
-            if let (true, Input::Text(entry)) = (field.id == id, &field.input) {
+        let shown = self.0.shown.borrow().clone();
+        for field in shown.iter().flat_map(|form| &form.fields) {
+            if let (true, Input::Text { entry, .. }) = (field.id == id, &field.input) {
                 entry.set_text(text);
             }
         }
@@ -1268,8 +1429,9 @@ impl PluginEditor {
     /// Test hook: types `number` into the integer field `id`.
     #[cfg(test)]
     pub(crate) fn set_integer(&self, id: &str, number: i64) {
-        for field in self.0.fields.borrow().iter() {
-            if let (true, Input::Integer(spin)) = (field.id == id, &field.input) {
+        let shown = self.0.shown.borrow().clone();
+        for field in shown.iter().flat_map(|form| &form.fields) {
+            if let (true, Input::Integer { spin, .. }) = (field.id == id, &field.input) {
                 spin.set_value(number as f64);
             }
         }
@@ -1277,12 +1439,12 @@ impl PluginEditor {
 
     #[cfg(test)]
     pub(crate) fn integer_range(&self, id: &str) -> Option<(f64, f64)> {
-        self.0
-            .fields
-            .borrow()
+        let shown = self.0.shown.borrow().clone();
+        shown
             .iter()
+            .flat_map(|form| &form.fields)
             .find_map(|field| match &field.input {
-                Input::Integer(spin) if field.id == id => Some(spin.range()),
+                Input::Integer { spin, .. } if field.id == id => Some(spin.range()),
                 _ => None,
             })
     }

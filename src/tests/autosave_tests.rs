@@ -60,7 +60,7 @@ pub(super) fn run_until(what: &str, done: impl Fn() -> bool) {
 
 /// What the layer worker did with the commands the window queued.
 #[derive(Default)]
-struct Worked {
+pub(super) struct Worked {
     /// Binding writes answered.
     writes: usize,
     /// Everything that would have run an action: saving and undoing never do.
@@ -111,7 +111,7 @@ impl<'a> Rig<'a> {
     }
 
     /// Write every queued binding save to the disk and report the result, as the worker does.
-    fn answer(&self) -> Worked {
+    pub(super) fn answer(&self) -> Worked {
         let mut worked = Worked::default();
         for command in self.requests.try_iter().collect::<Vec<_>>() {
             match command {
@@ -143,7 +143,7 @@ impl<'a> Rig<'a> {
         worked
     }
 
-    fn stored(&self, key: u8) -> Option<Action> {
+    pub(super) fn stored(&self, key: u8) -> Option<Action> {
         self.layers
             .borrow()
             .binding("Base", &Trigger::KeyPress(key))

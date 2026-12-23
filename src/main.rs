@@ -5655,6 +5655,7 @@ mod tests {
     mod parity_looks_tests;
     mod parity_window_tests;
     mod plugin_add_ui_tests;
+    mod plugin_field_tests;
     mod plugin_image_tests;
     mod plugin_live_value_tests;
     mod plugin_remove_ui_tests;
