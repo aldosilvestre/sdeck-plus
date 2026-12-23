@@ -5547,6 +5547,7 @@ mod tests {
     mod key_hold_ui_tests;
     mod library_gutter_tests;
     mod live_info_tests;
+    mod long_session_tests;
     mod menu_pages_tests;
     mod merged_sections_editor_tests;
     mod merged_sections_tests;
