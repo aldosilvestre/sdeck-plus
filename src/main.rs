@@ -5461,6 +5461,7 @@ mod tests {
     mod simulated_device_tests;
     mod studio_center_tests;
     mod studio_sidebar_tests;
+    mod studio_sidebar_tree_tests;
     mod timer_countdown_tests;
     mod timer_notification_tests;
     mod touch_button_ui_tests;
