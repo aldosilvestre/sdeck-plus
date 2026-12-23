@@ -29,6 +29,8 @@ mod canvas;
 pub(crate) mod guide;
 mod inspector;
 mod library;
+pub(crate) mod manage_plugins;
+pub(crate) mod obs_settings;
 pub(crate) mod page_minis;
 mod profiles;
 pub(super) mod sidebar;

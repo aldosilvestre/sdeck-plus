@@ -5461,6 +5461,7 @@ mod tests {
     mod shortcut_table_tests;
     mod simulated_device_tests;
     mod studio_center_tests;
+    mod studio_footer_popovers_tests;
     mod studio_page_minis_tests;
     mod studio_sidebar_tests;
     mod studio_sidebar_tree_tests;
