@@ -5,6 +5,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The main window is rebuilt as a guided workspace and **there is no Save button any more**: edits
+save themselves and can be taken back with **Undo**. Stored files keep their formats.
+
+### Added
+
+- **Guided workspace:** a sidebar with profiles, pages and folders as a tree, with a miniature of
+  every page and each profile's application rule; the path of the shown page above the deck; and
+  a panel that walks the selected control through **What it does**, **How it looks** and
+  **When it runs** beside a large live preview.
+- **Search the actions where you assign them:** step 1 holds one searchable list of the built-in
+  actions, plugin actions and dial presets, filtered by category. An action that does not fit the
+  selected control says why.
+- **A guide on empty pages:** three short steps, worded for the connected model, with a few
+  actions to start with.
+- **Undo history:** the last 50 changes of the session (action, options, button text, picture and
+  **Remove**), from the **Undo** button, the *Saved* message or **Ctrl+Z** outside a text field.
+  Undo never writes over a later change.
+
+### Changed
+
+- **Autosave replaces Save binding.** Choices and switches save at once; typed text saves after a
+  short pause, on Enter and when you leave the field. An unfinished form keeps the previous
+  binding and says what is missing. Saving never runs an action; **Test action** still does.
+- **Button text is in plain sight** in step 2: position, alignment, orientation, font and size,
+  beside the live preview, with no separate Save.
+- **The profile tabs, the Action library and the Inspector are gone.** Profiles, pages and folders
+  are managed from the sidebar, whose foot holds plugins, OBS Studio and the current device.
+- **One look for popovers, dialogs and messages:** only deleting or replacing something, and
+  adding a plugin, open a window of their own; the rest are popovers or messages in place. Multi
+  action steps and the shortcut key reference are popovers, the reference with a search box.
+  Notes no longer have a coloured stripe on one side.
+- **Delete confirmations name what they delete and count what goes with it.**
+
+### Fixed
+
+- **A save that fails part-way no longer leaves half the change in place:** an edit is now all or
+  nothing.
+- **A write the disk refuses is no longer treated as saved:** the message says so and the control
+  goes back to its previous settings, or the window shows what the file holds.
+- **A save made during a configuration import or a key swap** could write over what they were
+  changing; the edit now waits, and is applied only if the control did not change meanwhile.
+- **An unsaved edit is no longer dropped silently** when you change event or page: what is
+  complete is saved to the control it was typed for.
+- **Editing a dial or touch control no longer drops a setting written by a newer version** of
+  sdeck-plus for the same control on the keypad page.
+
 ## [2.1.0] - 2026-12-22
 
 Version 2.1 brings the OBS actions in step with Elgato's own OBS Studio plugin and lets plugins

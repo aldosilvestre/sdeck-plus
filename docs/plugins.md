@@ -197,20 +197,18 @@ sections. Declaring one never binds, enables or runs anything.
   PluginBinding)` pairs (keys, then each dial's turn and press, then each section's tap and press)
   with the validated settings. `PresetSlot::control()` is the control kind; a slot prints as
   `key 1`, `dial 1 turn`, `dial 1 press`, `section 1 tap` or `section 1 press`.
-- Applying is the user's explicit act in the app: the sidebar item of an installed plugin lists
-  its presets in a "Bindings" group (name, description in the name's popover) with an
-  **Apply…** icon button, dimmed with Apply off ("Enable the plugin to apply.") while the plugin
-  is not enabled; a preset that uses a
-  key, dial or section the current model lacks cannot be applied there and says which ("Needs
-  controls the Stream Deck Classic lacks: dial 1 and a touch strip."). Apply opens a confirmation
-  that shows what will be created and every binding; only after they confirm the app creates a
-  new keypad page named after the preset (numbered, as in "Streaming 2", when the current folder
-  already has a page by that name) in the current profile and folder and, when the preset has
-  dials or touch content, a new touch page in that profile (touch pages are numbered, not named);
-  both become the selected pages. A dial's `turn` action is placed on both turning directions
-  (the plugin is told which way the dial turned: see "A dial turn" under the invocation protocol).
-  It never changes an existing page, and
-  nothing is applied on install, enable or browsing. When the user confirms, the plugin (still
+- Applying is the user's explicit act in the app: under **Plugins** (foot of the sidebar), each
+  preset of an installed plugin has a page with its description, what will be created and every
+  binding, and an **Apply** button, off ("Enable the plugin to apply.") while the plugin is not
+  enabled; a preset that uses a key, dial or section the current model lacks cannot be applied
+  there and says which ("Needs controls the Stream Deck Classic lacks: dial 1 and a touch
+  strip."). Only after they confirm with **Apply** does the app create a new keypad page named
+  after the preset (numbered, as in "Streaming 2", when the current folder already has a page by
+  that name) in the current profile and folder and, when the preset has dials or touch content, a
+  new touch page in that profile (touch pages are numbered, not named); both become the selected
+  pages. A dial's `turn` action is placed on both turning directions (the plugin is told which way
+  the dial turned: see "A dial turn" under the invocation protocol). It never changes an existing
+  page, and nothing is applied on install, enable or browsing. On **Apply**, the plugin (still
   installed and enabled), the preset and every binding are checked again; the pages are built on
   copies of the stores and saved with the paired layers save, so a failure applies nothing.
   Library side: `sdeck_plus::organization::missing_preset_controls` /
@@ -245,11 +243,11 @@ daemon or app the plugin talks to; `file` is a file the user provides. Only `com
 Unknown kinds or fields, a duplicate (`kind`, `name`) pair and over-long or control-character
 text are rejected with the manifest error, like the rest of the manifest.
 
-- **Shown**: the **Details** popover of the plugin's sidebar item lists them under
+- **Shown**: the plugin's **Details**, under **Plugins**, lists them under
   "Requirements" (name and version, kind, "· optional", description as tooltip) with a status:
   "Found", "Missing" (with "Not found on PATH. Install it, then press Update plugins."),
   "Optional, not found", or "Not checked" for services and files. While a required `command` is
-  not found on `PATH`, the item's header shows a warning mark whose tooltip names it, such as
+  not found on `PATH`, the plugin shows a warning mark that names it, such as
   `Missing command: hyprctl. Open Details to see the requirements.`, and the Details button
   turns amber. The check runs again on every rescan or refresh. A plugin without requirements
   shows nothing extra.
@@ -372,22 +370,17 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
   `$HOME/.local/share`, the same convention as the rest of the app's data. It is global: every
   device model sees the same plugins, and `plugins.json` there is the one enabled list. It is
   not part of exported bundles.
-- **Sidebar**: each valid plugin is its own collapsible item in the Actions catalog, below the
-  built-in categories and under a "Plugins" heading; opening an item (a plugin or a category)
-  scrolls the list so its header and the start of its body show. Its header is like a category's
-  (its name, a muted "Off" while disabled, a warning mark while a
-  required command is missing, the action count and the chevron; no button of its own). The
-  body starts with a control row: an explicit enable switch, a **Details** button whose
-  popover holds the untrusted-code warning, the full name, version, ID, folder and requirements,
-  and, right after it, a quiet red trash icon button (tooltip "Remove plugin…") that removes the
-  plugin (see "Removing"); while off, "Only enable plugins you trust." follows. Then
-  an "Actions" group with the plugin's actions (dimmed when disabled or when they do not fit the
-  selected control) and, for a plugin with presets, a "Bindings" group with its presets and
-  their **Apply…** icon buttons (dimmed, Apply off, while the plugin is disabled; see
-  "Presets"). An invalid `plugins.json` is shown above the items, and malformed plugin folders are
-  one "N plugin folders skipped" line after them whose popover gives each folder and the reason;
-  "Update plugins" (the icon at the right end of the Action library's title row) rereads the
-  folder. Nothing is enabled, applied, removed or run by browsing.
+- **Where**: **Plugins**, at the foot of the sidebar (with how many are on, or "None installed"),
+  and beside it **Add plugin** and **Update plugins**. **Plugins** lists each valid plugin with an
+  explicit enable switch, its **Details** (the untrusted-code warning, the full name, version,
+  ID, folder and requirements), its presets (see "Presets") and a red trash button (tooltip
+  "Remove plugin…", see "Removing"); "Only enable plugins you trust." is said there. An invalid
+  `plugins.json` is reported and malformed plugin folders are listed as skipped, each with its
+  reason. **Update plugins** rereads the folder. Nothing is enabled, applied, removed or run by
+  browsing.
+- **Actions**: step 1, **What it does**, offers each plugin's actions under **Plugins**, grouped by
+  plugin; one that cannot be assigned (plugin off, or a control the action does not fit) is dimmed
+  with the reason.
 - **Form**: choosing an action opens the generic "Plugin action" form generated from the
   manifest fields (text, bounded integer, boolean). Only actions whose `controls` include the
   selected control (key, dial turn, dial press, touch strip) can be assigned; others are dimmed.
@@ -410,10 +403,9 @@ Stdout is one line, with a `value` object on success (or the `ok:false` form abo
 - Windows with several device models each keep their own view of the folder; enabling in one
   becomes visible in another after "Update plugins", although runs always use the file on disk.
 - **Removing** (`src/plugin_ui/remove.rs`, sessions' side in
-  `src/feature_runtime/model_session/plugin_removal.rs`): the red trash icon button (tooltip
-  "Remove plugin…", accessible name "Remove plugin <name>") in the control row of a plugin's opened
-  item, right after **Details** (enabled or not; the header row has none), opens one
-  confirmation at a time, "Remove “<name>”?", whose body names
+  `src/feature_runtime/model_session/plugin_removal.rs`): the red trash button (tooltip
+  "Remove plugin…", accessible name "Remove plugin <name>") of a plugin under **Plugins**, enabled
+  or not, opens one confirmation at a time, "Remove plugin “<name>”?", whose body names
   the plugin folder, the config folder `<config dir>/plugins/<id>/` when something is there, how
   many bindings are deleted (and multi actions that lose the plugin's steps) on how many pages,
   summed over every model, and ends "This cannot be undone.". Cancel (the default), Escape and
@@ -595,8 +587,8 @@ All implement `Display` with user-facing text.
 
 ## Add plugin dialog
 
-The binding toolbar (the Action library's title row, at the top of the left panel) always shows an icon-only **Add plugin** button, immediately left of
-**Update plugins** (the Actions sidebar keeps a **Plugins** heading) (`src/plugin_add_ui.rs`, behaviour contract in `DESIGN.md`). The dialog is a thin, asynchronous
+**Add plugin**, beside **Plugins** at the foot of the sidebar, opens the dialog
+(`src/plugin_add_ui.rs`, behaviour contract in `DESIGN.md`). The dialog is a thin, asynchronous
 client of the library above: it checks the entry with `parse_source_in` and `stage` on a worker
 thread, shows the `PluginPreview`, and calls `install` only for a preview of exactly the text in
 the entry; Replace is offered only after `AlreadyInstalled` and needs its own press. It never
@@ -606,7 +598,7 @@ the check and deletes the staged copy. Every `SourceError`, `StageError` and `In
 shown as a readable sentence. The author-facing description, with the dialog's messages and the
 repository rules, is in [the SDK guide](plugin-sdk.html#installing). Not supported yet: SSH or
 private repositories, choosing a branch, tag or commit, and automatic updates. Removing a plugin
-is the red trash icon button beside Details in the plugin's opened sidebar item (tooltip "Remove plugin…"; see "In the app").
+is the red trash button of the plugin under **Plugins** (tooltip "Remove plugin…"; see "In the app").
 
 ## Tests
 
