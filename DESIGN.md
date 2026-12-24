@@ -956,7 +956,9 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   says why in a note and leaves the choice open: the plugin list reads **Choose a plugin**, the
   second list and the setting fields are not shown, and choosing any plugin, the first too,
   replaces the binding. It is whole again when the plugin offers it. Settings that were never
-  complete are not saved: the control shows what it holds and the status says so.
+  complete are not saved: the control shows what it holds and the status says so. A plugin that
+  is off is named as such, for an action and for information: "Plugin "Demo" is disabled. The
+  binding and its settings are kept; turn it on under Plugins to use it.".
 - **Action forms** (step 1). Executable and arguments are one related adaptive group: two columns with a
   16px gap when each can receive at least 180px, otherwise stacked with 12px
   separation (in the step panel they always stack). Shortcut input and modifiers use the same adaptive group; modifiers
@@ -998,6 +1000,9 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   with the model's name once several have been shown) and ends "Cancel keeps the window open;
   close it again once the disk takes writes." Buttons: **Cancel** (default) and **Close anyway**
   (warning). It does not say "This cannot be undone.". A window that only hides asks nothing.
+  After an import whose files cannot be read back nothing is written any more: closing waits for
+  nothing and asks only if something is unwritten, ending "Cancel keeps the window open. Nothing
+  more is saved until you restart the application.".
 - **Page return option:** in step 3, a "Return to a page afterwards"
   check button reveals a labeled destination selector (each page as in
   "Base / Power Menu", see Page names) and a seconds field. It is off by

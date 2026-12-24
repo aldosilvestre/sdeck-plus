@@ -40,7 +40,8 @@
 //! Before the window closes or the app quits (see `close_guard`), [`FeatureRuntime::begin_close`]
 //! writes the store once more where the file may be behind (an untracked write not confirmed
 //! since, or one that failed), and [`FeatureRuntime::lost_on_close`] names what closing would
-//! lose.
+//! lose. After an import whose files cannot be read back ([`SaveRefusal::RestartNeeded`])
+//! nothing is written any more, so closing waits for nothing.
 use super::*;
 use sdeck_plus::{
     binding_editor::ControlKind,
@@ -53,6 +54,9 @@ use std::{io, path::Path};
 pub(crate) enum SaveRefusal {
     /// An import is replacing the stores.
     Importing,
+    /// An import installed files that cannot be read back: nothing is written over them, so
+    /// nothing is saved until the application restarts.
+    RestartNeeded,
     /// A key swap is writing the stores.
     SwappingKeys,
     /// The layer worker is gone.
@@ -65,6 +69,10 @@ impl SaveRefusal {
             Self::Importing => {
                 "A configuration import is in progress, so the binding was not saved. \
                  Try again when it finishes."
+            }
+            Self::RestartNeeded => {
+                "The imported configuration could not be read back, so the binding was not \
+                 saved. Restart the application."
             }
             Self::SwappingKeys => {
                 "A key swap is in progress, so the binding was not saved. \
@@ -286,10 +294,13 @@ impl SaveReport {
 }
 
 impl FeatureRuntime {
-    /// Why a binding cannot be saved now: an import is replacing the stores, or a key swap is
-    /// writing them. Ask before changing anything, so a refusal leaves everything as it was.
+    /// Why a binding cannot be saved now: an import is replacing the stores or left files that
+    /// cannot be read back, or a key swap is writing them. Ask before changing anything, so a
+    /// refusal leaves everything as it was.
     pub(crate) fn binding_save_refusal(&self) -> Option<SaveRefusal> {
-        if self.configuration_operation.get() == Some(configuration::Operation::Import) {
+        if self.restart_needed.get() {
+            Some(SaveRefusal::RestartNeeded)
+        } else if self.configuration_operation.get() == Some(configuration::Operation::Import) {
             Some(SaveRefusal::Importing)
         } else if self.key_swap_pending.get() {
             Some(SaveRefusal::SwappingKeys)
@@ -885,9 +896,14 @@ impl FeatureRuntime {
         }
     }
 
-    /// Whether everything on its way to the disk has been answered.
+    /// Whether everything on its way to the disk has been answered. A session that waits for a
+    /// restart writes no more, so nothing is waited for beyond the writes already queued.
     pub(crate) fn settled_for_close(&self) -> bool {
-        !self.writes_pending() && self.binding_save_refusal().is_none()
+        !self.writes_pending()
+            && matches!(
+                self.binding_save_refusal(),
+                None | Some(SaveRefusal::RestartNeeded)
+            )
     }
 
     /// What closing now would lose, in words; empty when the files hold what the window shows.

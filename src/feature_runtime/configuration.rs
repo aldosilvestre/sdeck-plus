@@ -42,6 +42,12 @@ impl FeatureRuntime {
         self.configuration_banner.root.clone().upcast()
     }
 
+    /// Whether an import left files that cannot be read back: only a restart takes up editing
+    /// and saving again.
+    pub(crate) fn needs_restart(&self) -> bool {
+        self.restart_needed.get()
+    }
+
     fn begin_configuration(&self, operation: Operation) -> bool {
         if self.configuration_operation.get().is_some() || self.key_swap_pending.get() {
             self.report(
@@ -142,6 +148,7 @@ impl FeatureRuntime {
             // Disk installation succeeded. Keep writes blocked rather than let
             // stale in-memory state overwrite the imported configuration.
             // Nothing is left to wait for: the status says what to do.
+            self.restart_needed.set(true);
             self.configuration_banner.root.set_visible(false);
             self.report(&format!(
                 "Configuration imported, but reload failed: {error}. Restart the application before editing."

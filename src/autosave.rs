@@ -1040,14 +1040,7 @@ impl Autosave {
                 self.fail(refusal.message());
                 return Flush::Dropped;
             };
-            let wait = match refusal {
-                SaveRefusal::Importing => "an import is running",
-                _ => "a key swap is running",
-            };
-            self.say(
-                Tone::Warning,
-                &format!("Not saved yet: {wait}. Your edit saves when it ends."),
-            );
+            self.say(Tone::Warning, &held_notice(refusal));
             self.0.held.borrow_mut().push(Held::Text(Box::new(HeldText {
                 draft,
                 base,
@@ -1442,7 +1435,7 @@ impl Autosave {
             let what = match held.refusal() {
                 SaveRefusal::Importing => "import",
                 SaveRefusal::SwappingKeys => "key swap",
-                SaveRefusal::WorkerUnavailable => "problem",
+                SaveRefusal::RestartNeeded | SaveRefusal::WorkerUnavailable => "problem",
             };
             let label = held.label();
             refused.push(if unchanged {
@@ -1555,14 +1548,7 @@ impl Autosave {
                         Flush::Dropped
                     }
                     (refusal, Ok(base)) => {
-                        let wait = match refusal {
-                            SaveRefusal::Importing => "an import is running",
-                            _ => "a key swap is running",
-                        };
-                        self.say(
-                            Tone::Warning,
-                            &format!("Not saved yet: {wait}. Your edit saves when it ends."),
-                        );
+                        self.say(Tone::Warning, &held_notice(refusal));
                         ui.status.set_text(refusal.message());
                         self.hold(form, base, refusal);
                         Flush::Held
@@ -2434,6 +2420,17 @@ fn restore_withdrawn(steps: &mut UndoHistory<Step>, taken: Withdrawn, location: 
             removal: taken.removal,
         },
     );
+}
+
+/// What the line under the form says of an edit held back by `refusal`. After an import that
+/// cannot be read back it is never saved.
+fn held_notice(refusal: SaveRefusal) -> String {
+    let wait = match refusal {
+        SaveRefusal::RestartNeeded => return refusal.message().to_owned(),
+        SaveRefusal::Importing => "an import is running",
+        SaveRefusal::SwappingKeys | SaveRefusal::WorkerUnavailable => "a key swap is running",
+    };
+    format!("Not saved yet: {wait}. Your edit saves when it ends.")
 }
 
 /// "Not saved yet: <what is missing>".

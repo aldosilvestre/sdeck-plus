@@ -22,6 +22,9 @@ use sdeck_plus::{
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+/// What a form says of a control bound to the disabled plugin "Alpha".
+const DISABLED: &str = "Plugin \"Alpha\" is disabled. The binding and its settings are kept; turn it on under Plugins to use it.";
+
 /// Every action a manifest of [`Shelf`] may declare.
 const SEND: &str = "send";
 const STRICT: &str = "strict";
@@ -283,10 +286,7 @@ fn a_disabled_plugin_keeps_the_information_it_was_just_given() {
                 "{}",
                 shown(&ui.info_plugin_editor)
             );
-            assert_eq!(
-                ui.info_plugin_editor.notice(),
-                "\"alpha/send\" is not available for the selected control or plugin. The saved settings are kept until you choose another action."
-            );
+            assert_eq!(ui.info_plugin_editor.notice(), DISABLED);
             // Unrelated edits of the same key: its action, and a return.
             give_event(rig);
             return_to_page(rig);
@@ -447,6 +447,61 @@ fn the_form_says_what_the_control_says_when_it_is_selected_again() {
                     serde_json::json!({"channel": "secret-of-alpha"})
                 ))
             );
+        });
+    });
+}
+
+/// Turned off, a plugin is named as disabled; one that is gone, or an action an update
+/// dropped, keeps its own message. Whether the control runs an action or shows information.
+#[test]
+fn a_disabled_plugin_is_said_to_be_disabled_for_an_action_and_for_information() {
+    run_gtk_test(|| {
+        fixture("disabled", |rig, shelf| {
+            let ui = rig.ui();
+            give_action(rig);
+            give_information(rig);
+            let both = |action: &str, info: &str| {
+                for again in [false, true] {
+                    assert_eq!(ui.plugin_editor.notice(), action, "selected again: {again}");
+                    assert_eq!(
+                        ui.info_plugin_editor.notice(),
+                        info,
+                        "selected again: {again}"
+                    );
+                    rig.select_key(4);
+                    rig.select_key(3);
+                }
+            };
+            turn(ui, "alpha", false);
+            both(DISABLED, DISABLED);
+            // A standalone value says the same.
+            turn(ui, "alpha", true);
+            rig.select_key(4);
+            ui.info_toggle.set_active(true);
+            ui.info_kind.set_selected(1);
+            ui.info_plugin_editor.select_value("alpha", "reading");
+            ui.autosave.flush();
+            rig.answer();
+            turn(ui, "alpha", false);
+            assert_eq!(ui.info_plugin_editor.notice(), DISABLED);
+            rig.select_key(3);
+            // An update that drops the action, installed disabled as a replacement is.
+            shelf.install(
+                "alpha",
+                "Alpha",
+                Declared {
+                    version: "2.0.0",
+                    actions: &["post"],
+                    ..FIRST
+                },
+            );
+            reread(ui);
+            let dropped = "\"alpha/send\" is not available for the selected control or plugin. The saved settings are kept until you choose another action.";
+            both(dropped, dropped);
+            shelf.uninstall("alpha");
+            reread(ui);
+            let removed = "Plugin \"alpha\" is not installed. The saved action \"send\" and its settings are kept; install the plugin and use Update plugins, or choose another action.";
+            both(removed, removed);
         });
     });
 }

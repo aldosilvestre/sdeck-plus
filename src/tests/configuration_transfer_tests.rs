@@ -529,7 +529,7 @@ fn an_import_that_cannot_be_read_back_says_to_restart_and_stays_switched_off() {
                 assert!(!widgets.root.is_sensitive());
                 assert_eq!(
                     runtime.binding_save_refusal(),
-                    Some(feature_runtime::SaveRefusal::Importing)
+                    Some(feature_runtime::SaveRefusal::RestartNeeded)
                 );
             },
         );

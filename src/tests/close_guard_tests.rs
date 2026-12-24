@@ -469,8 +469,98 @@ fn an_edit_taken_back_while_closing_is_named_though_the_closing_write_succeeds()
                 "{}",
                 said(&dialog)
             );
+            assert!(
+                said(&dialog).contains("close it again once the disk takes writes."),
+                "{}",
+                said(&dialog)
+            );
             dialog.response(ResponseType::Cancel);
             assert!(window.is_visible());
+        });
+    });
+}
+
+/// Leaves the session as an import whose files cannot be read back does: switched off until the
+/// application restarts, with nothing more to be written.
+fn unreadable_import(rig: &Rig) {
+    let root = rig.root();
+    rig.runtime()
+        .import_configuration(root.join("bundle.sdeck-plus.json"));
+    // The worker answers in order: a write queued before the import is refused here.
+    let mut imported = false;
+    for command in rig.requests.try_iter() {
+        match command {
+            LayerCommand::SaveBinding(..) => {
+                rig.runtime()
+                    .binding_save_answered(Err("no space left".into()));
+            }
+            LayerCommand::ImportConfiguration { .. } => imported = true,
+            _ => {}
+        }
+    }
+    assert!(imported);
+    // Installed, then not readable: a folder where layers.conf goes.
+    std::fs::remove_file(root.join("layers.conf")).unwrap();
+    std::fs::create_dir(root.join("layers.conf")).unwrap();
+    assert!(!rig.runtime().complete_configuration_import(&root, Ok(None)));
+}
+
+#[test]
+fn closing_after_an_import_that_cannot_be_read_back_closes_at_once() {
+    run_gtk_test(|| {
+        guarded("close-restart", |rig, window| {
+            unreadable_import(rig);
+            window.close();
+            // At once: nothing is being saved, so there is nothing to wait for or to ask.
+            assert!(!window.is_visible());
+            assert!(question().is_none());
+            assert!(
+                rig.root().join("layers.conf").is_dir(),
+                "nothing written over"
+            );
+        });
+    });
+}
+
+#[test]
+fn an_unwritten_edit_is_named_after_an_import_that_cannot_be_read_back() {
+    run_gtk_test(|| {
+        guarded("close-restart-unwritten", |rig, window| {
+            // The disk refuses key 3's command, which stays pending in its form, and refuses it
+            // again as the import begins.
+            command_on_its_way(rig);
+            assert!(matches!(
+                rig.requests.try_recv(),
+                Ok(LayerCommand::SaveBinding(..))
+            ));
+            rig.runtime()
+                .binding_save_answered(Err("no space left".into()));
+            rig.answer();
+            unreadable_import(rig);
+            window.close();
+            // Asked at once, naming only what is unwritten.
+            let dialog = question().expect("the question, without waiting");
+            let said = said(&dialog);
+            assert!(
+                said.contains(
+                    "These are not in the file, so closing loses them:\n\n\u{2022} your change \
+                     of Key 3\n\nCancel keeps the window open. Nothing more is saved until you \
+                     restart the application."
+                ),
+                "{said}"
+            );
+            assert_eq!(
+                rig.ui().autosave.status().text(),
+                "The imported configuration could not be read back, so the binding was not \
+                 saved. Restart the application."
+            );
+            assert!(window.is_visible());
+            dialog.response(ResponseType::Accept);
+            assert!(!window.is_visible());
+            assert!(
+                rig.root().join("layers.conf").is_dir(),
+                "nothing written over"
+            );
         });
     });
 }

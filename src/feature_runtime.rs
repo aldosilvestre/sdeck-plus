@@ -567,6 +567,8 @@ pub(crate) struct FeatureRuntime {
     /// connections hold this runtime.
     preview: Rc<RefCell<std::rc::Weak<crate::preview::PreviewView>>>,
     configuration_operation: Rc<Cell<Option<configuration::Operation>>>,
+    /// Set for good when an import's files cannot be read back.
+    restart_needed: Rc<Cell<bool>>,
     configuration_root: Rc<RefCell<glib::WeakRef<gtk::Widget>>>,
     /// Says why that root does not respond while a configuration moves.
     configuration_banner: crate::ui::overlay::Note,
@@ -667,6 +669,7 @@ impl FeatureRuntime {
             key_swap_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             preview: Rc::new(RefCell::new(std::rc::Weak::new())),
             configuration_operation: Rc::new(Cell::new(None)),
+            restart_needed: Rc::default(),
             configuration_root: Rc::new(RefCell::new(glib::WeakRef::new())),
             configuration_banner: configuration::busy_banner(),
             indicator,

@@ -532,6 +532,11 @@ impl PluginHub {
     }
 }
 
+/// What a form says of a binding whose plugin, called `name`, is turned off.
+fn disabled_notice(name: &str) -> String {
+    format!("Plugin \"{name}\" is disabled. The binding and its settings are kept; turn it on under Plugins to use it.")
+}
+
 /// The plugin, the action or value and the settings `display` names.
 fn parts(display: &PluginDisplay) -> (&str, Choice, &Settings) {
     match display {
@@ -1126,7 +1131,9 @@ impl PluginEditor {
             chosen.as_ref().and_then(Offer::description),
             settings,
         );
-        let disabled = listed.is_some_and(|(_, enabled)| !enabled);
+        let disabled = listed
+            .filter(|(_, enabled)| !enabled)
+            .map(|(manifest, _)| disabled_notice(&manifest.name));
         self.set_notice(if plugins.is_empty() {
             if state.display_only {
                 "No enabled plugin display values are available. Enable a plugin with a declared display value."
@@ -1141,14 +1148,8 @@ impl PluginEditor {
             } else {
                 "This plugin has no actions for the selected control."
             }
-        } else if disabled {
-            if state.display_only {
-                "This plugin is disabled. Its saved information stays selected, but no query runs until it is enabled."
-            } else {
-                "This plugin is disabled. The binding can be saved; turn the plugin on under Plugins to run it."
-            }
         } else {
-            ""
+            disabled.as_deref().unwrap_or_default()
         });
         state.quiet.set(was_quiet);
         found
@@ -1355,6 +1356,9 @@ impl PluginEditor {
     /// saved.
     fn keep(&self, display: &PluginDisplay, unfinished: bool) {
         let state = match self.0.hub.display_state(display) {
+            // The information lists offer enabled plugins only: being off is why this one is
+            // not shown.
+            BindingState::Disabled if self.0.display_only => BindingState::Disabled,
             BindingState::Available | BindingState::Disabled => match display {
                 PluginDisplay::Action(_) => BindingState::UnknownAction,
                 PluginDisplay::Value(_) => BindingState::UnknownValue,
@@ -1364,15 +1368,19 @@ impl PluginEditor {
         self.show(Some(NOTHING_CHOSEN), None, None);
         let (plugin_id, choice, settings) = parts(display);
         let (Choice::Action(saved_id) | Choice::Value(saved_id)) = choice;
-        let mut text = state.describe(&PluginBinding::new(plugin_id, &saved_id, settings.clone()));
-        if matches!(
-            state,
-            BindingState::UnknownAction | BindingState::UnknownValue
-        ) {
-            text = format!(
+        let text = match &state {
+            BindingState::Disabled => disabled_notice(
+                &self
+                    .0
+                    .hub
+                    .manifest(plugin_id)
+                    .map_or_else(|| plugin_id.to_owned(), |(manifest, _)| manifest.name),
+            ),
+            BindingState::UnknownAction | BindingState::UnknownValue => format!(
                 "\"{plugin_id}/{saved_id}\" is not available for the selected control or plugin. The saved settings are kept until you choose another action."
-            );
-        }
+            ),
+            state => state.describe(&PluginBinding::new(plugin_id, &saved_id, settings.clone())),
+        };
         self.set_notice(&text);
         *self.0.preserved.borrow_mut() = Some(Kept {
             display: display.clone(),

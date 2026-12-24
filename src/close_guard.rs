@@ -1,7 +1,8 @@
 //! Closing while the disk refuses writes: closing the window or quitting first saves what is
 //! pending, waits for the writes on their way (the files are written once more where they may
 //! be behind), and asks before anything is lost. A window that only hides loses nothing and
-//! asks nothing: quitting asks.
+//! asks nothing: quitting asks. After an import whose files cannot be read back nothing is
+//! written any more, so nothing is waited for.
 use crate::{
     feature_runtime::FeatureRuntime,
     keep_running_on_close,
@@ -117,7 +118,7 @@ impl Guard {
                 return true;
             }
             self.busy.set(true);
-            self.ask(&lost, then);
+            self.ask(&lost, only_a_restart_helps(&sessions), then);
             return false;
         }
         self.busy.set(true);
@@ -138,7 +139,7 @@ impl Guard {
                     guard.busy.set(false);
                     then();
                 } else {
-                    guard.ask(&lost, then);
+                    guard.ask(&lost, only_a_restart_helps(&sessions), then);
                 }
             }
             glib::ControlFlow::Break
@@ -146,7 +147,9 @@ impl Guard {
         false
     }
 
-    fn ask(self: &Rc<Self>, lost: &[String], then: impl FnOnce() + 'static) {
+    /// Asks before `lost` is lost; `for_good` when the disk would not get any of it by
+    /// keeping the window.
+    fn ask(self: &Rc<Self>, lost: &[String], for_good: bool, then: impl FnOnce() + 'static) {
         let Some(window) = self.window.upgrade() else {
             self.busy.set(false);
             then();
@@ -154,9 +157,14 @@ impl Guard {
         };
         window.present();
         let list: Vec<String> = lost.iter().map(|what| format!("\u{2022} {what}")).collect();
+        let keeping = if for_good {
+            "Cancel keeps the window open. Nothing more is saved until you restart the \
+             application."
+        } else {
+            "Cancel keeps the window open; close it again once the disk takes writes."
+        };
         let detail = format!(
-            "These are not in the file, so closing loses them:\n\n{}\n\nCancel keeps the \
-             window open; close it again once the disk takes writes.",
+            "These are not in the file, so closing loses them:\n\n{}\n\n{keeping}",
             list.join("\n")
         );
         let dialog = Decision {
@@ -191,6 +199,15 @@ impl Guard {
         dialog.present();
         *self.question.borrow_mut() = Some(dialog);
     }
+}
+
+/// Whether every session with something to lose, or still writing, waits for a restart: no
+/// later write can take any of it.
+fn only_a_restart_helps(sessions: &[FeatureRuntime]) -> bool {
+    sessions
+        .iter()
+        .filter(|session| !session.settled_for_close() || !session.lost_on_close().is_empty())
+        .all(FeatureRuntime::needs_restart)
 }
 
 /// What closing would lose in every session, with the model's name when there are several.
