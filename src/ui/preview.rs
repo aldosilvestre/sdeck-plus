@@ -466,8 +466,7 @@ impl PreviewView {
             handlers: Vec::new(),
             bindings: Vec::new(),
         };
-        // The model's name in capitals: "VIRTUAL DECK" for the virtual deck
-        // (L33, L50).
+        // The model's name in capitals: "VIRTUAL DECK" for the virtual deck.
         let brand = Label::new(Some(&layout.brand));
         brand.add_css_class("hardware-brand");
         brand.set_size_request(layout.brand_rect.w, layout.brand_rect.h);

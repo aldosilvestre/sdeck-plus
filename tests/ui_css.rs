@@ -170,7 +170,7 @@ fn tone_tokens_as_plain_text_reach_4_5_on_surface_bg_field_and_hover() {
     assert!(failures.is_empty(), "below 4.5:1: {failures:#?}");
 }
 
-/// Audit P3-2: the form and help popovers set a black 0.45 shadow with a class selector, which
+/// The form and help popovers set a black 0.45 shadow with a class selector, which
 /// outranks the light theme's `popover > contents` override, so the light theme must restate it.
 #[test]
 fn light_theme_overrides_the_dark_shadow_of_form_and_help_popovers() {

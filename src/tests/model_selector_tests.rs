@@ -1,7 +1,7 @@
 //! The 'Current' device row of the sidebar footer: when it is a selector, what it lists, how
-//! the shown model is chosen, and that with one model (or none) it only names it (T5: the
-//! selector moved from the header to the footer; the header badge opens the connection's
-//! sentence). No real device, HOME or network is involved.
+//! the shown model is chosen, and that with one model (or none) it only names it (the selector
+//! lives in the footer, not in the header; the header badge opens the connection's sentence).
+//! No real device, HOME or network is involved.
 use super::model_session_tests::{header_label, remember, start, tree, wait_until};
 use super::preview_model_tests::{model_fixture, ExplicitLook};
 use super::two_device_tests::{start_pair, start_pair_with, Pair, PLUS_PATH, XL_PATH};

@@ -53,7 +53,7 @@ fn plus_layout_reproduces_the_shipped_geometry() {
     assert_eq!(rail.legends[3], r(308, 357, 86, 16));
 }
 
-/// L33 + L50: the virtual deck's preview reads "VIRTUAL DECK", never
+/// The virtual deck's preview reads "VIRTUAL DECK", never
 /// "Classic"; the real Classic keeps its name.
 #[test]
 fn the_virtual_deck_preview_is_titled_virtual_deck_and_the_classic_keeps_its_name() {
@@ -395,7 +395,7 @@ fn neo_window_is_a_selectable_display_between_its_keys_and_touch_buttons() {
     }
 }
 
-/// The Stream Deck Classic's keypad background (S6) is selected from a slim
+/// The Stream Deck Classic's keypad background is selected from a slim
 /// "Background" bar under its keys, after them in the order of the controls.
 /// No other model has one, and the XL keeps its size.
 #[test]
@@ -442,8 +442,8 @@ fn models_without_a_strip_or_dials_omit_them() {
     assert_eq!(mini.key_count(), 6);
 }
 
-/// A merged touch section is one cell over the sections it covers
-/// (odd/tasks/plugin-presets.md S4, S12); without merges the cells are the sections.
+/// A merged touch section is one cell over the sections it covers; without
+/// merges the cells are the sections.
 #[test]
 fn merged_sections_are_one_cell_over_the_sections_they_cover() {
     let span = |first, last| SectionSpan { first, last };

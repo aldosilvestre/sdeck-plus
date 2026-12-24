@@ -1,7 +1,7 @@
-//! The finishing guarantees of the guided window (odd/tasks/guided-workspace.md T8: S2, S3,
-//! S6): one name per control on the deck and in the step panel, a section's two events as
-//! segments, the quick starts of an empty page on every model, and a setup help that names only
-//! what the window has. Real windows over scratch roots; nothing reads or writes real data.
+//! The finishing guarantees of the guided window: one name per control on the deck and in the
+//! step panel, a section's two events as segments, the quick starts of an empty page on every
+//! model, and a setup help that names only what the window has. Real windows over scratch
+//! roots; nothing reads or writes real data.
 use super::accessible_name;
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::studio_step_panel_tests::{

@@ -1,6 +1,6 @@
-//! The sidebar's page miniatures built from the stores (odd/tasks/guided-workspace.md T5: S1):
-//! what each cell reads, the colour of an assigned picture, what an update recomputes and how much
-//! picture decoding one update may do. No widgets and no display.
+//! The sidebar's page miniatures built from the stores: what each cell reads, the colour of an
+//! assigned picture, what an update recomputes and how much picture decoding one update may do.
+//! No widgets and no display.
 
 use crate::studio::page_minis::{
     PageMinis, MAX_PICTURE_BYTES, PICTURES_PER_UPDATE, PIXELS_PER_UPDATE,

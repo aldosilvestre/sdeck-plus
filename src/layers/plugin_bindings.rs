@@ -1,5 +1,5 @@
 //! Taking every binding of one plugin out of a store, when the plugin is
-//! removed (odd/tasks/plugin-remove.md S4).
+//! removed.
 use super::*;
 use crate::features::FeatureAction;
 

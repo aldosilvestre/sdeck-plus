@@ -1,4 +1,4 @@
-//! Multi action runs (feature task T3): strict order across the GTK thread and
+//! Multi action runs: strict order across the GTK thread and
 //! the workers, non-blocking waits, stop on the first failure, one run per binding.
 use super::key_hold_ui_tests::HoldFixture;
 use super::*;

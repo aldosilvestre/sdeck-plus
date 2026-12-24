@@ -117,7 +117,7 @@ fn icon_row_factory(
         row.append(&binding_icon(BindingIcon::Generic));
         let label = Label::new(None);
         label.set_xalign(0.0);
-        // A long name never widens the closed button and its panel (L-inspector-width);
+        // A long name never widens the closed button and its panel;
         // the menu shows it whole.
         if !menu {
             label.set_ellipsize(gtk::pango::EllipsizeMode::End);

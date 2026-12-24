@@ -1,6 +1,6 @@
 //! Committing an edit from the window all or nothing, refusing it while an import or a key
-//! swap runs, and what a failed write leaves behind (odd/tasks/guided-workspace.md T2, S4, S5,
-//! S8). Saving never runs an action: every test here queues writes and starts nothing.
+//! swap runs, and what a failed write leaves behind. Saving never runs an action: every test
+//! here queues writes and starts nothing.
 use super::*;
 use sdeck_plus::{
     info::InfoSource,
@@ -584,7 +584,7 @@ fn assert_saving_a_key_keeps_the_rows_this_build_cannot_read() {
     }
     assert!(saved.contains(&format!("binding\t{BASE}\tk:1\temit:656469746564\n")));
 }
-// Append to src/tests/control_edit_tests.rs. They cover S4 and S5 (B1-B3) and fail at 5c944be.
+// Writes that fail: what the window shows and what the disk holds agree afterwards.
 
 /// Run the real layer worker over `commands` and give each save answer back to the runtime.
 fn answer_writes(runtime: &feature_runtime::FeatureRuntime, commands: Vec<LayerCommand>) {
@@ -602,7 +602,7 @@ fn answer_writes(runtime: &feature_runtime::FeatureRuntime, commands: Vec<LayerC
     }
 }
 
-/// S4/S5: after failed writes, memory and disk agree. `second` is the key of a second edit
+/// After failed writes, memory and disk agree. `second` is the key of a second edit
 /// queued behind the first; `blocked` is the file whose write fails, restored before any
 /// corrective write runs.
 fn assert_memory_matches_disk(tag: &str, blocked: &str, second: Option<u8>) {

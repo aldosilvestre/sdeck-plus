@@ -1,9 +1,9 @@
 //! The step panel, on the right of the deck, stays whole at every window size the app allows and
-//! for every model (L-sidebars): it scrolls vertically inside itself, it is never cut by the
-//! window edge, nothing inside it is allocated outside the part of it that shows, and the preview
-//! beside it shrinks to fit instead of pushing it out. It also keeps one width whatever it
-//! shows: a multi action, a plugin's long names or any other form never widens it
-//! (L-inspector-width). Checked in real off-screen windows.
+//! for every model: it scrolls vertically inside itself, it is never cut by the window edge,
+//! nothing inside it is allocated outside the part of it that shows, and the preview beside it
+//! shrinks to fit instead of pushing it out. It also keeps one width whatever it shows: a multi
+//! action, a plugin's long names or any other form never widens it. Checked in real off-screen
+//! windows.
 use super::preview_model_tests::{descendants_of, ExplicitLook};
 use super::*;
 use sdeck_plus::{
@@ -359,10 +359,10 @@ fn enter_state(f: &StudioWindow, model: &DeviceModel, state: &str) -> bool {
     true
 }
 
-/// L-sidebars, for every model the window shows (the +, the + XL and the XL among them) at the
-/// default size, a 1024x640 window, the smallest window the app allows and a full HD screen:
-/// neither side panel is cut, and the preview shows whole between them. A 1024x640 window is
-/// possible for every model.
+/// For every model the window shows (the +, the + XL and the XL among them) at the default
+/// size, a 1024x640 window, the smallest window the app allows and a full HD screen: neither
+/// side panel is cut, and the preview shows whole between them. A 1024x640 window is possible
+/// for every model.
 #[test]
 fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
     run_gtk_test(|| {
@@ -395,7 +395,7 @@ fn both_side_panels_show_whole_at_every_window_size_for_every_model() {
 }
 
 /// The smallest window the app allows is about 935 px wide for every model and in every state,
-/// with the path's position whole beside the sidebar and the step panel (L-sidebars, S7).
+/// with the path's position whole beside the sidebar and the step panel.
 #[test]
 fn the_smallest_window_is_about_935_px_for_every_model() {
     run_gtk_test(|| {
@@ -719,10 +719,10 @@ pub(super) fn visit_selections(f: &StudioWindow, mut visit: impl FnMut(&str)) {
     laid_out("Key(1) missing plugin action");
 }
 
-/// L-inspector-width, for every model at the default size, the smallest window the app allows
-/// and a full HD screen: the step panel keeps one width whatever is selected (each control,
-/// step, action, More actions choice, a multi action with long steps, plugin actions) and is
-/// never cut meanwhile.
+/// For every model at the default size, the smallest window the app allows and a full HD
+/// screen: the step panel keeps one width whatever is selected (each control, step, action,
+/// More actions choice, a multi action with long steps, plugin actions) and is never cut
+/// meanwhile.
 #[test]
 fn both_side_panels_keep_one_width_whatever_is_selected() {
     run_gtk_test(|| {

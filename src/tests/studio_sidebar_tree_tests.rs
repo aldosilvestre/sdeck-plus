@@ -1,6 +1,6 @@
-//! The guided workspace sidebar (odd/tasks/guided-workspace.md T5: S1, S6, S7) built alone in a
-//! test window: no stores, the tree and the miniatures are plain data. Everything is read from
-//! the realized widgets and from the intents the component reports.
+//! The guided workspace sidebar built alone in a test window: no stores, the tree and the
+//! miniatures are plain data. Everything is read from the realized widgets and from the intents
+//! the component reports.
 //!
 //! `STREAMDECK_SIDEBAR_QA_DIR=<dir>` also saves captures of the component for visual review.
 

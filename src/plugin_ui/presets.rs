@@ -1,8 +1,7 @@
-//! Plugin presets (odd/tasks/plugin-presets.md S7, S8, S13): what applying one would create or
-//! why it cannot, what it binds, and applying it through the session's organization edit, on
-//! copies of the stores. A preset that uses a control the session's model lacks cannot be
-//! applied and says which. Only applying changes anything; the preset's page in the plugin
-//! popover is the confirmation.
+//! Plugin presets: what applying one would create or why it cannot, what it binds, and applying
+//! it through the session's organization edit, on copies of the stores. A preset that uses a
+//! control the session's model lacks cannot be applied and says which. Only applying changes
+//! anything; the preset's page in the plugin popover is the confirmation.
 
 use super::{BindingState, PluginHub};
 use sdeck_plus::device_model::DeviceModel;

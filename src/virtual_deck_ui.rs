@@ -2,12 +2,12 @@
 //! shared overlay anatomy: a "Virtual Deck" switch below Export
 //! configuration, with what it is doing said under its name, and everything
 //! the switch needs, which the menu scrolls under its rows. Users only see
-//! the name "Virtual Deck" (L50); internally it is the `virtual-classic`
+//! the name "Virtual Deck"; internally it is the `virtual-classic`
 //! model, a Stream Deck Classic the app serves.
 //!
 //! The switch is off on every launch. The password lives in memory for the
-//! session only (L40): the first time the switch is turned on, it stays on and
-//! shows an inline form below it (L45), and nothing runs yet (the server never
+//! session only: the first time the switch is turned on, it stays on and
+//! shows an inline form below it, and nothing runs yet (the server never
 //! starts without a password); **Save and turn on** starts the server, and
 //! once the deck is on the panel holds the password's verifier, so turning the
 //! deck off and on again reuses it without asking, Change… replaces it, and

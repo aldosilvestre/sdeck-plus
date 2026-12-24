@@ -1,6 +1,6 @@
-//! Closing while the disk refuses writes: the user is told before anything is lost
-//! (odd/tasks/guided-workspace.md S4). The window, its sessions and the layer worker are the
-//! production ones; the disk refuses as a user's can, with a folder where layers.conf goes.
+//! Closing while the disk refuses writes: the user is told before anything is lost. The window,
+//! its sessions and the layer worker are the production ones; the disk refuses as a user's can,
+//! with a folder where layers.conf goes.
 use super::model_session_tests::{start, stored_binding, wait_until, Harness};
 use super::preview_model_tests::descendants_of;
 use super::*;

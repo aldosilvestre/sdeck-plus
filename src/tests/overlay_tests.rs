@@ -1,5 +1,5 @@
-//! The shared anatomy of the guided overlays (odd/tasks/guided-workspace.md, T10; S9): what
-//! popovers, menus, dialogs, fields and notes do, seen through their widgets.
+//! The shared anatomy of the guided overlays: what popovers, menus, dialogs, fields and notes
+//! do, seen through their widgets.
 //!
 //! `STREAMDECK_OVERLAY_QA_DIR=<dir>` also writes dark and light PNGs of them.
 use super::accessible_name::assert_label;

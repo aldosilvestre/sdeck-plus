@@ -1,5 +1,5 @@
 //! One control's stored state as a value, and taking an edit back only while the control still
-//! holds what the edit left (odd/tasks/guided-workspace.md T2: S5, S8), through the public API.
+//! holds what the edit left, through the public API.
 
 use sdeck_plus::{
     binding_editor::{

@@ -1,8 +1,8 @@
-//! Every editable widget of the binding form reaches autosave (odd/tasks/guided-workspace.md
-//! T3, S4). For every kind of action and option, each widget on screen is changed through its
-//! own signal and the stored control must follow, or the form must say what is missing. The
-//! widgets are found by walking the form, so one added later cannot be forgotten. Each widget
-//! is changed twice, so that one that reports only its first change is found too.
+//! Every editable widget of the binding form reaches autosave. For every kind of action and
+//! option, each widget on screen is changed through its own signal and the stored control must
+//! follow, or the form must say what is missing. The widgets are found by walking the form, so
+//! one added later cannot be forgotten. Each widget is changed twice, so that one that reports
+//! only its first change is found too.
 use super::action_catalog_tests::catalog_fixture;
 use super::preview_model_tests::{descendants_of, model_fixture};
 use super::*;

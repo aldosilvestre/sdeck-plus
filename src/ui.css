@@ -1109,7 +1109,7 @@ dropdown.overlay-invalid > button, textview.overlay-invalid text {
 }
 .idle-step-title { font-size: 14px; font-weight: 700; }
 .idle-step-text { color: @desk_muted; font-size: 13px; }
-/* Sidebar footer popovers (guided workspace, T5/T10): Manage plugins and, on the same anatomy,
+/* Sidebar footer popovers (guided workspace): Manage plugins and, on the same anatomy,
    OBS settings. A plugin is a card with an even edge; tones colour words, never a side stripe. */
 .manage-plugin { padding: 8px 8px 8px 10px; border: 1px solid @desk_edge; border-radius: 10px; background-color: @desk_field; }
 .manage-plugin switch { margin-right: 2px; }

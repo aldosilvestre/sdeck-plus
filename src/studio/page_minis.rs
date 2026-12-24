@@ -1,5 +1,4 @@
-//! The sidebar's miniature of every keypad page (odd/tasks/guided-workspace.md T5: S1), built
-//! from the stores.
+//! The sidebar's miniature of every keypad page, built from the stores.
 //!
 //! A cell is empty, filled, or has the colour of the picture assigned to its key. Finding a
 //! colour means decoding a file, and GTK must not wait for a whole library of pictures, so one

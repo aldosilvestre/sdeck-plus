@@ -1,8 +1,8 @@
-//! Merged touch sections in the window and in the pictures it sends
-//! (odd/tasks/plugin-presets.md S4, S6, S12): one merged cell in the preview,
-//! a touch on any of its sections flashes it, the device snapshot draws it
-//! once with its page indicator at its outer edge, and the dials under it
-//! draw no live information there. A touch page without merges is as before.
+//! Merged touch sections in the window and in the pictures it sends: one
+//! merged cell in the preview, a touch on any of its sections flashes it, the
+//! device snapshot draws it once with its page indicator at its outer edge,
+//! and the dials under it draw no live information there. A touch page without
+//! merges is as before.
 use super::*;
 use sdeck_plus::{
     device_model::PLUS,
@@ -140,7 +140,7 @@ impl Bare {
     }
 }
 
-/// S6: a merged section shows its own tap's or hold's plugin value and
+/// A merged section shows its own tap's or hold's plugin value and
 /// default image, drawn across the merge; the plugin values of the dials
 /// under it are not drawn there, while a dial outside it still shows its own.
 #[test]

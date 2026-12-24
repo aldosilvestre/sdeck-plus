@@ -1,7 +1,6 @@
-//! Capabilities of v2.1.0 proven in the guided window, row by row
-//! (odd/parity-guided-workspace.md; odd/tasks/guided-workspace.md T11: S11, S2, S6): the name of
-//! a key's picture (P190), each live information source chosen in step 2, stored and drawn
-//! (P204-P212, P214, P215), and Enter confirming every form (P310).
+//! Capabilities of v2.1.0 proven in the guided window, one by one: the name of a key's picture,
+//! each live information source chosen in step 2, stored and drawn, and Enter confirming every
+//! form.
 //!
 //! Each test runs in a copy of this test binary with its own HOME, XDG folders, D-Bus session and
 //! `PATH`, where `wpctl`, `date` and `curl` are scripts of the test and OBS is a small server on
@@ -212,7 +211,7 @@ fn press_enter(field: &impl IsA<gtk::Widget>) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P190: the name of the key's picture. P188: the chooser that gives it one.
+// The name of the key's picture, and the chooser that gives it one.
 
 /// A red PNG in `sandbox`.
 fn red_picture(sandbox: &Sandbox) -> PathBuf {
@@ -336,7 +335,7 @@ fn p188_the_image_button_opens_a_chooser_that_gives_the_key_its_picture() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P204-P212, P214, P215: each live information source.
+// Each live information source.
 
 /// A control that shows live information.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -911,7 +910,7 @@ fn p215_audio_input_device_is_chosen_stored_drawn_changed_and_removed() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// P310: Enter confirms every form. (The OBS form's Enter has its own tests in
+// Enter confirms every form. (The OBS form's Enter has its own tests in
 // `studio_footer_popovers_tests`.)
 
 #[test]

@@ -1,5 +1,5 @@
 //! Autosave: the window saves what is edited as it is edited, to the control it was typed
-//! for, and Undo takes it back (odd/tasks/guided-workspace.md T3, S4, S5, S8).
+//! for, and Undo takes it back.
 //!
 //! The fixtures run the production window over scratch stores. [`Rig::answer`] stands in for
 //! the layer worker: it writes what the window queued to the disk, as the worker does, and

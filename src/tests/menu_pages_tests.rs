@@ -1,6 +1,6 @@
-//! The app Menu on the guided overlay anatomy (odd/tasks/guided-workspace.md, T10; S9): Help and
-//! Updates are pages of its popover, the import review names the deck whose configuration is
-//! replaced, and everything stays inside the smallest window.
+//! The app Menu on the guided overlay anatomy: Help and Updates are pages of its popover, the
+//! import review names the deck whose configuration is replaced, and everything stays inside the
+//! smallest window.
 use super::preview_model_tests::descendants_of;
 use super::*;
 use std::path::PathBuf;

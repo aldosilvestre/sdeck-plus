@@ -1,7 +1,7 @@
-//! The window's way around (odd/tasks/guided-workspace.md T5: S1, S3, S6, S7, S8; L17): the
-//! tree edits pages by name without moving the screen, removals say what goes first, the status
-//! line and the connection badge say what happened, and the guide, the footer and the keyboard
-//! work on the real stores. Real windows over scratch roots; nothing reads or writes real data.
+//! The window's way around: the tree edits pages by name without moving the screen, removals
+//! say what goes first, the status line and the connection badge say what happened, and the
+//! guide, the footer and the keyboard work on the real stores. Real windows over scratch roots;
+//! nothing reads or writes real data.
 use super::action_catalog_tests::catalog_fixture;
 use super::model_session_tests::{start, wait_until, Harness};
 use super::preview_model_tests::descendants_of;

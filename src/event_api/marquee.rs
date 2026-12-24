@@ -304,9 +304,8 @@ mod tests {
         assert!(marquees.is_idle());
     }
 
-    /// A merged touch section (odd/tasks/plugin-presets.md S12) scrolls as
-    /// one picture across its sections, and whatever draws on one of its
-    /// sections stops the other's frames there.
+    /// A merged touch section scrolls as one picture across its sections, and
+    /// whatever draws on one of its sections stops the other's frames there.
     #[test]
     fn a_merged_section_replaces_the_marquees_of_the_sections_it_covers() {
         let start = Instant::now();

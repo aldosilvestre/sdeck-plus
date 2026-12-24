@@ -14,7 +14,7 @@ use std::{cell::RefCell, rc::Rc};
 
 /// The smallest the deck's column gets: what is left of a 935x480 window beside the sidebar, the
 /// narrowest step panel and the header. The path with its position, the guide, the status line and
-/// the popovers keep their room in it, and the smallest window is the same for every model (S7).
+/// the popovers keep their room in it, and the smallest window is the same for every model.
 const MIN_WIDTH: i32 = 935 - SIDEBAR_WIDTH - PANEL_MIN_WIDTH;
 const MIN_HEIGHT: i32 = 425;
 

@@ -910,9 +910,9 @@ fn the_size_ceiling_kills_the_clone() {
 
 #[test]
 fn a_clone_over_the_ceiling_that_exits_at_once_is_still_rejected() {
-    // Native review R3-clone-ceiling / R4-clone-ceiling-exit: the size is only sampled while git
-    // runs, so a clone that finishes between samples must be measured once more on exit. The
-    // working tree is a valid project; the excess is a pack in `.git` that staging would delete.
+    // The size is only sampled while git runs, so a clone that finishes between samples must be
+    // measured once more on exit. The working tree is a valid project; the excess is a pack in
+    // `.git` that staging would delete.
     let scratch = Scratch::new();
     let fixture = scratch.project("fixture", "cloned", "2.0.0");
     let git = script(

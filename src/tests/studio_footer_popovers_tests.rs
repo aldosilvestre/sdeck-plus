@@ -1,6 +1,6 @@
-//! The sidebar footer's popovers (odd/tasks/guided-workspace.md T5 and T10: S1, S6, S9), each
-//! built alone on a button in a test window: no plugin registry, no OBS, no stores. They are fed
-//! plain data and everything is read from the realized widgets and the intents they report.
+//! The sidebar footer's popovers, each built alone on a button in a test window: no plugin
+//! registry, no OBS, no stores. They are fed plain data and everything is read from the realized
+//! widgets and the intents they report.
 //!
 //! `STREAMDECK_FOOTER_POPOVER_QA_DIR=<dir>` also saves dark and light captures for review.
 

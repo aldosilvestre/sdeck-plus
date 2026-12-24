@@ -8,7 +8,7 @@
 //!
 //! [`StableWidth::fixed`] also ignores what its child would like to be: it asks for exactly
 //! its width, both as minimum and as natural width, so a box shares no spare room with it and
-//! a wider form, label or list never widens it (L-inspector-width). Its content wraps,
+//! a wider form, label or list never widens it. Its content wraps,
 //! ellipsizes or scrolls vertically inside that width; only a child whose minimum is wider
 //! still gets its minimum, so nothing is ever cut.
 use gtk::{glib, prelude::*, subclass::prelude::*};

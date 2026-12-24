@@ -1,9 +1,8 @@
-//! Removing a plugin (odd/tasks/plugin-remove.md S3, S4, S7, S8), as the management popover
-//! asks for it (`plugin_ui::manage::remove`), in the real window over scratch roots: the shown
-//! Stream Deck + session is live, the Stream Deck Classic root exists only on disk (until a test
-//! connects one). The plugin folder lives in the scratch data dir and the config folders in the
-//! scratch config dir, so nothing of the user's is read or written. The plugins' executables
-//! would leave a marker if anything ran them.
+//! Removing a plugin, as the management popover asks for it (`plugin_ui::manage::remove`), in
+//! the real window over scratch roots: the shown Stream Deck + session is live, the Stream Deck
+//! Classic root exists only on disk (until a test connects one). The plugin folder lives in the
+//! scratch data dir and the config folders in the scratch config dir, so nothing of the user's
+//! is read or written. The plugins' executables would leave a marker if anything ran them.
 use super::model_session_tests::{start, stored_binding, tree, wait_until, Harness};
 use super::*;
 use crate::plugin_add_ui::{self, Phase};
@@ -1166,8 +1165,8 @@ fn removing_a_plugin_saves_the_edit_being_typed_before_it_counts_the_bindings() 
     });
 }
 
-// A live model's save fails (odd/tasks/guided-workspace.md T3): its bindings were taken out of
-// memory to be saved without them, so they come back, and nothing claims they are gone.
+// A live model's save fails: its bindings were taken out of memory to be saved without them, so
+// they come back, and nothing claims they are gone.
 #[test]
 fn a_live_model_whose_save_fails_gets_its_bindings_back() {
     run_gtk_test(|| {

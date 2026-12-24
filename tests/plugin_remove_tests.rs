@@ -1,7 +1,6 @@
-//! Removing an installed plugin (odd/tasks/plugin-remove.md S4-S6), through the public library
-//! API: every binding of the plugin leaves a `LayerStore` (S4), and the plugin folder and its
-//! config folder are removed without following symbolic links (S5, S6). Only scratch folders
-//! under the system temp dir are used.
+//! Removing an installed plugin, through the public library API: every binding of the plugin
+//! leaves a `LayerStore`, and the plugin folder and its config folder are removed without
+//! following symbolic links. Only scratch folders under the system temp dir are used.
 
 use sdeck_plus::{
     device_model::{DeviceModel, NEO, PLUS},
@@ -60,7 +59,7 @@ impl Drop for Scratch {
 }
 
 // ---------------------------------------------------------------------------
-// S4: bindings
+// Bindings
 // ---------------------------------------------------------------------------
 
 const GONE: &str = "gone";
@@ -584,7 +583,7 @@ fn a_root_with_both_files_is_saved_as_persist_saves_it() {
 }
 
 // ---------------------------------------------------------------------------
-// S5, S6: plugin folder and config folder
+// Plugin folder and config folder
 // ---------------------------------------------------------------------------
 
 fn manifest(id: &str) -> String {
@@ -831,7 +830,7 @@ fn a_plugin_that_is_not_installed_is_refused() {
 }
 
 // ---------------------------------------------------------------------------
-// Regression cases from the independent T1 verification
+// Regression cases
 // ---------------------------------------------------------------------------
 
 /// A plugin whose id starts with the removed one's id.
@@ -849,7 +848,7 @@ fn plus_store(root: &Path) -> LayerStore {
     layers
 }
 
-/// S4: ids are matched whole (`gone` never takes `gone-2`), a multi action keeps the other
+/// Ids are matched whole (`gone` never takes `gone-2`), a multi action keeps the other
 /// plugin's step and its wait, the count is what the removal does, a second removal finds
 /// nothing and the result survives a save. A multi action can only be bound to a key press or
 /// hold (never to a touch page trigger), so it sits on the keypad page beside the touch page's
@@ -941,7 +940,7 @@ fn multi_and_touch_page_prefix_ids_and_count() {
     check(&reopened);
 }
 
-/// S4: on a Stream Deck Neo, a touch button's plugin binding and a key hold whose multi action
+/// On a Stream Deck Neo, a touch button's plugin binding and a key hold whose multi action
 /// holds only the plugin's steps are both deleted; the key's press stays.
 #[test]
 fn neo_touch_button_multi_only() {
@@ -981,7 +980,7 @@ fn neo_touch_button_multi_only() {
     assert!(after.count_plugin_bindings(GONE).is_empty());
 }
 
-/// S5, S6: symbolic links inside the plugin folder are removed as links (their targets outside
+/// Symbolic links inside the plugin folder are removed as links (their targets outside
 /// the plugins root stay), the plugin whose id starts with the removed one's and its config
 /// folder stay, a regular file in place of the config folder is removed and reported, and only
 /// the removed plugin leaves the enabled list.
@@ -1030,7 +1029,7 @@ fn inner_symlink_target_survives_and_prefix_plugin_survives() {
     assert_eq!(enabled_list(&scratch.plugins()), json!([PREFIXED]));
 }
 
-/// S5: a plugin folder whose manifest is broken (so the registry lists it as a problem, not a
+/// A plugin folder whose manifest is broken (so the registry lists it as a problem, not a
 /// plugin) is still removed, and its id leaves the enabled list.
 #[test]
 fn broken_manifest_enabled_plugin_is_dropped_from_enabled() {
@@ -1057,7 +1056,7 @@ fn broken_manifest_enabled_plugin_is_dropped_from_enabled() {
         .is_empty());
 }
 
-/// S5: ids that are not plugin ids are refused before anything is touched, whatever they would
+/// Ids that are not plugin ids are refused before anything is touched, whatever they would
 /// point at.
 #[test]
 fn bad_ids() {

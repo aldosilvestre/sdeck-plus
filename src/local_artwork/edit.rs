@@ -1,6 +1,6 @@
 //! One control's appearance as a value, so that an edit of its text or picture can be taken back
 //! only while the control still holds what the edit left, even though the edit deleted the
-//! picture's file (odd/tasks/guided-workspace.md S5, S8).
+//! picture's file.
 //!
 //! An [`ArtworkSnapshot`] holds everything [`ArtworkStore`] keeps for one target on one layer:
 //! the button text with its style and position, and the picture (a key's, a touch section's, the

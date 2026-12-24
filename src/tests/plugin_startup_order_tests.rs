@@ -1,6 +1,5 @@
-//! The installed plugins as the REAL app reads them (odd/tasks/plugin-sidebar-style.md
-//! S9.4 (L24) and odd/tasks/plugin-remove.md S3): the plugin folders and `plugins.json` are on
-//! disk in the data root BEFORE the window and its model session exist, as for a person who
+//! The installed plugins as the REAL app reads them: the plugin folders and `plugins.json` are
+//! on disk in the data root BEFORE the window and its model session exist, as for a person who
 //! installed plugins and starts the app; the window reads them as it is built, and nothing here
 //! loads, rescans or presses Update plugins afterwards. Every other plugin UI test installs its
 //! plugins after the session has started, which hides anything that is wired to the session

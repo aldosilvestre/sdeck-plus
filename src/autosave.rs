@@ -1,5 +1,5 @@
-//! Autosave: an edit of the selected control saves as it is made, and can be taken back
-//! (odd/tasks/guided-workspace.md S4, S5, S8). It replaces the Save binding button.
+//! Autosave: an edit of the selected control saves as it is made, and can be taken back. It
+//! replaces the Save binding button.
 //!
 //! # What saves when
 //!

@@ -3,12 +3,12 @@
 //! password form, on and off, the viewers with Disconnect, a new password, a
 //! new port, the Current selector and the header lines.
 //!
-//! L40: the password lives in memory for one session. The first turn-on of
-//! each window asks for it, turning off and on again reuses it, Change…
-//! replaces it, and a restart forgets it; the settings file keeps the port
-//! only, and the virtual Classic's own data stays in its root.
+//! The password lives in memory for one session. The first turn-on of each
+//! window asks for it, turning off and on again reuses it, Change… replaces
+//! it, and a restart forgets it; the settings file keeps the port only, and
+//! the virtual Classic's own data stays in its root.
 //!
-//! L45: asked for the password, the switch stays on with the form below it;
+//! Asked for the password, the switch stays on with the form below it;
 //! nothing runs until Save and turn on, and Cancel (or the switch) turns it
 //! back off.
 //!
@@ -47,7 +47,7 @@ use tungstenite::{client::IntoClientRequest, Message};
 
 const PASSWORD: &str = "correct horse";
 const NEW_PASSWORD: &str = "another secret";
-/// The first-time form's warning (L40), word for word.
+/// The first-time form's warning, word for word.
 const SESSION_MESSAGE: &str =
     "Set a password for this session. It is forgotten when sdeck-plus closes.";
 const ANDROID_CHROME: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 \
@@ -283,7 +283,7 @@ fn shown_texts(widget: &gtk::Widget) -> Vec<String> {
     found
 }
 
-/// L50: the virtual deck is "Virtual Deck" wherever it shows: no text or
+/// The virtual deck is "Virtual Deck" wherever it shows: no text or
 /// tooltip below `widget` says "Classic".
 fn assert_no_classic(widget: &gtk::Widget, why: &str) {
     let shown = shown_texts(widget);
@@ -575,7 +575,7 @@ fn the_menu_offers_the_switch_below_export_configuration_and_it_starts_off() {
             "a hairline above the virtual deck"
         );
         let w = panel.test_widgets();
-        // L50: the menu names it "Virtual Deck", never "Classic".
+        // The menu names it "Virtual Deck", never "Classic".
         assert_eq!(virtual_deck_ui::TITLE, "Virtual Deck");
         assert_eq!(
             w.switch.tooltip_text().as_deref(),
@@ -701,10 +701,10 @@ fn files_with_a_password(port: u16) -> [(serde_json::Value, &'static str); 2] {
     ]
 }
 
-/// L40: the password lives in memory for the session. Whatever password an
-/// earlier build left in the settings file, the first turn-on asks for this
-/// session's password; the file stays as it is until Save and turn on, which
-/// keeps its port and drops the old password, which no longer logs in.
+/// The password lives in memory for the session. Whatever password an earlier
+/// build left in the settings file, the first turn-on asks for this session's
+/// password; the file stays as it is until Save and turn on, which keeps its
+/// port and drops the old password, which no longer logs in.
 #[test]
 fn the_first_turn_on_asks_for_the_sessions_password_even_with_one_on_disk() {
     run_gtk_test(|| {
@@ -783,12 +783,12 @@ fn save_and_turn_on_serves_the_virtual_classic_and_turning_off_removes_it() {
         form.submit.emit_clicked();
         wait_phase(&panel, Phase::On);
         let url = format!("http://127.0.0.1:{port}/");
-        // S4 (L40): nothing about the password is written; the file keeps
-        // the port only, owner-only.
+        // Nothing about the password is written; the file keeps the port
+        // only, owner-only.
         let settings = config.join(FILE_NAME);
         assert_port_only(&settings, port);
         assert!(!w.first_time.get_visible());
-        // S5: the server listens on the remembered port over plain HTTP: no
+        // The server listens on the remembered port over plain HTTP: no
         // certificate, no fingerprint.
         assert!(listening(port));
         assert_eq!(panel.test_port(), Some(port));
@@ -799,17 +799,17 @@ fn save_and_turn_on_serves_the_virtual_classic_and_turning_off_removes_it() {
             "{shown}"
         );
         assert!(login(port, PASSWORD).is_ok());
-        // S6: the address and its QR code, never the password.
+        // The address and its QR code, never the password.
         assert_eq!(panel.test_url().as_deref(), Some(url.as_str()));
         assert_eq!(w.address.text(), url);
         assert_eq!(w.qr.text(), url);
         assert!(w.qr.matrix().is_some());
         assert!(!w.qr.text().contains(PASSWORD));
-        // S1: turning it on opens no browser window; only Open does, once.
+        // Turning it on opens no browser window; only Open does, once.
         assert!(virtual_deck_ui::take_opened().is_empty());
         w.open.emit_clicked();
         assert_eq!(virtual_deck_ui::take_opened(), std::slice::from_ref(&url));
-        // S1: the hub serves the virtual Classic like a plugged-in device.
+        // The hub serves the virtual Classic like a plugged-in device.
         let registry = pair.registry.clone();
         wait_until("the virtual Classic connects", move || {
             registry.live_devices(&VIRTUAL_CLASSIC) == 1
@@ -1001,8 +1001,8 @@ fn a_viewer_is_listed_presses_keys_sees_pictures_and_disconnect_ends_it() {
     });
 }
 
-/// L40: the session's password stays in memory: turned off and on again in
-/// the same session, the deck starts at once without the form, viewers log in
+/// The session's password stays in memory: turned off and on again in the
+/// same session, the deck starts at once without the form, viewers log in
 /// with that password, and nothing about it is on disk.
 #[test]
 fn off_and_on_again_reuses_the_sessions_password_without_asking() {
@@ -1116,7 +1116,7 @@ fn changing_the_password_warns_first_then_disconnects_every_viewer_once() {
             pair.registry.toast().label.text(),
             "Password changed. Every viewer was disconnected."
         );
-        // L40: the new password replaces the old one in memory only.
+        // The new password replaces the old one in memory only.
         assert_eq!(
             std::fs::read(&settings).unwrap(),
             before,
@@ -1491,7 +1491,7 @@ fn wait_port(panel: &VirtualDeckPanel, port: u16) {
     });
 }
 
-/// L21 minor 1: a new password confirmed while the server moves to another port must not leave
+/// A new password confirmed while the server moves to another port must not leave
 /// the new server on the old password. Nothing changes while restarting: the form says why and
 /// keeps what was typed; pressed again once on, it reaches the new server, which disconnects
 /// every viewer.
@@ -1854,8 +1854,8 @@ impl Drop for ReadOnly {
     }
 }
 
-/// L21 minor 2: the server moved but the settings could not remember the
-/// port; the menu says so and keeps showing the port it serves.
+/// The server moved but the settings could not remember the port; the menu
+/// says so and keeps showing the port it serves.
 #[test]
 fn a_new_port_that_cannot_be_remembered_is_still_the_one_shown_and_served() {
     run_gtk_test(|| {
@@ -1997,8 +1997,6 @@ fn an_unusable_settings_file_or_a_busy_port_says_why() {
     });
 }
 
-/// L45: "primero se enciende el switch para mostrar que hay que setear el
-/// password, luego cuando haga el saveAndOn recien que corra el servidor."
 /// Turned on without this session's password, the switch stays on with the
 /// form below it (its notice neutral, not a warning) and nothing runs; a
 /// mismatch is said in the form; Save and turn on starts the server and the
@@ -2080,9 +2078,9 @@ fn turning_on_without_the_sessions_password_keeps_the_switch_on_and_starts_only_
     });
 }
 
-/// L45: Cancel, or turning the switch off while the form asks, closes the
-/// form and turns the switch off; nothing ran, so nothing stops. A password
-/// still being checked then starts nothing.
+/// Cancel, or turning the switch off while the form asks, closes the form and
+/// turns the switch off; nothing ran, so nothing stops. A password still
+/// being checked then starts nothing.
 #[test]
 fn cancel_or_the_switch_while_the_password_is_asked_turns_off_and_starts_nothing() {
     run_gtk_test(|| {
@@ -2167,7 +2165,7 @@ fn the_current_selector_lists_the_virtual_classic_while_it_is_on() {
         let panel = turn_on_and_wait(&pair);
         pair.wait_devices(2);
         assert!(pair.registry.selector().dropdown.is_visible());
-        // L50: the Current selector names it "Virtual Deck".
+        // The Current selector names it "Virtual Deck".
         assert_eq!(entries(&pair), ["Stream Deck +", "Virtual Deck"]);
         let detail = header_label(&pair.window, "connection-detail");
         let sentence = "Stream Deck + and Virtual Deck connected — \
@@ -2236,7 +2234,7 @@ fn the_menu_opens_on_the_password_it_is_asking_for() {
     });
 }
 
-/// S9/S7: in the smallest window the rows and the switch stay put and the details scroll.
+/// In the smallest window the rows and the switch stay put and the details scroll.
 #[test]
 fn the_running_menu_fits_the_smallest_window_and_scrolls_its_details() {
     run_gtk_test(|| {

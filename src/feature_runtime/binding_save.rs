@@ -1,5 +1,5 @@
 //! Saving an edit of one control: the refusals, one tracked write per edit, and what happens when
-//! a write fails (odd/tasks/guided-workspace.md S4, S5, S8).
+//! a write fails.
 //!
 //! An edit is committed all or nothing ([`FeatureRuntime::commit_binding_edit`]): applied to a
 //! copy of the store and swapped in only when every step worked, then queued for the layer

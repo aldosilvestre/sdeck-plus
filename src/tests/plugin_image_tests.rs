@@ -1,8 +1,8 @@
-//! Plugin default images (odd/tasks/plugin-default-images.md, T2): a key or touch section bound to
-//! an enabled plugin action that declares an `image` shows that picture where the user assigned
-//! none, on the device and in the window, with button text and plugin values drawn over it and no
-//! "More" or plug icon. User artwork and a key's share of a keypad background win; a disabled plugin
-//! shows none; nothing is written to the stores.
+//! Plugin default images: a key or touch section bound to an enabled plugin action that declares
+//! an `image` shows that picture where the user assigned none, on the device and in the window,
+//! with button text and plugin values drawn over it and no "More" or plug icon. User artwork and
+//! a key's share of a keypad background win; a disabled plugin shows none; nothing is written to
+//! the stores.
 use super::binding_icon_tests::{bright_pixels, texture_rgb, tree_snapshot};
 use super::*;
 use sdeck_plus::{

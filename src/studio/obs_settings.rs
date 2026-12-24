@@ -1,5 +1,5 @@
-//! [`ObsSettings`]: the sidebar footer's popover with the OBS connection form (odd/tasks/
-//! guided-workspace.md T5 and T10, `design/guided-overlays/01-popovers-and-menus.html#o=obs`):
+//! [`ObsSettings`]: the sidebar footer's popover with the OBS connection form
+//! (`design/guided-overlays/01-popovers-and-menus.html#o=obs`):
 //! the local WebSocket endpoint, the password, Test connection and Save settings, with the
 //! result in words.
 //!

@@ -1,4 +1,4 @@
-//! The Stream Deck Classic's keypad background (S6): one picture per keypad
+//! The Stream Deck Classic's keypad background: one picture per keypad
 //! page that covers the 480x272 LCD behind the 15 keys. It is sent as Elgato's
 //! Classic page describes a "Full LCD Image" (480 x 272, rotated 180 degrees,
 //! JPEG, Update Full Screen Image `02 08`), and stored beside artwork.conf in

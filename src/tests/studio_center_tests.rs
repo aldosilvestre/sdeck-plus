@@ -1,6 +1,6 @@
-//! The centre column of the guided workspace: the page breadcrumb and the guide of an empty page
-//! (odd/tasks/guided-workspace.md T5 and T8; S3, S6, S7). Both are built on their own in a test
-//! window; the deck beside the guide is the production hardware preview over scratch stores.
+//! The centre column of the guided workspace: the page breadcrumb and the guide of an empty
+//! page. Both are built on their own in a test window; the deck beside the guide is the
+//! production hardware preview over scratch stores.
 //!
 //! `STREAMDECK_STUDIO_CENTER_QA_DIR=<dir>` also writes dark and light PNGs of the column.
 use super::preview_model_tests::descendants_of;
@@ -788,7 +788,7 @@ fn the_guide_words_its_steps_for_what_each_model_has() {
                 one::<Label>(guide.root(), "page-guide-title").text(),
                 "This page is empty"
             );
-            // The virtual model is only ever called the Virtual Deck (L50).
+            // The virtual model is only ever called the Virtual Deck.
             for label in descendants_of::<Label>(guide.root().upcast_ref()) {
                 assert!(!(model.is_virtual() && label.text().contains("Classic")));
             }

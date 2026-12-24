@@ -1,9 +1,9 @@
-//! Plugin presets as the plugin popover asks for them (odd/tasks/plugin-presets.md S7, S8,
-//! S13): what each would create or why it cannot, what it binds, and applying it. The session is
-//! a test `Host` over real stores in a scratch root that edits copies, keeps them only when the
-//! edit succeeds and then saves them like the layer worker (paired layers save, then
-//! organization.json), as `FeatureRuntime::change_organization` does. The popover is the merged
-//! sidebar's (`studio::manage_plugins`), with its own tests.
+//! Plugin presets as the plugin popover asks for them: what each would create or why it cannot,
+//! what it binds, and applying it. The session is a test `Host` over real stores in a scratch
+//! root that edits copies, keeps them only when the edit succeeds and then saves them like the
+//! layer worker (paired layers save, then organization.json), as
+//! `FeatureRuntime::change_organization` does. The popover is the merged sidebar's
+//! (`studio::manage_plugins`), with its own tests.
 
 use super::super::manage::{self, Outcome, Preset};
 use super::*;

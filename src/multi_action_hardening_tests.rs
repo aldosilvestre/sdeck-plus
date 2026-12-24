@@ -1,7 +1,7 @@
-//! Multi action hardening (feature task T6): regression tests from the independent
-//! verification of the stored model (L9). Malformed and hostile stored data is
-//! refused without a panic, the 4096-byte cap holds at its boundary, and a Multi
-//! in `touchscreen.json` is refused without touching the file.
+//! Multi action hardening: regression tests of the stored model. Malformed and
+//! hostile stored data is refused without a panic, the 4096-byte cap holds at
+//! its boundary, and a Multi in `touchscreen.json` is refused without touching
+//! the file.
 
 use crate::{
     features::{FeatureAction, MultiStep},

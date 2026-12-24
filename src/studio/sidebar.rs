@@ -1,6 +1,5 @@
-//! The Studio's left sidebar (odd/tasks/guided-workspace.md, S1): a tree of profiles, their
-//! pages and each page's folders, with a miniature per page, over a footer for plugins, OBS and
-//! the current device.
+//! The Studio's left sidebar: a tree of profiles, their pages and each page's folders, with a
+//! miniature per page, over a footer for plugins, OBS and the current device.
 //!
 //! The component holds no store. The window gives it the [`OrganizationTree`], one [`PageMini`]
 //! per layer key and the active key through [`Sidebar::update`], fills the [`Footer`], and acts on

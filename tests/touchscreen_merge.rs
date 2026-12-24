@@ -1,5 +1,5 @@
-//! Merged touch sections in `touchscreen.json` and the `LayerStore` merge API
-//! (odd/tasks/plugin-presets.md S4, S10, S11), through the public library API.
+//! Merged touch sections in `touchscreen.json` and the `LayerStore` merge API,
+//! through the public library API.
 
 use sdeck_plus::{
     config_bundle,

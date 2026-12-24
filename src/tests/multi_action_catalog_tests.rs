@@ -1,6 +1,6 @@
-//! The "Multi action" catalog row (feature task T6, L15 advisory): like an unfit plugin
-//! row it is dimmed while a dial or the touch strip is selected, and a drop on a dial is
-//! refused with an error toast. Nothing is stored, saved or run.
+//! The "Multi action" catalog row: like an unfit plugin row it is dimmed while a dial or the
+//! touch strip is selected, and a drop on a dial is refused with an error toast. Nothing is
+//! stored, saved or run.
 use super::action_catalog_tests::catalog_fixture;
 use super::dial_action_tests::{choose_event, drop_on_dial};
 use super::*;

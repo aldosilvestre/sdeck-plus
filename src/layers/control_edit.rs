@@ -1,5 +1,5 @@
 //! One control's stored state as a value, so an edit can be taken back only while the control
-//! still holds what the edit left (odd/tasks/guided-workspace.md S5, S8).
+//! still holds what the edit left.
 //!
 //! A [`ControlSnapshot`] holds every trigger of one control (a key's press and hold, a dial's
 //! three events and exact ticks, a touch section's tap and hold, the strip's gestures), each with

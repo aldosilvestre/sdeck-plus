@@ -1,4 +1,4 @@
-//! T6e (L30): a keypad background keeps the Stream Deck Classic's preview the
+//! A keypad background keeps the Stream Deck Classic's preview the
 //! size of the device. A picture of any size or shape (a wide 1920x1080 photo,
 //! a tall 600x1200 one, or the LCD's own 480x272) fills only the Background
 //! bar's 42x24 thumbnail and each key's share: the bar, the keys, the chassis,
@@ -388,7 +388,7 @@ fn the_virtual_classic_shown_over_the_real_hub_keeps_its_preview_with_a_backgrou
         };
         let _panel = turn_on_and_wait(&pair);
         let runtime = shown_session(&pair, &VIRTUAL_CLASSIC);
-        // L33 + L50: the preview is titled "VIRTUAL DECK" and the header
+        // The preview is titled "VIRTUAL DECK" and the header
         // names it "Virtual Deck", never "Classic".
         assert_eq!(
             header_label(&pair.window, "hardware-brand").text(),
@@ -430,10 +430,8 @@ fn the_simulated_classic_over_the_real_hub_keeps_its_preview_with_a_background()
     });
 }
 
-/// L33: "tambien al preview podrias sacarle el titulo de 'VIRTUAL STREAM DECK
-/// CLASSIC', con que diga 'VIRTUAL DECK' suficiente." The virtual Classic's
-/// preview reads "VIRTUAL DECK"; every real model keeps its name in capitals,
-/// and the title keeps its place.
+/// The virtual Classic's preview reads "VIRTUAL DECK"; every real model keeps
+/// its name in capitals, and the title keeps its place.
 #[test]
 fn the_virtual_classics_preview_reads_virtual_deck_and_real_models_keep_their_names() {
     run_gtk_test(|| {

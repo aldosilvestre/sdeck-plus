@@ -1,11 +1,10 @@
-//! Merging and splitting touch sections from the editor
-//! (odd/tasks/plugin-presets.md S5, S11): the selected section of a touch
-//! page merges with the next one or splits back, on models with touch
-//! sections only. A merge that would take bindings or pictures away asks
+//! Merging and splitting touch sections from the editor: the selected section
+//! of a touch page merges with the next one or splits back, on models with
+//! touch sections only. A merge that would take bindings or pictures away asks
 //! first and changes nothing on Cancel; the result is saved with the layers
 //! and redrawn on the device, and step 2's picture picker lists a merged
 //! section once. The pictures a merge takes away go only once the layer
-//! worker confirms the save (T7): a failed save keeps them and says so.
+//! worker confirms the save: a failed save keeps them and says so.
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;
 use sdeck_plus::{

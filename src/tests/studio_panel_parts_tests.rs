@@ -931,7 +931,7 @@ fn the_guidance_fits_the_column_with_even_edges_and_nothing_to_focus() {
             );
             assert!(!label.layout().is_ellipsized(), "{}", label.text());
         }
-        // Right of the column's 1px edge the surface is even: no accent stripe (L8).
+        // Right of the column's 1px edge the surface is even: no accent stripe.
         let surface = window.pixel(panel.widget(), 10, 200);
         for x in 1..10 {
             for y in [20, 60, 120] {

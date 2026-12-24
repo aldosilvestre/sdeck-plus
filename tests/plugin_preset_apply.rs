@@ -1,7 +1,7 @@
-//! Applying a plugin preset to the stores (odd/tasks/plugin-presets.md S7, S13), through the
-//! public library API: a new keypad page named after the preset and, for dial or touch content,
-//! a new touch page with its merges; existing pages never change; a preset that does not fit the
-//! model, an error while building and a failed save leave everything as it was.
+//! Applying a plugin preset to the stores, through the public library API: a new keypad page
+//! named after the preset and, for dial or touch content, a new touch page with its merges;
+//! existing pages never change; a preset that does not fit the model, an error while building
+//! and a failed save leave everything as it was.
 
 use sdeck_plus::{
     device_model::{DeviceModel, CLASSIC, NEO, PLUS, PLUS_XL},

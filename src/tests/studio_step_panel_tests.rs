@@ -1,8 +1,7 @@
-//! The step panel in the real window (odd/tasks/guided-workspace.md T6 and T7: S2, S4, S5, S6,
-//! S7, S8). The window is built over scratch stores; layer writes and device pictures go to
-//! channels, so no device, layer worker or user file is involved. Controls are chosen on the
-//! deck, events on the segments under the large preview, actions in the inline picker, and text
-//! and pictures in step 2, all as a person would.
+//! The step panel in the real window. The window is built over scratch stores; layer writes and
+//! device pictures go to channels, so no device, layer worker or user file is involved.
+//! Controls are chosen on the deck, events on the segments under the large preview, actions in
+//! the inline picker, and text and pictures in step 2, all as a person would.
 use super::harness::on_cpu;
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;

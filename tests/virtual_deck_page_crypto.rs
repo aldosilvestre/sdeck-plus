@@ -1,6 +1,6 @@
-//! The login page's own cryptography and login flow (S4, S5): over plain
-//! HTTP the page cannot use `crypto.subtle`, so `page/login.html` bundles
-//! SHA-256, HMAC-SHA-256 and PBKDF2-HMAC-SHA-256 in plain JavaScript.
+//! The login page's own cryptography and login flow: over plain HTTP the page
+//! cannot use `crypto.subtle`, so `page/login.html` bundles SHA-256,
+//! HMAC-SHA-256 and PBKDF2-HMAC-SHA-256 in plain JavaScript.
 //!
 //! The page's scripts are taken from the file the server serves and run with
 //! Node.js (skipped, with a note, when `node` is not installed): against

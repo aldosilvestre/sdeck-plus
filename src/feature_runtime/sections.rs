@@ -1,8 +1,8 @@
 //! Merging and splitting the touch sections of the shown touch page from the
-//! touch section editor (odd/tasks/plugin-presets.md S5, S11). A merge that
-//! takes bindings or pictures away asks first; both are saved with the
-//! paired layers save and redrawn on the device. The pictures a merge takes
-//! in are removed only once the worker confirms its save (T7).
+//! touch section editor. A merge that takes bindings or pictures away asks
+//! first; both are saved with the paired layers save and redrawn on the
+//! device. The pictures a merge takes in are removed only once the worker
+//! confirms its save.
 use super::*;
 use sdeck_plus::binding_editor::ControlKind;
 use sdeck_plus::layers::{MergeLoss, SectionSpan, Trigger};

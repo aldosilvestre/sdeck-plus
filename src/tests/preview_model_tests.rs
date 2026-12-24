@@ -287,8 +287,8 @@ pub(super) fn tab_order(
 }
 
 /// Studio's unscaled Stream Deck + drawing, rendered with the fixed look below. Its strip's
-/// gesture badges draw 11 px binding glyphs, so it follows their weights and centring
-/// (odd/tasks/binding-icon-style.md); nothing else in it changed.
+/// gesture badges draw 11 px binding glyphs, so it follows their weights and centring; nothing
+/// else in it changed.
 const PLUS_GOLDEN_HASH: u64 = 0xa17bb3d5c6a89692;
 
 /// Unrealizes the renderer however the test ends: GSK aborts if a realized renderer is freed.

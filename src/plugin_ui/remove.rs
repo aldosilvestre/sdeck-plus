@@ -1,6 +1,6 @@
-//! Removing an installed plugin (odd/tasks/plugin-remove.md S3, S7, S8), asked for from the
-//! plugin popover. It asks first, naming the plugin folder, the config folder when there is one
-//! and the bindings that go with it on every model; only the confirmation removes anything.
+//! Removing an installed plugin, asked for from the plugin popover. It asks first, naming the
+//! plugin folder, the config folder when there is one and the bindings that go with it on every
+//! model; only the confirmation removes anything.
 //! Then, holding the add/remove slot that every model's session shares (no install, replace or
 //! second removal meanwhile, from any session), every model's stores are checked before anything
 //! changes, the bindings are removed and saved, and only after every save succeeded are the

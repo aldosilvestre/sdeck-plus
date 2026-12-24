@@ -1,6 +1,6 @@
-//! A page is shown by its own name wherever it is chosen or named (odd/tasks/guided-workspace.md
-//! S2, S6): the real window over a scratch copy of a setup whose layer keys do not carry the
-//! pages' names, because each page was named after it was created.
+//! A page is shown by its own name wherever it is chosen or named: the real window over a
+//! scratch copy of a setup whose layer keys do not carry the pages' names, because each page was
+//! named after it was created.
 
 use super::model_session_tests::{remember, start, wait_until, Harness};
 use super::preview_model_tests::descendants_of;

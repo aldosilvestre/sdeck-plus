@@ -1,7 +1,7 @@
-//! Closing while the disk refuses writes (odd/tasks/guided-workspace.md S4): closing the window
-//! or quitting first saves what is pending, waits for the writes on their way (the files are
-//! written once more where they may be behind), and asks before anything is lost. A window
-//! that only hides loses nothing and asks nothing: quitting asks.
+//! Closing while the disk refuses writes: closing the window or quitting first saves what is
+//! pending, waits for the writes on their way (the files are written once more where they may
+//! be behind), and asks before anything is lost. A window that only hides loses nothing and
+//! asks nothing: quitting asks.
 use crate::{
     feature_runtime::FeatureRuntime,
     keep_running_on_close,

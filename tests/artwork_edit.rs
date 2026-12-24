@@ -1,6 +1,6 @@
 //! One control's appearance (its text and picture) as a value, and taking an edit of it back
 //! only while the control still holds what the edit left, even though the edit deleted the
-//! picture's file (odd/tasks/guided-workspace.md T7: S5, S8), through the public API.
+//! picture's file, through the public API.
 
 use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use sdeck_plus::{

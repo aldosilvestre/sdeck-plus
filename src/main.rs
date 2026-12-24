@@ -5261,7 +5261,7 @@ fn show_connection_state(
 }
 
 /// "Virtual Deck — served at http://192.168.1.50:8765/" while the Virtual
-/// Deck is on, in place of USB ids (the model's name, L50).
+/// Deck is on, in place of USB ids (the model's name).
 fn virtual_deck_line(model: &sdeck_plus::device_model::DeviceModel) -> String {
     match virtual_deck_ui::served_at() {
         Some(url) => format!("{} — served at {url}", model.name),
@@ -7271,7 +7271,7 @@ mod tests {
         assert_compact_responsive_regions(&widgets, &content);
         assert_sidebar_hierarchy(&widgets, &content);
         assert_shared_artwork_editor(&widgets, &content, &artwork, &source);
-        // The sidebar, the canvas and the step panel fit a window of about 935 px (S7).
+        // The sidebar, the canvas and the step panel fit a window of about 935 px.
         let (minimum, natural, _, _) = widgets.root.measure(Orientation::Horizontal, -1);
         eprintln!("GTK production layout horizontal minimum={minimum}, natural={natural}");
         assert!(
@@ -7351,7 +7351,7 @@ mod tests {
             );
         }
         assert_scrollable_workspace(&widgets, &content, &artwork, "loaded long values");
-        // Down to the smallest window the panels allow (L-sidebars).
+        // Down to the smallest window the panels allow.
         let smallest = widgets.root.measure(Orientation::Horizontal, -1).0;
         let lowest = widgets.root.measure(Orientation::Vertical, smallest).0;
         for (width, height) in [(1840, 980), (1280, 720), (compact, 640), (smallest, lowest)] {
@@ -8848,7 +8848,7 @@ mod tests {
         descendant_with_class(&settings_region(widgets), "step-form").expect("the action's form")
     }
 
-    /// The three panels never scroll sideways as a whole (L-sidebars): the window cannot get
+    /// The three panels never scroll sideways as a whole: the window cannot get
     /// narrower than their minimum, and the catalog never wraps under the preview instead.
     fn assert_horizontal_overflow_is_layout_minimum(widgets: &MonitorWidgets, width: i32) {
         let horizontal = widgets.scroller.hadjustment();
@@ -9048,7 +9048,7 @@ mod tests {
                 (0, 0, 0, 0)
             );
         }
-        // The panels never scroll as a whole: each one scrolls inside itself (L-sidebars).
+        // The panels never scroll as a whole: each one scrolls inside itself.
         assert_eq!(widgets.scroller.hscrollbar_policy(), gtk::PolicyType::Never);
         assert_eq!(widgets.scroller.vscrollbar_policy(), gtk::PolicyType::Never);
         eprintln!("GTK sidebar hierarchy and spacing assertions executed");

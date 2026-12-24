@@ -1,4 +1,4 @@
-//! Multi action editor (feature task T4): the numbered step list in More actions, each step's
+//! Multi action editor: the numbered step list in More actions, each step's
 //! menu, the Add/Edit step popover, waits, Save and the dedicated icon. Editing a step never
 //! runs it.
 use super::dial_action_tests::{catalog_row, choose_event, drop_on_dial};

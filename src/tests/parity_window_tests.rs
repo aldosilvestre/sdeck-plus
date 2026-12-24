@@ -1,7 +1,7 @@
-//! Rows of the v2.1.0 parity list (`odd/parity-guided-workspace.md`, T11: S11, S6, S7) that no
-//! other test proved through the window. Each test is named after what the user can do and
-//! quotes its row id. Every store is a scratch directory; devices are the simulated ones of
-//! `event_api::test_support`; OBS, Hyprland and the file chooser are stand-ins or private.
+//! Things a user could do in v2.1.0 that no other test proved through the window. Each test is
+//! named after what the user can do; the `pNNN` prefix only numbers it. Every store is a scratch
+//! directory; devices are the simulated ones of `event_api::test_support`; OBS, Hyprland and the
+//! file chooser are stand-ins or private.
 use super::model_session_tests::{header_label, roots_in, scratch, start, wait_until};
 use super::plugin_ui_tests::PluginRoot;
 use super::preview_model_tests::{

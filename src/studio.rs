@@ -458,7 +458,7 @@ pub(super) fn build_body(
     body.append(&canvas.root);
     body.append(&panel.root);
     // The panels never pan or scroll as a whole: panning cut the side panels at the window
-    // edges (L-sidebars). Without scrollbars this frame's minimum is the panels' minimum, so
+    // edges. Without scrollbars this frame's minimum is the panels' minimum, so
     // the window cannot get smaller than the shrunk preview and the step panel.
     let content_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)

@@ -874,8 +874,8 @@ fn a_preset_applied_creates_its_page_through_the_session() {
     });
 }
 
-/// odd/tasks/plugin-remove.md S7: hubs given the app's slot (one per model's session) take one
-/// add/remove slot, and a refused request learns what holds it. No display is needed.
+/// Hubs given the app's slot (one per model's session) take one add/remove slot, and a refused
+/// request learns what holds it. No display is needed.
 #[test]
 fn hubs_given_the_apps_slot_install_replace_and_remove_one_at_a_time() {
     use crate::plugin_ui::{PluginHub, PluginSlot, SlotWork};

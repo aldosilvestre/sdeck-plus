@@ -1,9 +1,9 @@
-//! What the Virtual Deck's two pages do in a phone's browser, capability by capability
-//! (odd/parity-guided-workspace.md P258-P266; odd/tasks/guided-workspace.md S11): the real
-//! [`VirtualDeckServer`] on 127.0.0.1 and the real pages it serves in headless Chromium, driven
-//! over the DevTools protocol. A short Node.js script only relays that protocol between this
-//! test and Chromium (`--remote-debugging-pipe`); taps, fingers, mouse and keyboard are sent as
-//! input events, and what the person sees is read back from the page and from screenshots.
+//! What the Virtual Deck's two pages do in a phone's browser, capability by capability: the
+//! real [`VirtualDeckServer`] on 127.0.0.1 and the real pages it serves in headless Chromium,
+//! driven over the DevTools protocol. A short Node.js script only relays that protocol between
+//! this test and Chromium (`--remote-debugging-pipe`); taps, fingers, mouse and keyboard are
+//! sent as input events, and what the person sees is read back from the page and from
+//! screenshots.
 //!
 //! The pictures of the deck page come from the real HID hub serving the virtual device, carried
 //! to the server as the app's glue carries them. The page is opened as `http://deck.test:<port>/`

@@ -1,4 +1,4 @@
-//! The Stream Deck Classic's keypad background (S6) in the window. The
+//! The Stream Deck Classic's keypad background in the window. The
 //! preview draws a "Background" bar under the 15 keys as a named, selectable
 //! control; selecting it shows its picture controls in step 2, where the page's
 //! background is chosen like other artwork. Each keypad page has its own.

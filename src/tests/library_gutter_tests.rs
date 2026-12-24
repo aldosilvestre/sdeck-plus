@@ -1,6 +1,5 @@
-//! The step panel's scrollbars never cover a control (odd/tasks/plugin-sidebar-style.md S10,
-//! now in the step panel): "la barra de scroll se superpone a los iconos y terminamos haciendo
-//! click erroneos".
+//! The step panel's scrollbars never cover a control: a bar drawn over the icons leads to wrong
+//! clicks.
 //!
 //! The preview and the steps scroll in the panel's scroller (`step-scroll`), whose overlay
 //! scrollbar is drawn over the right edge of what it scrolls, thin at rest and wider while the

@@ -1,6 +1,6 @@
 //! The picker, in the step panel, stays beside the hardware preview at every window width, so
 //! an action can always be dragged from it onto a key or dial. The panels never pan: the window
-//! cannot get narrower than the shrunk preview and the step panel (L-sidebars).
+//! cannot get narrower than the shrunk preview and the step panel.
 use super::preview_model_tests::{class_of, model_fixture, preview_of};
 use super::*;
 use sdeck_plus::device_model::{DeviceModel, PLUS, PLUS_XL};

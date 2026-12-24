@@ -1,6 +1,6 @@
-//! Where the tools for profiles live (odd/tasks/guided-workspace.md T5): creation at the
-//! head of the sidebar, profiles in its tree, OBS in its footer, the connection badge and the
-//! Menu in the header. They stay reachable while the panels scroll.
+//! Where the tools for profiles live: creation at the head of the sidebar, profiles in its
+//! tree, OBS in its footer, the connection badge and the Menu in the header. They stay
+//! reachable while the panels scroll.
 use super::preview_model_tests::descendants_of;
 use super::tree_support;
 use super::ui_refresh_tests::fixture;
@@ -209,7 +209,7 @@ fn the_tools_and_their_popovers_fit_the_window_without_scrolling() {
     });
 }
 
-/// The three panels never scroll as a whole, even in a short window (L-sidebars); scrolling
+/// The three panels never scroll as a whole, even in a short window; scrolling
 /// a list inside a panel leaves the sidebar where it is.
 #[test]
 fn the_sidebar_does_not_move_when_a_panel_scrolls() {

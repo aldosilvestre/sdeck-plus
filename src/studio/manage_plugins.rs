@@ -1,5 +1,5 @@
-//! [`ManagePlugins`]: the sidebar footer's popover over the installed plugins (odd/tasks/
-//! guided-workspace.md T5 and T10, `design/guided-overlays/01-popovers-and-menus.html#o=plugins`):
+//! [`ManagePlugins`]: the sidebar footer's popover over the installed plugins
+//! (`design/guided-overlays/01-popovers-and-menus.html#o=plugins`):
 //! each plugin with its switch, state, Details, Remove and presets; problems and skipped folders
 //! in words; Add plugin and Update plugins. Details, a preset and the skipped folders are pages
 //! of the same popover, so applying a preset needs no second dialog: its page lists everything it

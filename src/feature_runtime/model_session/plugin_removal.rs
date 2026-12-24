@@ -1,5 +1,4 @@
-//! The sessions' side of removing a plugin (odd/tasks/plugin-remove.md S7, S8), behind
-//! `plugin_ui::remove::Remover`.
+//! The sessions' side of removing a plugin, behind `plugin_ui::remove::Remover`.
 //!
 //! Every model root counts: the Stream Deck + root and every `devices/<model>/` root of a model
 //! the app knows (`DeviceModel::connectable`), whether or not its session is open. A model with

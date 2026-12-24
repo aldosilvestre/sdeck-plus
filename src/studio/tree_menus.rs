@@ -1,6 +1,6 @@
-//! The popovers and confirmations of the tree (odd/tasks/guided-workspace.md S1, S6, S9, after
-//! design/guided-overlays): the name of a new or renamed page or folder, a new profile with its
-//! application rule, a profile's automatic switching, and the question before a removal.
+//! The popovers and confirmations of the tree (after design/guided-overlays): the name of a new
+//! or renamed page or folder, a new profile with its application rule, a profile's automatic
+//! switching, and the question before a removal.
 //!
 //! The forms hold no store: the window says what each one shows and does the work when the user
 //! submits it. Each keeps one popover, opened beside the row it is about, which keeps what was

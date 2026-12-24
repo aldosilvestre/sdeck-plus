@@ -1,4 +1,4 @@
-//! A random-sequence probe of autosave (odd/tasks/guided-workspace.md T3, T7, S4, S5, S8):
+//! A random-sequence probe of autosave:
 //! edits of bindings on every event of keys, dials, sections, the strip, touch buttons and the
 //! window, button text, key pictures and the strip or keypad background, live information and
 //! the weather location, removals, folder links, dial presets, library assignments, plugin

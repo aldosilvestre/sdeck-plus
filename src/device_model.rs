@@ -287,8 +287,8 @@ const CLASSIC_FACTS: DeviceModel = DeviceModel {
 /// background, images and reports) under an identity of its own, so it keeps
 /// its own data root (`devices/virtual-classic/`) and session and runs
 /// alongside a real Classic. It has no product id: USB discovery never finds
-/// it and no udev rule names it. Users only ever see its name, "Virtual Deck"
-/// (L50); the id `virtual-classic` and the data root stay, so no data moves.
+/// it and no udev rule names it. Users only ever see its name, "Virtual Deck";
+/// the id `virtual-classic` and the data root stay, so no data moves.
 pub static VIRTUAL_CLASSIC: DeviceModel = DeviceModel {
     id: "virtual-classic",
     name: "Virtual Deck",

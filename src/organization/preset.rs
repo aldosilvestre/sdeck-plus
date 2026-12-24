@@ -1,7 +1,7 @@
-//! Applying a plugin preset (odd/tasks/plugin-presets.md S7, S13): a new keypad page named after
-//! the preset in the current profile and folder and, when the preset has dial or touch content, a
-//! new touch page in the same profile with its merges. Every binding goes to a new page, so no
-//! existing page changes. Built on copies: an error changes neither store.
+//! Applying a plugin preset: a new keypad page named after the preset in the current profile and
+//! folder and, when the preset has dial or touch content, a new touch page in the same profile
+//! with its merges. Every binding goes to a new page, so no existing page changes. Built on
+//! copies: an error changes neither store.
 
 use super::{invalid, Organization};
 use crate::device_model::DeviceModel;

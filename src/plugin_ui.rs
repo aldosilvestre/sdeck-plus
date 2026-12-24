@@ -759,8 +759,8 @@ impl PluginEditor {
         let root = GtkBox::new(Orientation::Vertical, 12);
         let plugin = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
         let action = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
-        // Plugin and action names are the plugin's own: long ones never widen the step panel
-        // (L-inspector-width), and neither does a notice naming a long plugin or action id.
+        // Plugin and action names are the plugin's own: long ones never widen the step panel,
+        // and neither does a notice naming a long plugin or action id.
         crate::bound_layer_picker(&plugin);
         crate::bound_layer_picker(&action);
         let notice = Label::new(None);
