@@ -1117,7 +1117,7 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   - **Switch row:** 38px like a command row (8px 10px padding): a 16px `input-dialpad-symbolic`
     icon (presentation only), the bold title "Virtual Deck" and a `Switch` at the end,
     named "Virtual Deck" with the tooltip and description "Serve the Virtual Deck in a web page
-    on this network". The menu, the header and the web pages never call it "Classic" (L50);
+    on this network". The menu, the header and the web pages never call it "Classic";
     internally it is the model `virtual-classic`, with the Classic's geometry. The switch is off at every launch and insensitive while
     the server starts, moves to another port or stops; turned on without this session's password it
     stays on, and usable, while the form below it asks. Off, the menu ends at the switch row; the
@@ -1428,7 +1428,7 @@ HTTP, so browsers mark them "Not secure" but show no certificate warning page.
   shown again, where the browser offers it. Browsers offer it only to HTTPS pages, so over plain
   HTTP the request does nothing and the screen dims and locks as usual.
 - **Titles:** the browser tab reads "Virtual Deck · Log in" on the login page and "Virtual
-  Deck" on the deck page; neither page says "Classic" (L50; the artboards' "Virtual Stream
+  Deck" on the deck page; neither page says "Classic" (the artboards' "Virtual Stream
   Deck" / "Classic · served by …" heading predates that).
 - **Login page:** "Virtual Deck", "Served by sdeck-plus" (no host name), "Ask
   the person running sdeck-plus for the password.", a labelled **Password** entry (small spaced

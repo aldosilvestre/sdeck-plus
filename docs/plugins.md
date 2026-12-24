@@ -612,4 +612,9 @@ repository only; no network) run generated `/bin/sh`
 fixtures only; `--test plugin_sdk` runs the harmless `examples/plugin-template` through the
 validator (and its Python tests when `python3` exists) and checks that this page and the SDK guide
 state the host's real limits. None needs a display, hardware or network. The worker and sidebar tests live in
-the binary (`cargo test --bin sdeck-plus plugin`; GTK ones need a display).
+the binary; its GTK tests need a private display (the rule is under [Checks](docs.html#dev-checks)):
+
+```bash
+env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" cargo test --offline --bin sdeck-plus plugin
+```

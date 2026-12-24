@@ -61,10 +61,13 @@ per **model**. Consequences for a new model:
   simulated devices (`event_api::test_support`, `src/tests/mixed_model_tests.rs`).
 
 To try it without hardware, run the manual launcher, which plugs simulated devices
-into the real hub and opens the real window over scratch directories:
+into the real hub and opens the real window over scratch directories. GTK tests
+refuse to start on a desktop, so `SDECK_TESTS_ON_MY_DESKTOP=1` asks for this
+window on yours:
 
 ```bash
-SDECK_SIMULATE_MODEL=plus,plus-xl GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus,plus-xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1
 ```

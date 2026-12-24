@@ -372,7 +372,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck + plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the eight keys, the touch strip with its four sections and the four dials.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=plus GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -419,7 +420,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck + XL plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the 36 keys, the touch strip with its six sections and the six dials.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=plus-xl GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus-xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -474,7 +476,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck Classic plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the fifteen keys and, under them, the <strong>Background</strong> bar that selects the page's background picture.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=classic GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=classic \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -530,7 +533,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck XL plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the 32 keys, with no dial presets and no touch strip settings.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=xl GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -577,7 +581,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck Mini plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the six keys, with no dial presets and no touch strip settings; the simulated Mini receives its key pictures as BMP, like a real one.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=mini GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=mini \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -637,7 +642,8 @@ sudo udevadm control --reload-rules</code></pre>
               <p>Open the real window with a simulated Stream Deck Neo plugged into the real hub (see <a href="#dev-simulated">Simulated devices</a>). The preview shows the eight keys and, under them, the <strong>Info window</strong> between the two round touch buttons.
                  It runs over scratch folders, so your configuration is never read or changed, and a simulated device has no physical keys to press. Close the window to finish.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=neo GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=neo \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -1500,11 +1506,13 @@ cargo test --offline --test organization_tree --test organization_by_key --test 
 env -u DISPLAY -u WAYLAND_DISPLAY GDK_BACKEND=x11 cargo test --offline
 cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
               </div>
-              <p>The first four named test targets cover the model registry, per-model data folders and the preview layout engine for every model; the next five cover the Mini's protocol, the Neo's touch buttons and info window, and the Classic's background, without hardware; the next three cover the Virtual Deck's server, its settings file and its device on the hub, the next one runs its login page's JavaScript with Node.js (skipped with a note when <code>node</code> is not installed) against published test vectors and a real server on <code>127.0.0.1</code>, and the last one runs the login and deck pages in headless Chromium against a real server (skipped with a note when Chromium or <code>node</code> is missing; see <a href="#dev-virtual-deck">Virtual Deck checks</a>). The line after those covers the sidebar tree, renaming and deleting pages and folders, Undo's compare-and-restore of bindings, text and pictures, and two writers of one configuration folder. The headless run covers the Rust suites but skips display-dependent GTK bodies. Run native GTK cases separately in a graphical session so each process owns
-                 its GTK main thread, for example:</p>
+              <p>The first four named test targets cover the model registry, per-model data folders and the preview layout engine for every model; the next five cover the Mini's protocol, the Neo's touch buttons and info window, and the Classic's background, without hardware; the next three cover the Virtual Deck's server, its settings file and its device on the hub, the next one runs its login page's JavaScript with Node.js (skipped with a note when <code>node</code> is not installed) against published test vectors and a real server on <code>127.0.0.1</code>, and the last one runs the login and deck pages in headless Chromium against a real server (skipped with a note when Chromium or <code>node</code> is missing; see <a href="#dev-virtual-deck">Virtual Deck checks</a>). The line after those covers the sidebar tree, renaming and deleting pages and folders, Undo's compare-and-restore of bindings, text and pictures, and two writers of one configuration folder. The headless run covers the Rust suites but skips display-dependent GTK bodies. GTK tests refuse to start on a desktop, so run them on a private off-screen display: the command below clears <code>WAYLAND_DISPLAY</code>, gives the run its own <code>XDG_RUNTIME_DIR</code> and asks <code>xvfb-run</code> for a screen of 1920 × 1080 (the window-size tests need it; <code>xvfb-run</code> alone gives 640 × 480).
+                 Take a display number nothing else uses (<code>-n 99</code>), one for each run, never <code>-a</code> or <code>-d</code>: they can take the desktop's <code>:0</code>. To run them on your own desktop anyway, set <code>SDECK_TESTS_ON_MY_DESKTOP=1</code>. For example:</p>
               <div class="code-block">
-<pre><code>GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
-  tests::button_text_alignment_icons_update_preview_and_save \
+<pre><code>env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
+  tests::button_text_popup_tests::button_text_position_grid_maps_every_alignment \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
               <p>The serialized layout test checks the thirteen artwork paths and every action at 1150 × 884, and the fit at 1840 × 980, 1280 × 720, 960 × 640 and the smallest window.
@@ -1527,17 +1535,22 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
             <article class="card wide" id="dev-screenshots">
               <h4>Documentation screenshots</h4>
               <p>The captures in <code>docs/screenshots</code> are generated from the production widgets with isolated demonstration profiles and two demonstration plugins; they do not operate a device,
-                 change audio output or connect to OBS (the header says <em>Connected</em> without one). Regenerate them on a private off-screen display (as below) or in a graphical session. Give <code>xvfb-run</code> a display number of your own (<code>-n 99</code>), never <code>-a</code> or <code>-d</code>: parallel runs must not share a display, and <code>-d</code> may take the desktop's <code>:0</code>. The whole-window captures are 1150 × 950, <code>profile-rail.png</code> is the sidebar alone, <code>button-text-editor.png</code> and <code>multi-action-editor.png</code> the step panel alone, <code>page-folders.png</code> a folder's menu over the window, and the rest single popovers, menus and dialogs, each drawn at its own size. The same run renders the preview of every supported model, with no device, as <code>preview-&lt;model id&gt;.png</code>
+                 change audio output or connect to OBS (the header says <em>Connected</em> without one). Regenerate them on a private display, as under <a href="#dev-checks">Checks</a>. The whole-window captures are 1150 × 950, <code>profile-rail.png</code> is the sidebar alone, <code>button-text-editor.png</code> and <code>multi-action-editor.png</code> the step panel alone, <code>page-folders.png</code> a folder's menu over the window, and the rest single popovers, menus and dialogs, each drawn at its own size. The same run renders the preview of every supported model, with no device, as <code>preview-&lt;model id&gt;.png</code>
                  (<code>preview-plus.png</code>, <code>preview-plus-xl.png</code>, <code>preview-classic.png</code>, <code>preview-xl.png</code>, <code>preview-mini.png</code> and <code>preview-neo.png</code>, shown under <a href="#devices">Supported devices</a>), plus <code>main-window-xl.png</code> and <code>main-window-two-devices.png</code> (both the default 1150 × 884 window; the second runs a simulated + and + XL through the real hub so the sidebar shows the <strong>Current</strong> list):</p>
               <div class="code-block">
-<pre><code>STREAMDECK_DOC_SCREENSHOTS_DIR="$PWD/docs/screenshots" xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
-  env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>STREAMDECK_DOC_SCREENSHOTS_DIR="$PWD/docs/screenshots" \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
   tests::documentation_screenshots::regenerate_documentation_screenshots_when_explicitly_requested \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
               <p>The model previews alone can be written with <code>STREAMDECK_PREVIEW_PNG_DIR</code> set for the preview test; the list of models comes from the registry, so a newly supported model gets its image automatically:</p>
               <div class="code-block">
-<pre><code>STREAMDECK_PREVIEW_PNG_DIR=&lt;dir&gt; GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>STREAMDECK_PREVIEW_PNG_DIR=&lt;dir&gt; \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
   tests::preview_model_tests::previews_render_to_images_for_every_supported_model_without_a_device \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
@@ -1546,9 +1559,10 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
               <h4>Simulated devices</h4>
               <p>A manual launcher opens the real window over scratch directories, with simulated Stream Decks plugged into the real hub, so no hardware, real data or network is involved. It is ignored by the test suite and runs until you close the window.
                  <code>SDECK_SIMULATE_MODEL</code> is a comma-separated list of model ids (<code>plus</code>, <code>plus-xl</code>, <code>classic</code>, <code>xl</code>, <code>mini</code> or <code>neo</code>; default <code>plus-xl</code>); <code>plus,plus-xl</code> connects both and shows the <strong>Current</strong> selector.
-                 Each model's section above has its own command. The window uses the app's own icons; the keys carry a few demo bindings instead of your configuration, and a simulated device has no physical keys to press.</p>
+                 Each model's section above has its own command. GTK tests refuse to start on a desktop; <code>SDECK_TESTS_ON_MY_DESKTOP=1</code> in these commands asks for this window on yours. The window uses the app's own icons; the keys carry a few demo bindings instead of your configuration, and a simulated device has no physical keys to press.</p>
               <div class="code-block">
-<pre><code>SDECK_SIMULATE_MODEL=plus,plus-xl GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus,plus-xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
   tests::simulated_device_tests::open_the_window_with_simulated_devices \
   -- --ignored --nocapture --test-threads=1</code></pre>
               </div>
@@ -1556,14 +1570,19 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
             <article class="card wide" id="dev-virtual-deck">
               <h4>Virtual Deck checks</h4>
               <p>The <a href="#virtual-deck">Virtual Deck</a> is covered by the five integration targets under <a href="#dev-checks">Checks</a>, its library unit tests and the GTK tests of the menu section. Every test server listens on <code>127.0.0.1</code> only, on a free port, and the test binary records the page address instead of opening a browser.
-                 Run the GTK tests on a private off-screen display of at least 1920 × 1080 (the window-size tests need it; <code>xvfb-run</code> alone gives 640 × 480), never on your desktop, with an explicit display number (<code>-n 99</code>, neither <code>-a</code> nor <code>-d</code>: parallel runs must not share a display, and <code>-d</code> may take the desktop's <code>:0</code>):</p>
+                 Run the GTK tests on a private display, as under <a href="#dev-checks">Checks</a>:</p>
               <div class="code-block">
 <pre><code>cargo test --offline --lib virtual
-xvfb-run -n 99 -s "-screen 0 1920x1080x24" env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus virtual_deck</code></pre>
+env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus virtual_deck</code></pre>
               </div>
               <p>The menu can be captured, off, first time and running with two viewers, in both themes, plus the window header while on (<code>virtual-deck-menu-off-dark.png</code>, <code>virtual-deck-menu-first-time-light.png</code>, <code>virtual-deck-window-dark.png</code>, ...), into a folder you choose:</p>
               <div class="code-block">
-<pre><code>STREAMDECK_VIRTUAL_QA_DIR=&lt;dir&gt; xvfb-run -n 99 -s "-screen 0 1920x1080x24" env GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+<pre><code>STREAMDECK_VIRTUAL_QA_DIR=&lt;dir&gt; \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
   tests::virtual_deck_ui_tests::virtual_deck_menu_capture \
   -- --exact --nocapture --test-threads=1</code></pre>
               </div>
