@@ -465,3 +465,73 @@ fn capture_waiting_window(
     banner.set_visible(false);
     runtime.set_editing_enabled(true);
 }
+
+/// The one way the window stays switched off after an import: the new files are installed and
+/// cannot be read back, so nothing may be written over them. It says to restart, on the status
+/// line and in the message that stays until dismissed.
+#[test]
+fn an_import_that_cannot_be_read_back_says_to_restart_and_stays_switched_off() {
+    run_gtk_test(|| {
+        super::action_catalog_tests::catalog_fixture(
+            "import-unreadable",
+            |widgets, layers, requests| {
+                let runtime = widgets.feature_runtime.clone();
+                let root = layers.borrow().root().to_path_buf();
+                runtime.import_configuration(root.join("bundle.sdeck-plus.json"));
+                assert!(matches!(
+                    requests.try_iter().last(),
+                    Some(LayerCommand::ImportConfiguration { .. })
+                ));
+                // Installed, then not readable: a folder where layers.conf goes.
+                std::fs::remove_file(root.join("layers.conf")).unwrap();
+                std::fs::create_dir(root.join("layers.conf")).unwrap();
+                let surface = EventSurface {
+                    status: widgets.status.clone(),
+                    connection_detail: widgets.connection_detail.clone(),
+                    toast: widgets.toast.clone(),
+                    feature_runtime: runtime.clone(),
+                    preview: widgets.preview.clone(),
+                    touch_status: widgets.touch_status.clone(),
+                    artwork: runtime.artwork().clone(),
+                    ticks: dial_totals(),
+                };
+                surface.apply(
+                    MonitorEvent::ConfigurationImportResult {
+                        root: root.clone(),
+                        result: Ok(None),
+                    },
+                    true,
+                );
+                wait_for_frame(&widgets.root);
+                let message = widgets.toast.label.text();
+                assert!(
+                    message.starts_with("Configuration imported, but reload failed: ")
+                        && message.ends_with(". Restart the application before editing."),
+                    "{message}"
+                );
+                // The message is on screen twice, and stays.
+                assert!(widgets.toast.root.reveals_child());
+                assert!(widgets.toast.tone.has_css_class("feedback-error"));
+                assert!(widgets.toast.dismiss.is_visible());
+                let line =
+                    super::preview_model_tests::descendants_of::<GtkBox>(widgets.root.upcast_ref())
+                        .into_iter()
+                        .find(|part| part.has_css_class("status-line-error"))
+                        .expect("the status line");
+                assert!(line.is_mapped());
+                assert!(
+                    super::preview_model_tests::descendants_of::<Label>(line.upcast_ref())
+                        .iter()
+                        .any(|label| label.text() == message)
+                );
+                // Nothing moves, and nothing can be written over the imported files.
+                assert!(!runtime.configuration_banner().is_visible());
+                assert!(!widgets.root.is_sensitive());
+                assert_eq!(
+                    runtime.binding_save_refusal(),
+                    Some(feature_runtime::SaveRefusal::Importing)
+                );
+            },
+        );
+    });
+}

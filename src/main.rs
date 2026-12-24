@@ -5654,10 +5654,12 @@ mod tests {
     mod page_ui_tests;
     mod parity_looks_tests;
     mod parity_window_tests;
+    mod picture_chooser_tests;
     mod plugin_add_ui_tests;
     mod plugin_field_tests;
     mod plugin_image_tests;
     mod plugin_live_value_tests;
+    mod plugin_move_tests;
     mod plugin_remove_ui_tests;
     mod plugin_startup_order_tests;
     mod plugin_ui_tests;
@@ -5674,6 +5676,7 @@ mod tests {
     mod shortcut_reference_tests;
     mod shortcut_table_tests;
     mod simulated_device_tests;
+    mod stored_choice_tests;
     mod studio_center_tests;
     mod studio_finish_tests;
     mod studio_footer_popovers_tests;

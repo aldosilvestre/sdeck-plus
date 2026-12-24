@@ -893,9 +893,9 @@ impl FeatureEditor {
         if let Some(index) = offered {
             self.action.set_selected(index as u32);
         } else {
-            // Not for this control (a multi action dropped on a dial): nothing is selected,
-            // so nothing can be saved, and the guidance says why.
-            self.action.set_selected(gtk::INVALID_LIST_POSITION);
+            // Not for this control: no action is offered, so none is selected and nothing can
+            // be saved, and the guidance says why. (A list with rows always has one selected.)
+            self.action.set_model(None::<&gtk::gio::ListModel>);
         }
         self.update_fields();
         if offered.is_none() {

@@ -124,6 +124,11 @@ impl FeatureRuntime {
     }
 
     pub(super) fn refresh_plugins(&self) {
+        // Settings left unfinished that the plugins can no longer complete are dropped for what
+        // the control holds.
+        if self.ui.plugin_editor.lost_draft() || self.ui.info_plugin_editor.lost_draft() {
+            self.ui.load_selected_binding(&self.layers);
+        }
         let Some(navigation) = self.navigation() else {
             return;
         };

@@ -45,9 +45,16 @@ impl CatalogAction {
     }
 
     /// The controls a built-in action can take; `None` when it fits every control.
-    /// A multi action runs only from a key press or a key hold.
+    /// A multi action runs only from a key press or a key hold, a touchscreen page change only
+    /// from the touch strip.
     pub(crate) fn controls(&self) -> Option<Vec<PluginControl>> {
-        (self.feature == Some(Choice::Multi)).then(|| vec![PluginControl::Key])
+        match self.feature? {
+            Choice::Multi => Some(vec![PluginControl::Key]),
+            Choice::NextTouchscreenPage | Choice::PreviousTouchscreenPage => {
+                Some(vec![PluginControl::Touch])
+            }
+            _ => None,
+        }
     }
 }
 

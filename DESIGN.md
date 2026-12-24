@@ -951,6 +951,12 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   does not support is not shown and the rest are numbered from 1. The footer holds the save status
   (a mark and words, never colour alone) and **Remove**, **Undo** and **Test action**, wrapping
   when they do not fit.
+- **Unavailable plugin choices:** a change of the installed plugins (turned off, removed, updated,
+  read again) never changes what a control is bound to. A plugin form that cannot show its binding
+  says why in a note and leaves the choice open: the plugin list reads **Choose a plugin**, the
+  second list and the setting fields are not shown, and choosing any plugin, the first too,
+  replaces the binding. It is whole again when the plugin offers it. Settings that were never
+  complete are not saved: the control shows what it holds and the status says so.
 - **Action forms** (step 1). Executable and arguments are one related adaptive group: two columns with a
   16px gap when each can receive at least 180px, otherwise stacked with 12px
   separation (in the step panel they always stack). Shortcut input and modifiers use the same adaptive group; modifiers

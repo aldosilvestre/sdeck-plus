@@ -1,6 +1,8 @@
 //! Closing while the disk refuses writes: the user is told before anything is lost. The window,
 //! its sessions and the layer worker are the production ones; the disk refuses as a user's can,
 //! with a folder where layers.conf goes.
+use super::action_catalog_tests::catalog_fixture;
+use super::autosave_tests::Rig;
 use super::model_session_tests::{start, stored_binding, wait_until, Harness};
 use super::preview_model_tests::descendants_of;
 use super::*;
@@ -391,5 +393,84 @@ fn closing_names_the_keys_of_a_swap_the_disk_did_not_take() {
             said(&dialog)
         );
         dialog.response(ResponseType::Cancel);
+    });
+}
+
+/// The guarded window over scratch stores with its layer worker played by the test, so that a
+/// write is answered only when and as the test says.
+fn guarded(tag: &str, check: impl FnOnce(&Rig, &ApplicationWindow)) {
+    catalog_fixture(tag, |widgets, layers, requests| {
+        let app = super::harness::application();
+        app.register(None::<&gtk::gio::Cancellable>).unwrap();
+        let window = widgets
+            .root
+            .root()
+            .and_downcast::<ApplicationWindow>()
+            .unwrap();
+        window.set_application(Some(&app));
+        let sessions = Rc::new(RefCell::new(vec![widgets.feature_runtime.clone()]));
+        close_guard::install(&app, &window, sessions);
+        check(&Rig::new(widgets, layers, requests), &window);
+    });
+}
+
+/// Gives key 3 a command whose write is on its way.
+fn command_on_its_way(rig: &Rig) {
+    let ui = rig.ui();
+    rig.select_key(3);
+    ui.action_picker.set_selected(1);
+    ui.text_entry.set_text("make");
+    ui.autosave.flush();
+    assert!(rig.runtime().writes_pending());
+}
+
+#[test]
+fn closing_while_a_write_is_never_answered_says_changes_are_still_being_saved() {
+    run_gtk_test(|| {
+        guarded("close-unanswered", |rig, window| {
+            command_on_its_way(rig);
+            window.close();
+            assert!(window.is_visible(), "held until the write is heard of");
+            // The guard gives up waiting and asks: nothing is known to be lost yet.
+            let dialog = asked();
+            assert!(
+                said(&dialog).contains("\u{2022} changes that are still being saved"),
+                "{}",
+                said(&dialog)
+            );
+            dialog.response(ResponseType::Cancel);
+            assert!(window.is_visible());
+            rig.answer();
+        });
+    });
+}
+
+#[test]
+fn an_edit_taken_back_while_closing_is_named_though_the_closing_write_succeeds() {
+    run_gtk_test(|| {
+        guarded("close-taken-back", |rig, window| {
+            command_on_its_way(rig);
+            // The form shows another key, so nothing of the edit stays pending in it.
+            rig.select_key(4);
+            window.close();
+            assert!(window.is_visible());
+            assert!(matches!(
+                rig.requests.try_recv(),
+                Ok(LayerCommand::SaveBinding(..))
+            ));
+            rig.runtime()
+                .binding_save_answered(Err("no space left".into()));
+            // The disk takes the closing write, without the edit that was taken back.
+            rig.answer();
+            assert_eq!(rig.stored(3), None);
+            let dialog = asked();
+            assert!(
+                said(&dialog).contains("\u{2022} your change of Key 3"),
+                "{}",
+                said(&dialog)
+            );
+            dialog.response(ResponseType::Cancel);
+            assert!(window.is_visible());
+        });
     });
 }

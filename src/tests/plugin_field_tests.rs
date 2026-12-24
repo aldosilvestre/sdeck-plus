@@ -349,6 +349,33 @@ fn undo_in_a_field_never_brings_back_what_another_control_held() {
     });
 }
 
+/// A field refilled with the text it already shows (none) is not rewritten by GTK, so what it
+/// could undo stays unless it is forgotten.
+#[test]
+fn undo_in_an_empty_field_never_brings_back_what_was_erased_for_another_control() {
+    run_gtk_test(|| {
+        desk_fixture("plugin-fields-erased", |rig, _| {
+            let ui = rig.ui();
+            // Keys 1 and 2 use no plugin: each starts with the same empty field.
+            rig.select_key(1);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            type_at_end(&entry(rig), "secret");
+            text_of(&entry(rig))
+                .emit_by_name::<()>("delete-from-cursor", &[&gtk::DeleteType::Chars, &-6i32]);
+            assert_eq!(entry(rig).text(), "");
+            rig.select_key(2);
+            rig.answer();
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            undo_in(&entry(rig));
+            assert_eq!(entry(rig).text(), "");
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(rig.stored(1), None);
+            assert_eq!(rig.stored(2), Some(Action::Command("original".into())));
+        });
+    });
+}
+
 #[test]
 fn the_keyboard_goes_to_the_first_field_of_the_control_shown_next() {
     run_gtk_test(|| {

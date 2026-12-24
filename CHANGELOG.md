@@ -76,6 +76,11 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
 - **Two writers of one configuration folder** (another copy of sdeck-plus, or an import) wait for
   each other instead of mixing writes, and a leftover temporary file never blocks a save.
 - **A deck that connects gets each picture once**, and nothing is sent to one that was unplugged.
+- **A control whose plugin or action is unavailable** shows **Choose a plugin** instead of
+  another plugin's name, and choosing any plugin, the first listed too, replaces it. A change of
+  the installed plugins never changes what a control is bound to.
+- **A touchscreen page action dragged onto a key or a dial** is refused, as **Multi action** is,
+  instead of assigning another action.
 
 ## [2.1.0] - 2026-12-22
 
