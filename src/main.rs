@@ -2363,18 +2363,21 @@ impl BindingUi {
                     .ok_or("Select information to show.")?;
                 Ok(Some(sdeck_plus::layers::DisplayBinding::Source(source)))
             }
-            1 => self
-                .info_plugin_editor
-                .display()
-                .map(|display| match display {
-                    sdeck_plus::plugins::PluginDisplay::Action(binding) => {
-                        sdeck_plus::layers::DisplayBinding::Plugin(binding)
-                    }
-                    sdeck_plus::plugins::PluginDisplay::Value(binding) => {
-                        sdeck_plus::layers::DisplayBinding::PluginValue(binding)
-                    }
-                })
-                .map(Some),
+            1 => {
+                // Read to be saved: what it shows is the control's from now on.
+                self.info_plugin_editor.claim();
+                self.info_plugin_editor
+                    .display()
+                    .map(|display| match display {
+                        sdeck_plus::plugins::PluginDisplay::Action(binding) => {
+                            sdeck_plus::layers::DisplayBinding::Plugin(binding)
+                        }
+                        sdeck_plus::plugins::PluginDisplay::Value(binding) => {
+                            sdeck_plus::layers::DisplayBinding::PluginValue(binding)
+                        }
+                    })
+                    .map(Some)
+            }
             kind @ (2 | 3) => {
                 let input = self.info_obs.chosen();
                 if input.is_empty() {
@@ -3036,6 +3039,7 @@ impl BindingUi {
             return Ok((layer, trigger, Action::None));
         }
         if matches!(self.action_kind(), ActionKind::Plugin) {
+            self.plugin_editor.claim();
             return Ok((
                 layer,
                 trigger,
@@ -5661,6 +5665,7 @@ mod tests {
     mod plugin_live_value_tests;
     mod plugin_move_tests;
     mod plugin_remove_ui_tests;
+    mod plugin_sequence_tests;
     mod plugin_startup_order_tests;
     mod plugin_ui_tests;
     mod plugin_value_tests;

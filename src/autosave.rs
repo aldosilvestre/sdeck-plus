@@ -72,6 +72,7 @@ use gtk::{glib, prelude::*, Button, Label};
 use sdeck_plus::{
     binding_editor::ControlKind,
     button_text::ButtonText,
+    features::FeatureAction,
     info::InfoSource,
     layers::{
         Action, ControlEdit, ControlSnapshot, DisplayBinding, LayerStore, PageReturn, RestoreError,
@@ -344,6 +345,7 @@ impl BindingUi {
             };
             // A form the store would refuse is one that is not finished yet.
             let store = layers.borrow();
+            self.refuse_kept(&store, &form)?;
             if !form.is_noop(&store) {
                 form.check(&store).map_err(|error| error.to_string())?;
             }
@@ -353,6 +355,38 @@ impl BindingUi {
             Ok(form) => Reading::Complete(form),
             Err(missing) => Reading::Incomplete(subject, missing),
         }
+    }
+
+    /// Refuses a form that would give its control a plugin binding that became unusable while
+    /// the form was not on screen (the information switched off, another kind chosen), unless
+    /// the control holds it or has it on its way to the disk: showing that form again is not
+    /// choosing that plugin.
+    fn refuse_kept(&self, store: &LayerStore, form: &Form) -> Result<(), String> {
+        let Subject { layer, trigger, .. } = &form.subject;
+        let waiting = self.autosave.waiting(&form.subject);
+        let waiting = waiting.as_ref();
+        if let Some(why) = self.plugin_editor.unusable_unseen() {
+            let plugin = matches!(form.action, Action::Feature(FeatureAction::Plugin(_)));
+            if plugin
+                && store.binding(layer, trigger).as_ref() != Some(&form.action)
+                && waiting.is_none_or(|waiting| waiting.action != form.action)
+            {
+                return Err(why);
+            }
+        }
+        if let Some(why) = self.info_plugin_editor.unusable_unseen() {
+            let plugin = matches!(
+                form.info,
+                Some(DisplayBinding::Plugin(_) | DisplayBinding::PluginValue(_))
+            );
+            if plugin
+                && store.display_binding(layer, trigger) != form.info
+                && waiting.is_none_or(|waiting| waiting.info != form.info)
+            {
+                return Err(why);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -740,6 +774,16 @@ impl Autosave {
             .borrow()
             .as_ref()
             .is_none_or(|filled| *filled == ui.selection())
+    }
+
+    /// The complete edit of `subject` that waits to be saved, or whose write failed.
+    fn waiting(&self, subject: &Subject) -> Option<Form> {
+        match self.0.draft.borrow().as_ref()? {
+            Draft::Ready(form) | Draft::Retry { form, .. } if form.subject == *subject => {
+                Some(form.clone())
+            }
+            _ => None,
+        }
     }
 
     /// Whether no edit waits to be saved (its pause, Enter, an import) and none failed.

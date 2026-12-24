@@ -926,6 +926,13 @@ fn a_chosen_plugin_without_an_action_is_not_replaced_when_it_goes() {
                 "{}",
                 shown(&ui.plugin_editor)
             );
+            // Read again, the choice is still open: no other plugin takes it.
+            reread(ui);
+            assert!(
+                nothing_chosen(&ui.plugin_editor),
+                "{}",
+                shown(&ui.plugin_editor)
+            );
             return_to_page(rig);
             assert_eq!(rig.stored(2), stored);
         });
@@ -1116,6 +1123,282 @@ fn a_touchscreen_page_change_dragged_onto_a_key_or_a_dial_stores_nothing() {
                 );
             }
             assert_eq!(file(&rig), before);
+        });
+    });
+}
+
+#[test]
+fn a_hidden_information_form_never_hands_one_plugins_settings_to_another() {
+    run_gtk_test(|| {
+        fixture("hidden-info", |rig, _| {
+            let ui = rig.ui();
+            give_information(rig);
+            ui.info_toggle.set_active(false);
+            ui.autosave.flush();
+            rig.answer();
+            turn(ui, "alpha", false);
+            ui.info_toggle.set_active(true);
+            ui.autosave.flush();
+            rig.answer();
+            let now = format!("{:?}", shown_information(rig, 3));
+            assert!(!now.contains("mine"), "{now}");
+        });
+    });
+}
+
+#[test]
+fn a_hidden_action_form_never_hands_one_plugins_settings_to_another() {
+    run_gtk_test(|| {
+        fixture("hidden-action", |rig, shelf| {
+            let ui = rig.ui();
+            give_action(rig);
+            ui.action_picker.set_selected(4);
+            ui.text_entry.set_text("x");
+            ui.autosave.flush();
+            rig.answer();
+            shelf.uninstall("alpha");
+            reread(ui);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            ui.autosave.flush();
+            rig.answer();
+            let now = format!("{:?}", rig.stored(3));
+            assert!(!now.contains("secret-of-alpha"), "{now}");
+        });
+    });
+}
+
+/// What showing a form again looks like once its plugin cannot be used: no plugin chosen and
+/// the reason, and nothing written over what the control holds until one is chosen.
+#[test]
+fn a_form_shown_again_names_its_unusable_plugin_and_stores_nothing_until_one_is_chosen() {
+    run_gtk_test(|| {
+        fixture("shown-again", |rig, shelf| {
+            let ui = rig.ui();
+            let refused = |why: &str| format!("Not saved yet: {}", why.trim_end_matches('.'));
+            give_information(rig);
+            ui.info_toggle.set_active(false);
+            turn(ui, "alpha", false);
+            ui.info_toggle.set_active(true);
+            assert!(nothing_chosen(&ui.info_plugin_editor));
+            assert_eq!(ui.info_plugin_editor.notice(), DISABLED);
+            assert_eq!(rig.line(), refused(DISABLED));
+            // Read again, another edit of the key waits for the choice too.
+            reread(ui);
+            let before = rig.stored(3);
+            ui.action_picker.set_selected(4);
+            ui.text_entry.set_text("y");
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(rig.stored(3), before);
+            assert_eq!(shown_information(rig, 3), None);
+            ui.action_picker.set_selected(7);
+            // Turned on again, the form is whole; turning it on wrote nothing.
+            turn(ui, "alpha", true);
+            assert_eq!(
+                ui.info_plugin_editor.field_values(),
+                settings(serde_json::json!({"channel": "mine"}))
+            );
+            assert_eq!(shown_information(rig, 3), None);
+
+            // The action: another kind stored, then its plugin removed.
+            ui.info_toggle.set_active(false);
+            give_action(rig);
+            ui.action_picker.set_selected(4);
+            ui.text_entry.set_text("x");
+            ui.autosave.flush();
+            rig.answer();
+            shelf.uninstall("alpha");
+            reread(ui);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            let gone = "Plugin \"alpha\" is not installed. The saved action \"send\" and its settings are kept; install the plugin and use Update plugins, or choose another action.";
+            assert!(nothing_chosen(&ui.plugin_editor));
+            assert_eq!(ui.plugin_editor.notice(), gone);
+            assert_eq!(rig.line(), refused(gone));
+            assert_eq!(rig.stored(3), Some(Action::Emit("x".into())));
+            ui.plugin_editor.choose_plugin("Beta");
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(
+                rig.stored(3),
+                Some(binding("beta", SEND, serde_json::json!({})))
+            );
+        });
+    });
+}
+
+/// A choice that could not be saved over the plugin binding leaves the control holding it: the
+/// form goes back to that binding as selecting the control again does.
+#[test]
+fn a_form_shown_again_keeps_the_binding_its_control_still_holds() {
+    run_gtk_test(|| {
+        fixture("still-held", |rig, shelf| {
+            let ui = rig.ui();
+            give_action(rig);
+            let stored = rig.stored(3);
+            ui.action_picker.set_selected(4);
+            ui.text_entry.set_text("");
+            shelf.uninstall("alpha");
+            reread(ui);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            assert!(
+                ui.plugin_editor.notice().contains("not installed"),
+                "{} {:?}",
+                shown(&ui.plugin_editor),
+                ui.action_picker.selected()
+            );
+            assert!(!rig.line().starts_with("Not saved"), "{}", rig.line());
+            return_to_page(rig);
+            assert_eq!(rig.stored(3), stored);
+        });
+    });
+}
+
+#[test]
+fn a_form_nobody_used_starts_from_the_new_plugins_own_defaults() {
+    run_gtk_test(|| {
+        catalog_fixture("own-defaults", |widgets, layers, requests| {
+            let shelf = Shelf::new("own-defaults");
+            let with_default = |text: &str| {
+                format!(
+                    r#"{{"type":"text","id":"channel","label":"Channel","max_length":32,"default":"{text}"}}"#
+                )
+            };
+            for (id, name) in [("alpha", "Alpha"), ("beta", "Beta")] {
+                let channel = with_default(&format!("from-{id}"));
+                shelf.install(
+                    id,
+                    name,
+                    Declared {
+                        channel: &channel,
+                        ..FIRST
+                    },
+                );
+            }
+            shelf.load(widgets);
+            let rig = Rig::new(widgets, layers, requests);
+            let ui = rig.ui();
+            // Key 2 runs a command: its plugin forms hold nothing of its own.
+            rig.select_key(2);
+            shelf.uninstall("alpha");
+            reread(ui);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(
+                ui.plugin_editor.field_values(),
+                settings(serde_json::json!({"channel": "from-beta"}))
+            );
+            assert_eq!(
+                rig.stored(2),
+                Some(binding(
+                    "beta",
+                    SEND,
+                    serde_json::json!({"channel": "from-beta"})
+                ))
+            );
+        });
+    });
+}
+
+/// A plugin the control was given without being picked in its list, by switching information
+/// on or choosing the plugin kind, is the control's plugin all the same.
+#[test]
+fn a_plugin_taken_by_default_and_saved_is_the_controls_too() {
+    run_gtk_test(|| {
+        fixture("saved-default", |rig, shelf| {
+            let ui = rig.ui();
+            rig.select_key(3);
+            ui.info_toggle.set_active(true);
+            ui.info_kind.set_selected(1);
+            ui.autosave.flush();
+            rig.answer();
+            assert!(matches!(
+                shown_information(rig, 3),
+                Some(DisplayBinding::Plugin(shown)) if shown.plugin_id == "alpha"
+            ));
+            ui.info_toggle.set_active(false);
+            turn(ui, "alpha", false);
+            ui.info_toggle.set_active(true);
+            assert!(nothing_chosen(&ui.info_plugin_editor));
+            assert_eq!(shown_information(rig, 3), None);
+
+            turn(ui, "alpha", true);
+            ui.info_toggle.set_active(false);
+            rig.select_key(4);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(plugin_of(rig.stored(4).as_ref()), Some("alpha"));
+            ui.action_picker.set_selected(4);
+            ui.text_entry.set_text("x");
+            ui.autosave.flush();
+            rig.answer();
+            shelf.uninstall("alpha");
+            reread(ui);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            ui.autosave.flush();
+            rig.answer();
+            assert!(nothing_chosen(&ui.plugin_editor));
+            assert_eq!(rig.stored(4), Some(Action::Emit("x".into())));
+        });
+    });
+}
+
+/// Settings left unfinished in a form that is not on screen take nothing from what is being
+/// typed instead.
+#[test]
+fn a_hidden_unfinished_form_leaves_what_is_being_typed_alone() {
+    run_gtk_test(|| {
+        fixture("hidden-unfinished", |rig, shelf| {
+            let ui = rig.ui();
+            rig.select_key(2);
+            ui.action_picker.set_selected(plugin_ui::PLUGIN_PICKER);
+            ui.autosave.flush();
+            rig.answer();
+            let stored = rig.stored(2);
+            ui.plugin_editor.select("alpha", STRICT);
+            ui.text_entry.set_text("");
+            ui.action_picker.set_selected(4);
+            shelf.uninstall("alpha");
+            reread(ui);
+            assert_eq!(
+                ui.action_picker.selected(),
+                4,
+                "the form is not loaded again"
+            );
+            assert_eq!(rig.stored(2), stored);
+            ui.text_entry.set_text("typed");
+            ui.autosave.flush();
+            rig.answer();
+            assert_eq!(rig.stored(2), Some(Action::Emit("typed".into())));
+        });
+    });
+}
+
+/// Switching information off and on puts back the binding the user was looking at, even one
+/// already marked as unusable: it was never anyone else's.
+#[test]
+fn a_binding_seen_as_unusable_comes_back_when_information_is_switched_off_and_on() {
+    run_gtk_test(|| {
+        fixture("seen-unusable", |rig, _| {
+            let ui = rig.ui();
+            give_information(rig);
+            let stored = shown_information(rig, 3);
+            let off_and_on = || {
+                ui.info_toggle.set_active(false);
+                assert_eq!(shown_information(rig, 3), None);
+                ui.info_toggle.set_active(true);
+                ui.autosave.flush();
+                rig.answer();
+                assert_eq!(shown_information(rig, 3), stored);
+            };
+            // Turned off while on screen.
+            turn(ui, "alpha", false);
+            off_and_on();
+            // Loaded as unusable.
+            rig.select_key(4);
+            rig.select_key(3);
+            off_and_on();
         });
     });
 }

@@ -666,6 +666,8 @@ struct Kept {
     display: PluginDisplay,
     /// Set when its settings were never complete, so it cannot be saved: why.
     refusal: Option<String>,
+    /// It became unusable while the form was not on screen, so the user has not seen it so.
+    unseen: bool,
 }
 
 /// The number `spin` shows: what is typed in it when that is a number in its range, before the
@@ -704,6 +706,10 @@ struct EditorState {
     /// The binding `populate` showed, while the user has changed nothing in the form. A change
     /// of the installed plugins keeps it as it was saved.
     saved: RefCell<Option<PluginDisplay>>,
+    /// Set once what the form holds is the control's: chosen or typed here, or read to be
+    /// saved. A change of the plugins keeps it even while the form is not on screen; a form
+    /// nobody used follows the installed plugins.
+    claimed: Cell<bool>,
     quiet: Cell<bool>,
     changed: RefCell<Vec<Callback>>,
 }
@@ -834,6 +840,7 @@ impl PluginEditor {
             offers: RefCell::default(),
             preserved: RefCell::default(),
             saved: RefCell::default(),
+            claimed: Cell::new(false),
             quiet: Cell::new(false),
             changed: RefCell::default(),
         }));
@@ -875,6 +882,11 @@ impl PluginEditor {
         self.0.changed.borrow_mut().push(Rc::new(notify));
     }
 
+    /// What the form holds is the control's from now on.
+    pub(crate) fn claim(&self) {
+        self.0.claimed.set(true);
+    }
+
     /// A choice was made.
     fn emit(&self) {
         self.emit_as(EditKind::Choice);
@@ -885,6 +897,7 @@ impl PluginEditor {
             return;
         }
         self.0.saved.borrow_mut().take();
+        self.claim();
         let callbacks: Vec<Callback> = self.0.changed.borrow().clone();
         for callback in callbacks {
             callback(kind);
@@ -943,20 +956,29 @@ impl PluginEditor {
     /// kept and said to be unavailable.
     fn refresh(&self) {
         let kept = self.0.preserved.borrow().clone();
-        if let Some(Kept { display, refusal }) = kept {
+        if let Some(Kept {
+            display,
+            refusal,
+            unseen,
+        }) = kept
+        {
             self.show_held(&display, refusal.is_none());
+            self.mark_unseen(unseen);
             return;
         }
-        // A form in use holds what its control is, or is about to be, bound to.
+        // A form in use, and one whose content is the control's, holds what the control is, or
+        // is about to be, bound to.
         let in_use = self.0.root.get_visible();
+        let claimed = self.0.claimed.get();
         let saved = self.0.saved.borrow().clone();
         let held = match saved {
             Some(saved) => Some((saved, true)),
-            None if in_use => self.draft(),
+            None if in_use || claimed => self.draft(),
             None => None,
         };
         if let Some((display, complete)) = held {
             self.show_held(&display, complete);
+            self.mark_unseen(!in_use);
             return;
         }
         // Nothing to keep: a form nobody uses follows the installed plugins.
@@ -964,7 +986,12 @@ impl PluginEditor {
             let found = self.0.hub.manifest(id);
             found.is_some_and(|(_, enabled)| enabled || !self.0.display_only)
         };
-        let plugin = self.selected_plugin().filter(|id| in_use || listed(id));
+        let plugin = match self.selected_plugin() {
+            Some(id) if in_use || listed(&id) => Some(id),
+            // What was chosen here is gone, or the choice is open already: it stays open.
+            _ if claimed => Some(NOTHING_CHOSEN.to_owned()),
+            _ => None,
+        };
         let (choice, settings) = (self.selected_choice(), self.current_settings());
         self.show(plugin.as_deref(), choice.as_ref(), Some(&settings));
     }
@@ -994,6 +1021,13 @@ impl PluginEditor {
         })
     }
 
+    /// Says whether the binding kept, if one is, became unusable out of the user's sight.
+    fn mark_unseen(&self, unseen: bool) {
+        if let Some(kept) = self.0.preserved.borrow_mut().as_mut() {
+            kept.unseen = unseen;
+        }
+    }
+
     /// Shows `display` again. One whose settings are not `complete` stays a draft while its
     /// plugin still offers it, and is kept, never to be saved, once it does not.
     fn show_held(&self, display: &PluginDisplay, complete: bool) {
@@ -1011,7 +1045,9 @@ impl PluginEditor {
 
     /// Fills the plugin and action lists for the current control and selects the requested
     /// entries (or the first ones); returns whether the requested action was shown. A requested
-    /// plugin that is not listed is never replaced by another: the choice is left open.
+    /// plugin that is not listed is never replaced by another: the choice is left open. A
+    /// `choice` belongs to its `plugin`, and `settings` to that very entry: the fields of any
+    /// other one start from their defaults.
     fn show(
         &self,
         plugin: Option<&str>,
@@ -1019,6 +1055,7 @@ impl PluginEditor {
         settings: Option<&Settings>,
     ) -> bool {
         let state = &self.0;
+        let choice = choice.filter(|_| plugin.is_some());
         let was_quiet = state.quiet.replace(true);
         let all_plugins = state.hub.plugins();
         // The fields of a plugin that was updated, turned off or on, or removed are let go.
@@ -1109,6 +1146,7 @@ impl PluginEditor {
                 .position(|candidate| candidate.choice() == *wanted)
         });
         let found = plugin_index.is_some() && (offer_index.is_some() || choice.is_none());
+        let settings = settings.filter(|_| offer_index.is_some());
         let index = offer_index.unwrap_or(0);
         state.action.set_selected(if offered.is_empty() {
             gtk::INVALID_LIST_POSITION
@@ -1385,17 +1423,28 @@ impl PluginEditor {
         *self.0.preserved.borrow_mut() = Some(Kept {
             display: display.clone(),
             refusal: unfinished.then_some(text),
+            unseen: false,
         });
     }
 
-    /// Whether the settings it holds were never complete and can no longer be: the owner shows
-    /// what its control holds instead.
+    /// Why the binding the form keeps cannot be offered, when it became so while the form was
+    /// not on screen.
+    pub(crate) fn unusable_unseen(&self) -> Option<String> {
+        let unseen = self.0.preserved.borrow().as_ref().is_some_and(|k| k.unseen);
+        unseen.then(|| self.0.notice.text().into())
+    }
+
+    /// Whether the form on screen holds settings that were never complete and can no longer be:
+    /// the owner shows what its control holds instead. One not on screen waits, so that what is
+    /// being typed elsewhere is left alone.
     pub(crate) fn lost_draft(&self) -> bool {
-        self.0
-            .preserved
-            .borrow()
-            .as_ref()
-            .is_some_and(|kept| kept.refusal.is_some())
+        self.0.root.get_visible()
+            && self
+                .0
+                .preserved
+                .borrow()
+                .as_ref()
+                .is_some_and(|kept| kept.refusal.is_some())
     }
 
     /// Starts a fresh draft for `plugin/action` (catalog assignment).
@@ -1409,6 +1458,7 @@ impl PluginEditor {
     pub(crate) fn reset(&self) {
         self.0.preserved.borrow_mut().take();
         self.0.saved.borrow_mut().take();
+        self.0.claimed.set(false);
         self.show(None, None, None);
     }
 
@@ -1509,6 +1559,30 @@ impl PluginEditor {
                 .map(|item| item.string().to_string())
         };
         (label(&self.0.plugin), label(&self.0.action))
+    }
+
+    /// Test hook: the ids of the plugin and of the action or value the lists show.
+    #[cfg(test)]
+    pub(crate) fn selected_ids(&self) -> (Option<String>, Option<String>) {
+        let choice = self.selected_choice().map(|choice| match choice {
+            Choice::Action(id) | Choice::Value(id) => id,
+        });
+        (self.selected_plugin(), choice)
+    }
+
+    /// Test hook: picks a row of the plugin list, or of the action list when `second`, as a
+    /// user does; `pick` counts round the rows there are.
+    #[cfg(test)]
+    pub(crate) fn choose_row(&self, second: bool, pick: usize) {
+        let list = if second {
+            &self.0.action
+        } else {
+            &self.0.plugin
+        };
+        let rows = list.model().map_or(0, |model| model.n_items() as usize);
+        if rows > 0 {
+            list.set_selected((pick % rows) as u32);
+        }
     }
 
     /// Test hook: whether the action list is offered.

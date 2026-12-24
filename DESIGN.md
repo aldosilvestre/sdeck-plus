@@ -958,7 +958,12 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   replaces the binding. It is whole again when the plugin offers it. Settings that were never
   complete are not saved: the control shows what it holds and the status says so. A plugin that
   is off is named as such, for an action and for information: "Plugin "Demo" is disabled. The
-  binding and its settings are kept; turn it on under Plugins to use it.".
+  binding and its settings are kept; turn it on under Plugins to use it.". A form left behind
+  (information switched off, another kind chosen) whose plugin then becomes unusable reads the
+  same way when shown again, and saves nothing until a plugin is chosen, unless the control
+  still holds that binding; one that was already on screen as unusable is put back as it was by
+  switching information off and on. Settings never pass from one plugin or action to another, and a form
+  nobody used simply follows the installed plugins.
 - **Action forms** (step 1). Executable and arguments are one related adaptive group: two columns with a
   16px gap when each can receive at least 180px, otherwise stacked with 12px
   separation (in the step panel they always stack). Shortcut input and modifiers use the same adaptive group; modifiers

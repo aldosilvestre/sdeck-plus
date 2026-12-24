@@ -80,7 +80,9 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
 - **A control whose plugin or action is unavailable** shows **Choose a plugin** instead of
   another plugin's name, and choosing any plugin, the first listed too, replaces it. A change of
   the installed plugins never changes what a control is bound to. One bound to a plugin that is
-  turned off says so, for an action and for live information.
+  turned off says so, for an action and for live information. Showing such a form again, by
+  switching information back on or choosing the kind again, stores no other plugin and never
+  moves its settings to one.
 - **A touchscreen page action dragged onto a key or a dial** is refused, as **Multi action** is,
   instead of assigning another action.
 

@@ -480,6 +480,18 @@ fn an_edit_taken_back_while_closing_is_named_though_the_closing_write_succeeds()
     });
 }
 
+/// Gives key 3 a command the disk refuses: it stays pending in the form that shows it.
+fn refused_command(rig: &Rig) {
+    command_on_its_way(rig);
+    assert!(matches!(
+        rig.requests.try_recv(),
+        Ok(LayerCommand::SaveBinding(..))
+    ));
+    rig.runtime()
+        .binding_save_answered(Err("no space left".into()));
+    rig.answer();
+}
+
 /// Leaves the session as an import whose files cannot be read back does: switched off until the
 /// application restarts, with nothing more to be written.
 fn unreadable_import(rig: &Rig) {
@@ -528,14 +540,7 @@ fn an_unwritten_edit_is_named_after_an_import_that_cannot_be_read_back() {
         guarded("close-restart-unwritten", |rig, window| {
             // The disk refuses key 3's command, which stays pending in its form, and refuses it
             // again as the import begins.
-            command_on_its_way(rig);
-            assert!(matches!(
-                rig.requests.try_recv(),
-                Ok(LayerCommand::SaveBinding(..))
-            ));
-            rig.runtime()
-                .binding_save_answered(Err("no space left".into()));
-            rig.answer();
+            refused_command(rig);
             unreadable_import(rig);
             window.close();
             // Asked at once, naming only what is unwritten.
@@ -560,6 +565,65 @@ fn an_unwritten_edit_is_named_after_an_import_that_cannot_be_read_back() {
             assert!(
                 rig.root().join("layers.conf").is_dir(),
                 "nothing written over"
+            );
+        });
+    });
+}
+
+/// With several models, the question only says that a restart is all that helps when that is so
+/// of every one of them that has something to lose.
+#[test]
+fn the_question_speaks_of_a_restart_only_when_no_model_could_still_save() {
+    run_gtk_test(|| {
+        const RESTART: &str = "Cancel keeps the window open. Nothing more is saved until you \
+                               restart the application.";
+        const LATER: &str = "close it again once the disk takes writes.";
+        catalog_fixture("close-two-waiting", |waiting, layers, requests| {
+            catalog_fixture(
+                "close-two-writing",
+                |writing, other_layers, other_requests| {
+                    let app = super::harness::application();
+                    app.register(None::<&gtk::gio::Cancellable>).unwrap();
+                    let window = waiting
+                        .root
+                        .root()
+                        .and_downcast::<ApplicationWindow>()
+                        .unwrap();
+                    window.set_application(Some(&app));
+                    let sessions = Rc::new(RefCell::new(vec![
+                        waiting.feature_runtime.clone(),
+                        writing.feature_runtime.clone(),
+                    ]));
+                    close_guard::install(&app, &window, sessions);
+                    let waiting = Rig::new(waiting, layers, requests);
+                    let writing = Rig::new(writing, other_layers, other_requests);
+                    // The first model keeps an edit it can never write, the second nothing.
+                    refused_command(&waiting);
+                    unreadable_import(&waiting);
+                    window.close();
+                    let dialog = asked();
+                    assert!(said(&dialog).contains(RESTART), "{}", said(&dialog));
+                    dialog.response(ResponseType::Cancel);
+                    // The second now has an edit the disk could still take: closing tries it
+                    // once more, and it is refused once more.
+                    refused_command(&writing);
+                    window.close();
+                    assert!(matches!(
+                        writing.requests.try_recv(),
+                        Ok(LayerCommand::SaveBinding(..))
+                    ));
+                    writing
+                        .runtime()
+                        .binding_save_answered(Err("no space left".into()));
+                    writing.answer();
+                    let dialog = asked();
+                    let said = said(&dialog);
+                    assert_eq!(said.matches("your change of Key 3").count(), 2, "{said}");
+                    assert!(said.contains(LATER), "{said}");
+                    assert!(!said.contains(RESTART), "{said}");
+                    dialog.response(ResponseType::Accept);
+                    assert!(!window.is_visible());
+                },
             );
         });
     });
