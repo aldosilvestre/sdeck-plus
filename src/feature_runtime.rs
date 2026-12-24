@@ -437,8 +437,9 @@ fn unwritten_changes(
             .collect()
     };
     let (before, now) = (merges(written), merges(shown));
-    // Pages read by their own names: a new one as the window knows it, a removed one as the
-    // files do. Without an organization a page reads as its layer key.
+    // A page is named behind its profile and folders, or two new profiles would read alike: a
+    // new one as the window knows it, a removed one as the files do. Without an organization a
+    // page reads as its layer key.
     let new_names = organization
         .map(Organization::page_names)
         .unwrap_or_default();
@@ -450,7 +451,7 @@ fn unwritten_changes(
     for (name, merged) in &now {
         match before.get(name) {
             None if shown.layers().contains_key(name) => {
-                let page = new_names.name(name);
+                let page = new_names.label(name);
                 lost.push(format!("the new page \u{201c}{page}\u{201d}"));
             }
             None => lost.push("a new touch page".into()),
@@ -460,7 +461,7 @@ fn unwritten_changes(
     }
     for name in before.keys().filter(|name| !now.contains_key(*name)) {
         lost.push(if written.layers().contains_key(name) {
-            let page = old_names.name(name);
+            let page = old_names.label(name);
             format!("the removal of page \u{201c}{page}\u{201d}")
         } else {
             "the removal of a touch page".into()

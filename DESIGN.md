@@ -973,7 +973,7 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   held and saved afterwards unless the control changed. A failed write is never shown as saved
   ("Could not save binding: <error>. Key 1 keeps its previous settings."); while the disk keeps
   refusing, the message names what may not be in the file ("… The disk still refuses writes, so
-  these may not be in the file: the removal of page “Power Menu”."). Undo keeps 50 steps for
+  these may not be in the file: the removal of page “Base / Power Menu”."). Undo keeps 50 steps for
   the session (typing a word is one), from the footer button, the "Saved" toast or Ctrl+Z outside
   a text field; it restores a control only while it holds what the edit left ("Cannot undo: this
   control was changed after that edit.") and covers action, options (a weather location

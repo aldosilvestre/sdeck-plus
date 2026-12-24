@@ -4,6 +4,7 @@
 use super::model_session_tests::{start, stored_binding, wait_until, Harness};
 use super::preview_model_tests::descendants_of;
 use super::*;
+use crate::feature_runtime::FeatureRuntime;
 use sdeck_plus::{
     device_model::{PLUS, PLUS_XL},
     organization::Organization,
@@ -54,7 +55,8 @@ fn type_command(harness: &Harness, key: u8, text: &str) {
     ui.text_entry.set_text(text);
 }
 
-fn new_page(harness: &Harness, name: &str) {
+/// A page under a new name is a profile of its own, with that one page.
+fn new_profile(harness: &Harness, name: &str) {
     let runtime = harness.session.runtime();
     let snapshot = {
         let mut layers = runtime.layers().borrow_mut();
@@ -64,8 +66,8 @@ fn new_page(harness: &Harness, name: &str) {
     runtime.persist(snapshot);
 }
 
-/// How the question names the page [`new_page`] makes: by its own name, not by its layer key.
-const NEW_PAGE: &str = "the new page \u{201c}Page 1\u{201d}";
+/// How the question names the page of the profile "Extra": behind its profile.
+const NEW_PAGE: &str = "the new page \u{201c}Extra / Page 1\u{201d}";
 
 /// Base gets the pages "Power Menu" and two named "Music", under the layer keys "Base / Page 2"
 /// to "Base / Page 4".
@@ -103,12 +105,13 @@ fn said(dialog: &gtk::Dialog) -> String {
         .join("\n")
 }
 
-/// Run the main loop long enough for every answer on its way to arrive.
-fn settle() {
-    let done = Rc::new(Cell::new(false));
-    let flag = done.clone();
-    glib::timeout_add_local_once(Duration::from_millis(600), move || flag.set(true));
-    wait_until("the loop to settle", move || done.get());
+/// Wait until `session` has heard that a write failed and every write it asked for, the one
+/// that closes the failure included, is answered.
+fn refusal_heard(session: &FeatureRuntime) {
+    let session = session.clone();
+    wait_until("the refused write to be heard", move || {
+        session.settled_for_close() && !session.lost_on_close().is_empty()
+    });
 }
 
 /// Closing hides the window from here on, as with the tray's "keep running".
@@ -120,6 +123,15 @@ fn keep_running(harness: &Harness) {
             None,
             &true.to_variant(),
         ));
+}
+
+/// Close the window, which is held while its writes are on their way, and wait for the guard
+/// to close it, which hides it.
+fn close_and_wait(harness: &Harness) {
+    harness.window.close();
+    keep_running(harness);
+    let window = harness.window.clone();
+    wait_until("the window to close", move || !window.is_visible());
 }
 
 fn on_disk(harness: &Harness, key: u8) -> Option<Action> {
@@ -141,14 +153,13 @@ fn closing_on_a_disk_that_refuses_writes_asks_and_cancel_keeps_the_edit() {
             assert!(harness.window.is_visible(), "held open until it is known");
             let dialog = asked();
             assert!(said(&dialog).contains("Key 3"), "{}", said(&dialog));
+            // The answer is handled as it is given: nothing is left to close the window.
             dialog.response(ResponseType::Cancel);
-            settle();
             assert!(harness.window.is_visible());
             assert!(question().is_none());
         }
         // The disk works again: closing saves what the form still holds and asks nothing.
-        harness.window.close();
-        settle();
+        close_and_wait(&harness);
         assert!(question().is_none());
         assert_eq!(on_disk(&harness, 3), Some(Action::Command("make".into())));
     });
@@ -181,10 +192,10 @@ fn quitting_after_hiding_asks_before_the_edit_is_lost() {
         keep_running(&harness);
         let _disk = Refusing::disk(&harness);
         type_command(&harness, 3, "make");
-        // Hiding loses nothing: the app keeps running.
+        // Hiding loses nothing: the app keeps running. It goes through at once: a guard that
+        // waited to hear from the disk, or asked, would have held the window open.
         harness.window.close();
         assert!(!harness.window.is_visible());
-        settle();
         assert!(question().is_none());
         harness.app.activate_action("guarded-quit", None);
         let dialog = asked();
@@ -201,8 +212,8 @@ fn closing_names_a_page_change_the_disk_did_not_take() {
             return;
         };
         let _disk = Refusing::disk(&harness);
-        new_page(&harness, "Extra");
-        settle();
+        new_profile(&harness, "Extra");
+        refusal_heard(&harness.session.runtime());
         harness.window.close();
         let dialog = asked();
         assert!(said(&dialog).contains(NEW_PAGE), "{}", said(&dialog));
@@ -217,10 +228,11 @@ fn closing_names_the_model_whose_edit_is_at_risk_while_another_is_shown() {
             return;
         };
         harness.show_model(&PLUS);
+        let plus = harness.session.runtime();
         let _disk = Refusing::disk(&harness);
         type_command(&harness, 3, "make");
         harness.show_model(&PLUS_XL);
-        settle();
+        refusal_heard(&plus);
         harness.window.close();
         let dialog = asked();
         assert!(
@@ -239,11 +251,31 @@ fn closing_right_after_a_page_change_waits_to_hear_whether_the_disk_took_it() {
             return;
         };
         let _disk = Refusing::disk(&harness);
-        new_page(&harness, "Extra");
+        new_profile(&harness, "Extra");
         // Closed before the worker's failure is heard: such a write answers only if it fails.
         harness.window.close();
         let dialog = asked();
         assert!(said(&dialog).contains(NEW_PAGE), "{}", said(&dialog));
+        dialog.response(ResponseType::Cancel);
+    });
+}
+
+#[test]
+fn closing_tells_the_pages_of_two_new_profiles_apart() {
+    run_gtk_test(|| {
+        let Some(harness) = saved("close-two-profiles") else {
+            return;
+        };
+        let _disk = Refusing::disk(&harness);
+        new_profile(&harness, "Painting");
+        new_profile(&harness, "Travel");
+        harness.window.close();
+        let dialog = asked();
+        let said = said(&dialog);
+        for name in ["Painting / Page 1", "Travel / Page 1"] {
+            let added = format!("\u{2022} the new page \u{201c}{name}\u{201d}");
+            assert!(said.contains(&added), "{added}: {said}");
+        }
         dialog.response(ResponseType::Cancel);
     });
 }
@@ -303,19 +335,16 @@ fn closing_on_a_working_disk_asks_nothing() {
             return;
         };
         // A page change is written once more to be sure, then the window closes on its own.
-        new_page(&harness, "Extra");
+        new_profile(&harness, "Extra");
         type_command(&harness, 3, "make");
-        harness.window.close();
-        keep_running(&harness);
-        let window = harness.window.clone();
-        wait_until("the window to close", move || !window.is_visible());
+        close_and_wait(&harness);
         assert!(question().is_none());
         assert_eq!(on_disk(&harness, 3), Some(Action::Command("make".into())));
     });
 }
 
 #[test]
-fn closing_names_removed_pages_by_their_own_names() {
+fn closing_names_removed_pages_by_their_full_names() {
     run_gtk_test(|| {
         let Some(harness) = start("close-page-names", named_pages) else {
             return;
@@ -337,7 +366,7 @@ fn closing_names_removed_pages_by_their_own_names() {
         let dialog = asked();
         let said = said(&dialog);
         // A name two pages share says which of them it is.
-        for name in ["Power Menu", "Music (4)"] {
+        for name in ["Base / Power Menu", "Base / Music (4)"] {
             let removal = format!("\u{2022} the removal of page \u{201c}{name}\u{201d}");
             assert!(said.contains(&removal), "{removal}: {said}");
         }

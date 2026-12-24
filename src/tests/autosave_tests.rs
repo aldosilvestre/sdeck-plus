@@ -4479,9 +4479,9 @@ fn a_disk_left_behind_is_told_with_what_is_at_risk() {
             }
             let message = rig.toast().label.text();
             assert!(message.contains("may not be in the file"), "{message}");
-            // The page by its own name, not by the key it is stored under.
+            // The page behind its profile, as it is named wherever it is chosen.
             assert!(
-                message.contains("the new page \u{201c}Page 1\u{201d}"),
+                message.contains("the new page \u{201c}Extra / Page 1\u{201d}"),
                 "{message}"
             );
             assert!(!message.contains("Key 3"), "it is in the file: {message}");
@@ -4530,11 +4530,9 @@ fn a_profile_the_disk_did_not_take_is_written_again_or_named() {
             }
             let message = rig.toast().label.text();
             assert!(message.contains("may not be in the file"), "{message}");
-            // Painting's page, by its own name; Travel is in the file and is not listed.
-            assert!(
-                message.ends_with("may not be in the file: the new page \u{201c}Page 1\u{201d}."),
-                "{message}"
-            );
+            // Painting's page, behind its profile; Travel is in the file and is not listed.
+            let named = "may not be in the file: the new page \u{201c}Painting / Page 1\u{201d}.";
+            assert!(message.ends_with(named), "{message}");
             assert_ne!(rig.line(), "Autosaved");
         })
     });
