@@ -509,19 +509,22 @@ fn turn(image: &Pixbuf, rotation: gtk::gdk_pixbuf::PixbufRotation) -> Result<Pix
 
 /// The picture as the display of `part` takes it: rotated, then flipped.
 fn orient(model: &DeviceModel, part: Part, image: &Pixbuf) -> Result<Pixbuf, String> {
+    let turned = rotated(image, rotation_of(model, part))?;
+    if matches!(part, Part::Key) && model.key_flip_y {
+        turned
+            .flip(false)
+            .ok_or_else(|| "could not flip image".to_string())
+    } else {
+        Ok(turned)
+    }
+}
+
+/// How the display of `part` has its pictures turned.
+fn rotation_of(model: &DeviceModel, part: Part) -> Rotation {
     match part {
-        Part::Key => {
-            let turned = rotated(image, model.key_rotation)?;
-            if model.key_flip_y {
-                turned
-                    .flip(false)
-                    .ok_or_else(|| "could not flip image".to_string())
-            } else {
-                Ok(turned)
-            }
-        }
-        Part::Strip => rotated(image, wide_rotation(model)),
-        Part::Zone => rotated(image, model.strip_rotation()),
+        Part::Key => model.key_rotation,
+        Part::Strip => wide_rotation(model),
+        Part::Zone => model.strip_rotation(),
     }
 }
 
@@ -538,6 +541,8 @@ fn wide_rotation(model: &DeviceModel) -> Rotation {
 /// The picture for the display of `part`, oriented and encoded as `model`
 /// takes it: JPEG, or an uncompressed BMP for a Legacy Mini.
 fn encode_image(model: &DeviceModel, part: Part, image: &Pixbuf) -> Result<Vec<u8>, String> {
+    #[cfg(test)]
+    ENCODINGS.with(|count| count.set(count.get() + 1));
     let image = &orient(model, part, image)?;
     // Transparency belongs to the preview/overlay. JPEG and the 24-bit BMP
     // have no alpha channel, so flatten only after compositing the overlay
@@ -1152,18 +1157,54 @@ pub fn prepare_clear_jpeg(target: ArtworkTarget) -> Result<Vec<u8>, String> {
     prepare_clear_jpeg_for(&PLUS, target)
 }
 
+/// Everything that changes the bytes of a black picture: the size it is
+/// uploaded at, after the display's rotation (turning or flipping black leaves
+/// black), and the format. The JPEG quality is fixed.
+#[derive(Clone, Copy, PartialEq)]
+struct Blank {
+    size: (u32, u32),
+    format: ImageFormat,
+}
+
+/// Blank pictures already encoded, oldest first: a page change sends one to
+/// every key and section with nothing on it.
+static BLANKS: Mutex<Vec<(Blank, Vec<u8>)>> = Mutex::new(Vec::new());
+/// More than the keys, strips and sections of every known model take.
+const KEPT_BLANKS: usize = 32;
+
 /// [`prepare_clear_jpeg`] at the image sizes and in the image format of `model`.
 pub fn prepare_clear_jpeg_for(
     model: &DeviceModel,
     target: ArtworkTarget,
 ) -> Result<Vec<u8>, String> {
     let size = dimensions_for(model, target)?;
+    let part = Part::of(target);
+    let blank = Blank {
+        size: match rotation_of(model, part) {
+            Rotation::Cw90 | Rotation::Ccw90 => (size.height, size.width),
+            Rotation::None | Rotation::Rot180 => (size.width, size.height),
+        },
+        format: model.image_format,
+    };
+    let kept = || BLANKS.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some((_, bytes)) = kept().iter().find(|(made, _)| *made == blank) {
+        return Ok(bytes.clone());
+    }
     let width = i32::try_from(size.width).map_err(|error| error.to_string())?;
     let height = i32::try_from(size.height).map_err(|error| error.to_string())?;
     let image = Pixbuf::new(Colorspace::Rgb, false, 8, width, height)
         .ok_or_else(|| "could not allocate clear image".to_string())?;
     image.fill(0x000000ff);
-    encode_image(model, Part::of(target), &image)
+    // Encoded without the lock: another thread may make the same one meanwhile.
+    let bytes = encode_image(model, part, &image)?;
+    let mut blanks = kept();
+    if blanks.iter().all(|(made, _)| *made != blank) {
+        if blanks.len() == KEPT_BLANKS {
+            blanks.remove(0);
+        }
+        blanks.push((blank, bytes.clone()));
+    }
+    Ok(bytes)
 }
 
 /// [`prepare_clear_jpeg_for`] for touch sections `span`: black on each.
@@ -1275,6 +1316,12 @@ pub(crate) fn encode_expanded_reports(
         reports.push(OutputReport(report));
     }
     Ok(reports)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many pictures this thread has encoded, for tests.
+    static ENCODINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -1855,5 +1902,100 @@ mod tests {
             ..PLUS_XL
         };
         assert_eq!(zone_window(&swapped, 6), (0, 1000, 100, 200));
+    }
+
+    /// Runs `run` and counts the pictures this thread encoded meanwhile.
+    fn encoding<T>(run: impl FnOnce() -> T) -> (T, usize) {
+        let before = ENCODINGS.with(std::cell::Cell::get);
+        let result = run();
+        (result, ENCODINGS.with(std::cell::Cell::get) - before)
+    }
+
+    /// The blank picture of `target`, encoded now from a black picture.
+    fn encoded_black(model: &DeviceModel, target: ArtworkTarget) -> Vec<u8> {
+        let size = dimensions_for(model, target).unwrap();
+        let image = Pixbuf::new(
+            Colorspace::Rgb,
+            false,
+            8,
+            size.width as i32,
+            size.height as i32,
+        )
+        .unwrap();
+        image.fill(0x000000ff);
+        encode_image(model, Part::of(target), &image).unwrap()
+    }
+
+    #[test]
+    fn a_blank_picture_is_encoded_once_and_reused() {
+        // A key size no other test uses, so this blank is this test's own.
+        let model = DeviceModel {
+            key_px: 121,
+            ..PLUS
+        };
+        let blank = |key| prepare_clear_jpeg_for(&model, ArtworkTarget::Keypad(key)).unwrap();
+        let (first, encoded) = encoding(|| blank(1));
+        assert_eq!(encoded, 1);
+        let (second, encoded) = encoding(|| blank(2));
+        assert_eq!(encoded, 0, "the second blank key is not encoded again");
+        assert!(first == second);
+        assert!(first == encoded_black(&model, ArtworkTarget::Keypad(1)));
+    }
+
+    #[test]
+    fn a_kept_blank_has_the_bytes_of_a_black_picture_encoded_for_its_model() {
+        // The same sizes as other models, in another format or orientation.
+        let bitmap = DeviceModel {
+            image_format: ImageFormat::Bmp,
+            ..PLUS
+        };
+        let turned = DeviceModel {
+            strip: PLUS.strip.map(|strip| crate::device_model::StripSpec {
+                rotation: Rotation::Cw90,
+                ..strip
+            }),
+            ..PLUS
+        };
+        let models: Vec<&DeviceModel> = DeviceModel::connectable()
+            .map(|model| model as &DeviceModel)
+            .chain([&bitmap, &turned])
+            .collect();
+        // Twice over, so that every one is compared once it is kept.
+        for model in models.iter().chain(models.iter()) {
+            let mut targets = vec![ArtworkTarget::Keypad(1)];
+            if dimensions_for(model, ArtworkTarget::TouchStripBackground).is_ok() {
+                targets.push(ArtworkTarget::TouchStripBackground);
+            }
+            if model.zones() > 0 {
+                targets.push(ArtworkTarget::EncoderZone(1));
+            }
+            for target in targets {
+                assert!(
+                    prepare_clear_jpeg_for(model, target).unwrap() == encoded_black(model, target),
+                    "{} {target:?} {:?}",
+                    model.id,
+                    model.image_format
+                );
+            }
+        }
+        let strip =
+            |model| prepare_clear_jpeg_for(model, ArtworkTarget::TouchStripBackground).unwrap();
+        assert!(strip(&PLUS) != strip(&turned) && strip(&PLUS) != strip(&bitmap));
+        assert!(prepare_clear_jpeg_for(&PLUS, ArtworkTarget::Keypad(99)).is_err());
+    }
+
+    #[test]
+    fn the_kept_blanks_are_bounded() {
+        for side in 0..3 * KEPT_BLANKS as u32 {
+            let model = DeviceModel {
+                key_px: 130 + side,
+                ..PLUS
+            };
+            let target = ArtworkTarget::Keypad(1);
+            assert!(
+                prepare_clear_jpeg_for(&model, target).unwrap() == encoded_black(&model, target)
+            );
+        }
+        assert!(BLANKS.lock().unwrap().len() <= KEPT_BLANKS);
     }
 }

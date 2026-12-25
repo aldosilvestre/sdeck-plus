@@ -19,7 +19,7 @@ mod system;
 mod weather;
 
 use super::material::{capsule, Drawn, Kit, Palette, Rgb, Shape};
-use super::{BindingIcon, Ink};
+use super::{cache, BindingIcon, Ink};
 use crate::pixels::{stamp_under, Stamp};
 use gtk::cairo::{self, Context};
 
@@ -39,24 +39,42 @@ pub(super) fn paint(
     cairo.translate(center.0, center.1);
     let unit = size / 24.0;
     cairo.scale(unit, unit);
-    // The picture and its shadow stay within 17 units of its centre; the
-    // groups below take only that much of the canvas.
+    let colour = Rgb(ink.0, ink.1, ink.2);
+    // Asked before the clip below, which is the picture's own.
+    let reproducible = cache::reproducible(cairo);
+    clip_to_reach(cairo);
+    let picture = (icon, (colour.0, colour.1, colour.2), shadows_wanted());
+    let result = cache::set_source(cairo, reproducible, picture, |cairo| {
+        drawn_group(cairo, icon, colour)
+    })
+    .and_then(|()| cairo.paint_with_alpha(ink.3));
+    cairo.restore()?;
+    result
+}
+
+/// The picture and its shadow stay within [`REACH`] units of its centre; the
+/// groups it is drawn in take only that much of the canvas.
+fn clip_to_reach(cairo: &Context) {
     cairo.rectangle(-REACH, -REACH, 2.0 * REACH, 2.0 * REACH);
     cairo.clip();
+}
+
+/// Draw `icon` in `colour`, on its contour and shadow, in a group of `cairo`,
+/// whose origin is the picture's centre and whose unit is a grid unit.
+fn drawn_group(
+    cairo: &Context,
+    icon: BindingIcon,
+    colour: Rgb,
+) -> Result<cairo::Pattern, cairo::Error> {
     // The group keeps overlapping layers from doubling a translucent ink.
     cairo.push_group();
     let (shift_x, shift_y) = shift(icon);
     cairo.translate(shift_x, shift_y);
     cairo.new_path();
-    let kit = Kit::new(cairo, Rgb(ink.0, ink.1, ink.2), shadows_wanted());
+    let kit = Kit::new(cairo, colour, shadows_wanted());
     let drawn = with_silhouette(cairo, || draw(&kit, icon));
     let picture = cairo.pop_group();
-    let result = drawn.and(picture).and_then(|picture| {
-        cairo.set_source(&picture)?;
-        cairo.paint_with_alpha(ink.3)
-    });
-    cairo.restore()?;
-    result
+    drawn.and(picture)
 }
 
 /// How far from the centre of the 24-unit grid a picture and its shadow reach.
@@ -106,7 +124,16 @@ fn with_silhouette(cairo: &Context, draw: impl FnOnce() -> Drawn) -> Drawn {
     }
     stamps.extend(ring(contour, 20, CONTOUR, 1.0, 0.0));
     stamps.extend(ring(contour * 0.5, 10, CONTOUR, 1.0, 0.0));
+    #[cfg(test)]
+    STAMPINGS.with(|count| count.set(count.get() + 1));
     stamp_under(cairo, &object, &stamps)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many pictures this thread has stamped their contour and shadow
+    /// under, for tests.
+    pub(super) static STAMPINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

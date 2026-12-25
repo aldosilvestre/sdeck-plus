@@ -30,6 +30,7 @@ use crate::{
 use gtk::cairo::{self, Context};
 use std::f64::consts::TAU;
 
+mod cache;
 mod compose;
 mod line;
 mod material;

@@ -690,7 +690,10 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   family's own colours like on the device, centred, with its contour and
   shadow and no plate) in a 40px box that never takes clicks and never
   reaches the device; the caption stays under the dial, and the dial keeps its
-  own selection ring, hover and drag. On keys and touch sections the object
+  own selection ring, hover and drag. A finished object is kept as pixels and
+  painted again from them where that gives the very same pixels; the preview's
+  dial icons and the step panel's knob are pictures at the screen's pixels,
+  repainted when the scale changes. On keys and touch sections the object
   is drawn alone in the slot the layout gives it (56px on a key, 60px on a
   section, 52px beside a page indicator), as wide as the slot, and
   centred in it; nothing is drawn behind it, so artwork or the strip shows
