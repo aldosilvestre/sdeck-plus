@@ -648,7 +648,7 @@ const INSTALL_DECLARATIONS: [(&str, &str, &str); 7] = [
     ),
 ];
 
-/// Messages of the Add plugin dialog (`src/plugin_add_ui.rs`) that the SDK page quotes.
+/// Messages of the Add plugin dialog (`src/plugin_add_ui/messages.rs`) that the SDK page quotes.
 const DIALOG_MESSAGES: [&str; 8] = [
     "This does not follow the plugin format. Nothing was installed.",
     "Repository addresses need git, and git could not be started.",
@@ -692,7 +692,7 @@ fn the_contract_states_the_clone_and_address_limits() {
 #[test]
 fn the_sdk_page_documents_the_add_plugin_dialog() {
     let page = read(&format!("docs/{SDK_PAGE}"));
-    let ui = read("src/plugin_add_ui.rs");
+    let ui = read("src/plugin_add_ui/messages.rs");
     // The page's button at the foot of the sidebar, and the one of the Plugins popover.
     for file in [
         "src/studio/sidebar/footer.rs",
