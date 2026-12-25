@@ -7,15 +7,17 @@
 //! given as [`Art`]; with [`Art::Follow`] the preview stays the same as the deck while live
 //! information, a scrolling title or a countdown repaints it. The hardware surfaces are the deck
 //! preview's style classes, the cells of a strip with merged sections are
-//! [`PreviewLayout::section_cells`], and a dial's icon is painted by [`binding_icons::paint`].
+//! [`PreviewLayout::section_cells`], and a dial's icon is painted by
+//! [`binding_icons::paint`](sdeck_plus::binding_icons::paint) through a [`DevicePainter`].
 //! Surfaces are literal hardware colours, so they stay dark in the light theme.
 //!
 //! The caller says what to show on every change of the selection, or of what [`Face`] carries
 //! besides the pictures (the hold badge, the legend, the merges).
 
+use crate::binding_icon::DevicePainter;
 use gtk::{gdk, glib, prelude::*, Box as GtkBox, Label, Orientation, Picture};
 use sdeck_plus::{
-    binding_icons::{self, BindingIcon},
+    binding_icons::BindingIcon,
     device_model::DeviceModel,
     layers::SectionSpan,
     preview_layout::{ControlRef, PreviewLayout, DIAL_OBJECT_PX},
@@ -383,9 +385,10 @@ fn dial(
     if let Some(icon) = icon.filter(|icon| icon.shown_on_controls()) {
         // The object keeps the share of the knob it has on the deck.
         let size = f64::from(DIAL_OBJECT_PX) * f64::from(KNOB_PX) / f64::from(deck_knob);
-        knob.set_draw_func(move |_, cairo, width, height| {
+        let painter = DevicePainter::default();
+        knob.set_draw_func(move |knob, cairo, width, height| {
             let centre = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-            if let Err(error) = binding_icons::paint(cairo, icon, centre, size, icon.accent()) {
+            if let Err(error) = painter.paint(knob, cairo, icon, centre, size, icon.accent()) {
                 eprintln!("Could not draw dial icon: {error}");
             }
         });

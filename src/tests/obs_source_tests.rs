@@ -1,6 +1,7 @@
 //! Choosing an OBS audio source for the two OBS information types, and what each shows:
-//! "OBS audio signal meter" (the live peak) and "OBS source volume" (the fader). A fake OBS
-//! lists the inputs and sends the events a real one does; nothing here touches a real OBS.
+//! "OBS audio signal meter" (the live peak) and "OBS source volume" (the fader), and how the
+//! watcher of each follows OBS. A fake OBS lists the inputs and sends the events a real one
+//! does; nothing here touches a real OBS.
 use super::model_session_tests::wait_until;
 use super::obs_fake::FakeObs;
 use super::*;
@@ -10,6 +11,7 @@ use sdeck_plus::{
     obs::ObsConfig,
     organization::Organization,
 };
+use std::collections::BTreeSet;
 
 pub(super) const CHOOSE: &str = "Choose an audio source";
 const OFFLINE: &str = "Connect OBS to list its audio sources";
@@ -88,6 +90,12 @@ impl Window {
 
     pub(super) fn await_headline(&self, target: ArtworkTarget, headline: &str) -> InfoValue {
         self.await_picture(target, headline, |value| value.headline == headline)
+    }
+
+    /// Forgets what has been drawn, so `latest` answers for what is drawn from now on.
+    fn forget(&self) {
+        self.drain();
+        self.seen.borrow_mut().clear();
     }
 
     /// Opens the step titled `title` of the selected control.
@@ -793,5 +801,291 @@ fn offline_both_types_are_unavailable_and_a_pressed_key_runs_nothing() {
                 );
             },
         );
+    });
+}
+
+// ---- how the two watchers follow OBS -------------------------------------------------------------
+
+/// Binds each `(page, key, information)`.
+fn bind_information(layers: &mut LayerStore, bindings: &[(&str, u8, InformationBinding)]) {
+    for (page, key, binding) in bindings {
+        layers
+            .set_information(page, &Trigger::KeyPress(*key), Some(binding.clone()))
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_unchanged_obs_reading_is_not_drawn_again_and_keeps_its_connection() {
+    run_gtk_test(|| {
+        let obs = FakeObs::start(THREE);
+        obs.set_peak("Music", 0.1);
+        obs.set_peak("Desktop Audio", 0.1);
+        with_obs_window(
+            "obs-watch-unchanged",
+            &obs.endpoint(),
+            |layers| {
+                bind_information(
+                    layers,
+                    &[
+                        ("Base", 1, meter("Music")),
+                        ("Base", 2, meter("Desktop Audio")),
+                        ("Base", 3, volume("Music")),
+                        ("Base", 4, volume("Desktop Audio")),
+                    ],
+                );
+            },
+            |window| {
+                let key = ArtworkTarget::Keypad;
+                window.await_headline(key(1), "-20 dB");
+                window.await_headline(key(2), "-20 dB");
+                window.await_headline(key(3), "100%");
+                window.await_headline(key(4), "100%");
+                let connections = obs.connections();
+                for (peak, decibels, level, percent) in
+                    [(0.01, "-40 dB", 0.5, "50%"), (0.1, "-20 dB", 1.0, "100%")]
+                {
+                    // One signal changes: the other meter's reading is the same.
+                    window.forget();
+                    obs.set_peak("Music", peak);
+                    window.await_headline(key(1), decibels);
+                    for number in [2, 3, 4] {
+                        assert_eq!(window.latest(key(number)), None, "key {number}");
+                    }
+                    // One fader moves: the other volume's reading is the same.
+                    window.forget();
+                    obs.set_volume("Desktop Audio", level);
+                    window.await_headline(key(4), percent);
+                    for number in [1, 2, 3] {
+                        assert_eq!(window.latest(key(number)), None, "key {number}");
+                    }
+                }
+                assert_eq!(
+                    obs.connections(),
+                    connections,
+                    "the same sources stay on the connections they have"
+                );
+            },
+        );
+    });
+}
+
+#[test]
+fn another_page_is_read_at_once_and_the_readings_left_behind_are_dropped() {
+    run_gtk_test(|| {
+        let obs = FakeObs::start(THREE);
+        obs.set_peak("Music", 0.1);
+        obs.set_peak("Mic/Aux", 0.01);
+        obs.set_volume("Mic/Aux", 0.5);
+        with_obs_window(
+            "obs-watch-page",
+            &obs.endpoint(),
+            |layers| {
+                bind_information(
+                    layers,
+                    &[
+                        ("Base", 1, meter("Music")),
+                        ("Base", 2, volume("Music")),
+                        ("Studio", 1, meter("Mic/Aux")),
+                        ("Studio", 2, volume("Mic/Aux")),
+                    ],
+                );
+            },
+            |window| {
+                let key = ArtworkTarget::Keypad;
+                let show = |page: &str| {
+                    assert!(window.layers.borrow_mut().select(page));
+                    window.forget();
+                    window.widgets.feature_runtime.artwork_ui().refresh(true);
+                };
+                window.await_headline(key(1), "-20 dB");
+                window.await_headline(key(2), "100%");
+                // The watchers, connected, go over to the other page's source.
+                show("Studio");
+                window.await_headline(key(1), "-40 dB");
+                window.await_headline(key(2), "50%");
+                // The first page's source changes unwatched. Coming back shows nothing old:
+                // the keys wait until OBS is read again.
+                obs.set_peak("Music", 0.5);
+                obs.set_volume("Music", 0.25);
+                show("Base");
+                for number in [1, 2] {
+                    assert_eq!(
+                        window.latest(key(number)).map(|value| value.headline),
+                        Some("...".to_owned()),
+                        "key {number}"
+                    );
+                }
+                window.await_headline(key(1), "-6 dB");
+                window.await_headline(key(2), "25%");
+            },
+        );
+    });
+}
+
+#[test]
+fn the_obs_watchers_find_obs_again_after_starting_without_it_or_losing_it() {
+    run_gtk_test(|| {
+        with_obs_window(
+            "obs-watch-retry",
+            &FakeObs::refused_endpoint(),
+            |layers| {
+                bind_information(
+                    layers,
+                    &[("Base", 1, meter("Music")), ("Base", 2, volume("Music"))],
+                );
+            },
+            |window| {
+                let key = ArtworkTarget::Keypad;
+                let unavailable = || {
+                    window.await_headline(key(1), "--");
+                    window.await_headline(key(2), "--");
+                };
+                // An OBS somewhere else: saving the settings is all it takes, as every
+                // attempt reads them again. Nothing else tells the watchers.
+                let start = |peak, level| {
+                    let obs = FakeObs::start(THREE);
+                    obs.set_peak("Music", peak);
+                    obs.set_volume("Music", level);
+                    ObsConfig {
+                        endpoint: obs.endpoint(),
+                        password: String::new(),
+                    }
+                    .save_at(window.layers.borrow().root())
+                    .unwrap();
+                    obs
+                };
+                unavailable();
+                let obs = start(0.1, 1.0);
+                window.await_headline(key(1), "-20 dB");
+                window.await_headline(key(2), "100%");
+                // OBS closes: unavailable again, until the next one.
+                drop(obs);
+                unavailable();
+                let _obs = start(0.5, 0.5);
+                window.await_headline(key(1), "-6 dB");
+                window.await_headline(key(2), "50%");
+            },
+        );
+    });
+}
+
+#[test]
+fn a_running_countdown_keeps_its_key_over_an_obs_reading() {
+    run_gtk_test(|| {
+        let obs = FakeObs::start(THREE);
+        obs.set_peak("Music", 0.1);
+        with_obs_window(
+            "obs-watch-countdown",
+            &obs.endpoint(),
+            |layers| {
+                bind_information(
+                    layers,
+                    &[
+                        ("Base", 1, meter("Music")),
+                        ("Base", 2, volume("Music")),
+                        ("Base", 3, meter("Music")),
+                        ("Base", 4, volume("Music")),
+                    ],
+                );
+            },
+            |window| {
+                let key = ArtworkTarget::Keypad;
+                window.await_headline(key(1), "-20 dB");
+                window.await_headline(key(2), "100%");
+                window.await_headline(key(3), "-20 dB");
+                window.await_headline(key(4), "100%");
+                let artwork = window.widgets.feature_runtime.artwork_ui();
+                // The countdown on a meter's key, then on a volume's key. Another key of
+                // the same source shows that the new reading arrived.
+                artwork.start_key_countdown("Base".into(), 1, 60);
+                window.forget();
+                obs.set_peak("Music", 0.01);
+                window.await_headline(key(3), "-40 dB");
+                assert_eq!(window.latest(key(1)), None, "the countdown stays");
+                artwork.start_key_countdown("Base".into(), 2, 60);
+                window.forget();
+                obs.set_volume("Music", 0.5);
+                window.await_headline(key(4), "50%");
+                assert_eq!(window.latest(key(2)), None, "the countdown stays");
+            },
+        );
+    });
+}
+
+/// The ids of this process's threads named `name`.
+fn threads_named(name: &str) -> BTreeSet<std::ffi::OsString> {
+    std::fs::read_dir("/proc/self/task")
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|task| {
+            std::fs::read_to_string(task.path().join("comm")).is_ok_and(|comm| comm.trim() == name)
+        })
+        .map(|task| task.file_name())
+        .collect()
+}
+
+/// Stops the information reader of a window over `endpoint` and expects both of its OBS
+/// watchers to end, and their readings with them. `shown` is what a meter's and a volume's
+/// key read before the stop; `None` binds no source, so the watchers are waiting for one.
+fn stopping_ends_both_watchers(tag: &str, endpoint: &str, shown: Option<(&str, &str)>) {
+    const WATCHERS: [&str; 2] = ["obs-meter", "obs-volume"];
+    // A watcher of an earlier test may still be ending; only new threads are this window's.
+    let earlier = WATCHERS.map(threads_named);
+    with_obs_window(
+        tag,
+        endpoint,
+        |layers| {
+            if shown.is_some() {
+                bind_information(
+                    layers,
+                    &[("Base", 1, meter("Music")), ("Base", 2, volume("Music"))],
+                );
+            }
+        },
+        |window| {
+            let key = ArtworkTarget::Keypad;
+            if let Some((signal, fader)) = shown {
+                window.await_headline(key(1), signal);
+                window.await_headline(key(2), fader);
+            }
+            let mine = || [0, 1].map(|index| &threads_named(WATCHERS[index]) - &earlier[index]);
+            let limit = Duration::from_secs(20);
+            super::harness::wait_within("one thread for each watcher", limit, || {
+                mine().iter().all(|threads| threads.len() == 1)
+            });
+            window.widgets.feature_runtime.stop_info_worker();
+            super::harness::wait_within("both watchers to end", limit, || {
+                mine().iter().all(BTreeSet::is_empty)
+            });
+            if shown.is_some() {
+                window.forget();
+                window.widgets.feature_runtime.artwork_ui().refresh(true);
+                for number in [1, 2] {
+                    assert_eq!(
+                        window.latest(key(number)).map(|value| value.headline),
+                        Some("...".to_owned()),
+                        "key {number}"
+                    );
+                }
+            }
+        },
+    );
+}
+
+#[test]
+fn stopping_the_information_reader_ends_both_obs_watchers() {
+    run_gtk_test(|| {
+        let obs = FakeObs::start(THREE);
+        obs.set_peak("Music", 0.1);
+        // Connected, waiting to try again, and with nothing to watch.
+        let connected = Some(("-20 dB", "100%"));
+        stopping_ends_both_watchers("obs-watch-stop", &obs.endpoint(), connected);
+        stopping_ends_both_watchers(
+            "obs-watch-stop-offline",
+            &FakeObs::refused_endpoint(),
+            Some(("--", "--")),
+        );
+        stopping_ends_both_watchers("obs-watch-stop-idle", &obs.endpoint(), None);
     });
 }

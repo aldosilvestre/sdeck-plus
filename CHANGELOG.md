@@ -57,6 +57,14 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
   return destinations, summaries and messages), as *Base / Power Menu*, with the page number,
   *Power Menu (2)*, when pages of a profile share a name. A renamed page no longer appears there
   under the name it was created with.
+- **Faster window and device.** The window answers page and profile changes much faster and
+  opens faster, and every model gets its pictures sooner. On a Stream Deck +, a page change went
+  from 0.27 s to 0.03 s in the window and from 0.09 s to 0.04 s on the device, and opening from
+  0.9 s to 0.4 s. On a + XL, a page change went from 0.46 s to 0.09 s in the window and from
+  0.31 s to 0.11 s on the device, and opening from 1.4 s to 0.7 s. Live information takes about
+  a quarter (+) to over a third (+ XL) less processor time. Times are approximate, measured with
+  release builds and simulated devices on the developer's computer; real devices and other
+  computers will differ.
 
 ### Fixed
 

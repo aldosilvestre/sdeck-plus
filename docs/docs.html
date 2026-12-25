@@ -1533,6 +1533,16 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
                   <tr><th><code>autosave_tests</code></th><td><code>STREAMDECK_AUTOSAVE_QA_DIR</code></td></tr>
                 </table>
               </div>
+              <div class="code-block">
+<pre><code># Performance probe (opt-in): compare its PERF lines before and after a change
+# SDECK_PERF_MODEL is the id of any supported model (plus when unset)
+d=$(mktemp -d /var/tmp/sdeck-perf.XXXXXX)
+env -u WAYLAND_DISPLAY TMPDIR="$d" XDG_RUNTIME_DIR="$d" GDK_BACKEND=x11 SDECK_PERF_MODEL=plus \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --release --offline --bin sdeck-plus \
+  tests::performance_probe::performance_probe \
+  -- --exact --ignored --nocapture</code></pre>
+              </div>
             </article>
             <article class="card wide" id="dev-screenshots">
               <h4>Documentation screenshots</h4>
@@ -1633,12 +1643,16 @@ cargo test --offline --test plugin_sdk</code></pre>
               <h4>Code organization</h4>
               <div class="table-scroll">
                 <table class="ref-table key-table wrap-keys">
-                  <tr><th><code>src/main.rs</code></th><td>Startup, configuration window, worker lifecycle, GTK test fixtures</td></tr>
-                  <tr><th><code>src/feature_runtime.rs</code></th><td>Serialized action work, profiles, page returns, feedback</td></tr>
+                  <tr><th><code>src/main.rs</code></th><td>Startup and command line</td></tr>
+                  <tr><th><code>src/window.rs</code>, <code>src/window/session.rs</code></th><td>The configuration window: opening and closing, worker lifecycle, one session per model</td></tr>
+                  <tr><th><code>src/tests.rs</code>, <code>src/tests/</code></th><td>The GTK binary's test fixtures and window tests</td></tr>
+                  <tr><th><code>src/binding_ui.rs</code>, <code>src/binding_ui/</code>, <code>src/form_widgets.rs</code></th><td>One model's binding editor: the form and its live information fields, the control and event it is on, and the form's building blocks</td></tr>
+                  <tr><th><code>src/artwork_ui.rs</code>, <code>src/artwork_ui/</code>, <code>src/event_surface.rs</code></th><td>The preview's pictures and live readings, the pictures the device is to draw, and what events change in the window, live input included</td></tr>
+                  <tr><th><code>src/feature_runtime.rs</code>, <code>src/feature_runtime/worker.rs</code>, <code>src/layer_commands.rs</code></th><td>Serialized action work and store writes, profiles, page returns, feedback</td></tr>
                   <tr><th><code>src/features.rs</code>, <code>src/feature_runtime/multi.rs</code>, <code>src/multi_editor.rs</code>, <code>src/action_form.rs</code></th><td>Multi action: model and validation, the step sequencer, the step list and popover, and the action form shared by the editor and the step popover</td></tr>
                   <tr><th><code>src/device_model.rs</code>, <code>src/device_roots.rs</code></th><td>Model registry (<a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DEVICES.md">DEVICES.md</a>) and each model's data folder</td></tr>
                   <tr><th><code>src/preview_layout.rs</code></th><td>Preview geometry for any registry model</td></tr>
-                  <tr><th><code>src/studio.rs</code>, <code>src/studio/</code></th><td>The window's parts: banners and start-up state, sidebar tree, page path and empty-page guide, step panel and action picker, button text options, plugin and OBS popovers</td></tr>
+                  <tr><th><code>src/studio.rs</code>, <code>src/studio/</code></th><td>The window's parts: header, banners and start-up state, sidebar tree, page path and empty-page guide, step panel and action picker, button text options and strip pictures, plugin and OBS popovers</td></tr>
                   <tr><th><code>src/autosave.rs</code>, <code>src/feature_runtime/binding_save.rs</code></th><td>Autosave, the session's Undo history, one tracked write per edit and what happens when a write fails</td></tr>
                   <tr><th><code>src/close_guard.rs</code></th><td>The question before closing or quitting loses an edit the disk did not take</td></tr>
                   <tr><th><code>src/layers/control_edit.rs</code>, <code>src/local_artwork/edit.rs</code>, <code>src/layers/root_lock.rs</code></th><td>Compare-and-restore of one control's bindings and artwork, and the lock a save or import holds on its configuration folder</td></tr>
@@ -1647,7 +1661,7 @@ cargo test --offline --test plugin_sdk</code></pre>
                   <tr><th><code>src/info.rs</code>, <code>src/info_render.rs</code></th><td>Live readings and the key/section compositor</td></tr>
                   <tr><th><code>src/desktop_actions/audio_output.rs</code></th><td>Fixed and rotating PipeWire output selection</td></tr>
                   <tr><th><code>src/tray.rs</code>, <code>src/autostart.rs</code></th><td>Tray menu, About dialog, login startup entry</td></tr>
-                  <tr><th><code>src/virtual_deck.rs</code>, <code>src/virtual_deck/</code>, <code>src/virtual_deck_ui.rs</code>, <code>src/event_api/virtual_device.rs</code></th><td>Virtual Deck: the plain HTTP and WebSocket server (challenge-response login, the password verifier held in memory, sessions, the port's settings file, the deck and login pages), the header menu section with its glue thread, and the virtual device the hub serves</td></tr>
+                  <tr><th><code>src/virtual_deck.rs</code>, <code>src/virtual_deck/</code>, <code>src/virtual_deck_ui.rs</code>, <code>src/virtual_deck_ui/</code>, <code>src/event_api/virtual_device.rs</code></th><td>Virtual Deck: the plain HTTP and WebSocket server (challenge-response login, the password verifier held in memory, sessions, the port's settings file, the deck and login pages), the header menu section with its glue thread, and the virtual device the hub serves</td></tr>
                   <tr><th><code>src/ui.rs</code>, <code>src/ui/overlay.rs</code>, <code>DESIGN.md</code></th><td>Shared controls, popovers, dialogs and notes; layout and accessibility contract</td></tr>
                   <tr><th><code>src/ui/scaled_bin.rs</code>, <code>src/ui/stable_width.rs</code></th><td>Layout containers: the preview's 0.6&times;&ndash;1.35&times; scale and the side columns' widths</td></tr>
                 </table>

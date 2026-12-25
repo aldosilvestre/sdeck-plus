@@ -345,25 +345,14 @@ impl Shared {
     }
 }
 
-fn route_artwork(shared: &Shared, stop: &StopSignal, commands: Receiver<ArtworkCommand>) {
+/// The loop of every router: deliver what arrives, in order, until stop is
+/// seen, the last sender is gone or `send` refuses. It polls instead of
+/// blocking because shutdown joins routers whose senders may still be alive.
+fn route<T>(stop: &StopSignal, commands: Receiver<T>, send: impl Fn(T) -> Result<(), HubClosed>) {
     while stop.live() {
         match commands.recv_timeout(ROUTE_POLL) {
             Ok(command) => {
-                if shared.send_artwork_to_active(command).is_err() {
-                    return;
-                }
-            }
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
-        }
-    }
-}
-
-fn route_controls(shared: &Shared, stop: &StopSignal, commands: Receiver<DeviceAction>) {
-    while stop.live() {
-        match commands.recv_timeout(ROUTE_POLL) {
-            Ok(action) => {
-                if shared.send_control_to_active(action).is_err() {
+                if send(command).is_err() {
                     return;
                 }
             }
@@ -384,17 +373,9 @@ pub(super) fn route_artwork_to(
     thread::Builder::new()
         .name(format!("hid-art-{}", model.id))
         .spawn(move || {
-            while stop.live() {
-                match commands.recv_timeout(ROUTE_POLL) {
-                    Ok(command) => {
-                        if shared.send_artwork(Some(model.id), command).is_err() {
-                            return;
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            }
+            route(&stop, commands, |command| {
+                shared.send_artwork(Some(model.id), command)
+            })
         })
 }
 
@@ -408,17 +389,9 @@ pub(super) fn route_controls_to(
     thread::Builder::new()
         .name(format!("hid-ctl-{}", model.id))
         .spawn(move || {
-            while stop.live() {
-                match commands.recv_timeout(ROUTE_POLL) {
-                    Ok(action) => {
-                        if shared.send_control(Some(model.id), action).is_err() {
-                            return;
-                        }
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            }
+            route(&stop, commands, |action| {
+                shared.send_control(Some(model.id), action)
+            })
         })
 }
 
@@ -680,8 +653,16 @@ where
             let shared = hub.shared.clone();
             let stop = hub.stop.clone();
             thread::scope(|scope| {
-                scope.spawn(|| route_artwork(&shared, &stop, artwork_commands));
-                scope.spawn(|| route_controls(&shared, &stop, control_commands));
+                scope.spawn(|| {
+                    route(&stop, artwork_commands, |command| {
+                        shared.send_artwork_to_active(command)
+                    })
+                });
+                scope.spawn(|| {
+                    route(&stop, control_commands, |action| {
+                        shared.send_control_to_active(action)
+                    })
+                });
                 hub.serve();
                 hub.finish();
             });
@@ -701,135 +682,4 @@ where
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::local_artwork::ArtworkTarget;
-
-    fn clear(key: u8) -> ArtworkCommand {
-        ArtworkCommand::Clear {
-            target: ArtworkTarget::Keypad(key),
-        }
-    }
-
-    #[test]
-    fn held_artwork_is_bounded_by_the_number_of_targets_on_both_paths() {
-        let (events, _received) = channel();
-        let shared = Shared::new(events);
-        for round in 0..100_000u32 {
-            let key = 1 + (round % 8) as u8;
-            // The addressed path and the one-session adapter path (no model yet).
-            shared.send_artwork(Some("plus-xl"), clear(key)).unwrap();
-            shared.send_artwork(None, clear(key)).unwrap();
-        }
-        let state = shared.lock();
-        assert_eq!(state.pending[&Some("plus-xl")].len(), 8);
-        assert_eq!(state.pending[&None].len(), 8);
-        assert_eq!(state.snapshots["plus-xl"].len(), 8);
-    }
-
-    fn plus_on(path: &str) -> DeviceKey {
-        DeviceKey {
-            path: path.into(),
-            serial: None,
-            model: &crate::device_model::PLUS,
-        }
-    }
-
-    #[test]
-    fn artwork_sent_before_any_model_is_known_reaches_the_first_device_once() {
-        let (events, _received) = channel();
-        let shared = Shared::new(events);
-        shared.send_artwork(None, clear(1)).unwrap();
-        shared.send_artwork(None, clear(2)).unwrap();
-        let attachment = shared.attach(&plus_on("p"));
-        let drawn: Vec<_> = attachment
-            .artwork
-            .try_iter()
-            .map(|command| command_target(&command))
-            .collect();
-        assert_eq!(
-            drawn,
-            [
-                Some(ArtworkTarget::Keypad(1)),
-                Some(ArtworkTarget::Keypad(2))
-            ]
-        );
-    }
-
-    struct Idle;
-
-    impl Device for Idle {
-        fn read(&self, _: &mut [u8]) -> Result<usize, String> {
-            thread::park_timeout(Duration::from_millis(1));
-            Ok(0)
-        }
-        fn write(&self, report: &[u8]) -> Result<usize, String> {
-            Ok(report.len())
-        }
-        fn write_feature(&self, report: &[u8]) -> Result<usize, String> {
-            Ok(report.len())
-        }
-    }
-
-    /// What a consumer sends on seeing `Connected` must reach that device, so
-    /// the announcement may not overtake the routing. The test holds the
-    /// routing table while the device opens: nothing can be routed to it, so
-    /// it must not be announced yet.
-    #[test]
-    fn a_device_is_announced_only_once_commands_can_reach_it() {
-        let limit = Duration::from_secs(10);
-        let (events, received) = channel();
-        let (opening, opened) = channel();
-        let (resume, resumed) = channel::<()>();
-        let resumed = Arc::new(Mutex::new(resumed));
-        let mut hid = spawn(
-            events,
-            move |_| {
-                let (opening, resumed) = (opening.clone(), resumed.clone());
-                Ok(vec![Candidate {
-                    key: plus_on("p"),
-                    open: Box::new(move || {
-                        let _ = opening.send(());
-                        let _ = resumed.lock().unwrap().recv_timeout(limit);
-                        Ok(Idle)
-                    }),
-                }])
-            },
-            |_, _| Ok(Vec::new()),
-            Cadence::default(),
-        );
-        let connected = |event: &MonitorEvent| matches!(event, MonitorEvent::Connection(state) if state.is_connected());
-        opened.recv_timeout(limit).unwrap();
-        let shared = hid.handle.shared.clone().unwrap();
-        let routing = shared.lock();
-        resume.send(()).unwrap();
-        // An event that must not come has no signal to wait for.
-        let deadline = Instant::now() + Duration::from_millis(500);
-        let mut early = false;
-        while let Ok(event) =
-            received.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        {
-            early |= connected(&event);
-        }
-        // Released before asserting, so a failure does not poison the hub.
-        drop(routing);
-        assert!(!early, "announced before it can be reached");
-        while !connected(&received.recv_timeout(limit).expect("the announcement")) {}
-        hid.shutdown();
-    }
-
-    #[test]
-    fn a_snapshot_clears_the_hold_and_newer_commands_replace_older_ones() {
-        let mut held = vec![clear(1), clear(2)];
-        hold(&mut held, clear(1));
-        assert_eq!(held.len(), 2);
-        hold(&mut held, ArtworkCommand::Replace(vec![clear(3)]));
-        assert_eq!(held.len(), 1);
-        hold(&mut held, clear(3));
-        assert_eq!(held.len(), 2);
-        let ArtworkCommand::Replace(inner) = &held[0] else {
-            panic!("the snapshot stays first");
-        };
-        assert!(inner.is_empty(), "the newer command supersedes its entry");
-    }
-}
+mod tests;

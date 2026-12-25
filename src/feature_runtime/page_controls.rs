@@ -256,15 +256,11 @@ impl FeatureRuntime {
         let (tree, path, active, pending, empty, profile) = {
             let layers = self.layers.borrow();
             let organization = self.organization.borrow();
-            let tree = organization.as_ref().map_or_else(
+            let tree = self.synced_organization(&layers).map_or_else(
                 || OrganizationTree {
                     profiles: Vec::new(),
                 },
-                |organization| {
-                    let mut synced = organization.clone();
-                    synced.sync(&layers);
-                    synced.tree()
-                },
+                |synced| synced.tree(),
             );
             let artwork = self.artwork.store.borrow();
             let mut minis = navigation.minis.borrow_mut();

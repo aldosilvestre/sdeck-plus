@@ -258,7 +258,7 @@ supporting ink `#536170`, faint `#6b7682`, primary action and focus cue `#0e7183
 success `#176d49`, warning `#815900`. Tone text on its own 16% tint and over `desk_surface` or
 `desk_bg` reaches 4.5:1 in both themes (guarded by `tests/ui_css.rs`); `desk_bg` text on the cyan
 primary fill and cyan text on the selection fill reach 4.5:1 too (the palette contrast test in
-`src/main.rs`). The primary hover and press fills, the selection ring and its gap and the
+`src/tests.rs`). The primary hover and press fills, the selection ring and its gap and the
 live-input colours are `desk_*` tokens too (`desk_cyan_hover`, `desk_cyan_pressed`, `desk_ring`,
 `desk_ring_gap`, `desk_live_press`, `desk_live_rotate`, `desk_live_touch`), defined in both theme
 files; the ring (`#85dce8`) and its gap (`#111419`) are the same in both. The hardware preview
@@ -690,7 +690,10 @@ opened from the deck by the Organization action **Open folder**. Creating never 
   family's own colours like on the device, centred, with its contour and
   shadow and no plate) in a 40px box that never takes clicks and never
   reaches the device; the caption stays under the dial, and the dial keeps its
-  own selection ring, hover and drag. On keys and touch sections the object
+  own selection ring, hover and drag. A finished object is kept as pixels and
+  painted again from them where that gives the very same pixels; the preview's
+  dial icons and the step panel's knob are pictures at the screen's pixels,
+  repainted when the scale changes. On keys and touch sections the object
   is drawn alone in the slot the layout gives it (56px on a key, 60px on a
   section, 52px beside a page indicator), as wide as the slot, and
   centred in it; nothing is drawn behind it, so artwork or the strip shows
