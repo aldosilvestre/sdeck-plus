@@ -10,10 +10,11 @@ use crate::{
     image_output::{resize_background, ImageDimensions},
     info::{Glyph, InfoValue},
     layers::SectionSpan,
+    pixels::{premultiplied_argb, rgba_pixbuf, rounded},
 };
 use gtk::{
     cairo::{self, Context},
-    gdk_pixbuf::{Colorspace, Pixbuf},
+    gdk_pixbuf::Pixbuf,
     pango::{self, prelude::FontMapExt},
 };
 use std::{f64::consts::PI, path::Path, time::Duration};
@@ -269,27 +270,7 @@ fn backdrop(width: i32, height: i32, source: Option<&Path>) -> Result<Vec<u8>, S
         },
         source,
     )?;
-    let bytes = image.read_pixel_bytes();
-    let stride = usize::try_from(image.rowstride()).map_err(|error| error.to_string())?;
-    let channels = image.n_channels() as usize;
-    let mut canvas = Vec::with_capacity(columns * rows * 4);
-    for y in 0..rows {
-        for x in 0..columns {
-            let offset = y * stride + x * channels;
-            let alpha = if image.has_alpha() {
-                bytes[offset + 3]
-            } else {
-                255
-            };
-            let premultiply = |channel| u32::from(bytes[offset + channel]) * u32::from(alpha) / 255;
-            let pixel = u32::from(alpha) << 24
-                | premultiply(0) << 16
-                | premultiply(1) << 8
-                | premultiply(2);
-            canvas.extend_from_slice(&pixel.to_ne_bytes());
-        }
-    }
-    Ok(canvas)
+    premultiplied_argb(&image)
 }
 
 /// The kind of picture [`compose`] draws.
@@ -343,29 +324,7 @@ fn compose(
         }
         .map_err(|error| error.to_string())?;
     }
-    let data = surface.data().map_err(|error| error.to_string())?;
-    let mut rgba = Vec::new();
-    for pixel in data.as_chunks::<4>().0 {
-        let [alpha, red, green, blue] = u32::from_ne_bytes(*pixel).to_be_bytes();
-        // Cairo stores premultiplied channels; Pixbuf expects straight RGBA.
-        for channel in [red, green, blue] {
-            rgba.push(if alpha == 0 {
-                0
-            } else {
-                (u16::from(channel) * 255 / u16::from(alpha)).min(255) as u8
-            });
-        }
-        rgba.push(alpha);
-    }
-    Ok(Pixbuf::from_bytes(
-        &gtk::glib::Bytes::from_owned(rgba),
-        Colorspace::Rgb,
-        true,
-        8,
-        width,
-        height,
-        width * 4,
-    ))
+    rgba_pixbuf(&mut surface)
 }
 
 fn set(cairo: &Context, color: Color) {
@@ -399,21 +358,6 @@ fn accent(value: &InfoValue) -> Color {
         Glyph::ObsIdle | Glyph::MediaIdle => GREY,
         Glyph::Play | Glyph::Pause => MEDIA,
     }
-}
-
-fn rounded(cairo: &Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
-    cairo.new_sub_path();
-    cairo.arc(x + width - radius, y + radius, radius, -PI / 2.0, 0.0);
-    cairo.arc(
-        x + width - radius,
-        y + height - radius,
-        radius,
-        0.0,
-        PI / 2.0,
-    );
-    cairo.arc(x + radius, y + height - radius, radius, PI / 2.0, PI);
-    cairo.arc(x + radius, y + radius, radius, PI, 3.0 * PI / 2.0);
-    cairo.close_path();
 }
 
 fn make_layout(
@@ -1246,6 +1190,7 @@ fn draw_bar(
 mod tests {
     use super::*;
     use crate::info::{parse_volume, InfoSource};
+    use gtk::gdk_pixbuf::Colorspace;
 
     #[test]
     fn timer_caption_is_smaller_and_above_the_large_time_without_clipping() {

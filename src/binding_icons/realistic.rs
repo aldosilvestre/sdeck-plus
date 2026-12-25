@@ -20,6 +20,7 @@ mod weather;
 
 use super::material::{capsule, Drawn, Kit, Palette, Rgb, Shape};
 use super::{BindingIcon, Ink};
+use crate::pixels::{stamp_under, Stamp};
 use gtk::cairo::{self, Context};
 
 /// Draw `icon` centred on `center`, `size` pixels square, in the family
@@ -93,61 +94,19 @@ fn with_silhouette(cairo: &Context, draw: impl FnOnce() -> Drawn) -> Drawn {
                 let angle = f64::from(index) * std::f64::consts::TAU / f64::from(count);
                 (
                     (angle.cos() * reach, angle.sin() * reach + drop),
-                    colour,
+                    (colour.0, colour.1, colour.2),
                     alpha,
                 )
             })
             .collect::<Vec<_>>()
     };
-    let mut stamps = Vec::new();
+    let mut stamps: Vec<Stamp> = Vec::new();
     for (reach, alpha) in SHADOW_RINGS {
         stamps.extend(ring(reach, 12, Rgb::BLACK, alpha, SHADOW_DROP));
     }
     stamps.extend(ring(contour, 20, CONTOUR, 1.0, 0.0));
     stamps.extend(ring(contour * 0.5, 10, CONTOUR, 1.0, 0.0));
-    // Each stamp composites a whole-canvas mask, so clip them to the ink plus
-    // the farthest stamp: outside that the mask is transparent anyway.
-    cairo.save()?;
-    let mut margin = (0.0f64, 0.0f64);
-    for ((x, y), _, _) in &stamps {
-        let (x, y) = cairo.user_to_device_distance(*x, *y)?;
-        margin = (margin.0.max(x.abs()), margin.1.max(y.abs()));
-    }
-    let shown = match super::ink_extents(&object) {
-        Some(Some((x, y, width, height))) => {
-            let (grow_x, grow_y) = (margin.0.ceil() + 2.0, margin.1.ceil() + 2.0);
-            let matrix = cairo.matrix();
-            cairo.identity_matrix();
-            cairo.rectangle(
-                x - grow_x,
-                y - grow_y,
-                width + 2.0 * grow_x,
-                height + 2.0 * grow_y,
-            );
-            cairo.clip();
-            cairo.set_matrix(matrix);
-            true
-        }
-        Some(None) => false,
-        None => true,
-    };
-    let result = (|| {
-        if !shown {
-            return Ok(());
-        }
-        for ((x, y), colour, alpha) in &stamps {
-            cairo.save()?;
-            cairo.translate(*x, *y);
-            cairo.set_source_rgba(colour.0, colour.1, colour.2, *alpha);
-            let stamped = cairo.mask(&object);
-            cairo.restore()?;
-            stamped?;
-        }
-        cairo.set_source(&object)?;
-        cairo.paint()
-    })();
-    cairo.restore()?;
-    result
+    stamp_under(cairo, &object, &stamps)
 }
 
 #[cfg(test)]

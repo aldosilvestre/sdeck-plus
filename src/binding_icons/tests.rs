@@ -1,10 +1,14 @@
+use super::compose::{caption_layout, caption_lines, draw_key_picture, KEY_CHIP_LOWER};
+use super::line::STROKES;
 use super::*;
+use crate::button_text::ButtonText;
 use crate::desktop_actions::{DesktopAction, MediaCommand, ScrollDirection};
 use crate::device_control::DeviceAction;
 use crate::features::{FeatureAction, TouchscreenAction};
 use crate::layers::SectionSpan;
 use crate::obs::{ObsAction, ObsMediaCommand};
 use crate::organization::NavigationAction;
+use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use std::path::PathBuf;
 use std::time::Duration;
 
