@@ -3,7 +3,7 @@
 //! thread that draws the readings that changed. `obs_meters` and `obs_volumes` say what each
 //! of them reads.
 use super::{plugin_values::Shown, FeatureRuntime};
-use crate::{ArtworkTarget, ArtworkUi, InfoState};
+use crate::{artwork_ui::InfoState, ArtworkTarget, ArtworkUi};
 use gtk::glib;
 use sdeck_plus::{
     info::InfoValue,
