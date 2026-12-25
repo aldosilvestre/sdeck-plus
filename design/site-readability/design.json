@@ -1,0 +1,35 @@
+{
+  "title": "Website: readable sections",
+  "brief": "Make the GitHub Pages site easier to read: three ways to organize the documentation and one shorter landing page. The three documentation boards show the same real content (Autosave and Undo, Dials and touch strip, Stream Deck Classic, device not detected).",
+  "feature": "odd/tasks/website-readability.md",
+  "artboards": [
+    {
+      "file": "01-one-page-folded.html",
+      "title": "Docs · One page, folded",
+      "tradeoff": "One page and one search box, so old links stay where they are, but the page stays long, the details hide behind folds that the site script has to learn to open for search and links, and the four topics show 111, 152, 141 and 140 words against 596, 1,066, 487 and 466 today.",
+      "width": 1440,
+      "height": 5550
+    },
+    {
+      "file": "02-topic-pages.html",
+      "title": "Docs · Home by task, one page per topic",
+      "tradeoff": "Each question gets a short page with its own address, but it means about 30 pages kept by hand with no build step, every old docs.html#… link to forward, a search that has to read every page, and more words on screen than the folded page (256, 499, 191 and 201 against 596, 1,066, 487 and 466 today).",
+      "width": 1440,
+      "height": 3620
+    },
+    {
+      "file": "03-guide-and-reference.html",
+      "title": "Docs · Guide and reference",
+      "tradeoff": "New readers get one short path and everyone else one compact entry per feature (117, 162, 111 and 127 words on screen against 596, 1,066, 487 and 466 today), but the guide says some facts a second time, the long reference list leans on search, and on a phone the two layers turn into tabs.",
+      "width": 1440,
+      "height": 3500
+    },
+    {
+      "file": "04-landing-shorter.html",
+      "title": "Landing · Fewer sections",
+      "tradeoff": "About 3.3 times shorter (7,950 px against 26,100, 810 words against 3,600) at the cost of the long screenshot tour. Sections that go away: the overview tiles and the sixteen feature rows become eight features plus an 'Also in the app' line (export, symlink and upgrade notes stay in the docs); the gallery becomes pictures that enlarge; the action tabs become one category line that keeps #actions; the ticker, the hero counters and the closing banner are dropped; the two documentation teasers become question links that keep #configuration and #development; #overview and #gallery now land on the features. Facts only the landing page has today (Menu > Help, Alternate two shortcuts, icons kept on idle timer keys) have to be added to the docs first.",
+      "width": 1440,
+      "height": 7960
+    }
+  ]
+}
