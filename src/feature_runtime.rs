@@ -10,9 +10,6 @@ use sdeck_plus::{
     obs::ObsConfig,
     organization::{NavigationAction, Organization, PageNames},
 };
-
-/// How long the connection a dial turns OBS volumes over is kept after its last turn.
-const DIAL_IDLE: Duration = Duration::from_secs(10);
 use std::{
     cell::{Cell, OnceCell, RefCell},
     path::{Path, PathBuf},
@@ -41,6 +38,7 @@ pub(crate) mod plugin_values;
 mod sections;
 mod timer_sound;
 mod touchscreen;
+mod worker;
 
 pub(crate) use binding_save::{CommitError, SaveId, SaveOutcome, SaveRefusal, SaveReport};
 #[cfg(test)]
@@ -52,6 +50,7 @@ pub(crate) use model_session::{
     SessionFactory, SessionRoots, SharedHeader,
 };
 use page_controls::Navigation;
+pub(crate) use worker::run_worker_at;
 
 /// The root OBS settings live in: the session's, or the Stream Deck + root.
 pub(crate) fn active_root(root: Option<&Path>) -> std::io::Result<PathBuf> {
@@ -69,475 +68,6 @@ pub(crate) fn run_worker(
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
     run_worker_at(receiver, output, stop, None);
-}
-
-/// Runs queued layer commands; `root` is the active model root that OBS
-/// settings are read from and saved to.
-pub(crate) fn run_worker_at(
-    receiver: mpsc::Receiver<LayerCommand>,
-    output: mpsc::Sender<MonitorEvent>,
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    root: Option<PathBuf>,
-) {
-    let mut executor = sdeck_plus::layers::ActionExecutor::new(
-        sdeck_plus::layers::SystemProcessRunner,
-        sdeck_plus::keyboard::Keyboard::new(),
-    );
-    let mut interrupted = None;
-    // The command that ended a run of dial turns: it was read, so it runs next.
-    let mut held = None;
-    let mut dial = sdeck_plus::obs::VolumeDial::new();
-    let mut disk = Disk::default();
-    while !stop.load(std::sync::atomic::Ordering::Acquire) {
-        for error in executor.poll_errors() {
-            if let Err(delivery) = output.send(MonitorEvent::LayerError(format!(
-                "Desktop action failed: {error}"
-            ))) {
-                eprintln!("Desktop result delivery failed: {delivery}");
-            }
-        }
-        let command = match held.take() {
-            Some(command) => command,
-            None => match receiver.recv_timeout(Duration::from_millis(100)) {
-                Ok(command) => command,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    dial.release_if_idle(DIAL_IDLE);
-                    continue;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            },
-        };
-        // A closing window stops admission even when commands precede Shutdown.
-        if stop.load(std::sync::atomic::Ordering::Acquire) {
-            interrupted = Some(command);
-            break;
-        }
-        let event = match command {
-            LayerCommand::Shutdown => break,
-            LayerCommand::SwapKeys {
-                store,
-                artwork_root,
-                layer,
-                first,
-                second,
-            } => {
-                let result = key_swap::persist(&store, &artwork_root, &layer, first, second)
-                    .map_err(|error| error.to_string());
-                disk.swapped = result.is_ok();
-                if disk.swapped {
-                    let mut swapped = store;
-                    disk.written = swapped
-                        .swap_keys(&layer, first, second)
-                        .is_ok()
-                        .then_some(swapped);
-                }
-                Some(MonitorEvent::KeySwapResult {
-                    layer,
-                    first,
-                    second,
-                    result,
-                })
-            }
-            LayerCommand::Persist(store, organization) => {
-                match persist_noting(store, organization.as_ref(), &mut disk) {
-                    Ok(()) => None,
-                    Err(error) => Some(MonitorEvent::LayerSaveFailed(format!(
-                        "Could not save layer/view configuration: {error}"
-                    ))),
-                }
-            }
-            LayerCommand::PersistReported {
-                store,
-                organization,
-                done,
-            } => {
-                let result = persist_noting(store, organization.as_ref(), &mut disk)
-                    .map_err(|error| error.to_string());
-                // Whoever waits reports the failure; a closed waiter changes nothing. The window
-                // hears it too, to put the removed bindings back when it failed.
-                let _ = done.send(result.clone());
-                Some(MonitorEvent::BindingSaveResult(result))
-            }
-            LayerCommand::SaveBinding(store, organization) => {
-                Some(MonitorEvent::BindingSaveResult(
-                    persist_noting(store, organization.as_ref(), &mut disk)
-                        .map_err(|error| error.to_string()),
-                ))
-            }
-            LayerCommand::Reconcile {
-                store,
-                organization,
-                controls,
-            } => {
-                let shown = store.clone();
-                let result = persist_noting(store, organization.as_ref(), &mut disk)
-                    .map_err(|error| error.to_string());
-                let (on_disk, unwritten) = match (&result, &disk.written) {
-                    (Err(_), Some(written)) => (
-                        controls
-                            .iter()
-                            .filter_map(|(layer, control, number)| {
-                                written.snapshot_control(layer, *control, *number).ok()
-                            })
-                            .collect(),
-                        Some(unwritten_changes(
-                            written,
-                            &shown,
-                            organization.as_ref(),
-                            &controls,
-                        )),
-                    ),
-                    _ => (Vec::new(), None),
-                };
-                Some(MonitorEvent::Reconciled {
-                    result,
-                    on_disk,
-                    unwritten,
-                })
-            }
-            LayerCommand::SaveProfile(store, organization) => {
-                Some(MonitorEvent::ProfileSaveResult(
-                    persist_noting(store, organization.as_ref(), &mut disk)
-                        .map_err(|error| error.to_string()),
-                ))
-            }
-            LayerCommand::SaveMerge {
-                store,
-                organization,
-                layer,
-                first,
-                last,
-            } => Some(MonitorEvent::SectionMergeResult {
-                layer,
-                first,
-                last,
-                result: persist_noting(store, organization.as_ref(), &mut disk)
-                    .map_err(|error| error.to_string()),
-            }),
-            LayerCommand::ExportConfiguration {
-                store,
-                organization,
-                destination,
-            } => {
-                let result = persist_noting(store.clone(), organization.as_ref(), &mut disk)
-                    .and_then(|()| {
-                        sdeck_plus::config_bundle::export_for(
-                            store.root(),
-                            &destination,
-                            store.model(),
-                        )
-                    })
-                    .map_err(|error| error.to_string());
-                Some(MonitorEvent::ConfigurationExportResult {
-                    path: destination,
-                    result,
-                })
-            }
-            LayerCommand::ImportConfiguration { root, source } => {
-                let model = sdeck_plus::device_roots::owner_of_root(&root)
-                    .unwrap_or(&sdeck_plus::device_model::PLUS);
-                let result = sdeck_plus::config_bundle::import_for(&source, &root, model)
-                    .map_err(|error| error.to_string());
-                if result.is_ok() {
-                    disk.written = None;
-                    disk.replaced = true;
-                }
-                Some(MonitorEvent::ConfigurationImportResult { root, result })
-            }
-            LayerCommand::CloseWrite {
-                store,
-                organization,
-                swap,
-            } => {
-                if let Some(store) = disk.closing(store, swap) {
-                    if let Err(error) = persist_noting(store, organization.as_ref(), &mut disk) {
-                        eprintln!("Could not save closing layer/view configuration: {error}");
-                    }
-                }
-                None
-            }
-            LayerCommand::Execute { binding_id, action } => {
-                crate::execute_layer_action_for(
-                    &mut executor,
-                    root.as_deref(),
-                    &binding_id,
-                    &action,
-                    &output,
-                );
-                None
-            }
-            LayerCommand::ExecuteStep {
-                binding_id,
-                action,
-                step,
-            } => {
-                crate::execute_layer_step_for(
-                    &mut executor,
-                    root.as_deref(),
-                    &binding_id,
-                    &action,
-                    step,
-                    &output,
-                );
-                None
-            }
-            LayerCommand::ObsVolumeTurn { input, delta_db } => {
-                let mut changes = std::collections::BTreeMap::from([(input, delta_db)]);
-                // The turns that already wait, up to the next command of any other kind, are
-                // one change: the dial turned further while OBS was being asked. Stopping at
-                // the other command keeps everything in the order it was given.
-                loop {
-                    match receiver.try_recv() {
-                        Ok(LayerCommand::ObsVolumeTurn { input, delta_db }) => {
-                            *changes.entry(input).or_insert(0.0) += delta_db;
-                        }
-                        Ok(other) => {
-                            held = Some(other);
-                            break;
-                        }
-                        Err(_) => break,
-                    }
-                }
-                active_root(root.as_deref())
-                    .and_then(|root| ObsConfig::load_at(&root))
-                    .and_then(|config| dial.apply(&config, &changes))
-                    .err()
-                    .map(|error| {
-                        MonitorEvent::LayerError(format!("OBS volume dial failed: {error}"))
-                    })
-            }
-            LayerCommand::ObsSave(config) => Some(
-                match active_root(root.as_deref()).and_then(|root| config.save_at(&root)) {
-                    Ok(()) => MonitorEvent::AppEvent {
-                        name: "OBS settings saved.".into(),
-                    },
-                    Err(error) => {
-                        MonitorEvent::LayerError(format!("OBS settings save failed: {error}"))
-                    }
-                },
-            ),
-            LayerCommand::ObsProbe(config) => {
-                Some(match sdeck_plus::obs::Client::new(config).probe() {
-                    Ok(status) => MonitorEvent::AppEvent {
-                        name: crate::studio::obs_settings::connected_sentence(&status),
-                    },
-                    Err(error) => {
-                        MonitorEvent::LayerError(format!("OBS connection failed: {error}"))
-                    }
-                })
-            }
-        };
-        if let Some(event) = event {
-            if let Err(error) = output.send(event) {
-                eprintln!("Worker result delivery failed: {error}");
-            }
-        }
-    }
-    // Closing cancels queued effects, but a just-saved configuration must survive.
-    let mut final_store = None;
-    let mut final_obs = None;
-    for command in interrupted
-        .into_iter()
-        .chain(held)
-        .chain(receiver.try_iter())
-    {
-        match command {
-            // A merge saved while closing keeps the pictures it took in.
-            LayerCommand::Persist(store, organization)
-            | LayerCommand::SaveBinding(store, organization)
-            | LayerCommand::Reconcile {
-                store,
-                organization,
-                ..
-            }
-            | LayerCommand::SaveProfile(store, organization)
-            | LayerCommand::PersistReported {
-                store,
-                organization,
-                ..
-            }
-            | LayerCommand::SaveMerge {
-                store,
-                organization,
-                ..
-            } => final_store = Some((store, organization)),
-            LayerCommand::CloseWrite {
-                store,
-                organization,
-                swap,
-            } => {
-                if let Some(store) = disk.closing(store, swap) {
-                    final_store = Some((store, organization));
-                }
-            }
-            LayerCommand::ObsSave(config) => final_obs = Some(config),
-            LayerCommand::SwapKeys {
-                store,
-                artwork_root,
-                layer,
-                first,
-                second,
-            } => {
-                if let Some((previous, organization)) = final_store.take() {
-                    if let Err(error) = persist_snapshot(&previous, organization.as_ref()) {
-                        eprintln!("Could not save before closing key swap: {error}");
-                    }
-                }
-                let swapped = key_swap::persist(&store, &artwork_root, &layer, first, second);
-                disk.swapped = swapped.is_ok();
-                if let Err(error) = swapped {
-                    eprintln!("Could not swap keys while closing: {error}");
-                }
-            }
-            LayerCommand::Execute { .. }
-            | LayerCommand::ExecuteStep { .. }
-            | LayerCommand::ObsVolumeTurn { .. }
-            | LayerCommand::ObsProbe(_)
-            | LayerCommand::ExportConfiguration { .. }
-            | LayerCommand::ImportConfiguration { .. }
-            | LayerCommand::Shutdown => {}
-        }
-    }
-    if let Some((store, organization)) = final_store {
-        if let Err(error) = persist_snapshot(&store, organization.as_ref()) {
-            eprintln!("Could not save closing layer/view configuration: {error}");
-        }
-    }
-    if let Some(config) = final_obs {
-        if let Err(error) = active_root(root.as_deref()).and_then(|root| config.save_at(&root)) {
-            eprintln!("Could not save closing OBS settings: {error}");
-        }
-    }
-}
-
-fn persist_snapshot(
-    store: &LayerStore,
-    organization: Option<&Organization>,
-) -> std::io::Result<()> {
-    store.persist()?;
-    match organization {
-        Some(organization) => organization.persist(),
-        None => Ok(()),
-    }
-}
-
-/// What `shown` and `organization` hold that the files do not, in words: what refused writes
-/// left only in the window. `written` is what layers.conf holds. The controls in `tracked` are
-/// left out: the window puts them back as the file holds them.
-fn unwritten_changes(
-    written: &LayerStore,
-    shown: &LayerStore,
-    organization: Option<&Organization>,
-    tracked: &[(String, sdeck_plus::binding_editor::ControlKind, u8)],
-) -> Vec<String> {
-    let merges = |store: &LayerStore| -> std::collections::BTreeMap<String, _> {
-        store
-            .configurations()
-            .map(|data| (data.name.clone(), data.merged.clone()))
-            .collect()
-    };
-    let (before, now) = (merges(written), merges(shown));
-    // A page is named behind its profile and folders, or two new profiles would read alike: a
-    // new one as the window knows it, a removed one as the files do. Without an organization a
-    // page reads as its layer key.
-    let new_names = organization
-        .map(Organization::page_names)
-        .unwrap_or_default();
-    let old_names = organization
-        .and_then(|_| Organization::open_at(shown.root(), written).ok())
-        .map(|held| held.page_names())
-        .unwrap_or_default();
-    let mut lost = Vec::new();
-    for (name, merged) in &now {
-        match before.get(name) {
-            None if shown.layers().contains_key(name) => {
-                let page = new_names.label(name);
-                lost.push(format!("the new page \u{201c}{page}\u{201d}"));
-            }
-            None => lost.push("a new touch page".into()),
-            Some(earlier) if earlier != merged => lost.push("the merged touch sections".into()),
-            Some(_) => {}
-        }
-    }
-    for name in before.keys().filter(|name| !now.contains_key(*name)) {
-        lost.push(if written.layers().contains_key(name) {
-            let page = old_names.label(name);
-            format!("the removal of page \u{201c}{page}\u{201d}")
-        } else {
-            "the removal of a touch page".into()
-        });
-    }
-    for edit in written.changed_controls(shown) {
-        let (owner, control, number) = (
-            edit.after.owner(),
-            edit.after.control(),
-            edit.after.number(),
-        );
-        let put_back = tracked.iter().any(|(layer, kind, index)| {
-            (*kind, *index) == (control, number)
-                && shown
-                    .snapshot_control(layer, control, number)
-                    .is_ok_and(|snapshot| snapshot.owner() == owner)
-        });
-        if !put_back {
-            lost.push(format!(
-                "your change of {}",
-                binding_save::control_label(control, number)
-            ));
-        }
-    }
-    // What the profile file holds, read as the app would read it beside what is shown.
-    if let Some(organization) = organization {
-        let held = Organization::open_at(shown.root(), shown);
-        if !held.is_ok_and(|held| held.holds_the_same(organization)) {
-            lost.push("profile and folder settings".into());
-        }
-    }
-    lost.dedup();
-    lost
-}
-
-/// What the worker knows of the files.
-#[derive(Default)]
-struct Disk {
-    /// What layers.conf holds as this worker last wrote it: `None` before the first write and
-    /// after an import replaced it.
-    written: Option<LayerStore>,
-    /// An import replaced the files and nothing was written since.
-    replaced: bool,
-    /// The last key swap was written.
-    swapped: bool,
-}
-
-impl Disk {
-    /// The store to write as the window closes: `store` as the window held it, with the keys of
-    /// `swap` traded when that swap was written before the window heard of it. `None` when an
-    /// import replaced what `store` was about.
-    fn closing(&self, mut store: LayerStore, swap: Option<(String, u8, u8)>) -> Option<LayerStore> {
-        if self.replaced {
-            return None;
-        }
-        if let Some((layer, first, second)) = swap.filter(|_| self.swapped) {
-            if let Err(error) = store.swap_keys(&layer, first, second) {
-                eprintln!("Could not save closing key swap: {error}");
-                return None;
-            }
-        }
-        Some(store)
-    }
-}
-
-/// [`persist_snapshot`] that keeps the store in `disk` once layers.conf holds it: the disk
-/// has it even when the organization could not be written after it.
-fn persist_noting(
-    store: LayerStore,
-    organization: Option<&Organization>,
-    disk: &mut Disk,
-) -> std::io::Result<()> {
-    disk.replaced = false;
-    store.persist()?;
-    disk.written = Some(store);
-    organization.map_or(Ok(()), Organization::persist)
 }
 
 #[derive(Clone)]
@@ -1094,10 +624,7 @@ impl FeatureRuntime {
         command: impl FnOnce(LayerStore, Option<Organization>) -> LayerCommand,
     ) -> bool {
         // The organization follows the store only once the write is queued.
-        let metadata = self.organization.borrow().clone().map(|mut organization| {
-            organization.sync(&store);
-            organization
-        });
+        let metadata = self.synced_organization(&store);
         let submitted = self.submit(command(store, metadata.clone()));
         if submitted {
             *self.organization.borrow_mut() = metadata;
@@ -1128,16 +655,18 @@ impl FeatureRuntime {
         self.organization.borrow().clone().expect("organization")
     }
 
+    /// A copy of the organization in step with `store`; `None` while it cannot be used.
+    fn synced_organization(&self, store: &LayerStore) -> Option<Organization> {
+        self.organization.borrow().clone().map(|mut organization| {
+            organization.sync(store);
+            organization
+        })
+    }
+
     /// What the organization calls each page now; empty while it cannot be used.
     fn current_page_names(&self) -> PageNames {
-        self.organization
-            .borrow()
-            .as_ref()
-            .map(|organization| {
-                let mut synced = organization.clone();
-                synced.sync(&self.layers.borrow());
-                synced.page_names()
-            })
+        self.synced_organization(&self.layers.borrow())
+            .map(|organization| organization.page_names())
             .unwrap_or_default()
     }
 
