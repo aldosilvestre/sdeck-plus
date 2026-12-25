@@ -307,6 +307,7 @@ pub(crate) mod banners {
 }
 
 pub(crate) mod action_card;
+pub(crate) mod artwork_controls;
 pub(crate) mod breadcrumb;
 mod canvas;
 pub(crate) mod control_preview;
