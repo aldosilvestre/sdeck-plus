@@ -592,22 +592,26 @@ fn twenty_plug_cycles_of_the_second_device_leave_nothing_behind() {
         };
         cycle(&pair);
         let widgets = super::model_session_tests::count_widgets(pair.window.upcast_ref());
-        let counts = || {
-            [
-                "layer-worker",
-                "info-reader",
-                "hid-art-0084",
-                "hid-ctl-0084",
-                "hid-art-00c6",
-                "hid-ctl-00c6",
-                "streamdeck-hid",
-                "streamdeck-hid-",
-            ]
-            .map(live_threads)
-        };
+        // As Linux keeps thread names: cut at 15 bytes, so "streamdeck-hid-" is every
+        // device worker. The routers are named after their model.
+        let names = [
+            "layer-worker",
+            "info-reader",
+            "hid-art-plus",
+            "hid-ctl-plus",
+            "hid-art-plus-xl",
+            "hid-ctl-plus-xl",
+            "streamdeck-hid",
+            "streamdeck-hid-",
+        ];
+        let counts = move || names.map(live_threads);
         // Everything the first cycle created exists now: later cycles add nothing.
         pair.settle();
         let threads = counts();
+        // A name no thread has would make the count below say nothing.
+        for (name, count) in names.iter().zip(threads) {
+            assert!(count > 0, "no thread is named {name}");
+        }
         let mut actions = pair.app.list_actions();
         actions.sort();
         for _ in 0..20 {
