@@ -10,8 +10,9 @@
 //! draws it in a group of that size). The ink's alpha, applied when the
 //! picture is composited, is not part of it. A target that this cannot say all
 //! of is painted directly: a recording surface, whose pixels are not known
-//! until it is replayed, a clip that is not one rectangle of whole pixels, and
-//! a context whose drawing state was changed.
+//! until it is replayed, a clip that is not one rectangle of whole pixels, a
+//! context whose drawing state was changed, and one with a path left on it,
+//! which joins the picture's own clip.
 //!
 //! The store is shared by every thread, locked only to look a picture up or to
 //! put one in, never while painting. It needs no invalidation, as everything a
@@ -111,9 +112,13 @@ pub(super) fn reproducible(cairo: &Context) -> bool {
     let image = surface.type_() == SurfaceType::Image
         && ImageSurface::try_from(surface)
             .is_ok_and(|image| matches!(image.format(), Format::ARgb32 | Format::Rgb24));
-    // Only a clip of whole pixels can be listed.
+    // A path the caller left would join the picture's clip. Only a clip of
+    // whole pixels can be listed.
     image
         && untouched(cairo)
+        && cairo
+            .copy_path()
+            .is_ok_and(|path| path.iter().next().is_none())
         && cairo
             .copy_clip_rectangle_list()
             .is_ok_and(|clip| clip.len() == 1)
@@ -262,7 +267,8 @@ fn pixels_of(picture: cairo::Pattern, (width, height): (i32, i32)) -> Option<Vec
 }
 
 /// Whether nothing that changes how a picture is drawn was set on `cairo`. The
-/// source is not asked about: the pictures set their own.
+/// source is not asked about: the pictures set their own. A hairline, where
+/// cairo has them, reports a line width of zero.
 fn untouched(cairo: &Context) -> bool {
     cairo.operator() == cairo::Operator::Over
         && cairo.antialias() == cairo::Antialias::Default

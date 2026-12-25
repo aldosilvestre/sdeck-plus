@@ -4084,3 +4084,59 @@ fn every_thread_paints_the_kept_picture_and_the_store_stays_within_its_limits() 
     assert!(pictures <= cache::MAX_PICTURES, "{pictures} pictures");
     assert!(bytes <= cache::MAX_BYTES, "{bytes} bytes");
 }
+#[test]
+fn a_device_offset_that_leaves_the_window_unchanged_is_a_picture_of_its_own() {
+    let ink = (0.566, 0.877, 0.912, 1.0);
+    let at = |offset: f64| {
+        let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 160, 160).unwrap();
+        surface.set_device_offset(offset, 0.0);
+        {
+            let context = Context::new(&surface).unwrap();
+            paint(&context, BindingIcon::Record, (48.0, 48.0), 56.0, ink).unwrap();
+        }
+        let data = surface.data().unwrap().to_vec();
+        data
+    };
+    for offset in [0.0, 0.25] {
+        let direct = cache::bypassed(|| at(offset));
+        assert!(
+            at(offset) == direct && at(offset) == direct,
+            "offset {offset}"
+        );
+    }
+}
+
+#[test]
+fn a_path_left_on_the_context_never_reaches_another_painting() {
+    let ink = (0.577, 0.878, 0.911, 1.0);
+    let clean = || {
+        canvas(cairo::Format::ARgb32, 120, 1.0, |context| {
+            paint(context, BindingIcon::Record, (60.0, 44.0), 56.0, ink).unwrap();
+        })
+    };
+    let direct = cache::bypassed(clean);
+    canvas(cairo::Format::ARgb32, 120, 1.0, |context| {
+        // A hole inside the picture's reach: it joins the picture's own clip.
+        context.move_to(50.0, 30.0);
+        context.line_to(50.0, 60.0);
+        context.line_to(70.0, 60.0);
+        context.line_to(70.0, 30.0);
+        context.close_path();
+        paint(context, BindingIcon::Record, (60.0, 44.0), 56.0, ink).unwrap();
+    });
+    assert!(clean() == direct);
+}
+
+#[test]
+fn composed_pictures_still_reuse_their_icons() {
+    // A reading and a key caption use inks and places of their own only here.
+    let model = crate::device_model::DeviceModel::by_id_supported("mini").unwrap();
+    let reading = crate::info::InfoValue::gauge(crate::info::Glyph::Thermometer, 40, "41".into());
+    let composed = || {
+        compose_key_image_for(model, BindingIcon::Temperature, "Cabinet", None).unwrap();
+        crate::info_render::compose_info_image_for(model, &reading, None, Default::default())
+            .unwrap();
+    };
+    composed();
+    assert_eq!(stamping(composed).1, 0);
+}
