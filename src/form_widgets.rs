@@ -1,8 +1,8 @@
 //! Small widget building blocks of the editor: form rows and pickers, control and event
-//! names, and the picture, card and caption helpers.
+//! names, and the picture, card, caption and tool button helpers.
 
-use crate::plugin_ui;
-use gtk::{prelude::*, Box as GtkBox, Label, Orientation, Picture};
+use crate::{plugin_ui, ui};
+use gtk::{prelude::*, Box as GtkBox, Button, Label, Orientation, Picture};
 use sdeck_plus::{
     binding_editor::{ControlKind, EventKind},
     organization::PageNames,
@@ -268,4 +268,11 @@ pub(crate) fn descendant_label(widget: &gtk::Widget) -> Option<Label> {
         child = next.next_sibling();
     }
     None
+}
+
+/// The visible caption and the tooltip identify the same action.
+pub(crate) fn binding_tool(icon: &str, name: &str, explanation: &str) -> Button {
+    let button = ui::button(icon, name);
+    button.set_tooltip_text(Some(&format!("{name}\n{explanation}")));
+    button
 }
