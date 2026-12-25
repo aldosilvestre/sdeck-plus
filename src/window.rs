@@ -1,6 +1,7 @@
 //! The configuration window's life cycle: what it talks to, how it is built and closed, and
 //! what stops at shutdown.
 
+use crate::studio::header::Header;
 use crate::{
     build_header, clamp, close_guard, device_preference, feature_runtime, install_style,
     open_failure_state, plugin_runtime, studio,
@@ -24,7 +25,7 @@ use std::{
 
 mod session;
 
-use session::{build_session, SessionHost};
+use session::{session_factory, SessionHost};
 pub(crate) use session::{Body, BodyHost};
 
 /// One session's action worker: stopped and joined at shutdown.
@@ -222,102 +223,18 @@ pub(crate) fn build_ui_in(
         observe_focus,
         float_window,
     } = environment();
-    let window = ApplicationWindow::builder()
-        .application(app)
-        .name("configuration")
-        .title(APP_NAME)
-        .default_width(DEFAULT_WIDTH)
-        .default_height(DEFAULT_HEIGHT)
-        .build();
-    // Connected before the close handler, which may stop the signal: closing the window, which
-    // hides it or quits, first saves what was typed last.
-    let flushers = Flushers::default();
-    {
-        let flushers = flushers.clone();
-        window.connect_close_request(move |_| {
-            flush_all(&flushers);
-            glib::Propagation::Proceed
-        });
-    }
-    // Then asks before closing loses what the disk has not taken.
-    close_guard::install(app, &window, flushers.clone());
-    configure_window_close(&window, app);
-    if float_window {
-        // Once per map: first show and every show again from the tray; never
-        // on resize. The worker does the IPC, so the callback returns at once.
-        window.connect_map(|_| {
-            sdeck_plus::window_float::spawn(APP_ID, APP_NAME, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
-        });
-    }
-    // A configuration that cannot be opened fills the window; there is no editor behind it.
-    let unavailable = |error: &feature_runtime::OpenError, folder: Option<&std::path::Path>| {
-        let (title, detail) = open_failure_state(error);
-        let banners = studio::banners::Banners::new();
-        banners.set_content(&studio::startup_state::view(title, &detail, folder));
-        install_style(&window);
-        window.set_child(Some(&banners));
-        window.present();
-    };
-    let roots = match roots {
-        Ok(roots) => roots,
-        Err(error) => {
-            unavailable(&feature_runtime::OpenError::Layers(error), None);
-            return None;
-        }
-    };
-    // The model used last; a damaged preference falls back to the Stream Deck +
-    // and is reported, never replaced.
-    let (model, preference_error) = match device_preference::load_from(&roots.preference) {
-        Ok(model) => (model, None),
-        Err(error) => (
-            sdeck_plus::device_model::DeviceModel::default_model(),
-            Some(error),
-        ),
-    };
-    // Validate before starting either worker: failure cannot leave an orphan.
-    let opened = match feature_runtime::open_session(model, &roots) {
-        Ok(opened) => opened,
-        Err(error) => {
-            unavailable(&error, Some(&roots.root_for(model)));
-            return None;
-        }
-    };
-    let (sender, receiver) = mpsc::channel();
-    let hid = start_monitor(sender.clone());
-    let lifecycle = Rc::new(RefCell::new(DeviceLifecycle {
-        hid: Some(hid),
-        ..DeviceLifecycle::default()
-    }));
-    // Before the hub and the workers stop: the last edit is queued while the layer worker still
-    // takes it, and it writes it as it closes.
-    {
-        let flushers = flushers.clone();
-        app.connect_shutdown(move |_| close_all(&flushers));
-    }
-    install_device_cleanup(app, lifecycle.clone());
+    let (window, flushers) = new_configuration_window(app, float_window);
+    let FirstStores {
+        roots,
+        model,
+        preference_error,
+        opened,
+    } = open_first_stores(&window, roots)?;
+    let (lifecycle, sender, receiver) = start_devices(app, start_monitor, &flushers);
 
     let toast = ui::Toast::new();
     let header = build_header(&window);
-    // The header menu's virtual deck: off on every launch; its settings (the
-    // port only) live in the config folder, beside device.json, and its
-    // password only in the panel's memory, for this run.
-    let virtual_deck = virtual_deck_ui::VirtualDeckPanel::new(
-        virtual_deck_ui::Environment {
-            config_dir: roots
-                .preference
-                .parent()
-                .map(std::path::Path::to_path_buf)
-                .ok_or_else(|| "The configuration folder is unknown.".to_string()),
-            bind: virtual_deck_ui::LAN,
-            hub: Rc::new(LifecycleHub(Rc::downgrade(&lifecycle))),
-            open: virtual_deck_ui::browser_opener(),
-        },
-        header.virtual_badge.clone(),
-        Some(toast.clone()),
-    );
-    header.configuration_menu.attach_virtual_deck(&virtual_deck);
-    // After the hub's own cleanup (connected above): stop the server, join the glue.
-    app.connect_shutdown(move |_| virtual_deck.shutdown());
+    add_virtual_deck(app, &roots, &lifecycle, &header, &toast);
     // Only the shown session's size counts, as it did with one session.
     let stack = gtk::Stack::builder()
         .hhomogeneous(false)
@@ -335,38 +252,16 @@ pub(crate) fn build_ui_in(
     let plugins = feature_runtime::PluginSidebars::new(&roots);
     // A dismissed empty page guide stays dismissed in every session until the app closes.
     let guide_dismissed = Rc::new(Cell::new(false));
-    let factory: feature_runtime::SessionFactory = Box::new({
-        let window = window.downgrade();
-        let lifecycle = Rc::downgrade(&lifecycle);
-        let toast = toast.clone();
-        let shell = shell.downgrade();
-        let labels = (header.status.clone(), header.connection_detail.clone());
-        let plugins = plugins.clone();
-        let flushers = flushers.clone();
-        let banners = banners.clone();
-        move |model, opened, send_initial| {
-            let ((window, lifecycle), shell) = window
-                .upgrade()
-                .zip(lifecycle.upgrade())
-                .zip(shell.upgrade())
-                .ok_or("the window is closing")?;
-            build_session(
-                &SessionHost {
-                    window: &window,
-                    lifecycle: &lifecycle,
-                    toast: &toast,
-                    shell: &shell,
-                    banners: &banners,
-                    labels: (&labels.0, &labels.1),
-                    plugins: &plugins,
-                    flushers: &flushers,
-                    guide_dismissed: &guide_dismissed,
-                },
-                model,
-                opened,
-                send_initial,
-            )
-        }
+    let factory = session_factory(&SessionHost {
+        window: &window,
+        lifecycle: &lifecycle,
+        toast: &toast,
+        shell: &shell,
+        banners: &banners,
+        labels: (&header.status, &header.connection_detail),
+        plugins: &plugins,
+        flushers: &flushers,
+        guide_dismissed: &guide_dismissed,
     });
     let first = match factory(model, opened, true) {
         Ok(created) => created,
@@ -431,6 +326,156 @@ pub(crate) fn build_ui_in(
         },
     ));
     Some(registry)
+}
+
+/// The configuration window, saving and asking as it is closed, and the list of sessions
+/// whose pending edits it saves then.
+fn new_configuration_window(
+    app: &Application,
+    float_window: bool,
+) -> (ApplicationWindow, Flushers) {
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .name("configuration")
+        .title(APP_NAME)
+        .default_width(DEFAULT_WIDTH)
+        .default_height(DEFAULT_HEIGHT)
+        .build();
+    // Connected before the close handler, which may stop the signal: closing the window, which
+    // hides it or quits, first saves what was typed last.
+    let flushers = Flushers::default();
+    {
+        let flushers = flushers.clone();
+        window.connect_close_request(move |_| {
+            flush_all(&flushers);
+            glib::Propagation::Proceed
+        });
+    }
+    // Then asks before closing loses what the disk has not taken.
+    close_guard::install(app, &window, flushers.clone());
+    configure_window_close(&window, app);
+    if float_window {
+        // Once per map: first show and every show again from the tray; never
+        // on resize. The worker does the IPC, so the callback returns at once.
+        window.connect_map(|_| {
+            sdeck_plus::window_float::spawn(APP_ID, APP_NAME, (DEFAULT_WIDTH, DEFAULT_HEIGHT));
+        });
+    }
+    (window, flushers)
+}
+
+/// What the window opens before any worker starts.
+struct FirstStores {
+    roots: feature_runtime::SessionRoots,
+    /// The model used last, whose stores `opened` holds.
+    model: &'static sdeck_plus::device_model::DeviceModel,
+    /// Why the model used last could not be read, to be told once the window shows.
+    preference_error: Option<std::io::Error>,
+    opened: feature_runtime::OpenedSession,
+}
+
+/// The stores of the model used last. A configuration that cannot be opened fills `window`
+/// instead, which is then presented: `None`.
+fn open_first_stores(
+    window: &ApplicationWindow,
+    roots: std::io::Result<feature_runtime::SessionRoots>,
+) -> Option<FirstStores> {
+    // A configuration that cannot be opened fills the window; there is no editor behind it.
+    let unavailable = |error: &feature_runtime::OpenError, folder: Option<&std::path::Path>| {
+        let (title, detail) = open_failure_state(error);
+        let banners = studio::banners::Banners::new();
+        banners.set_content(&studio::startup_state::view(title, &detail, folder));
+        install_style(window);
+        window.set_child(Some(&banners));
+        window.present();
+    };
+    let roots = match roots {
+        Ok(roots) => roots,
+        Err(error) => {
+            unavailable(&feature_runtime::OpenError::Layers(error), None);
+            return None;
+        }
+    };
+    // The model used last; a damaged preference falls back to the Stream Deck +
+    // and is reported, never replaced.
+    let (model, preference_error) = match device_preference::load_from(&roots.preference) {
+        Ok(model) => (model, None),
+        Err(error) => (
+            sdeck_plus::device_model::DeviceModel::default_model(),
+            Some(error),
+        ),
+    };
+    // Validate before starting either worker: failure cannot leave an orphan.
+    let opened = match feature_runtime::open_session(model, &roots) {
+        Ok(opened) => opened,
+        Err(error) => {
+            unavailable(&error, Some(&roots.root_for(model)));
+            return None;
+        }
+    };
+    Some(FirstStores {
+        roots,
+        model,
+        preference_error,
+        opened,
+    })
+}
+
+/// Start the device monitor, and say what stops at shutdown: every pending edit is queued
+/// first, then the hub and the workers stop.
+fn start_devices(
+    app: &Application,
+    start_monitor: Box<dyn FnOnce(mpsc::Sender<MonitorEvent>) -> event_api::HidController>,
+    flushers: &Flushers,
+) -> (
+    Rc<RefCell<DeviceLifecycle>>,
+    mpsc::Sender<MonitorEvent>,
+    mpsc::Receiver<MonitorEvent>,
+) {
+    let (sender, receiver) = mpsc::channel();
+    let hid = start_monitor(sender.clone());
+    let lifecycle = Rc::new(RefCell::new(DeviceLifecycle {
+        hid: Some(hid),
+        ..DeviceLifecycle::default()
+    }));
+    // Before the hub and the workers stop: the last edit is queued while the layer worker still
+    // takes it, and it writes it as it closes.
+    {
+        let flushers = Rc::clone(flushers);
+        app.connect_shutdown(move |_| close_all(&flushers));
+    }
+    install_device_cleanup(app, lifecycle.clone());
+    (lifecycle, sender, receiver)
+}
+
+/// Put the Virtual Deck in the header's menu, stopped again at shutdown.
+fn add_virtual_deck(
+    app: &Application,
+    roots: &feature_runtime::SessionRoots,
+    lifecycle: &Rc<RefCell<DeviceLifecycle>>,
+    header: &Header,
+    toast: &ui::Toast,
+) {
+    // The header menu's virtual deck: off on every launch; its settings (the
+    // port only) live in the config folder, beside device.json, and its
+    // password only in the panel's memory, for this run.
+    let virtual_deck = virtual_deck_ui::VirtualDeckPanel::new(
+        virtual_deck_ui::Environment {
+            config_dir: roots
+                .preference
+                .parent()
+                .map(std::path::Path::to_path_buf)
+                .ok_or_else(|| "The configuration folder is unknown.".to_string()),
+            bind: virtual_deck_ui::LAN,
+            hub: Rc::new(LifecycleHub(Rc::downgrade(lifecycle))),
+            open: virtual_deck_ui::browser_opener(),
+        },
+        header.virtual_badge.clone(),
+        Some(toast.clone()),
+    );
+    header.configuration_menu.attach_virtual_deck(&virtual_deck);
+    // After the hub's own cleanup (connected above): stop the server, join the glue.
+    app.connect_shutdown(move |_| virtual_deck.shutdown());
 }
 
 // One window around a single model's editor, as the tests build it: no HID,

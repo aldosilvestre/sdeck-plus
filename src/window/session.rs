@@ -35,10 +35,49 @@ pub(super) struct SessionHost<'a> {
     pub(super) guide_dismissed: &'a Rc<Cell<bool>>,
 }
 
+/// What builds a model's session in the window `host` describes. It keeps the window, the
+/// lifecycle and the shell only weakly: the registry that keeps it is kept by the window.
+pub(super) fn session_factory(host: &SessionHost) -> feature_runtime::SessionFactory {
+    Box::new({
+        let window = host.window.downgrade();
+        let lifecycle = Rc::downgrade(host.lifecycle);
+        let toast = host.toast.clone();
+        let shell = host.shell.downgrade();
+        let labels = (host.labels.0.clone(), host.labels.1.clone());
+        let plugins = host.plugins.clone();
+        let flushers = Rc::clone(host.flushers);
+        let banners = host.banners.clone();
+        let guide_dismissed = Rc::clone(host.guide_dismissed);
+        move |model, opened, send_initial| {
+            let ((window, lifecycle), shell) = window
+                .upgrade()
+                .zip(lifecycle.upgrade())
+                .zip(shell.upgrade())
+                .ok_or("the window is closing")?;
+            build_session(
+                &SessionHost {
+                    window: &window,
+                    lifecycle: &lifecycle,
+                    toast: &toast,
+                    shell: &shell,
+                    banners: &banners,
+                    labels: (&labels.0, &labels.1),
+                    plugins: &plugins,
+                    flushers: &flushers,
+                    guide_dismissed: &guide_dismissed,
+                },
+                model,
+                opened,
+                send_initial,
+            )
+        }
+    })
+}
+
 /// One model's session: its action worker, channel, stores and editor. Its
 /// pictures and controls are addressed to the model, so they reach the right
 /// devices whichever session the window shows.
-pub(super) fn build_session(
+fn build_session(
     host: &SessionHost,
     model: &'static sdeck_plus::device_model::DeviceModel,
     opened: feature_runtime::OpenedSession,
