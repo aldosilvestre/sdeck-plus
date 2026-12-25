@@ -88,7 +88,7 @@ use artwork_ui::{
     assign_chooser_artwork, desired_artwork_commands, remove_layer_with_artwork, set_picture_path,
     touch_strip_commands,
 };
-use artwork_ui::{ArtworkUi, ChooserOwner};
+use artwork_ui::{target_action, ArtworkUi, ChooserOwner};
 use binding_ui::{BindingUi, EditorChange};
 use event_surface::EventSurface;
 #[cfg(test)]

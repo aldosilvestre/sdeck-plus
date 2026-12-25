@@ -365,18 +365,10 @@ impl ArtworkUi {
         })
     }
 
-    /// The action a key or touch section stands for on `layer`: a key's
-    /// press, a section's tap, else its hold. Its binding icon and its
-    /// plugin's default image follow it.
+    /// The action `target` stands for on `layer` (see [`target_action`]). Its binding icon
+    /// and its plugin's default image follow it.
     pub(crate) fn control_action(&self, layer: &str, target: ArtworkTarget) -> Option<Action> {
-        let layers = self.layers.borrow();
-        match target {
-            ArtworkTarget::Keypad(key) => layers.binding(layer, &Trigger::KeyPress(key)),
-            ArtworkTarget::EncoderZone(zone) => layers
-                .binding(layer, &Trigger::ZoneTap(zone))
-                .or_else(|| layers.binding(layer, &Trigger::ZonePress(zone))),
-            ArtworkTarget::TouchStripBackground => None,
-        }
+        target_action(&self.layers.borrow(), layer, target)
     }
 
     /// The 120x120 key picture for `text` as the key shows it: over its own
@@ -513,6 +505,22 @@ impl ArtworkUi {
             self.repainted();
         }
         Ok(())
+    }
+}
+
+/// The action a key or touch section stands for on `layer`: a key's press, a section's tap,
+/// else its hold.
+pub(crate) fn target_action(
+    layers: &LayerStore,
+    layer: &str,
+    target: ArtworkTarget,
+) -> Option<Action> {
+    match target {
+        ArtworkTarget::Keypad(key) => layers.binding(layer, &Trigger::KeyPress(key)),
+        ArtworkTarget::EncoderZone(zone) => layers
+            .binding(layer, &Trigger::ZoneTap(zone))
+            .or_else(|| layers.binding(layer, &Trigger::ZonePress(zone))),
+        ArtworkTarget::TouchStripBackground => None,
     }
 }
 
