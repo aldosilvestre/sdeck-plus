@@ -17,6 +17,10 @@ use std::{
     rc::Rc,
 };
 
+mod fields;
+mod info;
+mod selection;
+
 /// What [`BindingUi::batch`] holds back.
 #[derive(Default)]
 struct Batch {
@@ -96,7 +100,7 @@ pub(crate) struct BindingUi {
     pub(crate) info_toggle: CheckButton,
     pub(crate) info_kind: gtk::DropDown,
     pub(crate) info_source: gtk::DropDown,
-    pub(crate) info_source_row: GtkBox,
+    info_source_row: GtkBox,
     pub(crate) info_location: Entry,
     pub(crate) info_row: GtkBox,
     pub(crate) info_location_row: GtkBox,
@@ -421,7 +425,7 @@ impl BindingUi {
         self.watchers.borrow_mut().push(Rc::new(watcher));
     }
 
-    pub(crate) fn tell(&self, change: EditorChange) {
+    fn tell(&self, change: EditorChange) {
         if !self.defer(change) {
             report(&self.watchers, change);
         }
