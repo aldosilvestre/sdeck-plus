@@ -399,11 +399,7 @@ pub(crate) fn show_connected_devices(
             count => format!("{} x{count}", model.name),
         })
         .collect();
-    let list = match names.as_slice() {
-        [] => String::new(),
-        [only] => only.clone(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
-    };
+    let list = word_list(&names.iter().map(String::as_str).collect::<Vec<_>>(), "and");
     let pids: Vec<String> = grouped
         .iter()
         .filter(|(model, _)| !model.is_virtual())

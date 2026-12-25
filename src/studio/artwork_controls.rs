@@ -3,7 +3,7 @@
 
 use crate::{
     action_catalog, binding_icon, button_swap, button_text_editor, control_name, dial_presets,
-    feature_runtime, labeled, preview, replace_string_list, studio,
+    feature_runtime, labeled, preview, replace_string_list, studio, target_action,
     ui::{self, overlay::Tone},
     ArtworkUi, BindingUi,
 };
@@ -12,9 +12,7 @@ use gtk::{
     FileChooserNative, Label, Orientation, Picture, ResponseType,
 };
 use sdeck_plus::{
-    binding_editor::ControlKind,
-    binding_icons::BindingIcon,
-    layers::{LayerStore, Trigger},
+    binding_editor::ControlKind, binding_icons::BindingIcon, layers::LayerStore,
     local_artwork::ArtworkTarget,
 };
 use std::{cell::RefCell, rc::Rc};
@@ -313,13 +311,7 @@ pub(crate) fn add_artwork_controls(
         Rc::new(move |target| {
             let layers = layers.borrow();
             let layer = layers.active();
-            let action = match target {
-                ArtworkTarget::Keypad(key) => layers.binding(layer, &Trigger::KeyPress(key)),
-                ArtworkTarget::EncoderZone(zone) => layers
-                    .binding(layer, &Trigger::ZoneTap(zone))
-                    .or_else(|| layers.binding(layer, &Trigger::ZonePress(zone))),
-                ArtworkTarget::TouchStripBackground => None,
-            }?;
+            let action = target_action(&layers, layer, target)?;
             let icon = BindingIcon::for_action(&action);
             icon.shown_on_controls().then(|| {
                 let pages = layers.page_names();

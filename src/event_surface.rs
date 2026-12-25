@@ -93,10 +93,8 @@ impl EventSurface {
             connection_detail,
             toast,
             feature_runtime,
-            preview,
-            touch_status,
             artwork,
-            ticks,
+            ..
         } = self;
         match message {
             MonitorEvent::ApplicationFocus(_) => {}
@@ -142,97 +140,7 @@ impl EventSurface {
                 if accepts_input {
                     feature_runtime.execute_input(&event);
                 }
-                match event {
-                    protocol::Event::Key { index, pressed } => {
-                        if let Some(label) = preview.key_label(index) {
-                            label.set_text(&format!(
-                                "KEY {} · {}",
-                                index + 1,
-                                if pressed { "PRESSED" } else { "IDLE" }
-                            ));
-                            set_active(&label, pressed);
-                        }
-                        // A touch button is reported as an index after the keys.
-                        let widget = match preview.model().touch_button_at(index) {
-                            Some(number) => preview.control(ControlRef::TouchButton(number)),
-                            None => control_at(preview, ControlRef::Key, index),
-                        };
-                        if let Some(widget) = widget {
-                            set_pressed(&widget, pressed);
-                        }
-                    }
-                    protocol::Event::EncoderButton { index, pressed } => {
-                        if let Some(label) = preview.dial_label(index) {
-                            label.set_text(&format!(
-                                "DIAL {}\n{} · {} ticks",
-                                index + 1,
-                                if pressed { "PRESSED" } else { "IDLE" },
-                                ticks.borrow().get(index).copied().unwrap_or_default()
-                            ));
-                            set_active(&label, pressed);
-                        }
-                        if let Some(widget) = control_at(preview, ControlRef::Dial, index) {
-                            set_pressed(&widget, pressed);
-                        }
-                    }
-                    protocol::Event::Rotation {
-                        index,
-                        ticks: delta,
-                    } => {
-                        let mut totals = ticks.borrow_mut();
-                        let total = totals.get_mut(index).map(|total| {
-                            *total += i64::from(delta);
-                            *total
-                        });
-                        if let Some(label) = preview.dial_label(index) {
-                            label.set_text(&format!(
-                                "DIAL {}\n{} ticks · {delta:+}",
-                                index + 1,
-                                total.unwrap_or_default()
-                            ));
-                        }
-                        if let Some(widget) = control_at(preview, ControlRef::Dial, index) {
-                            flash(&widget, "control-rotated");
-                        }
-                    }
-                    protocol::Event::TouchTap { x, y } => {
-                        touch_status.set_text(&format!("TAP     ·     X {x}   /   Y {y}"));
-                        flash_zones_in(
-                            preview.model().zone_px().0,
-                            &preview.zone_widgets(),
-                            &active_merges(&artwork.layers),
-                            x,
-                            x,
-                        );
-                    }
-                    protocol::Event::TouchPress { x, y } => {
-                        touch_status.set_text(&format!("PRESS & HOLD     ·     X {x}   /   Y {y}"));
-                        flash_zones_in(
-                            preview.model().zone_px().0,
-                            &preview.zone_widgets(),
-                            &active_merges(&artwork.layers),
-                            x,
-                            x,
-                        );
-                    }
-                    protocol::Event::TouchFlick {
-                        start_x,
-                        start_y,
-                        end_x,
-                        end_y,
-                    } => {
-                        touch_status.set_text(&format!(
-                            "FLICK     ·     ({start_x}, {start_y})  →  ({end_x}, {end_y})"
-                        ));
-                        flash_zones_in(
-                            preview.model().zone_px().0,
-                            &preview.zone_widgets(),
-                            &active_merges(&artwork.layers),
-                            start_x.min(end_x),
-                            start_x.max(end_x),
-                        );
-                    }
-                }
+                self.show_input(event);
             }
             MonitorEvent::ArtworkResult { target, result, .. } => match result {
                 Ok(()) => {}
@@ -282,20 +190,131 @@ impl EventSurface {
                 toast.show(&error, true);
                 feature_runtime.layer_save_failed(&error);
             }
-            MonitorEvent::ProfileSaveResult(result) => {
-                let (message, failed) = match &result {
-                    Ok(()) => ("Profile saved successfully.".to_owned(), false),
-                    Err(error) => (format!("Could not save profile: {error}"), true),
+            MonitorEvent::ProfileSaveResult(result) => self.profile_saved(result),
+            MonitorEvent::LayerError(error) => self.alert(&error),
+        }
+    }
+
+    /// Mirror live input on the preview: the control it names lights up, and a dial's or a
+    /// touch's numbers are written beside it.
+    fn show_input(&self, event: protocol::Event) {
+        let Self {
+            preview,
+            touch_status,
+            artwork,
+            ticks,
+            ..
+        } = self;
+        match event {
+            protocol::Event::Key { index, pressed } => {
+                if let Some(label) = preview.key_label(index) {
+                    label.set_text(&format!(
+                        "KEY {} · {}",
+                        index + 1,
+                        if pressed { "PRESSED" } else { "IDLE" }
+                    ));
+                    set_active(&label, pressed);
+                }
+                // A touch button is reported as an index after the keys.
+                let widget = match preview.model().touch_button_at(index) {
+                    Some(number) => preview.control(ControlRef::TouchButton(number)),
+                    None => control_at(preview, ControlRef::Key, index),
                 };
-                feature_runtime.report_profile_save(&message, failed);
-                // A success never replaces the "Saved" that offers Undo.
-                toast.show_background(&message, failed);
-                // Closed like any write outside an edit: written again, or named as at risk.
-                if let Err(error) = result {
-                    feature_runtime.layer_save_failed(&error);
+                if let Some(widget) = widget {
+                    set_pressed(&widget, pressed);
                 }
             }
-            MonitorEvent::LayerError(error) => self.alert(&error),
+            protocol::Event::EncoderButton { index, pressed } => {
+                if let Some(label) = preview.dial_label(index) {
+                    label.set_text(&format!(
+                        "DIAL {}\n{} · {} ticks",
+                        index + 1,
+                        if pressed { "PRESSED" } else { "IDLE" },
+                        ticks.borrow().get(index).copied().unwrap_or_default()
+                    ));
+                    set_active(&label, pressed);
+                }
+                if let Some(widget) = control_at(preview, ControlRef::Dial, index) {
+                    set_pressed(&widget, pressed);
+                }
+            }
+            protocol::Event::Rotation {
+                index,
+                ticks: delta,
+            } => {
+                let mut totals = ticks.borrow_mut();
+                let total = totals.get_mut(index).map(|total| {
+                    *total += i64::from(delta);
+                    *total
+                });
+                if let Some(label) = preview.dial_label(index) {
+                    label.set_text(&format!(
+                        "DIAL {}\n{} ticks · {delta:+}",
+                        index + 1,
+                        total.unwrap_or_default()
+                    ));
+                }
+                if let Some(widget) = control_at(preview, ControlRef::Dial, index) {
+                    flash(&widget, "control-rotated");
+                }
+            }
+            protocol::Event::TouchTap { x, y } => {
+                touch_status.set_text(&format!("TAP     ·     X {x}   /   Y {y}"));
+                flash_zones_in(
+                    preview.model().zone_px().0,
+                    &preview.zone_widgets(),
+                    &active_merges(&artwork.layers),
+                    x,
+                    x,
+                );
+            }
+            protocol::Event::TouchPress { x, y } => {
+                touch_status.set_text(&format!("PRESS & HOLD     ·     X {x}   /   Y {y}"));
+                flash_zones_in(
+                    preview.model().zone_px().0,
+                    &preview.zone_widgets(),
+                    &active_merges(&artwork.layers),
+                    x,
+                    x,
+                );
+            }
+            protocol::Event::TouchFlick {
+                start_x,
+                start_y,
+                end_x,
+                end_y,
+            } => {
+                touch_status.set_text(&format!(
+                    "FLICK     ·     ({start_x}, {start_y})  →  ({end_x}, {end_y})"
+                ));
+                flash_zones_in(
+                    preview.model().zone_px().0,
+                    &preview.zone_widgets(),
+                    &active_merges(&artwork.layers),
+                    start_x.min(end_x),
+                    start_x.max(end_x),
+                );
+            }
+        }
+    }
+
+    /// A profile save was answered: told, and closed like a failed write when it failed.
+    fn profile_saved(&self, result: Result<(), String>) {
+        let Self {
+            toast,
+            feature_runtime,
+            ..
+        } = self;
+        let (message, failed) = match &result {
+            Ok(()) => ("Profile saved successfully.".to_owned(), false),
+            Err(error) => (format!("Could not save profile: {error}"), true),
+        };
+        feature_runtime.report_profile_save(&message, failed);
+        // A success never replaces the "Saved" that offers Undo.
+        toast.show_background(&message, failed);
+        // Closed like any write outside an edit: written again, or named as at risk.
+        if let Err(error) = result {
+            feature_runtime.layer_save_failed(&error);
         }
     }
 }
