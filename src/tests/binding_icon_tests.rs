@@ -1627,3 +1627,199 @@ fn assert_missing_file_overrides_text_and_artwork() {
         }
     }
 }
+
+/// What the window's renderer shows of `widget` in the next frame, at the
+/// screen's pixels, without asking anything inside it to draw again.
+fn on_screen(window: &gtk::Window, widget: &impl IsA<gtk::Widget>) -> Vec<u8> {
+    wait_for_frame(window);
+    let widget = widget.as_ref();
+    let pixels = window.scale_factor();
+    let (width, height) = (widget.width() * pixels, widget.height() * pixels);
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(widget)).snapshot(&snapshot, width.into(), height.into());
+    let node = snapshot.to_node().expect("the widget draws something");
+    let area = gtk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    let renderer = window.upcast_ref::<gtk::Native>().renderer();
+    let texture = renderer
+        .expect("a mapped window")
+        .render_texture(&node, Some(&area));
+    let mut data = vec![0; (width * height * 4) as usize];
+    texture.download(&mut data, width as usize * 4);
+    data
+}
+
+/// The greatest difference between two pictures of the same size, in any
+/// channel of any pixel.
+fn difference(first: &[u8], second: &[u8]) -> u8 {
+    assert_eq!(first.len(), second.len());
+    first
+        .iter()
+        .zip(second)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0)
+}
+
+/// The pixels a `side` x `side` canvas shows when `icon` is painted onto the
+/// screen's pixels themselves, for a widget `area` px square whose origin is at
+/// `origin` pixels with `scale` pixels to its unit.
+fn painted_at_pixels(
+    side: i32,
+    (origin, scale): ((f64, f64), f64),
+    area: i32,
+    (icon, size): (BindingIcon, f64),
+) -> Vec<u8> {
+    let mut surface =
+        gtk::cairo::ImageSurface::create(gtk::cairo::Format::ARgb32, side, side).unwrap();
+    surface.set_device_scale(scale, scale);
+    surface.set_device_offset(origin.0, origin.1);
+    {
+        let cairo = gtk::cairo::Context::new(&surface).unwrap();
+        let centre = (f64::from(area) / 2.0, f64::from(area) / 2.0);
+        sdeck_plus::binding_icons::paint(&cairo, icon, centre, size, icon.accent()).unwrap();
+    }
+    let data = surface.data().unwrap().to_vec();
+    data
+}
+
+/// The preview's dial icons are pictures painted at the pixels they cover: at
+/// every preview scale, wherever between two pixels they fall, the window shows
+/// the icon as painted onto those pixels, and it follows a new scale without
+/// being asked to draw.
+#[test]
+fn a_dial_icon_is_painted_at_the_screens_pixels_at_every_preview_scale() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        let icon = BindingIcon::VolumeUp;
+        let size = f64::from(sdeck_plus::preview_layout::DIAL_OBJECT_PX);
+        let box_side = sdeck_plus::preview_layout::DIAL_ICON_PX;
+        let area = crate::binding_icon::binding_icon(icon);
+        area.add_css_class("dial-icon");
+        area.set_content_width(box_side);
+        area.set_content_height(box_side);
+        let fixed = gtk::Fixed::new();
+        fixed.put(&area, 0.0, 0.0);
+        let window = gtk::Window::builder()
+            .default_width(160)
+            .default_height(160)
+            .child(&fixed)
+            .build();
+        window.present();
+        // Scales of the preview, on whole pixels and between them. (At its
+        // largest, 1.35, GTK's own renderer resamples whatever cairo drew on a
+        // screen at scale factor 1, this picture like any other drawing.)
+        let places: [(f32, (f32, f32)); 8] = [
+            (1.0, (3.0, 3.0)),
+            (0.6, (3.0, 3.0)),
+            (1.3, (3.0, 3.0)),
+            (0.6, (3.25, 5.75)),
+            (1.0, (3.5, 5.25)),
+            (1.3, (3.25, 5.75)),
+            (1.172, (11.0, 2.0)),
+            (1.0, (3.0, 3.0)),
+        ];
+        let screen = window.scale_factor();
+        let mut greatest = 0;
+        for (scale, (x, y)) in places {
+            // Only the transform above the icon changes, as when the preview's
+            // scale does: nothing asks the icon to draw.
+            let transform = gtk::gsk::Transform::new()
+                .translate(&gtk::graphene::Point::new(x, y))
+                .scale(scale, scale);
+            fixed.set_child_transform(&area, Some(&transform));
+            let shown = on_screen(&window, &fixed);
+            assert_eq!(fixed.width(), fixed.height(), "a square canvas");
+            let pixels = f64::from(screen);
+            let at = (
+                (f64::from(x) * pixels, f64::from(y) * pixels),
+                f64::from(scale) * pixels,
+            );
+            let expected = painted_at_pixels(fixed.width() * screen, at, box_side, (icon, size));
+            let found = difference(&shown, &expected);
+            eprintln!("scale {scale} at {x},{y} (x{screen}): greatest difference {found}");
+            greatest = greatest.max(found);
+        }
+        window.destroy();
+        assert!(greatest <= 2, "greatest difference {greatest}");
+    });
+}
+
+/// How many handlers GObject holds for `clock`'s `layout`.
+fn frame_handlers(clock: &gtk::gdk::FrameClock) -> u32 {
+    use gtk::glib::{gobject_ffi, subclass::signal::SignalId, translate::IntoGlib};
+    let signal = SignalId::lookup("layout", clock.type_())
+        .expect("the layout signal")
+        .into_glib();
+    let instance = clock.as_ptr().cast::<gobject_ffi::GObject>();
+    let count = |block: bool| {
+        // SAFETY: `instance` is a live GObject owned by this thread. Blocking
+        // every handler of one signal and unblocking the same set at once
+        // leaves each of them as it was.
+        unsafe {
+            let change = if block {
+                gobject_ffi::g_signal_handlers_block_matched
+            } else {
+                gobject_ffi::g_signal_handlers_unblock_matched
+            };
+            change(
+                instance,
+                gobject_ffi::G_SIGNAL_MATCH_ID,
+                signal,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        }
+    };
+    let blocked = count(true);
+    count(false);
+    blocked
+}
+
+/// A painted dial icon watches its window's frames once, however often it is
+/// given an icon again, and no longer once it is gone.
+#[test]
+fn a_dial_icon_painted_again_and_again_adds_no_frame_handlers() {
+    run_gtk_test(|| {
+        if !init_gtk_for_test() {
+            return;
+        }
+        gtk::Settings::default()
+            .unwrap()
+            .set_gtk_enable_animations(false);
+        let fixed = gtk::Fixed::new();
+        let window = gtk::Window::builder()
+            .default_width(160)
+            .default_height(160)
+            .child(&fixed)
+            .build();
+        window.present();
+        wait_for_frame(&window);
+        let clock = window.frame_clock().expect("a mapped window");
+        let before = frame_handlers(&clock);
+        let area = crate::binding_icon::binding_icon(BindingIcon::VolumeUp);
+        area.add_css_class("dial-icon");
+        area.set_content_width(sdeck_plus::preview_layout::DIAL_ICON_PX);
+        area.set_content_height(sdeck_plus::preview_layout::DIAL_ICON_PX);
+        fixed.put(&area, 0.0, 0.0);
+        wait_for_frame(&window);
+        assert_eq!(frame_handlers(&clock), before + 1, "one watch once painted");
+        for round in 0..20 {
+            let icon = [BindingIcon::Mute, BindingIcon::VolumeUp][round % 2];
+            crate::binding_icon::set_binding_icon(&area, icon);
+            wait_for_frame(&window);
+        }
+        assert_eq!(frame_handlers(&clock), before + 1, "still one");
+        fixed.remove(&area);
+        drop(area);
+        wait_for_frame(&window);
+        assert_eq!(frame_handlers(&clock), before, "none for an icon gone");
+        window.destroy();
+    });
+}

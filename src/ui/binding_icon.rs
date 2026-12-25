@@ -1,12 +1,16 @@
 //! Binding vocabulary icons as GTK widgets: a themed drawing area and a
 //! string dropdown whose rows carry one icon each.
-use gtk::{glib, prelude::*, Box as GtkBox, Image, Label, Orientation};
+use gtk::{cairo, glib, prelude::*, Box as GtkBox, Image, Label, Orientation};
 use sdeck_plus::binding_icons::{self, BindingIcon};
 use sdeck_plus::device_model::DeviceModel;
 use sdeck_plus::layers::SectionSpan;
 use sdeck_plus::local_artwork::ArtworkTarget;
 use sdeck_plus::preview_layout::DIAL_OBJECT_PX;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 /// A binding vocabulary icon drawn in the widget's own foreground color, so
 /// it follows the light and dark palettes. It is decorative: the adjacent
@@ -30,6 +34,7 @@ pub(crate) fn binding_icon(icon: BindingIcon) -> gtk::DrawingArea {
 /// widget's size.
 pub(crate) fn set_binding_icon(area: &gtk::DrawingArea, icon: BindingIcon) {
     area.set_widget_name(icon.id());
+    let painter = DevicePainter::default();
     area.set_draw_func(move |area, cairo, width, height| {
         // GTK 4.8 has no Widget::color(); the style context gives the same ink.
         #[allow(deprecated)]
@@ -50,11 +55,152 @@ pub(crate) fn set_binding_icon(area: &gtk::DrawingArea, icon: BindingIcon) {
             size = size.min(f64::from(DIAL_OBJECT_PX));
         }
         let center = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        if let Err(error) = binding_icons::paint(cairo, icon, center, size, ink) {
+        if let Err(error) = painter.paint(area, cairo, icon, center, size, ink) {
             eprintln!("Could not draw binding icon: {error}");
         }
     });
     area.queue_draw();
+}
+
+/// Paints the realistic icons of one widget from a picture at the pixels the
+/// widget covers on screen, so what GTK replays on every redraw is that picture
+/// and not the icon's drawing, which costs many times as much to replay. GTK
+/// replays it under a new transform of the widget's parents (the preview's
+/// scale) without calling the draw function, so the painter watches the frames
+/// and asks for a new picture when the pixels change.
+#[derive(Default)]
+pub(crate) struct DevicePainter {
+    watch: RefCell<Option<Watch>>,
+}
+
+/// The painter's handler on the frames of a window, until it is dropped with
+/// the draw function that holds it.
+struct Watch {
+    clock: gtk::gdk::FrameClock,
+    handler: Option<glib::SignalHandlerId>,
+    /// The pixels the widget's picture was painted for.
+    painted: Rc<Cell<Pixels>>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if let Some(handler) = self.handler.take() {
+            self.clock.disconnect(handler);
+        }
+    }
+}
+
+/// Where the units of a widget fall on the screen's pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pixels {
+    /// Pixels to a unit.
+    scale: f64,
+    /// Where the widget's origin lies between two pixels, across and down.
+    phase: (f64, f64),
+}
+
+impl Pixels {
+    /// `None` for a widget that is in no window.
+    fn of(widget: &gtk::DrawingArea) -> Option<Self> {
+        let native = widget.native()?;
+        let surface = native.surface()?;
+        // The surface's fractional scale, where GTK has one (4.12 on).
+        let screen = if surface.find_property("scale").is_some() {
+            surface.property::<f64>("scale")
+        } else {
+            f64::from(surface.scale_factor())
+        };
+        let at = |x| widget.compute_point(&native, &gtk::graphene::Point::new(x, 0.0));
+        let (origin, along) = (at(0.0)?, at(1000.0)?);
+        let scale = screen * f64::from(along.x() - origin.x()) / 1000.0;
+        let (left, top) = native.surface_transform();
+        // To cairo's own 256th of a pixel.
+        let phase = |position: f64| {
+            let steps = (position * screen * 256.0).round();
+            steps.rem_euclid(256.0) / 256.0
+        };
+        (scale.is_finite() && scale > 0.0).then(|| Self {
+            scale,
+            phase: (
+                phase(f64::from(origin.x()) + left),
+                phase(f64::from(origin.y()) + top),
+            ),
+        })
+    }
+}
+
+impl DevicePainter {
+    /// [`binding_icons::paint`] in the draw function of `area`.
+    ///
+    /// # Errors
+    /// Returns cairo drawing failures.
+    pub(crate) fn paint(
+        &self,
+        area: &gtk::DrawingArea,
+        cairo: &cairo::Context,
+        icon: BindingIcon,
+        center: (f64, f64),
+        size: f64,
+        ink: binding_icons::Ink,
+    ) -> Result<(), cairo::Error> {
+        // Line glyphs are cheap to replay, and drawn as ever.
+        let pixels = (size >= binding_icons::REALISTIC_MIN_PX)
+            .then(|| Pixels::of(area))
+            .flatten();
+        let Some(pixels) = pixels else {
+            return binding_icons::paint(cairo, icon, center, size, ink);
+        };
+        self.follow(area, pixels);
+        let Pixels { scale, phase } = pixels;
+        let across = (f64::from(area.width()) * scale + phase.0).ceil();
+        let down = (f64::from(area.height()) * scale + phase.1).ceil();
+        let picture =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, across as i32, down as i32)?;
+        picture.set_device_scale(scale, scale);
+        picture.set_device_offset(phase.0, phase.1);
+        binding_icons::paint(&cairo::Context::new(&picture)?, icon, center, size, ink)?;
+        // Its pixels then lie on the screen's, one for one.
+        picture.set_device_offset(0.0, 0.0);
+        cairo.save()?;
+        let painted = cairo
+            .set_source_surface(&picture, -phase.0 / scale, -phase.1 / scale)
+            .and_then(|()| cairo.paint());
+        cairo.restore()?;
+        painted
+    }
+
+    /// Have `area` draw again once its pixels are no longer `painted`.
+    fn follow(&self, area: &gtk::DrawingArea, painted: Pixels) {
+        let Some(clock) = area.frame_clock() else {
+            return;
+        };
+        let mut watch = self.watch.borrow_mut();
+        if let Some(watch) = watch.as_ref().filter(|watch| watch.clock == clock) {
+            watch.painted.set(painted);
+            return;
+        }
+        let painted = Rc::new(Cell::new(painted));
+        // After the window's own handler, so parents are allocated by now and
+        // the new picture is part of this same frame.
+        let handler = clock.connect_layout(glib::clone!(
+            #[weak]
+            area,
+            #[strong]
+            painted,
+            move |_| {
+                let moved = area.is_mapped()
+                    && Pixels::of(&area).is_some_and(|pixels| pixels != painted.get());
+                if moved {
+                    area.queue_draw();
+                }
+            }
+        ));
+        *watch = Some(Watch {
+            clock,
+            handler: Some(handler),
+            painted,
+        });
+    }
 }
 
 /// An icon for each row position of a dropdown.

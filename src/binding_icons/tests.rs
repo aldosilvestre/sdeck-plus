@@ -3768,3 +3768,319 @@ fn small_pictures_stay_the_two_tone_line_glyphs_byte_for_byte() {
         );
     }
 }
+
+// ---- finished pictures kept as pixels ----
+
+/// Runs `run` and counts the pictures this thread stamped meanwhile.
+fn stamping<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    let before = realistic::STAMPINGS.with(std::cell::Cell::get);
+    let result = run();
+    (
+        result,
+        realistic::STAMPINGS.with(std::cell::Cell::get) - before,
+    )
+}
+
+/// The bytes of a `side` px canvas of `format`, with device scale `scale`,
+/// after `draw`.
+fn canvas(format: cairo::Format, side: i32, scale: f64, draw: impl FnOnce(&Context)) -> Vec<u8> {
+    let mut surface = cairo::ImageSurface::create(format, side, side).unwrap();
+    surface.set_device_scale(scale, scale);
+    {
+        let context = Context::new(&surface).unwrap();
+        draw(&context);
+    }
+    let data = surface.data().unwrap().to_vec();
+    data
+}
+
+/// `icon` painted alone on a transparent 160 px canvas.
+fn alone(icon: BindingIcon, centre: (f64, f64), size: f64, ink: Ink) -> Vec<u8> {
+    canvas(cairo::Format::ARgb32, 160, 1.0, |context| {
+        paint(context, icon, centre, size, ink).unwrap();
+    })
+}
+
+#[test]
+fn a_realistic_picture_painted_again_is_not_stamped_again() {
+    // An ink no other test uses, so this picture is this test's own.
+    let ink = (0.511, 0.871, 0.919, 1.0);
+    let painted = || alone(BindingIcon::Record, (48.0, 48.0), 56.0, ink);
+    let (first, stamped) = stamping(painted);
+    assert_eq!(stamped, 1);
+    let (second, stamped) = stamping(painted);
+    assert_eq!(stamped, 0, "the second painting reuses the picture");
+    assert!(first == second);
+    // Faded, it is still the same picture.
+    let faded = (ink.0, ink.1, ink.2, 0.4);
+    let (_, stamped) = stamping(|| alone(BindingIcon::Record, (48.0, 48.0), 56.0, faded));
+    assert_eq!(stamped, 0);
+}
+
+#[test]
+fn another_icon_ink_size_or_place_between_pixels_is_a_picture_of_its_own() {
+    let ink = (0.522, 0.872, 0.918, 1.0);
+    let base = alone(BindingIcon::Stop, (48.0, 48.0), 56.0, ink);
+    let other_ink = (0.522, 0.6, 0.918, 1.0);
+    type Variant = Box<dyn Fn() -> Vec<u8>>;
+    let at =
+        |icon, centre, size, ink| -> Variant { Box::new(move || alone(icon, centre, size, ink)) };
+    let scaled = |scale: f64| -> Variant {
+        Box::new(move || {
+            canvas(cairo::Format::ARgb32, 160, 1.0, |context| {
+                context.scale(scale, scale);
+                paint(context, BindingIcon::Stop, (48.0, 48.0), 56.0, ink).unwrap();
+            })
+        })
+    };
+    let dense: Variant = Box::new(move || {
+        canvas(cairo::Format::ARgb32, 160, 2.0, |context| {
+            paint(context, BindingIcon::Stop, (48.0, 48.0), 56.0, ink).unwrap();
+        })
+    });
+    let variants: [(&str, Variant); 7] = [
+        ("icon", at(BindingIcon::Pause, (48.0, 48.0), 56.0, ink)),
+        ("ink", at(BindingIcon::Stop, (48.0, 48.0), 56.0, other_ink)),
+        ("size", at(BindingIcon::Stop, (48.0, 48.0), 52.0, ink)),
+        (
+            "across a pixel",
+            at(BindingIcon::Stop, (48.25, 48.0), 56.0, ink),
+        ),
+        (
+            "down a pixel",
+            at(BindingIcon::Stop, (48.0, 48.5), 56.0, ink),
+        ),
+        ("scaled target", scaled(1.25)),
+        ("device scale", dense),
+    ];
+    for (name, variant) in &variants {
+        let (first, stamped) = stamping(variant);
+        assert_eq!(stamped, 1, "{name} is drawn");
+        assert!(first != base, "{name} changes the picture");
+        let (second, stamped) = stamping(variant);
+        assert_eq!(stamped, 0, "{name} is kept too");
+        assert!(first == second, "{name} paints the same again");
+    }
+    let (again, stamped) = stamping(|| alone(BindingIcon::Stop, (48.0, 48.0), 56.0, ink));
+    assert_eq!(stamped, 0);
+    assert!(again == base);
+}
+
+/// Where a kept picture is compared with a direct painting.
+#[derive(Clone, Copy, Debug)]
+enum Over {
+    /// A transparent ARGB32 canvas.
+    Clear,
+    /// An opaque RGB24 canvas with a coloured gradient, as under a key.
+    Colour,
+    /// Over colour, on a context scaled as for a model's keys.
+    Scaled(f64),
+    /// A device scale, as the window paints at scale factor 2.
+    Dense(f64),
+}
+
+/// A 200 px canvas after painting `icon` twice, at `centre` and 61 whole
+/// units right and 37 down of it, over what `over` says.
+fn twice(over: Over, icon: BindingIcon, centre: (f64, f64), size: f64, ink: Ink) -> Vec<u8> {
+    let (format, device) = match over {
+        Over::Clear => (cairo::Format::ARgb32, 1.0),
+        Over::Colour | Over::Scaled(_) => (cairo::Format::Rgb24, 1.0),
+        Over::Dense(scale) => (cairo::Format::ARgb32, scale),
+    };
+    canvas(format, 200, device, |context| {
+        if matches!(over, Over::Colour | Over::Scaled(_)) {
+            let gradient = cairo::LinearGradient::new(0.0, 0.0, 200.0, 140.0);
+            gradient.add_color_stop_rgb(0.0, 0.9, 0.3, 0.1);
+            gradient.add_color_stop_rgb(1.0, 0.1, 0.5, 0.9);
+            context.set_source(&gradient).unwrap();
+            context.paint().unwrap();
+        }
+        if let Over::Scaled(scale) = over {
+            context.scale(scale, scale);
+        }
+        for (x, y) in [centre, (centre.0 + 61.0, centre.1 + 37.0)] {
+            paint(context, icon, (x, y), size, ink).unwrap();
+        }
+    })
+}
+
+#[test]
+fn a_kept_picture_paints_the_bytes_a_direct_painting_does() {
+    let overs = [
+        Over::Clear,
+        Over::Colour,
+        Over::Scaled(96.0 / 120.0),
+        Over::Scaled(72.0 / 120.0),
+        Over::Scaled(80.0 / 120.0),
+        Over::Dense(2.0),
+    ];
+    // Centres on a pixel and between pixels, sizes of keys, sections, knobs
+    // and the missing file's cross.
+    let places = [
+        ((60.0, 36.0), 56.0),
+        ((40.0, 50.5), 60.0),
+        ((33.3, 41.7), 24.0),
+        ((70.0, 70.0), 104.0),
+    ];
+    let mut kept = 0;
+    for icon in BindingIcon::ALL {
+        for (index, (centre, size)) in places.into_iter().enumerate() {
+            // Every place over every canvas in turn across the icons.
+            let over = overs[(icon as usize + index) % overs.len()];
+            let ink = if index == 1 {
+                (0.53, 0.87, 0.92, 0.6)
+            } else {
+                icon.accent()
+            };
+            let painted = || twice(over, icon, centre, size, ink);
+            let direct = cache::bypassed(painted);
+            let (first, _) = stamping(painted);
+            let (again, stamped) = stamping(painted);
+            kept += usize::from(stamped == 0);
+            assert!(
+                first == direct && again == direct,
+                "{} at {centre:?}, {size} px over {over:?} differs from the direct painting",
+                icon.id()
+            );
+        }
+    }
+    // The comparison is of kept pictures, not of the direct painting with itself.
+    assert!(kept > 200, "{kept} of 240 paintings reused their pictures");
+}
+
+/// What a case does to a context before the icon is painted on it.
+type Setup<'a> = &'a dyn Fn(&Context);
+
+/// A 120 px key painted with `setup` and then the record icon near its top.
+fn set_up(ink: Ink, setup: impl Fn(&Context)) -> Vec<u8> {
+    canvas(cairo::Format::ARgb32, 120, 1.0, |context| {
+        setup(context);
+        paint(context, BindingIcon::Record, (60.0, 36.0), 56.0, ink).unwrap();
+    })
+}
+
+#[test]
+fn a_clip_that_reaches_the_object_is_painted_as_the_direct_painting_does() {
+    let ink = (0.533, 0.874, 0.916, 1.0);
+    let rectangle = |x, y, width, height| {
+        move |context: &Context| {
+            context.rectangle(x, y, width, height);
+            context.clip();
+        }
+    };
+    // Through the object, then only through its soft shadow, then slanted.
+    let slanted = |context: &Context| {
+        context.move_to(0.0, 0.0);
+        context.line_to(120.0, 0.0);
+        context.line_to(0.0, 120.0);
+        context.close_path();
+        context.clip();
+    };
+    let cases: [(&str, Setup); 5] = [
+        ("through the object", &rectangle(0.0, 0.0, 60.0, 120.0)),
+        (
+            "one pixel into the object",
+            &rectangle(0.0, 12.0, 120.0, 108.0),
+        ),
+        ("through the shadow", &rectangle(0.0, 0.0, 120.0, 66.0)),
+        ("between pixels", &rectangle(0.0, 0.0, 70.5, 120.0)),
+        ("slanted", &slanted),
+    ];
+    for (name, clip) in cases {
+        let direct = cache::bypassed(|| set_up(ink, clip));
+        // Whether the picture is already kept or not.
+        let (first, _) = stamping(|| set_up(ink, clip));
+        set_up(ink, |_| {});
+        let second = set_up(ink, clip);
+        assert!(first == direct && second == direct, "{name}");
+    }
+    // A window of whole pixels is kept with its own picture; one that cairo
+    // cannot list as such is painted directly each time.
+    let (_, stamped) = stamping(|| set_up(ink, rectangle(0.0, 0.0, 60.0, 120.0)));
+    assert_eq!(stamped, 0, "a rectangle of whole pixels is kept");
+    for (name, clip) in &cases[3..] {
+        let (_, stamped) = stamping(|| set_up(ink, clip));
+        assert_eq!(stamped, 1, "{name} is painted directly");
+    }
+}
+
+#[test]
+fn a_target_a_kept_picture_cannot_reproduce_is_painted_directly() {
+    let ink = (0.544, 0.875, 0.915, 1.0);
+    let states: [(&str, Setup); 4] = [
+        ("round joins", &|context| {
+            context.set_line_join(cairo::LineJoin::Round);
+        }),
+        ("another line width", &|context| context.set_line_width(5.0)),
+        ("no antialiasing", &|context| {
+            context.set_antialias(cairo::Antialias::None);
+        }),
+        ("another operator", &|context| {
+            context.set_operator(cairo::Operator::Add);
+        }),
+    ];
+    set_up(ink, |_| {});
+    for (name, state) in states {
+        let direct = cache::bypassed(|| set_up(ink, state));
+        for _ in 0..2 {
+            let (painted, stamped) = stamping(|| set_up(ink, state));
+            assert_eq!(stamped, 1, "{name} is drawn each time");
+            assert!(painted == direct, "{name}");
+        }
+    }
+    // Turned and mirrored contexts are pictures of their own.
+    let transforms: [(&str, Setup); 2] = [
+        ("turned", &|context| {
+            context.translate(60.0, 36.0);
+            context.rotate(0.3);
+            context.translate(-60.0, -36.0);
+        }),
+        ("mirrored", &|context| {
+            context.translate(120.0, 0.0);
+            context.scale(-1.0, 1.0);
+        }),
+    ];
+    for (name, transform) in transforms {
+        let direct = cache::bypassed(|| set_up(ink, transform));
+        assert!(direct != set_up(ink, |_| {}), "{name}");
+        for _ in 0..2 {
+            assert!(set_up(ink, transform) == direct, "{name}");
+        }
+    }
+    // The caller's source is not the picture's: it changes nothing.
+    let pink = |context: &Context| context.set_source_rgb(1.0, 0.2, 0.8);
+    assert!(set_up(ink, pink) == cache::bypassed(|| set_up(ink, |_| {})));
+    assert!(cache::bypassed(|| set_up(ink, pink)) == set_up(ink, |_| {}));
+    // A recording is replayed at pixels not known yet, as a window's drawing is.
+    let recording = || {
+        let surface = cairo::RecordingSurface::create(cairo::Content::ColorAlpha, None).unwrap();
+        let context = Context::new(&surface).unwrap();
+        paint(&context, BindingIcon::Record, (60.0, 36.0), 56.0, ink).unwrap();
+    };
+    for _ in 0..2 {
+        assert_eq!(stamping(recording).1, 1);
+    }
+}
+
+#[test]
+fn every_thread_paints_the_kept_picture_and_the_store_stays_within_its_limits() {
+    let ink = (0.555, 0.876, 0.914, 1.0);
+    let painted = move || alone(BindingIcon::Record, (48.0, 48.0), 56.0, ink);
+    let here = painted();
+    let (there, stamped) = std::thread::spawn(move || stamping(painted))
+        .join()
+        .unwrap();
+    assert_eq!(stamped, 0, "another thread reuses the picture");
+    assert!(there == here);
+    // More pictures than the store holds, as a session showing many inks.
+    let (_, stamped) = stamping(|| {
+        for step in 0..cache::MAX_PICTURES + 40 {
+            let ink = (step as f64 / 1000.0, 0.877, 0.913, 1.0);
+            alone(BindingIcon::Stop, (48.0, 48.0), 24.0, ink);
+        }
+    });
+    assert_eq!(stamped, cache::MAX_PICTURES + 40);
+    let (pictures, bytes) = cache::held();
+    assert!(pictures <= cache::MAX_PICTURES, "{pictures} pictures");
+    assert!(bytes <= cache::MAX_BYTES, "{bytes} bytes");
+}
