@@ -60,6 +60,7 @@ mod page_return_tests;
 mod page_ui_tests;
 mod parity_looks_tests;
 mod parity_window_tests;
+mod performance_probe;
 mod picture_chooser_tests;
 mod plugin_add_ui_tests;
 mod plugin_field_tests;

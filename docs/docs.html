@@ -1533,6 +1533,15 @@ cargo clippy --offline --all-targets --all-features -- -D warnings</code></pre>
                   <tr><th><code>autosave_tests</code></th><td><code>STREAMDECK_AUTOSAVE_QA_DIR</code></td></tr>
                 </table>
               </div>
+              <div class="code-block">
+<pre><code># Performance probe (opt-in): compare its PERF lines before and after a change
+d=$(mktemp -d /var/tmp/sdeck-perf.XXXXXX)
+env -u WAYLAND_DISPLAY TMPDIR="$d" XDG_RUNTIME_DIR="$d" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --release --offline --bin sdeck-plus \
+  tests::performance_probe::performance_probe \
+  -- --exact --ignored --nocapture</code></pre>
+              </div>
             </article>
             <article class="card wide" id="dev-screenshots">
               <h4>Documentation screenshots</h4>
