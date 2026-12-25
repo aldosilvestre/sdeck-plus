@@ -61,6 +61,8 @@ const QUIET: Duration = Duration::from_millis(200);
 /// Repetitions of each interaction, or of each pair of directions.
 const ROUNDS: usize = 10;
 const PROFILES: [&str; 4] = ["Base", "Studio", "OBS", "Work"];
+/// A profile with nothing on it, only there for `change_to_blank`.
+const EMPTY: &str = "Empty";
 /// The threads that exist, or run at this pace, only because the device is simulated: the
 /// hub's search and the probe's relay.
 const SIMULATOR_THREADS: [&str; 2] = ["streamdeck-hid", "perf-relay"];
@@ -187,6 +189,12 @@ fn measure(model: &'static DeviceModel, report: &mut Report) {
     let (running, _) = Running::start(model, true);
     idle(&running, "idle_live", report);
     drop(running);
+
+    // A window of its own, so that the metrics above keep their workload.
+    let (running, _) =
+        Running::start_prepared(model, false, |roots| add_empty_profile(roots, model));
+    pause(WARM_UP);
+    change_to_blank(&running, report);
 }
 
 fn print_info(model: &DeviceModel, running: &Running) {
@@ -376,6 +384,16 @@ fn add_pictures(
     }
 }
 
+/// A further profile with nothing bound and no pictures.
+fn add_empty_profile(roots: &SessionRoots, model: &'static DeviceModel) {
+    let root = roots.root_for(model);
+    let mut store = LayerStore::open_at_model(&root, model).unwrap();
+    store.create(EMPTY).unwrap();
+    store.persist().unwrap();
+    let organization = Organization::open_at(&root, &store).unwrap();
+    organization.persist().unwrap();
+}
+
 // ---- the running window ----
 
 /// When something arrived from the hub, and how much CPU the process had used by then.
@@ -458,6 +476,15 @@ impl Start {
 impl Running {
     /// Seeds scratch stores, plugs the device in and builds the window, as `sdeck-plus` does.
     fn start(model: &'static DeviceModel, live: bool) -> (Self, Start) {
+        Self::start_prepared(model, live, |_| {})
+    }
+
+    /// [`Self::start`] after `prepare` had the seeded stores.
+    fn start_prepared(
+        model: &'static DeviceModel,
+        live: bool,
+        prepare: impl FnOnce(&SessionRoots),
+    ) -> (Self, Start) {
         let base = scratch("performance");
         let roots = roots_in(&base);
         let updates = base.join("config/sdeck-plus/updates.json");
@@ -465,6 +492,7 @@ impl Running {
         // Automatic update checks are off: nothing may reach the network.
         std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
         seed(&roots, model, live, &base);
+        prepare(&roots);
         let app = harness::application();
         app.register(None::<&gtk::gio::Cancellable>).unwrap();
         let bus = SimBus::default();
@@ -697,8 +725,20 @@ fn select_controls(running: &Running, report: &mut Report) {
 /// Times `trigger`, which shows other pictures: the window thread's time in it, the next
 /// frame, the first and last picture on the device, and the CPU used by then.
 fn show_something(running: &Running, prefix: &str, report: &mut Report, trigger: impl Fn()) {
+    show_something_after(running, prefix, report, || {}, trigger);
+}
+
+/// [`show_something`] with `reset`, which is not timed, before each trigger.
+fn show_something_after(
+    running: &Running,
+    prefix: &str,
+    report: &mut Report,
+    reset: impl Fn(),
+    trigger: impl Fn(),
+) {
     let mut groups = Vec::new();
     for turn in 0..ROUNDS {
+        reset();
         pause_between(turn);
         let pictures = running.pictures();
         let before = Usage::now();
@@ -829,6 +869,26 @@ fn shown(running: &Running) -> String {
         .borrow()
         .active()
         .to_owned()
+}
+
+/// To a profile with nothing on it, where every key and section is sent the blank
+/// picture. The way back is not timed.
+fn change_to_blank(running: &Running, report: &mut Report) {
+    let switch = |profile: &str| execute(running, Action::SwitchLayer(profile.into()));
+    show_something_after(
+        running,
+        "blank_change",
+        report,
+        || {
+            if shown(running) == EMPTY {
+                let pictures = running.pictures();
+                switch(PROFILES[0]);
+                running.pictures_after(pictures);
+            }
+        },
+        || switch(EMPTY),
+    );
+    assert_eq!(shown(running), EMPTY);
 }
 
 /// Every picture of the shown page again: composed, encoded and written.
