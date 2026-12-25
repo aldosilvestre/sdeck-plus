@@ -33,6 +33,7 @@ mod multi;
 mod obs_meters;
 pub(crate) mod obs_sources;
 mod obs_volumes;
+mod obs_watch;
 mod page_controls;
 #[cfg(test)]
 mod page_return_tests;
