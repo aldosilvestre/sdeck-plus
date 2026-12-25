@@ -3706,14 +3706,8 @@ fn artwork_fixture(
     ArtworkStore,
     std::path::PathBuf,
 ) {
-    let root = std::env::temp_dir().join(format!(
-        "t4-{tag}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    // Never a name made from the clock: two tests starting together can read the same time.
+    let root = model_session_tests::scratch(tag);
     let mut layers = LayerStore::open_at(root.join("layers")).unwrap();
     layers.create("Studio").unwrap();
     let artwork = ArtworkStore::open_at_for_layer(root.join("artwork"), Some("Base")).unwrap();
