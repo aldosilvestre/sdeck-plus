@@ -2,9 +2,8 @@
 //! hear, and the summaries drawn around the preview.
 
 use crate::{
-    add_plugin_row, autosave, binding_icon, bound_layer_picker, descendant_label, dropdown_value,
-    feature_editor, feature_runtime, info_tooltip, labeled, plugin_ui, preview, shortcut_reference,
-    ui, DIAL_ICON_SIZE,
+    action_form, add_plugin_row, autosave, binding_icon, dropdown_value, feature_editor,
+    feature_runtime, info_tooltip, plugin_ui, preview, shortcut_reference, ui, DIAL_ICON_SIZE,
 };
 use gtk::{prelude::*, Box as GtkBox, CheckButton, Entry, Label, Orientation, TextView};
 use sdeck_plus::{
@@ -20,6 +19,9 @@ use std::{
 mod fields;
 mod info;
 mod selection;
+
+use fields::ReturnRow;
+use info::InfoForm;
 
 /// What [`BindingUi::batch`] holds back.
 #[derive(Default)]
@@ -163,23 +165,26 @@ impl BindingUi {
         event_picker: gtk::DropDown,
         event_model: gtk::StringList,
         action_picker: gtk::DropDown,
-        layer_target_picker: gtk::DropDown,
-        layer_target_model: gtk::StringList,
-        text_entry: Entry,
-        application_entry: Entry,
-        args_view: TextView,
-        super_mod: gtk::ToggleButton,
-        shift_mod: gtk::ToggleButton,
-        ctrl_mod: gtk::ToggleButton,
-        alt_mod: gtk::ToggleButton,
+        core: action_form::CoreFields,
         status: Label,
-        layer_target_row: GtkBox,
-        text_row: GtkBox,
-        application_row: GtkBox,
-        args_row: GtkBox,
-        modifier_row: GtkBox,
         toast: ui::Toast,
     ) -> Self {
+        let action_form::CoreFields {
+            layer_target_model,
+            layer_target_picker,
+            text_entry,
+            application_entry,
+            args_view,
+            super_mod,
+            shift_mod,
+            ctrl_mod,
+            alt_mod,
+            layer_target_row,
+            text_row,
+            application_row,
+            args_row,
+            modifier_row,
+        } = core;
         // The closed button names the chosen More action instead of "•••";
         // menu rows keep one icon per action type.
         let more_icon = Rc::new(Cell::new(BindingIcon::More));
@@ -195,98 +200,25 @@ impl BindingUi {
         status.connect_label_notify(ui::clear_feedback);
         let action_guidance = ui::helper("");
         shortcut_reference::connect(&action_guidance);
-        let return_toggle = CheckButton::with_label("Return to a page afterwards");
-        return_toggle.set_tooltip_text(Some(
-            "After this action runs, move once to the page you choose.",
-        ));
-        let return_model = gtk::StringList::new(&[]);
-        let return_target = gtk::DropDown::new(Some(return_model.clone()), gtk::Expression::NONE);
-        bound_layer_picker(&return_target);
-        let return_seconds = Entry::builder()
-            .text("60")
-            .placeholder_text("90")
-            .width_chars(8)
-            .build();
-        let return_row = GtkBox::new(Orientation::Vertical, 12);
-        return_row.append(&labeled(
-            "Return to (profile, folder or page)",
-            &return_target,
-        ));
-        return_row.append(&labeled(
-            "After how many seconds (1–86400)",
-            &return_seconds,
-        ));
-        return_row.set_visible(false);
-        let row = return_row.clone();
-        return_toggle.connect_toggled(move |toggle| row.set_visible(toggle.is_active()));
+        let ReturnRow {
+            return_toggle,
+            return_target,
+            return_model,
+            return_seconds,
+            return_row,
+        } = ReturnRow::new();
         let plugins = plugin_ui::PluginHub::default();
-        let info_toggle = CheckButton::with_label("Show live information on the key");
-        // The caption wraps so the narrow catalog column is not pinned by its width.
-        if let Some(label) = descendant_label(info_toggle.upcast_ref()) {
-            label.set_wrap(true);
-            label.set_xalign(0.0);
-        }
-        // `set_model` names the controls of the model the editor describes.
-        info_toggle.set_tooltip_text(Some(&info_tooltip(&sdeck_plus::device_model::PLUS)));
-        let labels: Vec<&str> = sdeck_plus::info::InfoSource::ALL
-            .iter()
-            .map(|source| source.label())
-            .collect();
-        let info_kind = gtk::DropDown::from_strings(&[
-            "Built-in information",
-            "Plugin display value",
-            "OBS audio signal meter",
-            "OBS source volume",
-        ]);
-        let info_source = gtk::DropDown::from_strings(&labels);
-        let info_source_row = labeled("Information to show", &info_source);
-        let info_location = Entry::builder()
-            .placeholder_text("Madrid or 40.4,-3.7")
-            .hexpand(true)
-            .build();
-        let info_location_row = labeled(
-            "Weather location (city or latitude,longitude)",
-            &info_location,
-        );
-        info_location_row.set_visible(false);
-        let info_plugin_editor = plugin_ui::PluginEditor::new_information(&plugins);
-        let info_obs = feature_runtime::obs_sources::ObsSourcePicker::new();
-        let info_row = GtkBox::new(Orientation::Vertical, 12);
-        info_row.append(&labeled("Information type", &info_kind));
-        info_row.append(&info_source_row);
-        info_row.append(&info_location_row);
-        info_row.append(&*info_plugin_editor);
-        info_row.append(info_obs.row());
-        info_row.set_visible(false);
-        let refresh_info = {
-            let toggle = info_toggle.clone();
-            let kind = info_kind.clone();
-            let source = info_source.clone();
-            let source_row = info_source_row.clone();
-            let row = info_row.clone();
-            let location = info_location_row.clone();
-            let plugin = info_plugin_editor.clone();
-            let obs = info_obs.row().clone();
-            move || {
-                let on = toggle.is_active() && toggle.get_visible();
-                row.set_visible(on);
-                let selected = kind.selected();
-                source_row.set_visible(on && selected == 0);
-                location.set_visible(
-                    on && selected == 0
-                        && sdeck_plus::info::InfoSource::ALL.get(source.selected() as usize)
-                            == Some(&sdeck_plus::info::InfoSource::Weather),
-                );
-                plugin.set_visible(on && selected == 1);
-                // The meter and the volume choose their source from the same dropdown.
-                obs.set_visible(on && matches!(selected, 2 | 3));
-            }
-        };
-        let refresh = refresh_info.clone();
-        info_toggle.connect_toggled(move |_| refresh());
-        let refresh = refresh_info.clone();
-        info_source.connect_selected_notify(move |_| refresh());
-        info_kind.connect_selected_notify(move |_| refresh_info());
+        let InfoForm {
+            info_toggle,
+            info_kind,
+            info_source,
+            info_source_row,
+            info_location,
+            info_row,
+            info_location_row,
+            info_plugin_editor,
+            info_obs,
+        } = InfoForm::new(&plugins);
         let shortcut_preview = Label::new(None);
         shortcut_preview.add_css_class("muted");
         shortcut_preview.set_xalign(0.0);
@@ -337,57 +269,10 @@ impl BindingUi {
             info_plugin_editor,
             info_obs,
             model: Rc::new(Cell::new(&sdeck_plus::device_model::PLUS)),
-            summaries: preview::ModelSlots::new(
-                (0..preview::widest(|model| {
-                    model.keys() + 1 + model.dials + model.touch_buttons
-                }))
-                    .map(|_| {
-                        let label = Label::new(None);
-                        label.add_css_class("muted");
-                        label.set_xalign(0.0);
-                        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                        label.set_width_chars(10);
-                        label.set_max_width_chars(12);
-                        label.set_tooltip_text(Some(
-                            "Assignments in the selected page. CW = clockwise; CCW = counterclockwise. Exact ticks are legacy overrides. Select an event for full action details.",
-                        ));
-                        label
-                    })
-                    .collect(),
-                13,
-            ),
-            dial_legends: preview::ModelSlots::new(
-                (0..preview::widest(|model| model.dials))
-                    .map(|_| {
-                        let label = Label::new(None);
-                        label.add_css_class("dial-legend");
-                        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                        label.set_max_width_chars(12);
-                        label.set_visible(false);
-                        label
-                    })
-                    .collect(),
-                4,
-            ),
-            gesture_badges: {
-                let row = GtkBox::new(Orientation::Horizontal, 4);
-                row.add_css_class("gesture-badges");
-                row.set_valign(gtk::Align::Center);
-                row
-            },
-            dial_icons: preview::ModelSlots::new(
-                (0..preview::widest(|model| model.dials))
-                    .map(|_| {
-                        let icon = binding_icon::binding_icon(BindingIcon::Generic);
-                        icon.add_css_class("dial-icon");
-                        icon.set_size_request(DIAL_ICON_SIZE, DIAL_ICON_SIZE);
-                        icon.set_can_target(false);
-                        icon.set_visible(false);
-                        icon
-                    })
-                    .collect(),
-                4,
-            ),
+            summaries: summary_slots(),
+            dial_legends: dial_legend_slots(),
+            gesture_badges: gesture_badge_row(),
+            dial_icons: dial_icon_slots(),
             shortcut_preview,
             selection_summary: Label::new(None),
             baseline: std::rc::Rc::new(RefCell::new(None)),
@@ -398,9 +283,16 @@ impl BindingUi {
             toast,
         };
         ui.connect_dirty_tracking();
-        let weak = ui.action_picker.downgrade();
-        let hub = ui.plugins.clone();
-        ui.plugins.on_change(move || {
+        ui.offer_plugin_row();
+        ui.follow_chosen_icon(more_icon);
+        ui
+    }
+
+    /// The action picker offers "Plugin action" once a plugin exists.
+    fn offer_plugin_row(&self) {
+        let weak = self.action_picker.downgrade();
+        let hub = self.plugins.clone();
+        self.plugins.on_change(move || {
             let Some(picker) = weak.upgrade() else {
                 return false;
             };
@@ -409,15 +301,18 @@ impl BindingUi {
             }
             true
         });
-        let picker = ui.action_picker.downgrade();
-        ui.feature_editor.connect_icon_changed(move |icon| {
+    }
+
+    /// The closed action picker shows the icon of the chosen More action, kept in `more_icon`.
+    fn follow_chosen_icon(&self, more_icon: Rc<Cell<BindingIcon>>) {
+        let picker = self.action_picker.downgrade();
+        self.feature_editor.connect_icon_changed(move |icon| {
             let icon = icon.unwrap_or(BindingIcon::More);
             more_icon.set(icon);
             if let Some(picker) = picker.upgrade().filter(|picker| picker.selected() == 5) {
                 binding_icon::set_closed_icon(&picker, icon);
             }
         });
-        ui
     }
 
     /// Calls `watcher` after each change of what the editor shows, until it returns `false`.
@@ -622,4 +517,69 @@ impl BindingUi {
         }
         self.tell(EditorChange::Shown);
     }
+}
+
+/// One summary label per control of the widest model.
+fn summary_slots() -> preview::ModelSlots<Label> {
+    preview::ModelSlots::new(
+        (0..preview::widest(|model| {
+            model.keys() + 1 + model.dials + model.touch_buttons
+        }))
+            .map(|_| {
+                let label = Label::new(None);
+                label.add_css_class("muted");
+                label.set_xalign(0.0);
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                label.set_width_chars(10);
+                label.set_max_width_chars(12);
+                label.set_tooltip_text(Some(
+                    "Assignments in the selected page. CW = clockwise; CCW = counterclockwise. Exact ticks are legacy overrides. Select an event for full action details.",
+                ));
+                label
+            })
+            .collect(),
+        13,
+    )
+}
+
+/// One caption per dial of the widest model, hidden until its dial has one.
+fn dial_legend_slots() -> preview::ModelSlots<Label> {
+    preview::ModelSlots::new(
+        (0..preview::widest(|model| model.dials))
+            .map(|_| {
+                let label = Label::new(None);
+                label.add_css_class("dial-legend");
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                label.set_max_width_chars(12);
+                label.set_visible(false);
+                label
+            })
+            .collect(),
+        4,
+    )
+}
+
+/// The row of the preview strip's gesture badges.
+fn gesture_badge_row() -> GtkBox {
+    let row = GtkBox::new(Orientation::Horizontal, 4);
+    row.add_css_class("gesture-badges");
+    row.set_valign(gtk::Align::Center);
+    row
+}
+
+/// One action icon per knob of the widest model, hidden until its dial has one.
+fn dial_icon_slots() -> preview::ModelSlots<gtk::DrawingArea> {
+    preview::ModelSlots::new(
+        (0..preview::widest(|model| model.dials))
+            .map(|_| {
+                let icon = binding_icon::binding_icon(BindingIcon::Generic);
+                icon.add_css_class("dial-icon");
+                icon.set_size_request(DIAL_ICON_SIZE, DIAL_ICON_SIZE);
+                icon.set_can_target(false);
+                icon.set_visible(false);
+                icon
+            })
+            .collect(),
+        4,
+    )
 }

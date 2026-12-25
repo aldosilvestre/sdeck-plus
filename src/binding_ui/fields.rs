@@ -3,16 +3,62 @@
 
 use super::{BindingUi, EditorChange};
 use crate::{
-    action_form, add_plugin_row, autosave, bound_page_picker, dropdown_value, plugin_ui,
-    replace_string_list, select_string,
+    action_form, add_plugin_row, autosave, bound_layer_picker, bound_page_picker, dropdown_value,
+    labeled, plugin_ui, replace_string_list, select_string,
 };
-use gtk::prelude::*;
+use gtk::{prelude::*, Box as GtkBox, CheckButton, Entry, Orientation};
 use sdeck_plus::{
     binding_editor::{ActionKind, ControlKind},
     layers::{Action, LayerStore, Trigger},
     organization::PageNames,
 };
 use std::cell::RefCell;
+
+/// The widgets of "Return to a page afterwards", under the names the editor keeps them by.
+pub(super) struct ReturnRow {
+    pub(super) return_toggle: CheckButton,
+    pub(super) return_target: gtk::DropDown,
+    pub(super) return_model: gtk::StringList,
+    pub(super) return_seconds: Entry,
+    pub(super) return_row: GtkBox,
+}
+
+impl ReturnRow {
+    /// Build the toggle and its row, hidden until the toggle is on.
+    pub(super) fn new() -> Self {
+        let return_toggle = CheckButton::with_label("Return to a page afterwards");
+        return_toggle.set_tooltip_text(Some(
+            "After this action runs, move once to the page you choose.",
+        ));
+        let return_model = gtk::StringList::new(&[]);
+        let return_target = gtk::DropDown::new(Some(return_model.clone()), gtk::Expression::NONE);
+        bound_layer_picker(&return_target);
+        let return_seconds = Entry::builder()
+            .text("60")
+            .placeholder_text("90")
+            .width_chars(8)
+            .build();
+        let return_row = GtkBox::new(Orientation::Vertical, 12);
+        return_row.append(&labeled(
+            "Return to (profile, folder or page)",
+            &return_target,
+        ));
+        return_row.append(&labeled(
+            "After how many seconds (1–86400)",
+            &return_seconds,
+        ));
+        return_row.set_visible(false);
+        let row = return_row.clone();
+        return_toggle.connect_toggled(move |toggle| row.set_visible(toggle.is_active()));
+        Self {
+            return_toggle,
+            return_target,
+            return_model,
+            return_seconds,
+            return_row,
+        }
+    }
+}
 
 impl BindingUi {
     pub(crate) fn update_action_visibility(&self) {
