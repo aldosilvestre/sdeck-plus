@@ -311,6 +311,7 @@ pub(crate) mod breadcrumb;
 mod canvas;
 pub(crate) mod control_preview;
 pub(crate) mod guide;
+pub(crate) mod header;
 pub(crate) mod idle_panel;
 mod inspector;
 mod library;

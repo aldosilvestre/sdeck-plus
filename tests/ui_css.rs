@@ -131,7 +131,7 @@ fn off_token_literals_are_gone_and_both_themes_define_the_same_tokens() {
 #[test]
 fn the_connection_button_leaves_the_badges_tone_to_the_status_rules() {
     // The header's connection badge is a `.status-*` pill inside `button.connection-button`
-    // (src/main.rs): no rule of the button may recolour what it holds.
+    // (src/studio/header.rs): no rule of the button may recolour what it holds.
     rule(DARK, "button.connection-button");
     for (theme, css) in [("dark", DARK), ("light", LIGHT)] {
         for block in css.split('}') {
