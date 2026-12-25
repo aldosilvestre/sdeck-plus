@@ -16,6 +16,9 @@ use std::{
 
 const WAIT: Duration = Duration::from_secs(10);
 
+/// How long the worker waits for a command before it looks at the stop flag again.
+const WORKER_WAIT: Duration = Duration::from_millis(100);
+
 /// A model root whose Key 1 emits "zero", removed afterwards.
 struct Scratch {
     base: PathBuf,
@@ -115,6 +118,8 @@ struct Running {
     events: mpsc::Receiver<MonitorEvent>,
     stop: Arc<AtomicBool>,
     thread: thread::JoinHandle<()>,
+    /// The folder where the kernel describes the worker's thread.
+    task: PathBuf,
 }
 
 impl Running {
@@ -126,12 +131,18 @@ impl Running {
             commands.send(command).unwrap();
         }
         let (flag, root) = (stop.clone(), scratch.root());
-        let thread = thread::spawn(move || run_worker_at(receiver, output, flag, Some(root)));
+        let (tell, told) = mpsc::channel();
+        let thread = thread::spawn(move || {
+            tell.send(fs::canonicalize("/proc/thread-self").unwrap())
+                .unwrap();
+            run_worker_at(receiver, output, flag, Some(root))
+        });
         Self {
             commands,
             events,
             stop,
             thread,
+            task: told.recv_timeout(WAIT).expect("the worker starts"),
         }
     }
 
@@ -154,23 +165,102 @@ impl Running {
         assert!(matches!(self.next(), MonitorEvent::ActionDispatched));
     }
 
-    /// Leave the worker waiting for a command. No signal says it is waiting again, so this pauses
-    /// well within its 100 ms wait: [`Self::stop`] and a command sent right after reach it there.
-    /// The one gap: a wait that ran out between those two calls ends the worker first.
-    fn idle(&self) {
-        self.sync();
-        thread::sleep(Duration::from_millis(20));
+    /// Whether the worker's thread sleeps, and how many times it has gone to sleep, as the
+    /// kernel counts them.
+    fn sleeps(&self) -> (bool, u64) {
+        let status = fs::read_to_string(self.task.join("status")).expect("the worker runs");
+        let field = |name: &str| {
+            let value = status.lines().find_map(|line| line.strip_prefix(name));
+            value.expect(name).trim()
+        };
+        (
+            field("State:").starts_with('S'),
+            field("voluntary_ctxt_switches:").parse().unwrap(),
+        )
+    }
+
+    /// Wait for the idle worker to go to sleep anew, and to stay so: its wait for a command has
+    /// then just begun. Returns a time from before it began.
+    fn new_wait(&self) -> Instant {
+        let started = Instant::now();
+        let (mut before, mut seen) = (started, self.sleeps().1);
+        loop {
+            let now = Instant::now();
+            let (sleeping, count) = self.sleeps();
+            if sleeping && count != seen {
+                // Not a moment's sleep on a lock: the thread is still in it a millisecond on.
+                thread::sleep(Duration::from_millis(1));
+                if self.sleeps() == (true, count) {
+                    return before;
+                }
+            }
+            (before, seen) = (now, count);
+            assert!(
+                started.elapsed() < WAIT,
+                "the worker does not wait for a command"
+            );
+            thread::yield_now();
+        }
     }
 
     fn stop(&self) {
         self.stop.store(true, Ordering::Release);
     }
 
-    /// Wait for the worker to end and return what was not taken yet.
+    /// Stop the worker in a wait that has just begun and send `commands`: that wait receives the
+    /// first of them, after the stop. `false` when this thread was held up so long that the wait
+    /// may have run out first: what the worker did then proves nothing.
+    fn stop_while_waiting(&self, commands: Vec<LayerCommand>) -> bool {
+        self.sync();
+        let since = self.new_wait();
+        self.stop();
+        let mut commands = commands.into_iter();
+        // A worker whose wait ran out may be gone already, so a send may fail.
+        let sent = commands
+            .next()
+            .is_some_and(|first| self.commands.send(first).is_ok());
+        let in_time = sent && since.elapsed() < WORKER_WAIT / 2;
+        for command in commands {
+            let _ = self.commands.send(command);
+        }
+        in_time
+    }
+
+    /// Wait for the worker to end, at most [`WAIT`], and return what was not taken yet.
     fn finish(self) -> Vec<MonitorEvent> {
         drop(self.commands);
+        let started = Instant::now();
+        let mut left = Vec::new();
+        // The worker holds the only sender of its events: their channel closes when it ends.
+        loop {
+            match self
+                .events
+                .recv_timeout(WAIT.saturating_sub(started.elapsed()))
+            {
+                Ok(event) => left.push(event),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("the worker did not end within {WAIT:?}; it answered {left:?}")
+                }
+            }
+        }
         self.thread.join().unwrap();
-        self.events.try_iter().collect()
+        left
+    }
+}
+
+/// Runs `attempt` over new scratch roots until it says that its worker was stopped within one wait
+/// ([`Running::stop_while_waiting`]). An attempt that says otherwise asserts nothing.
+fn until_stopped_in_a_wait(tag: &str, attempt: impl Fn(&Scratch) -> bool) {
+    let started = Instant::now();
+    for number in 1.. {
+        if attempt(&Scratch::new(&format!("{tag}-{number}"))) {
+            return;
+        }
+        assert!(
+            started.elapsed() < WAIT,
+            "the worker was never stopped within one wait"
+        );
     }
 }
 
@@ -191,10 +281,31 @@ fn close(scratch: &Scratch, mut queued: Vec<LayerCommand>) -> Vec<MonitorEvent> 
     events.try_iter().collect()
 }
 
+/// Whether what has arrived on `stream` opens a WebSocket handshake. Nothing is taken from it.
+fn opens_a_websocket(stream: &TcpStream) -> bool {
+    let mut start = [0; 1024];
+    let length = stream.peek(&mut start).unwrap_or(0);
+    let request = String::from_utf8_lossy(&start[..length]).to_ascii_lowercase();
+    request.starts_with("get ") && request.contains("\r\nsec-websocket-key:")
+}
+
+/// Takes what has reached the port into `open` and returns the worker's connection, if it is
+/// there: the one that opens a WebSocket handshake. Anything else, such as a port monitor's
+/// `HEAD / HTTP/1.0` or a connection that says nothing, is not it.
+fn asking(listener: &TcpListener, open: &mut Vec<TcpStream>) -> Option<TcpStream> {
+    while let Ok((stream, _)) = listener.accept() {
+        stream.set_nonblocking(true).unwrap();
+        open.push(stream);
+    }
+    let position = open.iter().position(opens_a_websocket)?;
+    Some(open.swap_remove(position))
+}
+
 fn connection(listener: &TcpListener) -> TcpStream {
     let started = Instant::now();
+    let mut open = Vec::new();
     loop {
-        if let Ok((stream, _)) = listener.accept() {
+        if let Some(stream) = asking(listener, &mut open) {
             return stream;
         }
         assert!(started.elapsed() < WAIT, "OBS was not asked");
@@ -230,7 +341,7 @@ fn closing_runs_no_effect_probe_import_or_export() {
         ],
     );
     assert!(events.is_empty(), "{events:?}");
-    assert!(obs.accept().is_err(), "OBS was asked");
+    assert!(asking(&obs, &mut Vec::new()).is_none(), "OBS was asked");
     assert!(!destination.exists(), "exported while closing");
     assert_eq!(scratch.on_disk(1), Some(emit("zero")));
 }
@@ -342,44 +453,48 @@ fn closing_saves_the_held_command_before_the_queued_ones() {
 
 #[test]
 fn a_command_received_after_the_stop_is_not_run_and_is_saved_at_close() {
-    let scratch = Scratch::new("interrupted");
-    let worker = Running::start(&scratch, Vec::new());
-    worker.idle();
-    worker.stop();
-    worker.send(save(scratch.with("received")));
-    let events = worker.finish();
-    assert!(events.is_empty(), "{events:?}");
-    assert_eq!(scratch.on_disk(1), Some(emit("received")));
+    until_stopped_in_a_wait("interrupted", |scratch| {
+        let worker = Running::start(scratch, Vec::new());
+        let stopped = worker.stop_while_waiting(vec![save(scratch.with("received"))]);
+        let events = worker.finish();
+        if stopped {
+            assert!(events.is_empty(), "{events:?}");
+            assert_eq!(scratch.on_disk(1), Some(emit("received")));
+        }
+        stopped
+    });
 }
 
 /// The command read after the stop is older than what is still queued: its write comes first.
 #[test]
 fn closing_saves_the_interrupted_command_before_the_queued_ones() {
-    let scratch = Scratch::new("interrupted-then-queued");
-    let worker = Running::start(&scratch, Vec::new());
-    worker.idle();
-    // While the root is held the swap cannot be written, so the second command is queued
-    // before the worker looks for it.
-    let held = File::open(scratch.root()).unwrap();
-    // SAFETY: `held` owns an open descriptor for the whole call; closing it releases the lock.
-    assert_eq!(
-        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
-        0
-    );
-    worker.stop();
-    worker.send(LayerCommand::SwapKeys {
-        store: scratch.with("swapped"),
-        artwork_root: scratch.root(),
-        layer: "Base".into(),
-        first: 1,
-        second: 2,
+    until_stopped_in_a_wait("interrupted-then-queued", |scratch| {
+        let worker = Running::start(scratch, Vec::new());
+        // While the root is held the swap cannot be written, so the second command is queued
+        // before the worker looks for it.
+        let held = File::open(scratch.root()).unwrap();
+        // SAFETY: `held` owns an open descriptor for the whole call; closing it releases the lock.
+        assert_eq!(
+            unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        let swap = LayerCommand::SwapKeys {
+            store: scratch.with("swapped"),
+            artwork_root: scratch.root(),
+            layer: "Base".into(),
+            first: 1,
+            second: 2,
+        };
+        let stopped = worker.stop_while_waiting(vec![swap, save(scratch.with("queued"))]);
+        drop(held);
+        let events = worker.finish();
+        if stopped {
+            assert!(events.is_empty(), "{events:?}");
+            assert_eq!(scratch.on_disk(1), Some(emit("queued")));
+            assert_eq!(scratch.on_disk(2), None);
+        }
+        stopped
     });
-    worker.send(save(scratch.with("queued")));
-    drop(held);
-    let events = worker.finish();
-    assert!(events.is_empty(), "{events:?}");
-    assert_eq!(scratch.on_disk(1), Some(emit("queued")));
-    assert_eq!(scratch.on_disk(2), None);
 }
 
 #[test]
@@ -442,7 +557,7 @@ fn a_closing_key_swap_writes_the_earlier_snapshot_first() {
 #[test]
 fn an_import_cancels_close_writes_until_another_write_is_tried() {
     let scratch = Scratch::new("import");
-    let close_write = |text: &str| LayerCommand::CloseWrite {
+    let close_write = |scratch: &Scratch, text: &str| LayerCommand::CloseWrite {
         store: scratch.with(text),
         organization: None,
         swap: None,
@@ -461,7 +576,7 @@ fn an_import_cancels_close_writes_until_another_write_is_tried() {
         "{answer:?}"
     );
     // What was about the replaced files is not written over the imported ones.
-    worker.send(close_write("stale"));
+    worker.send(close_write(&scratch, "stale"));
     worker.sync();
     assert_eq!(scratch.on_disk(1), Some(emit("imported")));
 
@@ -478,23 +593,27 @@ fn an_import_cancels_close_writes_until_another_write_is_tried() {
     );
     fs::remove_dir_all(&bindings).unwrap();
     fs::rename(&kept, &bindings).unwrap();
-    worker.send(close_write("after"));
+    worker.send(close_write(&scratch, "after"));
     worker.sync();
     assert_eq!(scratch.on_disk(1), Some(emit("after")));
     assert!(worker.finish().is_empty());
 
     // The same holds for a close write that arrives once the worker is told to stop.
-    let worker = Running::start(&scratch, Vec::new());
-    worker.send(LayerCommand::ImportConfiguration {
-        root: scratch.root(),
-        source: scratch.bundle(),
+    until_stopped_in_a_wait("import-stopped", |scratch| {
+        let worker = Running::start(scratch, Vec::new());
+        worker.send(LayerCommand::ImportConfiguration {
+            root: scratch.root(),
+            source: scratch.bundle(),
+        });
+        worker.next();
+        let stopped = worker.stop_while_waiting(vec![close_write(scratch, "stale")]);
+        let events = worker.finish();
+        if stopped {
+            assert!(events.is_empty(), "{events:?}");
+            assert_eq!(scratch.on_disk(1), Some(emit("imported")));
+        }
+        stopped
     });
-    worker.next();
-    worker.idle();
-    worker.stop();
-    worker.send(close_write("stale"));
-    assert!(worker.finish().is_empty());
-    assert_eq!(scratch.on_disk(1), Some(emit("imported")));
 }
 
 #[test]
