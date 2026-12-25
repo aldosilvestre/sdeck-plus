@@ -14,6 +14,8 @@ use crate::features::FeatureAction;
 use crate::info::{Glyph, InfoSource, InfoValue};
 use crate::layers::SectionSpan;
 use crate::plugins::{PluginBinding, Settings};
+use gtk::gdk_pixbuf::Pixbuf;
+use gtk::pango::{self, prelude::FontMapExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
