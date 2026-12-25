@@ -258,7 +258,7 @@ supporting ink `#536170`, faint `#6b7682`, primary action and focus cue `#0e7183
 success `#176d49`, warning `#815900`. Tone text on its own 16% tint and over `desk_surface` or
 `desk_bg` reaches 4.5:1 in both themes (guarded by `tests/ui_css.rs`); `desk_bg` text on the cyan
 primary fill and cyan text on the selection fill reach 4.5:1 too (the palette contrast test in
-`src/main.rs`). The primary hover and press fills, the selection ring and its gap and the
+`src/tests.rs`). The primary hover and press fills, the selection ring and its gap and the
 live-input colours are `desk_*` tokens too (`desk_cyan_hover`, `desk_cyan_pressed`, `desk_ring`,
 `desk_ring_gap`, `desk_live_press`, `desk_live_rotate`, `desk_live_touch`), defined in both theme
 files; the ring (`#85dce8`) and its gap (`#111419`) are the same in both. The hardware preview

@@ -1633,7 +1633,8 @@ cargo test --offline --test plugin_sdk</code></pre>
               <h4>Code organization</h4>
               <div class="table-scroll">
                 <table class="ref-table key-table wrap-keys">
-                  <tr><th><code>src/main.rs</code></th><td>Startup, configuration window, worker lifecycle, GTK test fixtures</td></tr>
+                  <tr><th><code>src/main.rs</code></th><td>Startup, configuration window, worker lifecycle</td></tr>
+                  <tr><th><code>src/tests.rs</code>, <code>src/tests/</code></th><td>The GTK binary's test fixtures and window tests</td></tr>
                   <tr><th><code>src/feature_runtime.rs</code></th><td>Serialized action work, profiles, page returns, feedback</td></tr>
                   <tr><th><code>src/features.rs</code>, <code>src/feature_runtime/multi.rs</code>, <code>src/multi_editor.rs</code>, <code>src/action_form.rs</code></th><td>Multi action: model and validation, the step sequencer, the step list and popover, and the action form shared by the editor and the step popover</td></tr>
                   <tr><th><code>src/device_model.rs</code>, <code>src/device_roots.rs</code></th><td>Model registry (<a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DEVICES.md">DEVICES.md</a>) and each model's data folder</td></tr>
