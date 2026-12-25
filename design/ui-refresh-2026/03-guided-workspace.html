@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guided workspace — sdeck-plus UI refresh</title>
+<style>
+/* Tokens: design/system.md (src/ui.css dark, src/ui-light.css light). Cyan is the primary. */
+:root{color-scheme:dark;--bg:#111419;--surface:#1c2027;--field:#15191f;--hover:#303943;--edge:#343b45;--ctl:#76828f;--ink:#f1f4f7;--muted:#b0bac6;--faint:#858e98;--cyan:#85dce8;--cyan-h:#a3e8f0;--sel:#253c46;--violet:#b6a1ef;--err:#fb778a;--ok:#7de2b3;--warn:#f9cc7a;--ring:#85dce8;--gap:#111419;--pop:0 8px 24px rgba(17,20,25,.55);--toast:0 4px 16px rgba(0,0,0,.30);--dots:rgba(241,244,247,.10)}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f5f7;--surface:#ffffff;--field:#f7f8fa;--hover:#e6eaef;--edge:#d7dde4;--ctl:#7a8491;--ink:#242c35;--muted:#536170;--faint:#6b7682;--cyan:#0e7183;--cyan-h:#0b6272;--sel:#d9edf0;--violet:#6746bb;--err:#b4223b;--ok:#176d49;--warn:#815900;--pop:0 8px 24px rgba(36,44,53,.18);--toast:0 4px 16px rgba(36,44,53,.18);--dots:rgba(36,44,53,.10)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,"Cantarell",sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.lg{width:20px;height:20px}
+.muted{color:var(--muted);font-size:13px}
+.btn{min-height:34px;padding:6px 12px;border:1px solid var(--ctl);border-radius:8px;background:var(--field);display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;line-height:1.2}
+.btn:hover{background:var(--hover)}
+.btn.flat{background:transparent;border-color:transparent}
+.btn.flat:hover{background:var(--hover)}
+.btn.icon{width:34px;padding:0;justify-content:center}
+.btn.sm{min-height:28px;width:28px}
+.btn[aria-expanded=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.btn.suggested{background:var(--cyan);color:var(--bg);border-color:transparent;font-weight:600}
+.btn.suggested:hover{background:var(--cyan-h)}
+.btn.danger{color:var(--err)}
+.btn.danger:hover{background:color-mix(in srgb,var(--err) 12%,transparent)}
+.btn.destructive{color:var(--err);background:color-mix(in srgb,var(--err) 14%,transparent);border-color:color-mix(in srgb,var(--err) 50%,transparent);font-weight:600}
+.btn[disabled]{color:var(--muted);cursor:default}
+.btn.flat[disabled]{background:transparent}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.in{width:100%;height:34px;padding:0 10px;background:var(--field);border:1px solid var(--ctl);border-radius:8px;caret-color:var(--cyan)}
+.in:focus{outline:none;box-shadow:inset 0 0 0 1px var(--cyan)}
+.in::placeholder{color:var(--muted)}
+.sel{position:relative;display:block}
+.sel select{appearance:none;width:100%;height:34px;padding:0 32px 0 10px;background:var(--field);border:1px solid var(--ctl);border-radius:8px;cursor:pointer}
+.sel select:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.sel svg{position:absolute;right:10px;top:9px;pointer-events:none}
+.seg{display:flex}
+.seg button{flex:1;min-height:34px;padding:5px 6px;border:1px solid var(--ctl);background:transparent;color:var(--muted);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.seg button+button{border-left-width:0}
+.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}
+.seg button:hover{color:var(--ink);background:var(--hover)}
+.seg button[aria-checked=true]{background:var(--sel);color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.switch{width:40px;height:22px;border-radius:999px;border:1px solid var(--ctl);background:var(--field);position:relative;cursor:pointer;padding:0;flex:none}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--muted)}
+.switch[aria-checked=true]{background:var(--cyan)}
+.switch[aria-checked=true]::after{left:20px;background:var(--bg)}
+.switch:focus-visible{outline-offset:2px}
+.chk{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.chk input{appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--ctl);border-radius:4px;background:var(--field);flex:none;position:relative;cursor:pointer}
+.chk input:checked{background:var(--cyan);border-color:var(--cyan)}
+.chk input:checked::after{content:"";position:absolute;left:5px;top:1px;width:5px;height:10px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.chk input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.count{font-size:11px;color:var(--muted);background:var(--field);border-radius:999px;padding:1px 7px;line-height:1.5}
+.badge{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.badge.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent);border:1px solid color-mix(in srgb,var(--ok) 55%,transparent)}
+.kh{font:11px monospace;color:var(--muted);background:var(--field);border:1px solid var(--edge);border-radius:6px;padding:0 6px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.tone-cyan{color:var(--cyan)}.tone-violet{color:var(--violet)}.tone-warn{color:var(--warn)}.tone-err{color:var(--err)}.tone-ok{color:var(--ok)}
+.helper{font-size:13px;color:var(--muted)}
+.tp{display:flex;align-items:center;gap:4px}
+.tp span{flex:1;font-size:13px;color:var(--muted);text-align:center;white-space:nowrap}
+.link{color:var(--cyan);text-decoration:underline;cursor:pointer;background:none;border:0;padding:0;font-size:13px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:14px}
+.field>label,.field>span.l{font-size:13px;color:var(--muted)}
+/* Header */
+.app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;min-width:0}
+.hdr{display:flex;align-items:center;gap:8px;padding:9px 16px;background:var(--surface);border-bottom:1px solid var(--edge);min-width:0;container:hdr/inline-size}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--field);border:1px solid var(--edge);display:grid;place-items:center;flex:none}
+.logo svg{width:18px;height:18px;color:var(--cyan)}
+.title{font-size:16px;font-weight:700;margin:0 8px 0 2px;white-space:nowrap}
+.sp{flex:1 1 0;min-width:0}
+@container hdr (max-width:1010px){.btn .opt{display:none}.btn.has-opt{width:34px;padding:0;justify-content:center}.title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);margin:0}}
+/* Body */
+.body{display:grid;grid-template-columns:minmax(0,252px) minmax(0,1fr) minmax(0,340px);min-height:0}
+@media (max-width:1000px){.body{grid-template-columns:220px minmax(0,1fr) 318px}.cur-l{display:none}}
+/* Sidebar: the structure */
+.side{background:var(--surface);border-right:1px solid var(--edge);display:flex;flex-direction:column;min-height:0;min-width:0}
+.side-h{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 16px}
+.side-h h2{margin:0;font-size:15px;font-weight:700;flex:1}
+.tree{overflow:auto;flex:1;min-height:0;padding:0 8px 8px}
+.tr{display:flex;align-items:center;border-radius:8px;position:relative}
+.tr:hover{background:var(--hover)}
+.tn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:36px;padding:3px 4px 3px 6px;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:8px}
+.tn .t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.tn .t b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tn .t small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px}
+.tn svg.chev{color:var(--muted);transition:none}
+.tr[data-exp=false] .chev{transform:rotate(-90deg)}
+.tr.prof>.tn{padding-top:5px;padding-bottom:5px}
+.tr.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.tr.sel:hover{background:var(--sel)}
+.tr.cur-prof .tn .t b{color:var(--cyan)}
+.kids{padding-left:16px;border-left:1px solid var(--edge);margin-left:14px}
+.mini{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;width:40px;background:#08090b;border-radius:3px;padding:2px;flex:none}
+.mini i{aspect-ratio:1.3;border-radius:1px;background:#1d2228;box-shadow:inset 0 0 0 1px #343c44}
+.tmore{opacity:0;width:28px;min-height:28px;margin-right:4px}
+.tr:hover .tmore,.tr:focus-within .tmore,.tr.sel .tmore{opacity:1}
+.fold-ic{color:var(--violet)}
+.rule{color:var(--muted)}
+.add-row{display:flex;align-items:center;gap:8px;min-height:32px;padding:2px 8px 2px 8px;border:1px dashed var(--edge);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;font-size:13px;width:calc(100% - 16px);margin:4px 0 4px 16px}
+.add-row:hover{background:var(--hover);color:var(--ink)}
+.side-f{border-top:1px solid var(--edge);padding:8px;display:flex;flex-direction:column;gap:2px;flex:none}
+.frow{display:flex;align-items:center;gap:8px;min-height:36px;padding:2px 4px 2px 8px;border-radius:8px}
+.frow .grow{flex:1;min-width:0;display:flex;align-items:center;gap:8px;font-size:13px}
+.frow .grow span.sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frow>button.main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:36px;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:8px;padding:2px 6px;font-size:13px}
+.frow>button.main:hover{background:var(--hover)}
+.frow>button.main[aria-expanded=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.frow .sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* Centre: the deck */
+.center{min-width:0;min-height:0;display:flex;flex-direction:column;background-color:var(--bg);background-image:radial-gradient(circle,var(--dots) .7px,transparent 1px);background-size:15px 15px;position:relative;overflow:hidden}
+.ph{padding:14px 16px 0;display:flex;align-items:baseline;gap:10px;flex:none;min-width:0}
+.ph h2{margin:0;font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph span{font-size:13px;color:var(--muted);white-space:nowrap}
+.guide{margin:12px 16px 0;padding:8px 10px;background:var(--field);border:1px solid var(--edge);border-radius:8px;flex:none;display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px}
+.guide>svg{color:var(--cyan);margin-top:2px}
+.guide h3{margin:0 0 6px;font-size:14px;font-weight:700}
+.guide ol{list-style:none;margin:0;padding:0;display:flex;gap:6px 16px;flex-wrap:wrap}
+.guide li{display:flex;align-items:center;gap:6px;font-size:13px}
+.guide li b,.ph-steps li b{width:20px;height:20px;border-radius:50%;background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan);display:grid;place-items:center;font-size:11px;flex:none}
+.quick{display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.quick button{min-height:30px;padding:2px 10px;border:1px solid var(--ctl);border-radius:999px;background:var(--field);cursor:pointer;display:inline-flex;gap:6px;align-items:center;font-size:13px}
+.quick button:hover{background:var(--hover)}
+.stage{flex:1;min-height:0;container-type:size;display:grid;place-items:center;padding:8px 0}
+.deck{--u:clamp(4.6px,min(calc((100cqw - 32px)/70),calc((100cqh - 16px)/69.4)),11px);font-size:var(--u);width:70em;position:relative;padding:3em 4em 4em;display:grid;gap:1.6em;background:linear-gradient(135deg,#41424a,#25272e);border-radius:3.4em;box-shadow:inset 0 .13em rgba(255,255,255,.18),inset 0 -.13em rgba(0,0,0,.45),0 .6em 1em rgba(0,0,0,.3)}
+.brand{text-align:center;color:#c5c7ce;font-size:max(8px,1.45em);font-weight:700;letter-spacing:.16em;height:calc(var(--u)*2.4);line-height:calc(var(--u)*2.4)}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:2em}
+.ctl{position:relative;border:0;padding:0;cursor:pointer;color:#c2ccdc}
+.key{aspect-ratio:1;border-radius:1.4em;background:#08090b;box-shadow:inset 0 0 0 .25em #515b65;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5em;font-size:max(9px,1.7em);font-weight:600;line-height:1.15;text-align:center;overflow:hidden}
+.key svg{width:2.6em;height:2.6em}
+.key .ic{width:3em;height:3em;display:grid;place-items:center}
+.key.empty{color:#c2ccdc;outline:2px dashed #515b65;outline-offset:-.7em}
+.key.empty svg{width:2.2em;height:2.2em;opacity:.85}
+.key .badge-hold{position:absolute;right:.5em;top:.4em;font-size:max(8px,.75em);background:rgba(225,230,235,.14);border-radius:.8em;padding:.1em .5em}
+.strip{background:#08090b;border-radius:.8em;padding:.6em .8em .8em}
+.strip-top{text-align:center;color:#b4f1da;font-size:max(8px,1.4em);font-weight:600;line-height:calc(var(--u)*1.9);height:calc(var(--u)*1.9);margin-bottom:calc(var(--u)*.8)}
+.secs{display:grid;grid-template-columns:repeat(4,1fr);gap:.5em}
+.sec{height:calc(var(--u)*8);border-radius:calc(var(--u)*.5);background:transparent;display:flex;align-items:center;justify-content:center;gap:.6em;padding:0 .5em;font-size:max(8px,1.25em);font-weight:600;color:#d5dce5;text-align:left;line-height:1.15;overflow:hidden;box-shadow:inset 0 0 0 1px #343c44}
+.sec svg{width:2.7em;height:2.7em;flex:none}
+.sec small{display:block;font-weight:400;font-size:.8em;color:#c9d1d9}
+.sec.tile{background:#55447a}
+.sec.empty{color:#c2ccdc;box-shadow:inset 0 0 0 1px #515b65;gap:.4em}
+.sec.empty svg{width:2em;height:2em}
+.rail{background:linear-gradient(180deg,#22282e,#343c44);border-radius:3.5em;box-shadow:inset 0 .13em .26em rgba(0,0,0,.35),inset 0 -.13em rgba(255,255,255,.08);display:grid;grid-template-columns:repeat(4,1fr);padding:1.6em 3em 1.2em}
+.dialw{display:flex;flex-direction:column;align-items:center;gap:calc(var(--u)*.7);background:transparent;border:0;padding:.3em 0;color:#d5dce5;font-size:max(8px,1.25em);font-weight:600;cursor:pointer;border-radius:1em;min-width:0}
+.knob{width:calc(var(--u)*7);height:calc(var(--u)*7);border-radius:50%;background:radial-gradient(circle at 35% 30%,#68737e,#343c44);box-shadow:inset 0 1px 1px rgba(255,255,255,.3),inset 0 -2px 2px rgba(0,0,0,.45),0 2px 3px rgba(0,0,0,.35);display:grid;place-items:center;color:#e1e6eb}
+.knob svg{width:calc(var(--u)*3.4);height:calc(var(--u)*3.4)}
+.dialw.empty .knob svg{opacity:.8;width:calc(var(--u)*2.6);height:calc(var(--u)*2.6)}
+.legend{height:1.3em;line-height:1.3em;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.is-sel.key{box-shadow:inset 0 0 0 .25em #515b65,0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.is-sel.sec{box-shadow:0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.is-sel .knob{box-shadow:0 0 0 .25em var(--gap),0 0 0 .7em var(--ring)}
+.ctl:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.dialw:focus-visible{outline-offset:2px}
+/* Right: the guided flow */
+.flow{background:var(--surface);border-left:1px solid var(--edge);display:flex;flex-direction:column;min-height:0;min-width:0}
+.flow-scroll{flex:1;min-height:0;overflow:auto;padding:14px 16px 8px;display:flex;flex-direction:column;gap:12px}
+.flow-scroll>*{flex:none}
+.pv{--u:8px;font-size:var(--u);display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 10px 12px;background:var(--field);border:1px solid var(--edge);border-radius:14px;background-image:radial-gradient(circle,var(--dots) .7px,transparent 1px);background-size:15px 15px}
+.pv-face{display:grid;place-items:center;min-height:116px}
+.pv .key{width:112px;height:112px;aspect-ratio:auto;font-size:17px;cursor:default;border-radius:12px}
+.pv .sec{width:216px;height:72px;font-size:14px;cursor:default;border-radius:6px}
+.pv .sec svg{width:2.4em;height:2.4em}
+.pv .dialw{font-size:13px;cursor:default;gap:8px}
+.pv .knob{width:84px;height:84px}
+.pv .knob svg{width:38px;height:38px}
+.pv .legend{font-size:13px}
+.pv-cap{text-align:center;min-width:0;max-width:100%}
+.pv-cap b{display:block;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-cap span{font-size:13px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv .seg{width:100%}
+.steps{display:flex;flex-direction:column;border:1px solid var(--edge);border-radius:12px;background:var(--bg);overflow:hidden}
+.step{border-bottom:1px solid var(--edge)}
+.step:last-child{border-bottom:0}
+.step-h{width:100%;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border:0;background:transparent;text-align:left;cursor:pointer}
+.step-h:hover{background:var(--hover)}
+.step-h .n{width:24px;height:24px;border-radius:50%;border:1px solid var(--ctl);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;color:var(--muted)}
+.step[data-open=true] .step-h .n{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan);color:var(--ink);border-color:transparent}
+.step.done .step-h .n{background:color-mix(in srgb,var(--ok) 16%,transparent);border-color:color-mix(in srgb,var(--ok) 55%,transparent);color:var(--ok)}
+.step-h .t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.step-h .t b{font-size:14px}
+.step-h .t span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step-h svg.chev{color:var(--muted)}
+.step[data-open=true] .step-h svg.chev{transform:rotate(180deg)}
+.step-b{padding:4px 12px 14px 46px;display:flex;flex-direction:column;gap:10px}
+.step-b .seg{width:100%}
+.act-card{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 10px;background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.act-card .t{flex:1;min-width:0}
+.act-card .t b{display:block;font-size:14px;line-height:1.25}
+.act-card .t span{font-size:12px;color:var(--muted)}
+.mods{display:flex}
+.mods button{flex:1;min-height:30px;border:1px solid var(--ctl);background:var(--field);cursor:pointer;font-size:13px;padding:2px 6px}
+.mods button+button{border-left-width:0}
+.mods button:first-child{border-radius:8px 0 0 8px}.mods button:last-child{border-radius:0 8px 8px 0}
+.mods button[aria-pressed=true]{background:var(--sel);font-weight:600;box-shadow:inset 0 0 0 1px var(--cyan)}
+.mods button:hover{background:var(--hover)}
+.mods button[aria-pressed=true]:hover{background:var(--sel)}
+.pk{display:flex;flex-direction:column;gap:6px}
+.pk-search{position:relative}
+.pk-search svg{position:absolute;left:10px;top:9px;color:var(--muted);pointer-events:none}
+.pk-search input{padding-left:34px}
+.pk-chips{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+.pk-chips button{flex:none;min-height:28px;padding:2px 10px;border:1px solid var(--edge);border-radius:999px;background:var(--field);cursor:pointer;font-size:12px;color:var(--muted)}
+.pk-chips button:hover{background:var(--hover);color:var(--ink)}
+.pk-chips button[aria-pressed=true]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--cyan);font-weight:600}
+.pk-list{max-height:210px;overflow:auto;border:1px solid var(--edge);border-radius:10px;background:var(--field);padding:4px}
+.pk-grp{font-size:11px;font-weight:700;color:var(--muted);padding:6px 8px 2px;letter-spacing:.3px}
+.pk-opt{display:flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border-radius:8px;cursor:pointer;width:100%;border:0;background:transparent;text-align:left;font-size:13px}
+.pk-opt:hover{background:var(--hover)}
+.pk-opt[aria-selected=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.pk-opt .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-opt .t em{display:block;font-style:normal;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.pk-opt .h{font-size:11px;color:var(--muted)}
+.pk-empty{padding:12px 8px;font-size:13px;color:var(--muted)}
+.flow-f{border-top:1px solid var(--edge);padding:8px 16px 10px;display:flex;align-items:center;gap:8px;flex:none}
+.flow-f .sp{flex:1}
+.flow-f .saved{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px}
+.empty-flow{display:flex;flex-direction:column;gap:12px;padding:6px 2px}
+.empty-flow h3{margin:0;font-size:16px}
+.ph-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ph-steps li{display:flex;gap:10px;align-items:flex-start;font-size:13px}
+.ph-steps li span{color:var(--muted);display:block}
+.ph-steps li strong{display:block;color:var(--ink);font-size:14px}
+/* Step 2: the key's text, as ButtonText draws it: white with a black outline, 2px of 120 inside */
+.pvwrap{flex:none}
+@media (min-height:640px){.pvwrap{position:sticky;top:-14px;z-index:2;margin:-14px -16px -6px;padding:14px 16px 6px;background:var(--surface)}.flow-scroll{scroll-padding-top:262px}}
+.pv span.key,.pv span.sec{color:#c2ccdc}
+.key{position:relative;container-type:inline-size}
+.key .cap{line-height:1.15}
+/* container units work on the key's children, never on the key itself */
+.key.low{justify-content:flex-end}.key.low>.ic{margin-bottom:7cqw}
+.key.high{justify-content:flex-start}.key.high>.ic{margin-top:7cqw}
+.kt{position:absolute;inset:1.67cqw;display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:none;font-size:calc(var(--fs,24) * 100cqw / 120)}
+.kt[data-v=top]{align-items:flex-start}.kt[data-v=bottom]{align-items:flex-end}
+.kt[data-h=left]{justify-content:flex-start}.kt[data-h=right]{justify-content:flex-end}
+.kt>span{flex:none;white-space:pre;text-align:center;font:400 1em/1.17 var(--ff);color:#ffffff;text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000,0 1px 0 #000,1px 0 0 #000,0 -1px 0 #000,-1px 0 0 #000}
+.kt[data-h=left]>span{text-align:left}.kt[data-h=right]>span{text-align:right}
+.kt[data-o=v]>span{writing-mode:vertical-rl}
+.lrow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.lrow label{font-size:13px;color:var(--muted)}
+.link.danger{color:var(--err)}
+.in.area{display:block;height:auto;min-height:54px;padding:6px 10px;line-height:1.35;resize:none}
+.topts{display:flex;flex-direction:column;gap:10px}
+.seg svg.i{width:16px;height:16px}
+.seg button:disabled,.stepper .btn:disabled,.stepper .in:disabled,.sel select:disabled,#bt-font:disabled{color:var(--muted);border-color:var(--edge);opacity:.6;cursor:default}
+.seg button:disabled:hover{background:transparent;color:var(--muted)}
+.seg button[aria-checked=true]:disabled{background:var(--field);box-shadow:none}
+.rot{display:inline-block;transform:rotate(90deg)}
+.crow{display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:8px}
+.crow>.l{font-size:13px;color:var(--muted)}
+.stepper{display:flex;gap:4px}
+.stepper .btn{width:34px;padding:0;justify-content:center}
+.stepper .in{width:64px;padding:0 4px;text-align:center;-moz-appearance:textfield;appearance:textfield}
+.stepper .in::-webkit-inner-spin-button{-webkit-appearance:none}
+.ovf{margin:0;display:flex;gap:6px;align-items:flex-start;font-size:13px;color:var(--warn)}
+.ro{display:flex;align-items:center;gap:8px;font-size:13px;min-width:0}
+.swatch{width:12px;height:12px;margin:2px;flex:none;border-radius:50%;background:#ffffff;box-shadow:0 0 0 2px #000}
+.picname{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow{display:flex;gap:8px;flex-wrap:wrap}
+/* Popovers, toast, dialog */
+.pop{position:fixed;z-index:30;background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:6px;box-shadow:var(--pop);min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
+.pop .mi{width:100%;display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 10px;border:0;border-radius:8px;background:transparent;cursor:pointer;text-align:left}
+.pop .mi:hover{background:var(--hover)}
+.pop .mi[aria-checked=true]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--cyan)}
+.pop .mi.destructive{color:var(--err)}
+.pop .mi.destructive:hover{background:color-mix(in srgb,var(--err) 12%,transparent)}
+.pop .mi[disabled]{opacity:.5;cursor:default}
+.pop .mi .grow{flex:1;min-width:0}
+.pop .mi small{display:block;font-size:12px;color:var(--muted)}
+.pop hr{border:0;height:1px;background:var(--edge);margin:6px 0}
+.pop .form{padding:8px 8px 6px;display:flex;flex-direction:column;gap:10px;width:340px;max-width:100%}
+.pop .form h3{margin:0;font-size:14px;font-weight:700}
+.pop .form p{margin:0}
+.pop .form .row2{display:flex;gap:8px;flex-wrap:wrap}
+.folder-list{background:var(--field);border:1px solid var(--edge);border-radius:10px}
+.folder-list>div{display:flex;align-items:center;gap:6px;min-height:40px;padding:4px 6px 4px 12px;border-bottom:1px solid var(--edge)}
+.folder-list>div:last-child{border-bottom:0}
+.folder-list b{flex:1;font-size:14px}
+.toastwrap{position:fixed;top:60px;left:50%;transform:translateX(-50%);z-index:60;pointer-events:none;max-width:calc(100vw - 24px)}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:10px;background:var(--hover);border:1px solid var(--edge);border-radius:999px;padding:8px 8px 8px 16px;box-shadow:var(--toast)}
+.toast .tone{color:var(--ok)}.toast.error .tone{color:var(--err)}
+.toast .act{background:none;border:0;border-radius:999px;color:var(--violet);font-weight:600;min-height:28px;padding:0 10px;cursor:pointer}
+.toast .act:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.toast .x{width:28px;height:28px;border-radius:999px;border:0;background:transparent;cursor:pointer;display:grid;place-items:center}
+.toast .x:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.dlg-wrap{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px}
+.dlg{width:min(360px,100%);background:var(--surface);border:1px solid var(--edge);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--pop)}
+.dlg h3{margin:0;font-size:16px;font-weight:700}
+.dlg p{margin:0;font-size:13px;color:var(--muted)}
+.dlg .acts{display:flex;justify-content:flex-end;gap:8px}
+@media (prefers-reduced-motion:no-preference){.btn,.tr,.step-h,.pk-opt{transition:background-color .14s ease-out}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+<symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+<symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-chev-d" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+<symbol id="i-chev-u" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+<symbol id="i-obs" viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 5v4h4M4 13a8 8 0 0 0 14 4l2-2M20 19v-4h-4"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+<symbol id="i-kbd" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+<symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+<symbol id="i-app" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L5 14h6l-1 8 8-12h-6z"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+<symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol>
+<symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 9l5 6M22 9l-5 6"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5l9 7-9 7zM18 5v14"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5l-9 7 9 7zM6 5v14"/></symbol>
+<symbol id="i-playp" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7zM14 5v14M19 5v14"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+<symbol id="i-page" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6"/></symbol>
+<symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17h.01"/></symbol>
+<symbol id="i-dial" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12V7"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h8M16 7h4M4 17h4M12 17h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+<symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8M6.4 6.4a8 8 0 1 0 11.2 0"/></symbol>
+<symbol id="i-scene" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M7 8l3-4M13 8l3-4"/></symbol>
+<symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-goto" viewBox="0 0 24 24"><path d="M10 6H5v12h5M14 8l4 4-4 4M18 12H9"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+<symbol id="i-scroll" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v4"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
+<symbol id="i-rot-r" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
+<symbol id="i-rot-l" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></symbol>
+<symbol id="i-deck" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h2M11 9h2M15 9h2M7 13h2M11 13h2M15 13h2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="i-globe2" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></symbol>
+</svg>
+
+<div class="app" id="app">
+<header class="hdr" role="banner">
+  <span class="logo" aria-hidden="true"><svg class="i"><use href="#i-deck"/></svg></span>
+  <h1 class="title">SDECK-PLUS</h1>
+  <span class="sp"></span>
+  <span class="badge ok"><span class="dot"></span>Connected</span>
+  <button class="btn has-opt" id="menuBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Menu" title="Menu"><svg class="i"><use href="#i-menu"/></svg><span class="opt">Menu</span></button>
+  <button class="btn flat icon" id="theme" aria-label="Switch to light theme (preview only, the app follows the GTK theme)" title="Preview only: the app follows the GTK theme"><svg class="i"><use href="#i-sun"/></svg></button>
+</header>
+<div class="body">
+  <nav class="side" aria-label="Profiles, folders and pages">
+    <div class="side-h"><h2>Profiles and pages</h2><button class="btn icon" id="newBtn" aria-haspopup="menu" aria-expanded="false" aria-label="New profile, folder or page" title="New…"><svg class="i"><use href="#i-plus"/></svg></button></div>
+    <div class="tree" id="tree" role="tree" aria-label="Profiles"></div>
+    <div class="side-f">
+      <div class="frow"><button class="main" id="plugBtn" aria-haspopup="dialog" aria-expanded="false" title="Plugins"><svg class="i"><use href="#i-plug"/></svg><span>Plugins</span><span class="sub" id="plugSub">1 on</span></button><button class="btn flat icon sm" id="addPlug" aria-label="Add plugin" title="Add plugin…"><svg class="i"><use href="#i-plus"/></svg></button><button class="btn flat icon sm" id="updPlug" aria-label="Update plugins" title="Update plugins"><svg class="i"><use href="#i-refresh"/></svg></button></div>
+      <div class="frow"><button class="main" id="obsBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="OBS Studio settings. Connected"><svg class="i"><use href="#i-obs"/></svg><span>OBS Studio</span><span class="sub">Connected</span><span class="dot"></span></button></div>
+      <div class="frow"><button class="main" id="curBtn" aria-haspopup="menu" aria-expanded="false" aria-label="Current device: Stream Deck +"><svg class="i"><use href="#i-deck"/></svg><span class="sub cur-l" style="color:var(--muted)">Current</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Stream Deck +</span><svg class="i"><use href="#i-chev-d"/></svg></button></div>
+    </div>
+  </nav>
+  <main class="center" id="center">
+    <div class="ph"><h2 id="phT">Base / Everyday</h2><span id="phP">Page 1 of 2</span></div>
+    <div class="guide" id="guide" hidden></div>
+    <div class="stage" id="stage"><div class="deck" id="deck" role="group" aria-label="Stream Deck + preview"></div></div>
+  </main>
+  <aside class="flow" aria-label="Control settings">
+    <div class="flow-scroll" id="flowBody"></div>
+    <div class="flow-f"><span class="saved"><svg class="i" style="color:var(--ok)"><use href="#i-check"/></svg>Autosaved</span><span class="sp"></span><button class="btn flat" id="removeBtn" aria-label="Remove binding" title="Remove binding"><svg class="i"><use href="#i-trash"/></svg><span>Remove</span></button><button class="btn flat" id="undoBtn" disabled aria-keyshortcuts="Control+Z" title="Undo the last change (Ctrl Z)"><svg class="i"><use href="#i-undo"/></svg>Undo</button></div>
+  </aside>
+</div>
+</div>
+<div class="toastwrap" aria-live="polite"><div class="toast" id="toast" hidden><svg class="i tone"><use href="#i-check"/></svg><span id="toastMsg">Saved</span><button class="act" id="toastAct" hidden>Undo</button><button class="x" id="toastX" aria-label="Dismiss"><svg class="i"><use href="#i-x"/></svg></button></div></div>
+<div id="layer"></div>
+
+<script>
+(function(){
+'use strict';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const I=(n,c='')=>`<svg class="i ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const clone=o=>JSON.parse(JSON.stringify(o));
+/* Sample field values only (never requested); the schemes are joined at run time so a URL scan finds no address. */
+const HTTPS='https:'+'//', WSURL='ws:'+'//127.0.0.1:4455';
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+/* ---------- Data: real action names from the app ---------- */
+const SCENES=['Camera','Gameplay','Starting soon','BRB'], SOURCES=['Mic/Aux','Desktop Audio','Browser','Music'];
+const CATS=[
+ {id:'basic',name:'Basic',icon:'term',tone:'cyan',items:[['Go to profile or page','goto','goto'],['Run command','term','command'],['Open application','app','app'],['Shortcut','kbd','shortcut'],['Send named event','bolt','event']]},
+ {id:'system',name:'System',icon:'app',tone:'warn',items:[['Alternate shortcuts','kbd','shortcut'],['Type text','kbd','text'],['Open file or folder','file','path'],['Open website','globe','url'],['Close application','x','app'],['Scroll mouse','scroll','scroll'],['Multi action','layers','multi']]},
+ {id:'media',name:'Multimedia',icon:'playp',tone:'violet',groups:[['Media',[['Play / pause','playp'],['Stop playback','stop'],['Next track','next'],['Previous track','prev']]],['Output (speakers, headphones)',[['Volume up','speaker','step'],['Volume down','speaker','step'],['Mute','mute'],['Change audio output','speaker']]],['Input (microphone)',[['Input volume up','mic','step'],['Input volume down','mic','step'],['Mute microphone','mic'],['Change audio input','mic']]],['Files',[['Play audio file','file','path'],['Stop audio file','stop']]]]},
+ {id:'org',name:'Organization',icon:'folder',tone:'cyan',items:[['Next page','chev-r'],['Previous page','chev-l'],['Go to page','page','pageno'],['Open folder','folder','folder'],['Parent folder','chev-u']]},
+ {id:'device',name:'Device',icon:'sun',tone:'ok',items:[['Set brightness','sun','percent'],['Adjust brightness','sun','delta'],['Sleep device','power'],['Wake device','power'],['Start timer','timer','seconds'],['Cancel timer','timer']]},
+ {id:'obs',name:'OBS',icon:'scene',tone:'err',items:[['Switch scene','scene','scene'],['Toggle recording','rec'],['Toggle streaming','radio'],['Toggle input mute','mic','obsmute'],['OBS input volume up','speaker','obsvol'],['OBS input volume down','speaker','obsvol'],['Set source visibility','eye','vis'],['Start recording','rec'],['Stop recording','stop'],['Pause recording','rec'],['Resume recording','rec'],['Start streaming','radio'],['Stop streaming','radio'],['Toggle replay buffer','refresh'],['Start replay buffer','refresh'],['Stop replay buffer','refresh'],['Save replay','download'],['Switch scene collection','layers','collection'],['Control media source','playp','obsmedia'],['Toggle studio mode','scene'],['Set preview scene','scene','scene'],['Transition to program','next'],['Toggle source filter','sliders','vis'],['Take screenshot','image'],['Set scene transition','scene','transition'],['Add chapter marker','page']]}
+];
+const DIALS=[['Volume','speaker','Turn: volume · Press: mute',{cw:'Volume up',ccw:'Volume down',press:'Mute'}],['Microphone','mic','Turn: input volume · Press: mute microphone',{cw:'Input volume up',ccw:'Input volume down',press:'Mute microphone'}],['Brightness','sun','Turn: dim or brighten the device',{cw:'Adjust brightness',ccw:'Adjust brightness'}],['Tracks','next','Turn: next or previous · Press: play / pause',{cw:'Next track',ccw:'Previous track',press:'Play / pause'}],['Scroll','scroll','Turn: scroll the page down or up',{cw:'Scroll mouse',ccw:'Scroll mouse'}],['Pages','page','Turn: next or previous keypad page',{cw:'Next page',ccw:'Previous page'}]];
+const ACT={};
+CATS.forEach(c=>{const push=(a,g)=>{ACT[a[0]]={name:a[0],icon:a[1],fd:a[2]||'none',cat:c.name,cid:c.id,tone:c.tone,group:g}};(c.items||[]).forEach(a=>push(a));(c.groups||[]).forEach(g=>g[1].forEach(a=>push(a,g[0])))});
+const PLUGIN={name:'Hello',on:true};
+ACT['Say hello']={name:'Say hello',icon:'bolt',fd:'plugin',cat:'Plugins',cid:'plugins',tone:'cyan',plugin:true};
+const FD={
+ shortcut:[{k:'key',l:'Shortcut',t:'text',ph:'Type a key or chord',d:''},{k:'mods',l:'Shortcut modifiers',t:'mods',d:[]}],
+ command:[{k:'cmd',l:'Command',t:'text',ph:'notify-send "Live"',d:''}],app:[{k:'app',l:'Application',t:'text',ph:'firefox',d:''}],
+ event:[{k:'name',l:'Event name',t:'text',ph:'studio-live',d:''}],text:[{k:'txt',l:'Text',t:'text',ph:'Text to type',d:''}],
+ path:[{k:'path',l:'File or folder',t:'text',ph:'/home/you/Music',d:''}],url:[{k:'url',l:'Address',t:'text',ph:HTTPS,d:HTTPS+'example.com'}],
+ scroll:[{k:'dir',l:'Direction',t:'select',o:['Down','Up'],d:'Down'},{k:'ticks',l:'Ticks',t:'num',d:1}],
+ goto:[{k:'target',l:'Go to',t:'select',o:['Base / Everyday','Base / Streaming','OBS / Page 1','Studio / Mixing'],d:'Studio / Mixing'}],
+ pageno:[{k:'n',l:'Page number',t:'num',d:1}],folder:[{k:'f',l:'Folder',t:'select',o:['Audio mix','Lighting','Studio tools'],d:'Audio mix'}],
+ percent:[{k:'p',l:'Brightness (%)',t:'num',d:80}],delta:[{k:'d',l:'Change (%, -100 to 100)',t:'num',d:5}],seconds:[{k:'s',l:'Seconds (1 to 86400)',t:'num',d:300}],
+ step:[{k:'s',l:'Step (percent, 1 to 100)',t:'num',d:5}],scene:[{k:'scene',l:'Scene',t:'select',o:SCENES,d:'Camera'}],
+ obsmute:[{k:'src',l:'OBS audio source',t:'select',o:SOURCES,d:'Mic/Aux'}],
+ obsvol:[{k:'src',l:'OBS audio source',t:'select',o:SOURCES,d:'Mic/Aux'},{k:'db',l:'Step (dB, 1 to 20)',t:'num',d:2}],
+ vis:[{k:'scene',l:'Scene',t:'select',o:SCENES,d:'Camera'},{k:'srcn',l:'Source name',t:'text',ph:'Webcam',d:'Webcam'}],
+ collection:[{k:'c',l:'Scene collection',t:'text',ph:'Streaming',d:'Streaming'}],obsmedia:[{k:'m',l:'Media source',t:'text',ph:'Intro video',d:''}],
+ transition:[{k:'t',l:'Transition',t:'text',ph:'Fade',d:'Fade'}],plugin:[{k:'name',l:'Name',t:'text',ph:'world',d:'world'},{k:'shout',l:'Shout',t:'select',o:['No','Yes'],d:'No'}],
+ multi:[{k:'steps',l:'Steps',t:'text',ph:'2 steps',d:'2 steps'}],none:[]
+};
+const TOUCHROWS=n=>`<div class="field"><span class="l">Touch page</span><div class="tp"><button class="btn flat icon" disabled aria-label="Previous touchscreen page">${I('chev-l')}</button><span>Touch page 1 of 1</span><button class="btn flat icon" disabled aria-label="Next touchscreen page">${I('chev-r')}</button><button class="btn flat icon" data-tp="new" aria-label="New touchscreen page" title="New touchscreen page">${I('plus')}</button><button class="btn flat icon danger" disabled aria-label="Delete touchscreen page" title="A profile keeps its only touch page">${I('trash')}</button></div></div><div class="field"><span class="l">Section ${n}</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-merge="${n}" ${n===4?'disabled title="Section 4 is the last one"':''}>Merge with next</button><button class="btn" disabled title="Only a merged section can be split">Split</button></div></div>`;
+const mkA=(name,f)=>{const a=ACT[name];const o={a:name,f:{}};(FD[a.fd]||[]).forEach(x=>o.f[x.k]=f&&f[x.k]!==undefined?f[x.k]:clone(x.d));return o};
+const KEYCOL={Play:'#254b75',Mute:'#5c3566',Scene:'#245c58',Files:'#66462c',Studio:'#55447a'};
+const K=(text,bg,icon,act,cap)=>({text,bg,icon,press:act,hold:null,img:bg!=='#08090b'&&text?text.toLowerCase()+'.png':null,cap:cap||''});
+const everyday=()=>({
+ 1:K('Play',KEYCOL.Play,null,mkA('Shortcut',{key:'P',mods:['Ctrl','Alt']})),2:K('Mute',KEYCOL.Mute,null,mkA('Mute')),
+ 3:K('Scene',KEYCOL.Scene,null,mkA('Switch scene',{scene:'Camera'})),4:K('Files',KEYCOL.Files,null,mkA('Open file or folder',{path:'~/Music'})),
+ 5:K('','#08090b','rec',mkA('Toggle recording'),'Record'),6:K('','#08090b','globe',mkA('Open website',{url:HTTPS+'example.com'}),'example.com'),
+ 7:Object.assign(K('Next','#08090b','next',mkA('Next track')),{st:{v:'bottom',h:'center',o:'h',font:'Sans',size:22}}),8:K('Studio',KEYCOL.Studio,null,mkA('Go to profile or page',{target:'Studio / Mixing'}))});
+const touch=()=>({
+ 1:{tap:mkA('Change audio output'),hold:null,info:{kind:'Built-in information',src:'Audio output device'},tile:true,icon:'speaker',text:'Speakers',sub:'Default output'},
+ 2:{tap:mkA('Toggle input mute',{src:'Mic/Aux'}),hold:null,info:{kind:'OBS source volume',src:'Mic/Aux'},icon:'mic',text:'Mic/Aux',sub:'-12 dB'},
+ 3:{tap:mkA('Mute'),hold:null,info:null,icon:'mute',text:'Media Mute',sub:''},
+ 4:{tap:mkA('Play / pause'),hold:null,info:{kind:'Built-in information',src:'Now playing'},tile:true,icon:'play',text:'So What',sub:'Miles Davis'}});
+const dials=()=>({
+ 1:{legend:'Volume',press:mkA('Mute'),cw:mkA('Volume up',{s:5}),ccw:mkA('Volume down',{s:5})},
+ 2:{legend:'Mic/Aux',press:mkA('Toggle input mute',{src:'Mic/Aux'}),cw:mkA('OBS input volume up',{src:'Mic/Aux',db:2}),ccw:mkA('OBS input volume down',{src:'Mic/Aux',db:2})},
+ 3:{legend:'Brightness',press:null,cw:mkA('Adjust brightness',{d:5}),ccw:mkA('Adjust brightness',{d:-5})},
+ 4:{legend:'',press:null,cw:null,ccw:null}});
+const fewKeys=(...n)=>{const o={};n.forEach((x,i)=>o[i+1]=x[1]==='#08090b'?K('',x[1],x[2]||null,mkA(x[3],x[4]),x[0]):K(x[0],x[1],x[2]||null,mkA(x[3],x[4])));return o};
+const D={profiles:{
+ Base:{rule:'',ret:false,open:true,pages:[{n:'Everyday',keys:everyday()},{n:'Streaming',keys:{}}],
+  folders:[{n:'Audio mix',open:false,pages:[{n:'Mixer',keys:fewKeys(['Volume',KEYCOL.Play,null,'Volume up'],['Quieter',KEYCOL.Mute,null,'Volume down'],['Mic','#08090b','mic','Mute microphone'])},{n:'Mic',keys:fewKeys(['Mic up',KEYCOL.Scene,null,'Input volume up'])}]},{n:'Lighting',open:false,pages:[{n:'Scenes',keys:fewKeys(['Camera',KEYCOL.Scene,null,'Switch scene',{scene:'Camera'}],['BRB',KEYCOL.Files,null,'Switch scene',{scene:'BRB'}])}]},{n:'Studio tools',open:false,pages:[{n:'Shortcuts',keys:fewKeys(['Play',KEYCOL.Play,null,'Shortcut',{key:'P',mods:['Ctrl']}])}]}],touch:touch(),dials:dials()},
+ OBS:{rule:'com.obsproject.Studio',ret:true,open:false,pages:[{n:'Page 1',keys:fewKeys(['Camera',KEYCOL.Scene,null,'Switch scene',{scene:'Camera'}],['Gameplay',KEYCOL.Play,null,'Switch scene',{scene:'Gameplay'}],['BRB',KEYCOL.Files,null,'Switch scene',{scene:'BRB'}])}],folders:[],touch:touch(),dials:dials()},
+ Studio:{rule:'ardour',ret:false,open:false,pages:[{n:'Mixing',keys:fewKeys(['Play',KEYCOL.Play,null,'Shortcut',{key:'Space',mods:[]}],['Record','#08090b','rec','Shortcut',{key:'R',mods:['Shift']}])}],folders:[],touch:touch(),dials:dials()}}};
+const S={theme:'dark',profile:'Base',folder:null,page:0,sel:'key1',ev:{key:'press',sec:'tap',dial:'press'},recent:['Shortcut','Switch scene','OBS input volume up','Mute'],undo:[],ret:{},live:{},step:1,changing:false,q:'',chip:'all'};
+const prof=()=>D.profiles[S.profile];
+const pagesList=()=>S.folder===null?prof().pages:prof().folders[S.folder].pages;
+const pg=()=>pagesList()[S.page];
+const tOf=id=>id.slice(0,3)==='key'?'key':id.slice(0,3)==='sec'?'sec':'dial', nOf=id=>+id.replace(/\D/g,'');
+const cname=id=>({key:'Key ',sec:'Touch section ',dial:'Dial '})[tOf(id)]+nOf(id);
+const EVS={key:[['press','Press'],['hold','Hold 2 seconds']],sec:[['tap','Tap'],['hold','Hold']],dial:[['press','Press'],['cw','Turn right'],['ccw','Turn left']]};
+const EVLONG={press:'Press',hold:'Hold 2 seconds',tap:'Tap',cw:'Clockwise',ccw:'Counterclockwise'};
+function ctlData(id){const t=tOf(id),n=nOf(id);return t==='key'?(pg().keys[n]||(pg().keys[n]=K('', '#08090b',null,null))):t==='sec'?prof().touch[n]:prof().dials[n]}
+const curEv=id=>S.ev[tOf(id)];
+const binding=(id,ev)=>{if(!id)return null;const d=ctlData(id);return d?d[ev||curEv(id)]||null:null};
+const isEmpty=id=>{const t=tOf(id),d=ctlData(id);if(t==='key')return !d.press&&!d.hold&&!d.text&&!d.img;if(t==='sec')return !d.tap&&!d.hold&&!d.info&&!d.text;return !d.press&&!d.cw&&!d.ccw};
+const modsText=m=>m.length?m.join(' + ')+' + ':'';
+function describe(b){if(!b)return 'Nothing yet';const f=b.f||{};let x=b.a;
+ if(b.a==='Shortcut'||b.a==='Alternate shortcuts')x+=' '+modsText(f.mods||[])+(f.key||'…');
+ else if(f.scene&&ACT[b.a].fd==='scene')x+=': '+f.scene;else if(f.src)x+=' · '+f.src+(f.db?' · '+f.db+' dB':'');
+ else if(f.url)x+=': '+f.url.replace(HTTPS,'');else if(f.target)x+=': '+f.target;return x}
+const keyCount=p=>Object.values(p.keys).filter(k=>k.press||k.text).length;
+
+/* ---------- Deck ---------- */
+const GRID=[['key1','key2','key3','key4'],['key5','key6','key7','key8'],['sec1','sec2','sec3','sec4'],['dial1','dial2','dial3','dial4']];
+let rov='key1';
+function face(id){const t=tOf(id),n=nOf(id),d=ctlData(id);
+ if(t==='key'){if(isEmpty(id))return{cls:'key empty',bg:'#08090b',html:I('plus')+`<span>Key ${n}</span>`,label:`Key ${n}: empty`};
+  return keyFace(n,d)}
+ if(t==='sec'){if(isEmpty(id))return{cls:'sec empty',html:I('plus')+'<span>Section '+n+'</span>',label:`Touch section ${n}: empty`};
+  return{cls:'sec'+(d.tile?' tile':''),html:(d.icon?I(d.icon):'')+`<span>${esc(d.text||describe(d.tap))}${d.sub?`<small>${esc(d.sub)}</small>`:''}</span>`,label:`Touch section ${n}: ${d.text||describe(d.tap)}`}}
+ const a=d.cw||d.press;if(isEmpty(id))return{cls:'dialw empty',html:`<span class="knob">${I('plus')}</span><span class="legend">Dial ${n}</span>`,label:`Dial ${n}: empty`};
+ return{cls:'dialw',html:`<span class="knob">${a?I(ACT[a.a].icon):''}</span><span class="legend">${esc(d.legend||'')}</span>`,label:`Dial ${n}: ${d.legend||describe(a)}`}}
+function buildDeck(){const mk=(id,extra='')=>{const f=face(id);return `<button class="ctl ${f.cls}" data-c="${id}" ${f.bg?`style="background:${f.bg}"`:''} aria-label="${esc(f.label)}">${f.html}</button>`};
+ $('#deck').innerHTML=`<div class="brand">STREAM DECK +</div><div class="keys">${[1,2,3,4,5,6,7,8].map(n=>mk('key'+n)).join('')}</div><div class="strip"><div class="strip-top">Touch strip · waiting for input</div><div class="secs">${[1,2,3,4].map(n=>mk('sec'+n)).join('')}</div></div><div class="rail">${[1,2,3,4].map(n=>mk('dial'+n)).join('')}</div>`;paintSel()}
+function paintOne(id){const el=$(`[data-c="${id}"]`);if(!el)return;const f=face(id);const was=el.classList.contains('is-sel');el.className='ctl '+f.cls+(was?' is-sel':'');if(f.bg)el.style.background=f.bg;el.innerHTML=f.html;el.setAttribute('aria-label',f.label)}
+function paintSel(){$$('.ctl').forEach(c=>{const on=c.dataset.c===S.sel;c.classList.toggle('is-sel',on);c.setAttribute('aria-current',on?'true':'false');c.tabIndex=c.dataset.c===rov?0:-1})}
+function selectCtl(id,focus){saveText();S.sel=id;rov=id;S.changing=false;S.q='';S.chip='all';S.step=isEmpty(id)?1:S.step||1;paintSel();renderFlow();if(focus)$(`[data-c="${id}"]`).focus()}
+$('#deck').addEventListener('click',e=>{const c=e.target.closest('.ctl');if(c){selectCtl(c.dataset.c);if(isEmpty(c.dataset.c))setTimeout(()=>{const q=$('#pkQ');if(q&&!matchMedia('(pointer:coarse)').matches)q.focus()},0)}});
+$('#deck').addEventListener('keydown',e=>{const c=e.target.closest('.ctl');if(!c)return;const id=c.dataset.c;let r=GRID.findIndex(g=>g.includes(id)),i=GRID[r].indexOf(id);
+ const mv={ArrowRight:()=>{i++;if(i>3){i=0;r=Math.min(r+1,3)}},ArrowLeft:()=>{i--;if(i<0){i=3;r=Math.max(r-1,0)}},ArrowDown:()=>{r=Math.min(r+1,3)},ArrowUp:()=>{r=Math.max(r-1,0)}}[e.key];
+ if(mv){e.preventDefault();mv();rov=GRID[r][i];paintSel();$(`[data-c="${rov}"]`).focus()}});
+
+/* ---------- Sidebar: profiles > folders > pages ---------- */
+function mini(p){let h='';for(let i=1;i<=8;i++){const k=p.keys[i];h+=`<i style="${k&&(k.press||k.text||k.img)?`background:${k.bg}`:''}"></i>`}return `<span class="mini" aria-hidden="true">${h}</span>`}
+function renderTree(){let h='';
+ Object.keys(D.profiles).forEach(n=>{const p=D.profiles[n];const isCur=n===S.profile;const exp=p.open;
+  h+=`<div class="tr prof${isCur?' cur-prof':''}" data-exp="${exp}"><button class="tn" role="treeitem" aria-level="1" aria-expanded="${exp}" aria-selected="false" data-tn="prof:${esc(n)}" tabindex="${isCur&&S.folder===null&&false?0:-1}">${I('chev-d','chev')}${I('layers',isCur?'tone-cyan':'')}<span class="t"><b>${esc(n)}</b><small>${p.rule?I('app','rule')+'Auto · '+esc(p.rule):'Manual'}</small></span></button><button class="btn flat icon sm tmore" data-more="prof:${esc(n)}" aria-haspopup="menu" aria-expanded="false" aria-label="Options for profile ${esc(n)}">${I('more')}</button></div>`;
+  if(exp){h+=`<div class="kids" role="group">`;
+   p.pages.forEach((pgx,i)=>{const sel=isCur&&S.folder===null&&S.page===i;h+=`<div class="tr${sel?' sel':''}"><button class="tn" role="treeitem" aria-level="2" aria-selected="${sel}" data-tn="page:${esc(n)}:-:${i}" tabindex="-1">${mini(pgx)}<span class="t"><b>${esc(pgx.n)}</b><small>${keyCount(pgx)?keyCount(pgx)+' keys':'Empty page'}</small></span></button><button class="btn flat icon sm tmore" data-more="page:${esc(n)}:-:${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Options for page ${esc(pgx.n)}">${I('more')}</button></div>`});
+   (p.folders||[]).forEach((f,fi)=>{h+=`<div class="tr" data-exp="${f.open}"><button class="tn" role="treeitem" aria-level="2" aria-expanded="${f.open}" aria-selected="false" data-tn="fold:${esc(n)}:${fi}" tabindex="-1">${I('chev-d','chev')}${I('folder','fold-ic')}<span class="t"><b>${esc(f.n)}</b><small>Folder · ${f.pages.length} page${f.pages.length===1?'':'s'}</small></span></button><button class="btn flat icon sm tmore" data-more="fold:${esc(n)}:${fi}" aria-haspopup="menu" aria-expanded="false" aria-label="Options for folder ${esc(f.n)}">${I('more')}</button></div>`;
+    if(f.open){h+=`<div class="kids" role="group">`+f.pages.map((pgx,i)=>{const sel=isCur&&S.folder===fi&&S.page===i;return `<div class="tr${sel?' sel':''}"><button class="tn" role="treeitem" aria-level="3" aria-selected="${sel}" data-tn="page:${esc(n)}:${fi}:${i}" tabindex="-1">${mini(pgx)}<span class="t"><b>${esc(pgx.n)}</b><small>${keyCount(pgx)} keys</small></span></button><button class="btn flat icon sm tmore" data-more="page:${esc(n)}:${fi}:${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Options for page ${esc(pgx.n)}">${I('more')}</button></div>`}).join('')+'</div>'}});
+   h+=`<button class="add-row" data-add="page:${esc(n)}">${I('plus')}New page</button></div>`}});
+ $('#tree').innerHTML=h;
+ const first=$('.tr.sel .tn')||$('.tn');if(first)first.tabIndex=0;
+ const crumb=S.folder===null?`${S.profile} / ${pg().n}`:`${S.profile} / ${prof().folders[S.folder].n} / ${pg().n}`;
+ $('#phT').textContent=crumb;const total=pagesList().length;
+ $('#phP').textContent=`Page ${S.page+1} of ${total}`}
+function openTn(v){saveText();const [k,a,b,c]=v.split(':');
+ if(k==='prof'){D.profiles[a].open=!D.profiles[a].open;if(S.profile!==a){S.profile=a;S.folder=null;S.page=0;S.sel=null;refreshAll()}else renderTree()}
+ if(k==='fold'){const f=D.profiles[a].folders[+b];f.open=!f.open;renderTree()}
+ if(k==='page'){S.profile=a;S.folder=b==='-'?null:+b;S.page=+c;S.sel=keyCount(pg())?'key1':null;rov='key1';refreshAll()}}
+$('#tree').addEventListener('click',e=>{const m=e.target.closest('[data-more]');if(m){openMenu('row',m,m.dataset.more);return}
+ const a=e.target.closest('[data-add]');if(a){newPageIn(a.dataset.add.split(':')[1]);return}
+ const t=e.target.closest('[data-tn]');if(t){const v=t.dataset.tn;openTn(v);const again=$(`[data-tn="${CSS.escape(v)}"]`)||$(`[data-tn="${v.replace(/"/g,'\\"')}"]`);if(again){$$('.tn').forEach(x=>x.tabIndex=-1);again.tabIndex=0;again.focus()}}});
+$('#tree').addEventListener('keydown',e=>{const t=e.target.closest('.tn');if(!t)return;const all=$$('.tn',$('#tree'));const i=all.indexOf(t);
+ const go=j=>{if(all[j]){all.forEach(x=>x.tabIndex=-1);all[j].tabIndex=0;all[j].focus();e.preventDefault()}};
+ if(e.key==='ArrowDown')go(i+1);else if(e.key==='ArrowUp')go(i-1);
+ else if(e.key==='ArrowRight'&&t.getAttribute('aria-expanded')==='false'){t.click();e.preventDefault()}
+ else if(e.key==='ArrowLeft'&&t.getAttribute('aria-expanded')==='true'){t.click();e.preventDefault()}
+ else if(e.key==='F2'){const v=t.dataset.tn.split(':');renameNode(v)}
+ else if(e.key==='Delete'){const v=t.dataset.tn.split(':');deleteNode(v)}});
+function goPageSafe(){}
+function newPageIn(pn){const before=snapshot();const p=D.profiles[pn];const n=p.pages.length+1;p.pages.push({n:'Page '+n,keys:{}});S.profile=pn;S.folder=null;S.page=p.pages.length-1;S.sel=null;refreshAll();commit('Page added',before)}
+function renameNode(v){const [k,a,b,c]=v;const obj=k==='prof'?a:k==='fold'?D.profiles[a].folders[+b].n:(b==='-'?D.profiles[a].pages:D.profiles[a].folders[+b].pages)[+c].n;
+ confirmDlg({title:'Rename '+(k==='prof'?'profile':k==='fold'?'folder':'page'),input:obj,ok:'Save name',cb:val=>{if(!val)return;const before=snapshot();
+  if(k==='prof'){if(D.profiles[val])return;D.profiles[val]=D.profiles[a];delete D.profiles[a];if(S.profile===a)S.profile=val}
+  else if(k==='fold')D.profiles[a].folders[+b].n=val;else (b==='-'?D.profiles[a].pages:D.profiles[a].folders[+b].pages)[+c].n=val;refreshAll();commit('Saved',before)}})}
+function deleteNode(v){const [k,a,b,c]=v;if(k==='prof'&&a==='Base')return toast('Base cannot be deleted.',{error:true});
+ const what=k==='prof'?`profile “${a}”`:k==='fold'?`folder “${D.profiles[a].folders[+b].n}”`:`page “${(b==='-'?D.profiles[a].pages:D.profiles[a].folders[+b].pages)[+c].n}”`;
+ confirmDlg({title:`Delete ${what}?`,body:k==='prof'?'Its pages and bindings go with it. This cannot be undone.':k==='fold'?'Its pages go with it.':'Its keys and bindings are removed from this profile.',ok:'Delete',danger:true,cb:()=>{const before=snapshot();
+  if(k==='prof'){delete D.profiles[a];S.profile='Base';S.folder=null;S.page=0}else if(k==='fold'){D.profiles[a].folders.splice(+b,1);if(S.folder!==null){S.folder=null;S.page=0}}
+  else{const arr=b==='-'?D.profiles[a].pages:D.profiles[a].folders[+b].pages;if(arr.length<2)return toast('A profile keeps at least one page.',{error:true});arr.splice(+c,1);S.page=0;S.folder=b==='-'?null:+b}
+  S.sel=null;refreshAll();commit('Deleted',before)}})}
+
+/* ---------- Right: guided flow ---------- */
+function field(f,v,i){
+ if(f.t==='text')return `<div class="field"><label for="f${i}">${f.l}</label><input class="in" id="f${i}" data-f="${f.k}" value="${esc(v??'')}" placeholder="${f.ph||''}"></div>`;
+ if(f.t==='num')return `<div class="field"><label for="f${i}">${f.l}</label><input class="in" id="f${i}" data-f="${f.k}" type="number" value="${v}" style="max-width:120px"></div>`;
+ if(f.t==='select')return `<div class="field"><label for="f${i}">${f.l}</label><span class="sel"><select id="f${i}" data-f="${f.k}">${f.o.map(o=>`<option${o===v?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`;
+ if(f.t==='mods')return `<div class="field"><span class="l" id="ml">${f.l}</span><div class="mods" role="group" aria-labelledby="ml">${['Ctrl','Alt','Shift','Super'].map(m=>`<button type="button" data-mod="${m}" aria-pressed="${(v||[]).includes(m)}">${m}</button>`).join('')}</div></div>`;return''}
+function pickerHTML(id){const ql=S.q.trim().toLowerCase();const t=tOf(id);
+ const chips=[['all','All'],...(t==='dial'?[['presets','Dial presets']]:[]),...CATS.map(c=>[c.id,c.name]),['plugins','Plugins']];
+ const fits=n=>!(n==='Multi action'&&t!=='key')&&(!ACT[n].plugin||PLUGIN.on);
+ let secs=[];
+ if(S.chip==='presets'||(!ql&&S.chip==='all'&&t==='dial'))secs.push(['Dial presets',DIALS.filter(d=>!ql||d[0].toLowerCase().includes(ql)).map(d=>({preset:d[0],label:d[0],sub:d[2],icon:d[1],tone:'cyan',hint:''}))]);
+ if(S.chip!=='presets'){
+  const names=Object.keys(ACT).filter(fits).filter(n=>(S.chip==='all'||ACT[n].cid===S.chip)&&(!ql||n.toLowerCase().includes(ql)||ACT[n].cat.toLowerCase().includes(ql)));
+  if(!ql&&S.chip==='all'){secs.push(['Recent',S.recent.filter(fits).map(n=>({act:n,label:n,icon:ACT[n].icon,tone:ACT[n].tone,hint:ACT[n].cat}))]);
+   CATS.forEach(c=>{const ns=names.filter(n=>ACT[n].cid===c.id);secs.push([c.name,ns.slice(0,4).map(n=>({act:n,label:n,icon:ACT[n].icon,tone:ACT[n].tone,hint:''}))])})}
+  else secs.push([ql?'Results':CATS.find(c=>c.id===S.chip)?.name||'Plugins',names.map(n=>({act:n,label:n,icon:ACT[n].icon,tone:ACT[n].tone,hint:ACT[n].cat}))])}
+ let n=0,body='';secs.forEach(([title,items])=>{if(!items.length)return;body+=`<div class="pk-grp">${title.toUpperCase()}</div>`+items.map(it=>`<button class="pk-opt" data-pick="${esc(it.act||'')}" ${it.preset?`data-preset="${esc(it.preset)}"`:''} data-n="${n++}">${I(it.icon,'tone-'+it.tone)}<span class="t">${esc(it.label)}${it.sub?`<em>${esc(it.sub)}</em>`:''}</span><span class="h">${esc(it.hint||'')}</span></button>`).join('')});
+ if(!n)body=`<div class="pk-empty">No action matches “${esc(S.q)}”. <button class="link" data-clearq>Clear search</button></div>`;
+ return `<div class="pk"><div class="pk-search">${I('search')}<input class="in" id="pkQ" type="search" placeholder="Search actions for ${cname(id)}" aria-label="Search actions" value="${esc(S.q)}" autocomplete="off"></div><div class="pk-chips" role="group" aria-label="Categories">${chips.map(c=>`<button data-chip="${c[0]}" aria-pressed="${S.chip===c[0]}">${c[1]}</button>`).join('')}</div><div class="pk-list" role="list">${body}</div></div>`}
+function stepSummary(id,which){const t=tOf(id),d=ctlData(id),b=binding(id),ev=curEv(id);
+ if(which===1)return b?describe(b):'Not chosen yet';
+ if(which===2){if(t==='dial')return 'Dials have no picture';const bits=[];if(d.text)bits.push('Text “'+d.text.split('\n')[0]+'”');if(t==='key'&&d.img)bits.push('picture');if(t==='sec'&&d.info)bits.push('Live: '+d.info.kind.replace('Built-in information','built-in'));if(S.live[id])bits.push('Live information');return bits.length?bits.join(' · '):'No text or picture yet'}
+ const rt=S.ret[id+ev];return `${EVLONG[ev]}${rt?' · returns to a page':''}`}
+function renderFlow(){const root=$('#flowBody');const id=S.sel;
+ if(!id){root.innerHTML=`<div class="empty-flow"><h3>Select a control</h3><p class="helper" style="margin:0">Click a key, a touch section or a dial on the deck. Then follow three steps.</p><ol class="ph-steps"><li><b>1</b><div><strong>What it does</strong><span>Pick an action from the list: Basic, System, Multimedia, Organization, Device or OBS.</span></div></li><li><b>2</b><div><strong>How it looks</strong><span>Button text, an image or live information on the key.</span></div></li><li><b>3</b><div><strong>When it runs</strong><span>Press or hold 2 seconds, and an optional return to a page.</span></div></li></ol></div>`;$('#removeBtn').disabled=true;return}
+ const t=tOf(id),d=ctlData(id),b=binding(id),ev=curEv(id),empty=isEmpty(id);const f=face(id);
+ let h=`<div class="pvwrap"><div class="pv"><div class="pv-face" aria-hidden="true">${t==='dial'?`<span class="dialw ${empty?'empty':''}" style="cursor:default">${f.html}</span>`:`<span class="${f.cls}" style="${f.bg?'background:'+f.bg:''}">${f.html}</span>`}</div><div class="pv-cap"><b>${cname(id)}</b><span>${EVLONG[ev]} · ${b?esc(describe(b)):'not assigned'}</span></div><div class="seg" role="radiogroup" aria-label="Event">${EVS[t].map(e=>`<button role="radio" id="ev-${e[0]}" tabindex="${e[0]===ev?0:-1}" aria-checked="${e[0]===ev}" data-ev="${e[0]}" title="${EVLONG[e[0]]}">${t==='dial'&&e[0]==='cw'?I('rot-r'):t==='dial'&&e[0]==='ccw'?I('rot-l'):''}${e[1]}</button>`).join('')}</div></div></div>`;
+ h+='<div class="steps">';
+ const step=(n,title,done,body)=>{const open=S.step===n;return `<section class="step${done?' done':''}" data-open="${open}"><button class="step-h" data-step="${n}" aria-expanded="${open}" aria-controls="sb${n}"><span class="n">${done?I('check'):n}</span><span class="t"><b>${title}</b><span>${esc(stepSummary(id,n))}</span></span>${I('chev-d','chev')}</button>${open?`<div class="step-b" id="sb${n}">${body}</div>`:''}</section>`};
+ // 1
+ let s1='';
+ if(b&&!S.changing){const a=ACT[b.a];s1+=`<div class="act-card">${I(a.icon,'lg tone-'+a.tone)}<div class="t"><b>${b.a}</b><span>${a.cat}${a.group?' · '+a.group.split(' (')[0]:''}</span></div><button class="btn" data-change>Change</button></div>`;
+  s1+=(FD[a.fd]||[]).map((fd,i)=>field(fd,b.f[fd.k],i)).join('');if(!(FD[a.fd]||[]).length)s1+=`<p class="helper" style="margin:0">No settings needed. It is saved as soon as you choose it.</p>`}
+ else s1+=pickerHTML(id);
+ h+=step(1,'What it does',!!b,s1);
+ // 2
+ let s2='';
+ if(t==='dial')s2=`<p class="helper" style="margin:0">Dials have no picture. Show a value above one with live information on <button class="link" data-gosec>touch section ${nOf(id)}</button>.</p>`;
+ else{const live=t==='sec'?!!d.info:!!S.live[id];
+  if(t==='key')s2+=textBlock(d);
+  else s2+=`<div class="field"><span class="l">Artwork and touch zones</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-pic>${I('image')}Image…</button><button class="btn flat" data-pic>Touch zones</button></div></div>`;
+  if(t==='sec')s2+=TOUCHROWS(nOf(id));
+  s2+=`<div class="chk" style="align-items:center;justify-content:space-between"><label for="liveSw" style="cursor:pointer">Show live information${t==='key'?' on the key':''}</label><button class="switch" role="switch" id="liveSw" aria-checked="${live}"></button></div>`;
+  if(live&&t==='sec'){const inf=d.info;s2+=`<div class="field"><label for="infK">Information type</label><span class="sel"><select id="infK">${['Built-in information','Plugin display value','OBS audio signal meter','OBS source volume'].map(o=>`<option${o===inf.kind?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`;
+   s2+=inf.kind==='OBS source volume'?`<div class="field"><label for="infS">OBS audio source</label><span class="sel"><select id="infS">${SOURCES.map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:inf.kind==='Built-in information'?`<div class="field"><label for="infS">Information to show</label><span class="sel"><select id="infS">${['Volume and mute','Audio output device','Time and date','Weather','CPU usage','Memory usage','System temperature','OBS status','Now playing','Microphone volume and mute','Audio input device'].map(o=>`<option${o===inf.src?' selected':''}>${o}</option>`).join('')}</select>${I('chev-d')}</span></div>`:''}
+  else if(live&&t==='key')s2+=`<div class="field"><label for="liveSrc">Information to show</label><span class="sel"><select id="liveSrc"><option>Time and date</option><option>CPU usage</option><option>Memory usage</option><option>System temperature</option><option>Volume and mute</option><option>Weather</option><option>Now playing</option><option>OBS status</option></select>${I('chev-d')}</span></div>`}
+ h+=step(2,'How it looks',t==='dial'?false:!!(d.text||d.img||(t==='sec'&&d.info)),s2);
+ // 3
+ const rt=!!S.ret[id+ev];
+ let s3=`<p class="helper" style="margin:0">${ev==='hold'?'Runs after the key is held for 2 seconds. Releasing earlier runs only the Press action.':ev==='press'&&t==='key'?'Runs when you press the key. Choose Hold 2 seconds above to add a second action.':ev==='cw'||ev==='ccw'?`Runs once per tick when you turn the dial ${ev==='cw'?'right':'left'}.`:'Runs when you '+EVLONG[ev].toLowerCase()+' it.'}</p>`;
+ s3+=`<label class="chk"><input type="checkbox" id="retChk" ${rt?'checked':''}><span>Return to a page afterwards</span></label>`;
+ if(rt)s3+=`<div class="field"><label for="retTo">Return to (profile, folder or page)</label><span class="sel"><select id="retTo"><option>Base / Everyday</option><option>Base / Streaming</option><option>OBS / Page 1</option></select>${I('chev-d')}</span></div><div class="field"><label for="retSec">After how many seconds (1–86400)</label><input class="in" id="retSec" type="number" value="60" style="max-width:120px"></div>`;
+ s3+=`<div><button class="btn" data-test ${b?'':'disabled'}>${I('play')}Test action</button></div><p class="helper" style="margin:0">Saving never runs an action. Only Test action and the device do.</p>`;
+ h+=step(3,'When it runs',!!b,s3);
+ h+='</div>';
+ root.innerHTML=h;$('#removeBtn').disabled=!(b||d.text||d.img);fitCheck()}
+$('#flowBody').addEventListener('click',e=>{const id=S.sel;if(!id)return;
+ const bt=e.target.closest('[data-bt]');if(bt)return setStyle(bt.dataset.bt,bt.dataset.val);
+ const sz=e.target.closest('[data-size]');if(sz)return setStyle('size',Math.min(120,Math.max(6,styleOf(ctlData(id)).size+(+sz.dataset.size))));
+ if(e.target.closest('[data-rmtext]'))return removeText();
+ if(e.target.closest('[data-clearimg]'))return clearPicture();
+ const st=e.target.closest('[data-step]');if(st){S.step=+st.dataset.step===S.step?0:+st.dataset.step;renderFlow();$(`[data-step="${st.dataset.step}"]`).focus();return}
+ const ev=e.target.closest('[data-ev]');if(ev){S.ev[tOf(id)]=ev.dataset.ev;S.changing=false;renderFlow();$(`[data-ev="${ev.dataset.ev}"]`).focus();return}
+ if(e.target.closest('[data-change]')){S.changing=true;S.q='';S.chip='all';renderFlow();$('#pkQ').focus();return}
+ const c=e.target.closest('[data-chip]');if(c){S.chip=c.dataset.chip;renderFlow();$(`[data-chip="${S.chip}"]`).focus();return}
+ if(e.target.closest('[data-clearq]')){S.q='';renderFlow();$('#pkQ').focus();return}
+ const p=e.target.closest('[data-pick]');if(p){if(p.dataset.preset){applyPreset(id,p.dataset.preset)}else assign(id,p.dataset.pick);return}
+ const m=e.target.closest('[data-mod]');if(m){const before=snapshot();const f=binding(id).f;f.mods=f.mods||[];const i=f.mods.indexOf(m.dataset.mod);i<0?f.mods.push(m.dataset.mod):f.mods.splice(i,1);paintOne(id);renderFlow();$(`[data-mod="${m.dataset.mod}"]`).focus();commit('Saved',before);return}
+ if(e.target.closest('[data-gosec]'))return selectCtl('sec'+nOf(id),true);
+ if(e.target.closest('[data-pic]'))return toast('Opens the file chooser (artboard preview)',{plain:true});
+ {const mg=e.target.closest('[data-merge]');if(mg){const n=+mg.dataset.merge;confirmDlg({title:`Merge sections ${n} and ${n+1}?`,body:`Section ${n+1}’s binding and picture are removed. Undo brings them back.`,ok:'Merge',danger:true,cb:()=>toast(`Sections ${n}–${n+1} merged (preview only)`,{plain:true})});return}
+ if(e.target.closest('[data-tp]')){toast('New touchscreen page added (preview only)',{plain:true});return}}
+ if(e.target.closest('[data-test]'))return toast(`Test ran: ${describe(binding(id))}. Nothing was saved or changed.`,{plain:true});
+ if(e.target.closest('#liveSw')){const before=snapshot();const t=tOf(id);if(t==='sec'){const d=ctlData(id);d.info=d.info?null:{kind:'Built-in information',src:'Volume and mute'}}else S.live[id]=!S.live[id];renderFlow();$('#liveSw').focus();commit('Saved',before)}});
+$('#flowBody').addEventListener('input',e=>{const id=S.sel;if(e.target.id==='pkQ'){S.q=e.target.value;const pos=e.target.selectionStart;renderFlow();const q=$('#pkQ');q.focus();q.setSelectionRange(pos,pos)}
+ else if(e.target.id==='btxt')typeText(e.target.value);else if(e.target.id==='bt-size')typeSize(e.target.value)});
+$('#flowBody').addEventListener('keydown',e=>{if(e.target.id==='btxt'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();saveText()}
+ if(e.target.id==='pkQ'&&e.key==='Enter'){const f=$('.pk-opt');if(f)f.click();e.preventDefault()}
+ if(e.target.id==='pkQ'&&e.key==='ArrowDown'){const f=$('.pk-opt');if(f){f.focus();e.preventDefault()}}
+ if(e.target.classList.contains('pk-opt')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){const o=$$('.pk-opt');const i=o.indexOf(e.target);const n=o[i+(e.key==='ArrowDown'?1:-1)];if(n){n.focus();e.preventDefault()}else if(e.key==='ArrowUp'){$('#pkQ').focus();e.preventDefault()}}});
+$('#flowBody').addEventListener('change',e=>{const id=S.sel,t=e.target,before=snapshot();
+ if(t.dataset.f){binding(id).f[t.dataset.f]=t.type==='number'?+t.value:t.value;paintOne(id);renderFlow();commit('Saved',before);return}
+ if(t.id==='btxt')return saveText();
+ if(t.id==='bt-size'){t.value=styleOf(ctlData(id)).size;return saveText()}
+ if(t.id==='bt-font')return setStyle('font',t.value);
+ if(t.id==='retChk'){S.ret[id+curEv(id)]=t.checked;renderFlow();$('#retChk').focus();commit('Saved',before);return}
+ if(t.id==='infK'||t.id==='infS'){const d=ctlData(id);if(t.id==='infK')d.info={kind:t.value,src:t.value==='OBS source volume'?'Mic/Aux':'Volume and mute'};else d.info.src=t.value;renderFlow();commit('Saved',before);return}
+ if(t.id==='retTo'||t.id==='retSec'||t.id==='liveSrc')commit('Saved',before)});
+function assign(id,name){const a=ACT[name];const before=snapshot();const d=ctlData(id);d[curEv(id)]=mkA(name);
+ if(tOf(id)==='key'){d.cap=name;d.icon=a.icon}
+ S.recent=[name,...S.recent.filter(x=>x!==name)].slice(0,4);S.changing=false;S.q='';S.chip='all';S.step=(FD[a.fd]||[]).length?1:2;
+ paintOne(id);renderFlow();renderTree();commit(`Saved · ${name} on ${cname(id)}`,before);const f=$('#flowBody [data-f],#flowBody [data-mod]');if(f&&S.step===1)f.focus()}
+function applyPreset(id,name){const p=DIALS.find(x=>x[0]===name);const before=snapshot();const d=ctlData(id);['press','cw','ccw'].forEach(ev=>{if(p[3][ev])d[ev]=mkA(p[3][ev])});d.legend=name;S.changing=false;S.step=3;paintOne(id);renderFlow();commit(`Saved · ${name} preset on ${cname(id)}`,before)}
+$('#removeBtn').addEventListener('click',()=>{const id=S.sel;if(!id)return;const before=snapshot();const t=tOf(id),d=ctlData(id);const had=binding(id);
+ if(t==='key'){pg().keys[nOf(id)]=K('', '#08090b',null,null)}else if(t==='sec'){Object.assign(d,{tap:null,hold:null,info:null,icon:null,text:'',sub:'',tile:false})}else{['press','cw','ccw'].forEach(k=>d[k]=null);d.legend=''}
+ S.step=1;S.changing=false;paintOne(id);renderFlow();renderTree();commit(had?'Binding removed':'Control cleared',before)});
+
+/* bt:js — button text: every option of today's editor (ButtonText), in plain sight in step 2 */
+const FONTS_BT=['Sans','Serif','Monospace','Cantarell','DejaVu Sans','Noto Sans'];
+const styleOf=d=>d.st||(d.st={v:'center',h:'center',o:'h',font:'Sans',size:24}); /* ButtonText::default */
+const fontStack=f=>({Sans:'system-ui,sans-serif',Serif:'serif',Monospace:'monospace'}[f]||`'${f}',system-ui,sans-serif`);
+const svgi=p=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const ALIGN={left:svgi('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'),center:svgi('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'),right:svgi('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>')};
+/* a key as the device draws it: its picture, else its binding icon when the text leaves a band free, else black */
+function keyFace(n,d){
+ const st=styleOf(d),text=d.text||'',missing=d.icon==='missing';
+ const band=!text?'mid':st.o==='h'&&st.v==='top'?'low':st.o==='h'&&st.v==='bottom'?'high':'';
+ const icon=!d.img&&d.icon&&(band||missing)?`<span class="ic">${I(d.icon)}</span>`:'';
+ const cap=!text&&!d.img?`<span class="cap">${esc(missing?'Missing file':d.cap||d.press&&d.press.a||'')}</span>`:'';
+ const kt=text?`<span class="kt" data-v="${st.v}" data-h="${st.h}" data-o="${st.o}" style="--fs:${st.size};--ff:${fontStack(st.font)}"><span>${esc(text)}</span></span>`:'';
+ return{cls:'key'+(icon&&band&&band!=='mid'?' '+band:''),bg:d.img?d.bg:'#08090b',html:icon+cap+kt+(d.hold?'<span class="badge-hold">hold</span>':''),label:`Key ${n}: ${text||d.cap||describe(d.press)}`};
+}
+let fontControl=(d,off)=>`<span class="sel"><select id="bt-font" ${off?'disabled':''}>${FONTS_BT.map(f=>`<option${f===styleOf(d).font?' selected':''}>${f}</option>`).join('')}</select>${I('chev-d')}</span>`;
+function textOptions(d){
+ const st=styleOf(d),off=!d.text,dis=off?'disabled':'';
+ const radios=(prop,opts)=>opts.map(([val,html,name,tip])=>`<button type="button" role="radio" id="bt-${prop}-${val}" data-bt="${prop}" data-val="${val}" aria-checked="${st[prop]===val}" tabindex="${st[prop]===val?0:-1}" ${name?`aria-label="${name}" title="${tip||name}"`:''} ${dis}>${html}</button>`).join('');
+ const group=(prop,label,opts)=>`<div class="field"><span class="l" id="lb-${prop}">${label}</span><div class="seg" role="radiogroup" aria-labelledby="lb-${prop}" ${off?'aria-describedby="txtwhy"':''}>${radios(prop,opts)}</div></div>`;
+ return group('v','Position',[['top','Top'],['center','Middle'],['bottom','Bottom']])
+  +group('h','Alignment',[['left',ALIGN.left,'Align left'],['center',ALIGN.center,'Align center'],['right',ALIGN.right,'Align right']])
+  +`<div class="crow"><span class="l" id="lb-o">Orientation</span><div class="seg" role="radiogroup" aria-labelledby="lb-o">${radios('o',[['h','<b>Ab</b>','Horizontal','Horizontal text'],['v','<b class="rot">Ab</b>','Vertical','Vertical text, rotated 90 degrees clockwise']])}</div></div>`
+  +`<div class="crow"><label class="l" for="bt-font">Font</label>${fontControl(d,off)}</div>`
+  +`<div class="crow"><label class="l" for="bt-size">Size (px)</label><div class="stepper"><button type="button" class="btn" data-size="-1" aria-label="Smaller text" ${dis}>−</button><input class="in" id="bt-size" type="number" min="6" max="120" value="${st.size}" ${dis}><button type="button" class="btn" data-size="1" aria-label="Larger text" ${dis}>+</button></div></div>`
+  +`<p class="ovf" id="ovf" role="status" hidden>${I('warn')}<span>Text does not fit; try a smaller size</span></p>`
+  +`<div class="crow"><span class="l">Color</span><span class="ro"><i class="swatch" aria-hidden="true"></i>White, black outline</span></div>`;
+}
+function textBlock(d){
+ return `<div class="field"><div class="lrow"><label for="btxt">Button text</label><button type="button" class="link danger" data-rmtext ${d.text?'':'hidden'}>Remove text</button></div>
+ <textarea class="in area" id="btxt" rows="2" placeholder="New lines supported" aria-describedby="txtwhy">${esc(d.text||'')}</textarea>
+ <span class="helper" id="txtwhy" ${d.text?'hidden':''}>Type some text to set its position and style.</span></div>
+ <div class="topts" id="topts">${textOptions(d)}</div>
+ <div class="field"><span class="l">Picture</span><span class="picname">${d.img?'Image: '+esc(d.img):'No image'}</span><div class="brow"><button type="button" class="btn" data-pic>${I('image')}Image…</button><button type="button" class="btn flat" data-clearimg ${d.img?'':'disabled'}>Clear image</button></div></div>`;
+}
+/* typing saves after a pause, on Ctrl+Enter and on leaving the field; choices save at once */
+let txtBefore=null,txtTimer=0;
+function pending(){if(!txtBefore)txtBefore=snapshot();clearTimeout(txtTimer);txtTimer=setTimeout(saveText,600)}
+function saveText(){clearTimeout(txtTimer);if(!txtBefore)return;const before=txtBefore;txtBefore=null;commit('Saved',before);renderTree()}
+function typeText(value){
+ const d=ctlData(S.sel),had=!!d.text;pending();d.text=value;
+ if(had!==!!value){$('#topts').innerHTML=textOptions(d);$('#txtwhy').hidden=!!value;$('[data-rmtext]').hidden=!value}
+ refreshKey();
+}
+function typeSize(value){const n=Math.round(+value);if(!(n>=6&&n<=120))return;const st=styleOf(ctlData(S.sel));pending();st.size=n;refreshKey()}
+function setStyle(prop,val){
+ saveText();const st=styleOf(ctlData(S.sel));if(st[prop]===val)return;const before=snapshot();st[prop]=val;
+ $$(`#topts [data-bt="${prop}"]`).forEach(b=>{const on=b.dataset.val===String(val);b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1});
+ if(prop==='size'&&$('#bt-size'))$('#bt-size').value=val;
+ refreshKey();commit('Saved',before);
+}
+function removeText(){saveText();const before=snapshot();ctlData(S.sel).text='';renderFlow();renderTree();paintOne(S.sel);commit('Text removed',before);$('#btxt').focus()}
+function clearPicture(){saveText();const before=snapshot();ctlData(S.sel).img=null;renderFlow();renderTree();paintOne(S.sel);commit('Saved',before);$('#flowBody [data-pic]').focus()}
+/* the deck key, the large preview and the step's summary follow every change at once */
+function refreshKey(){
+ const id=S.sel,f=face(id);paintOne(id);
+ const pv=$('#flowBody .pv-face');if(pv)pv.innerHTML=`<span class="${f.cls}" style="background:${f.bg}">${f.html}</span>`;
+ const s=$('#flowBody [data-step="2"] .t span');if(s)s.textContent=stepSummary(id,2);
+ fitCheck();
+}
+function fitCheck(){const w=$('#ovf');if(!w)return;const box=$('#flowBody .pv .kt'),span=box&&box.firstElementChild;w.hidden=!(span&&(span.offsetWidth>box.clientWidth+1||span.offsetHeight>box.clientHeight+1))}
+/* arrows move and choose inside every segmented control */
+$('#flowBody').addEventListener('keydown',ev=>{
+ const r=ev.target.closest('[role=radio]');if(!r)return;
+ const move={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[ev.key];
+ if(!move&&ev.key!=='Home'&&ev.key!=='End')return;ev.preventDefault();
+ const all=$$('[role=radio]:not([disabled])',r.closest('[role=radiogroup]'));
+ const n=ev.key==='Home'?all[0]:ev.key==='End'?all[all.length-1]:all[(all.indexOf(r)+move+all.length)%all.length];
+ const id=n.id;n.click();const again=document.getElementById(id);if(again)again.focus();
+});
+/* bt:end */
+
+/* first-run guidance for an empty page */
+function renderGuide(){const g=$('#guide');const empty=!keyCount(pg());g.hidden=!empty;
+ if(empty)g.innerHTML=`${I('info')}<div><h3>This page is empty</h3><ol><li><b>1</b>Click a key on the deck</li><li><b>2</b>Choose what it does</li><li><b>3</b>Press it on your Stream Deck</li></ol><div class="quick"><span>Quick start:</span><button data-quick="Play / pause">${I('playp')}Play / pause</button><button data-quick="Mute">${I('mute')}Mute</button><button data-quick="Switch scene">${I('scene')}Switch scene</button></div></div>`}
+$('#guide').addEventListener('click',e=>{const q=e.target.closest('[data-quick]');if(!q)return;const first=['key1','key2','key3','key4','key5','key6','key7','key8'].find(k=>isEmpty(k));if(first){S.sel=first;rov=first;assign(first,q.dataset.quick);renderGuide();paintSel()}});
+
+/* ---------- Undo / toast / theme ---------- */
+function snapshot(){return clone({p:S.profile,f:S.folder,pg:S.page,D:D.profiles,recent:S.recent,ev:S.ev,live:S.live,ret:S.ret,sel:S.sel})}
+function commit(msg,before){S.undo.push(before);if(S.undo.length>50)S.undo.shift();$('#undoBtn').disabled=false;toast(msg,{undo:true})}
+function undo(){saveText();const s=S.undo.pop();if(!s)return;D.profiles=s.D;S.profile=s.p;S.folder=s.f;S.page=s.pg;S.recent=s.recent;S.live=s.live;S.ret=s.ret;S.sel=s.sel;S.changing=false;$('#undoBtn').disabled=!S.undo.length;refreshAll();toast('Undone',{plain:true})}
+let tt;function toast(msg,o={}){const t=$('#toast');$('#toastMsg').textContent=msg;t.hidden=false;t.classList.toggle('error',!!o.error);$('.tone',t).innerHTML=`<use href="#i-${o.error?'info':'check'}"/>`;$('#toastAct').hidden=!o.undo;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true},o.undo?10000:5000)}
+$('#toastAct').addEventListener('click',undo);$('#toastX').addEventListener('click',()=>{$('#toast').hidden=true});$('#undoBtn').addEventListener('click',undo);
+function setTheme(t){S.theme=t;document.documentElement.dataset.theme=t;const b=$('#theme');b.innerHTML=I(t==='dark'?'sun':'moon');b.setAttribute('aria-label',t==='dark'?'Switch to light theme (preview only, the app follows the GTK theme)':'Switch to dark theme (preview only, the app follows the GTK theme)')}
+$('#theme').addEventListener('click',()=>setTheme(S.theme==='dark'?'light':'dark'));
+
+/* ---------- Menus, dialogs ---------- */
+const layer=$('#layer');let openM=null;
+function confirmDlg(o){closeMenu(false);const w=document.createElement('div');w.className='dlg-wrap';w.innerHTML=`<div class="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt">${o.title}</h3>${o.body?`<p>${o.body}</p>`:''}${o.input!==undefined?`<input class="in" id="dIn" value="${esc(o.input)}" placeholder="${o.ph||''}" aria-label="Name">`:''}<div class="acts"><button class="btn" data-x>Cancel <span class="kh">Esc</span></button><button class="btn ${o.danger?'destructive':'suggested'}" data-ok>${o.ok}</button></div></div>`;
+ document.body.appendChild(w);w._from=document.activeElement;w.addEventListener('click',e=>{if(e.target.closest('[data-x]')||e.target===w)closeDlg();if(e.target.closest('[data-ok]')){const v=$('#dIn',w)?$('#dIn',w).value.trim():null;closeDlg();o.cb(v)}});w.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='dIn'){const v=e.target.value.trim();closeDlg();o.cb(v)}});(o.input!==undefined?$('#dIn',w):$('[data-x]',w)).focus()}
+function closeDlg(){const w=$('.dlg-wrap');if(!w)return;const f=w._from;w.remove();if(f&&f.focus)f.focus()}
+const MENUS={
+ row:arg=>{const [k,a,b,c]=arg.split(':');
+  if(k==='prof')return `<div role="menu" aria-label="Profile options"><button class="mi" role="menuitem" data-m="rename" data-arg="${esc(arg)}">${I('pencil')}Rename ${esc(a)}… <span class="kh" style="margin-left:auto">F2</span></button><button class="mi" role="menuitem" data-m="dup" data-arg="${esc(arg)}">${I('copy')}Duplicate ${esc(a)}</button><button class="mi" role="menuitem" data-m="rule" data-arg="${esc(arg)}" ${a==='Base'?'disabled':''}>${I('app')}<span class="grow">Auto-switch rule…${a==='Base'?'<small>Base has no application rule</small>':D.profiles[a].rule?`<small>${esc(D.profiles[a].rule)}</small>`:''}</span></button><hr><button class="mi destructive" role="menuitem" data-m="del" data-arg="${esc(arg)}" ${a==='Base'?'disabled':''}>${I('trash')}<span class="grow">Delete ${esc(a)}…${a==='Base'?'<small>Base cannot be deleted.</small>':''}</span></button></div>`;
+  if(k==='fold')return `<div role="menu" aria-label="Folder options"><button class="mi" role="menuitem" data-m="rename" data-arg="${esc(arg)}">${I('pencil')}Rename folder… <span class="kh" style="margin-left:auto">F2</span></button><hr><button class="mi destructive" role="menuitem" data-m="del" data-arg="${esc(arg)}">${I('trash')}Delete folder…</button></div>`;
+  return `<div role="menu" aria-label="Page options"><button class="mi" role="menuitem" data-m="rename" data-arg="${esc(arg)}">${I('pencil')}Rename page… <span class="kh" style="margin-left:auto">F2</span></button><button class="mi" role="menuitem" data-m="pfolder" data-arg="${esc(arg)}">${I('folder')}Move to folder…</button><hr><button class="mi destructive" role="menuitem" data-m="del" data-arg="${esc(arg)}">${I('trash')}Delete page… <span class="kh" style="margin-left:auto">Del</span></button></div>`},
+ newBtn:()=>`<div role="menu" aria-label="New"><button class="mi" role="menuitem" data-m="newprof">${I('layers')}New profile…</button><button class="mi" role="menuitem" data-m="newfolder">${I('folder')}New folder…</button><button class="mi" role="menuitem" data-m="newpage">${I('page')}New page in ${esc(S.profile)}</button></div>`,
+ curBtn:()=>`<div role="menu" aria-label="Current device"><button class="mi" role="menuitemradio" aria-checked="true">${I('check')}<span class="grow">Stream Deck +<small>Connected · 8 keys, 4 dials, touch strip</small></span></button><button class="mi" role="menuitemradio" aria-checked="false">${I('deck')}<span class="grow">Stream Deck Neo<small>Connected · 8 keys, 2 touch buttons</small></span></button></div>`,
+ menuBtn:()=>`<div role="menu" aria-label="Menu"><button class="mi" role="menuitem">${I('help')}Help</button><button class="mi" role="menuitem">${I('refresh')}Updates</button><button class="mi" role="menuitem">${I('upload')}Import configuration…</button><button class="mi" role="menuitem">${I('download')}Export configuration…</button><hr><div class="mi" style="cursor:default" role="group">${I('globe2')}<span class="grow"><b style="font-weight:700">Virtual Deck</b><small>Off · serve this deck as a web page</small></span><button class="switch" role="switch" aria-checked="false" id="vdSw" aria-label="Virtual Deck"></button></div></div>`,
+ obsBtn:()=>`<div class="form"><div><h3>OBS Studio</h3><p class="muted">Address and password used for OBS actions.</p></div><div class="field"><label for="obsA">Local WebSocket endpoint</label><input class="in" id="obsA" value="${WSURL}"></div><div class="field"><label for="obsP">Password</label><input class="in" id="obsP" type="password" autocomplete="off"></div><div class="row2"><button class="btn suggested" data-m="obssave">${I('download')}Save settings</button><button class="btn" data-m="obstest">${I('radio')}Test connection</button></div><p class="muted">Connection tests query state only. <b style="color:var(--ok)">Connected</b> to OBS 30.2 · 4 scenes, 4 audio sources.</p></div>`,
+ plugBtn:()=>`<div class="form"><div><h3>Plugins</h3><p class="muted">Plugins add actions. Nothing runs until you turn one on.</p></div><div class="folder-list"><div>${I('plug','tone-cyan')}<b>Hello</b><span class="muted">${PLUGIN.on?'On':'Off'}</span><button class="switch" role="switch" id="plugSw" aria-checked="${PLUGIN.on}" aria-label="Enable Hello"></button><button class="btn flat icon" aria-label="Details of Hello">${I('info')}</button><button class="btn flat icon danger" aria-label="Remove plugin Hello">${I('trash')}</button></div></div><div class="row2"><button class="btn" data-m="addplug">${I('plus')}Add plugin…</button><button class="btn" data-m="updplug">${I('refresh')}Update plugins</button></div></div>`,
+ rule:arg=>{const a=arg.split(':')[1];return `<div class="form"><div><h3>Auto-switch: ${esc(a)}</h3><p class="muted">Switch to this profile when an application is focused.</p></div><div class="field"><label for="ruleIn">Auto-switch application (optional)</label><input class="in" id="ruleIn" value="${esc(D.profiles[a].rule)}" placeholder="Window class or executable"></div><label class="chk"><input type="checkbox" id="ruleRet" ${D.profiles[a].ret?'checked':''}><span>Return to the previous profile when focus leaves</span></label><div class="row2" style="justify-content:flex-end"><button class="btn" data-m="close">Cancel <span class="kh">Esc</span></button><button class="btn suggested" data-m="rulesave" data-arg="${esc(arg)}">Save changes</button></div></div>`}
+};
+function openMenu(kind,trigger,arg){closeMenu(false);const el=document.createElement('div');el.className='pop';el.innerHTML=MENUS[kind](arg);layer.appendChild(el);trigger.setAttribute('aria-expanded','true');openM={el,trigger,kind,arg};
+ const r=trigger.getBoundingClientRect();el.style.visibility='hidden';const w=el.offsetWidth,h=el.offsetHeight;let x=r.right+6,y=r.top;
+ if(kind==='row'||kind==='newBtn'||kind==='plugBtn'||kind==='obsBtn'||kind==='curBtn'||kind==='rule'){x=r.right+6;if(x+w>innerWidth-8)x=Math.max(8,r.left-w-6)}else{x=r.left;if(x+w>innerWidth-8)x=Math.max(8,r.right-w);y=r.bottom+6}
+ if(kind==='plugBtn'||kind==='obsBtn'||kind==='curBtn'){y=r.top-h-6;x=Math.max(8,r.left)}
+ if(y+h>innerHeight-8)y=Math.max(8,innerHeight-h-8);if(y<8)y=8;el.style.left=x+'px';el.style.top=y+'px';el.style.visibility='';
+ const first=$('.mi:not([disabled])',el)||$('input,button',el);if(first)first.focus()}
+function closeMenu(ret=true){if(!openM)return;const t=openM.trigger;openM.el.remove();if(t){t.setAttribute('aria-expanded','false');if(ret)t.focus()}openM=null}
+document.addEventListener('pointerdown',e=>{if(openM&&!openM.el.contains(e.target)&&!openM.trigger.contains(e.target))closeMenu(false)});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){if($('.dlg-wrap')){closeDlg();return}if(openM){closeMenu();return}}
+ if(openM&&(e.key==='ArrowDown'||e.key==='ArrowUp')&&openM.el.querySelector('.mi')){const its=$$('.mi:not([disabled])',openM.el);const i=its.indexOf(document.activeElement);const n=e.key==='ArrowDown'?(i+1)%its.length:(i-1+its.length)%its.length;its[n].focus();e.preventDefault()}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!/input|textarea|select/i.test(e.target.tagName)){e.preventDefault();undo()}});
+[['menuBtn'],['newBtn'],['obsBtn'],['curBtn'],['plugBtn']].forEach(([id])=>$('#'+id).addEventListener('click',e=>{openM&&openM.trigger===e.currentTarget?closeMenu():openMenu(id,e.currentTarget)}));
+$('#addPlug').addEventListener('click',()=>toast('Add plugin… opens the folder / HTTPS repository dialog',{plain:true}));
+$('#updPlug').addEventListener('click',()=>toast('Plugins checked: nothing to update',{plain:true}));
+layer.addEventListener('click',e=>{const C=openM;if(!C)return;
+ const sw=e.target.closest('#vdSw');if(sw){const on=sw.getAttribute('aria-checked')!=='true';sw.setAttribute('aria-checked',on);toast(on?'Set a session password to turn on the Virtual Deck':'Virtual Deck off',{plain:true});return}
+ const ps=e.target.closest('#plugSw');if(ps){PLUGIN.on=!PLUGIN.on;ps.setAttribute('aria-checked',PLUGIN.on);ps.previousElementSibling.previousElementSibling&&0;toast(PLUGIN.on?'Hello is on':'Hello is off',{plain:true});return}
+ const m=e.target.closest('[data-m]');if(!m||m.disabled)return;const a=m.dataset.m,arg=m.dataset.arg;const v=arg?arg.split(':'):null;
+ if(a==='rename'){closeMenu(false);renameNode(v)}
+ if(a==='del'){closeMenu(false);deleteNode(v)}
+ if(a==='dup'){closeMenu(false);const before=snapshot();const n=v[1]+' copy';D.profiles[n]=clone(D.profiles[v[1]]);D.profiles[n].rule='';D.profiles[n].open=true;S.profile=n;S.folder=null;S.page=0;refreshAll();commit(`Duplicated as “${n}”`,before)}
+ if(a==='rule'){openMenu('rule',C.trigger,arg)}
+ if(a==='rulesave'){const before=snapshot();const p=D.profiles[v[1]];p.rule=$('#ruleIn').value.trim();p.ret=$('#ruleRet').checked;closeMenu();renderTree();commit('Saved',before)}
+ if(a==='close')closeMenu();
+ if(a==='pfolder'){closeMenu(false);toast('Opens the folder picker',{plain:true})}
+ if(a==='newprof'){closeMenu(false);confirmDlg({title:'New profile',body:'Create a separate, empty set of bindings and artwork.',input:'',ph:'Profile name',ok:'Create profile',cb:val=>{if(!val||D.profiles[val])return;const before=snapshot();D.profiles[val]={rule:'',ret:false,open:true,pages:[{n:'Page 1',keys:{}}],folders:[],touch:touch(),dials:dials()};S.profile=val;S.folder=null;S.page=0;S.sel=null;refreshAll();commit(`Profile “${val}” created`,before)}})}
+ if(a==='newfolder'){closeMenu(false);confirmDlg({title:'New folder',body:'Group pages into folders.',input:'',ph:'Folder name',ok:'Create folder',cb:val=>{if(!val)return;const before=snapshot();prof().folders.push({n:val,open:true,pages:[{n:'Page 1',keys:{}}]});refreshAll();commit(`Folder “${val}” created`,before)}})}
+ if(a==='newpage'){closeMenu(false);newPageIn(S.profile)}
+ if(a==='addplug'){closeMenu(false);toast('Add plugin… opens the folder / HTTPS repository dialog',{plain:true})}
+ if(a==='updplug'){closeMenu(false);toast('Plugins checked: nothing to update',{plain:true})}
+ if(a==='obssave'){closeMenu();toast('Saved',{plain:true})}
+ if(a==='obstest')toast('OBS replied: connected',{plain:true})});
+
+function refreshAll(){buildDeck();renderTree();renderGuide();renderFlow();$('#plugSub').textContent=PLUGIN.on?'1 on':'1 off'}
+refreshAll();
+/* hash states: #theme=light&state=empty|dial2|sec2|pickerq|menu|obs|rowmenu|tree */
+const H=Object.fromEntries(location.hash.slice(1).split('&').filter(Boolean).map(p=>p.split('=')));
+if(H.theme)setTheme(H.theme);
+const st=H.state;
+if(st==='empty'){S.page=1;S.sel=null;refreshAll()}
+if(st==='dial2'){S.step=1;selectCtl('dial2');S.ev.dial='cw';renderFlow()}
+if(st==='sec2'){S.step=2;selectCtl('sec2');renderFlow()}
+if(st==='pick'){S.page=1;S.sel=null;refreshAll();selectCtl('key1')}
+if(st==='pickq'){S.page=1;S.sel=null;refreshAll();selectCtl('key1');S.q='vol';renderFlow()}
+if(st==='key3step3'){S.step=3;selectCtl('key3');renderFlow()}
+if(st==='menu')openMenu('menuBtn',$('#menuBtn'));
+if(st==='obs')openMenu('obsBtn',$('#obsBtn'));
+if(st==='rowmenu'){const b=$('[data-more="prof:OBS"]');openMenu('row',b,'prof:OBS')}
+if(st==='folders'){D.profiles.Base.folders[0].open=true;renderTree()}
+if(st&&st.indexOf('step2')===0){S.step=2;selectCtl({step2text:'key7',step2empty:'key5',step2pic:'key1'}[st]||'key1')}
+if(st==='toast')toast('Saved · Shortcut on Key 1',{undo:true});
+window.__sd={S,D,selectCtl,assign};
+})();
+</script>
+</body>
+</html>

@@ -29,7 +29,7 @@ fn icon_ids(widget: &gtk::Widget) -> Vec<String> {
 
 /// Open the dropdown's native popup and wait until it is mapped and painted.
 fn open_popup(picker: &gtk::DropDown, panel: &gtk::Popover) {
-    // Catalog layout places the inspector below the preview. Popups need their
+    // The form scrolls inside its panel. Popups need their
     // anchor visible so GTK allocates and paints the native list rows.
     let mut ancestor = picker.parent();
     while let Some(widget) = ancestor {
@@ -84,72 +84,204 @@ fn open_popup(picker: &gtk::DropDown, panel: &gtk::Popover) {
     }
 }
 
+/// The icon ids of the picker's row `name`.
+fn row_icons(widgets: &MonitorWidgets, name: &str) -> Vec<String> {
+    icon_ids(super::plugin_ui_tests::picker_row(widgets, name).upcast_ref())
+}
+
+/// The chosen action's card: its icon ids and its name.
+fn card(widgets: &MonitorWidgets) -> (Vec<String>, String) {
+    let card = preview_model_tests::descendants_of::<gtk::Widget>(widgets.root.upcast_ref())
+        .into_iter()
+        .find(|widget| widget.has_css_class("action-card"))
+        .expect("the action card");
+    let name = descendants::<Label>(&card)
+        .into_iter()
+        .find(|label| label.has_css_class("action-card-name"))
+        .expect("the card's name")
+        .text()
+        .to_string();
+    (icon_ids(&card), name)
+}
+
 #[test]
 fn action_menu_rows_show_an_icon_name_and_check_mark() {
     run_gtk_test(assert_action_menu_icons);
 }
 
+/// Every action of the picker shows its icon beside its name, and the chosen one is the card.
 fn assert_action_menu_icons() {
     let Some(fixture) = fixture("action-menu-icons", |_| {}) else {
         return;
     };
-    // Keys hide the Action selector (their actions come from the catalog); dials show it.
-    fixture
-        .widgets
-        .binding_ui
-        .select_control(ControlKind::Encoder, Some(1), true)
+    let widgets = &fixture.widgets;
+    let ui = &widgets.binding_ui;
+    ui.select_control(ControlKind::Encoder, Some(1), true)
         .unwrap();
-    let picker = &fixture.widgets.binding_ui.action_picker;
-    picker.set_selected(3);
-    let panel = descendants::<gtk::Popover>(picker.upcast_ref())
-        .into_iter()
-        .next()
-        .expect("action menu popup");
-    open_popup(picker, &panel);
-    let expected: Vec<String> = (0..8)
-        .map(|index| BindingIcon::for_action_type(index).id().to_owned())
-        .collect();
-    assert_eq!(icon_ids(panel.upcast_ref()), expected);
-    let labels: Vec<String> = descendants::<GtkBox>(panel.upcast_ref())
-        .into_iter()
-        .filter(|row| row.has_css_class("icon-row"))
-        .flat_map(|row| descendants::<Label>(row.upcast_ref()))
-        .map(|label| label.text().to_string())
-        .collect();
+    wait_for_frame(&fixture.window);
+    for (index, name) in (0..).zip([
+        "Go to profile or page",
+        "Run command",
+        "Open application",
+        "Shortcut",
+        "Send named event",
+    ]) {
+        assert_eq!(
+            row_icons(widgets, name),
+            [BindingIcon::for_action_type(index).id()],
+            "{name}"
+        );
+    }
     assert_eq!(
-        labels,
-        [
-            "Go to profile or page",
-            "Run command",
-            "Open application",
-            "Shortcut",
-            "Send named event",
-            "More actions",
-            "Play sound",
-            "None",
-        ]
+        row_icons(widgets, "None"),
+        [BindingIcon::for_action_type(7).id()]
     );
-    // Exactly the selected row shows the check mark.
-    let checks: Vec<gtk::Image> = descendants::<gtk::Image>(panel.upcast_ref())
-        .into_iter()
-        .filter(|image| image.icon_name().as_deref() == Some("object-select-symbolic"))
-        .collect();
-    assert_eq!(checks.len(), 8);
-    let shown: Vec<usize> = checks
-        .iter()
-        .enumerate()
-        .filter(|(_, image)| image.opacity() > 0.5)
-        .map(|(index, _)| index)
-        .collect();
-    assert_eq!(shown, [3]);
-    panel.popdown();
-    picker.set_selected(6);
-    // The closed button shows the selected type's icon beside its name.
+    ui.action_picker.set_selected(3);
+    wait_for_frame(&fixture.window);
     assert_eq!(
-        icon_ids(picker.upcast_ref()).first().map(String::as_str),
-        Some("play-sound")
+        card(widgets),
+        (
+            vec![BindingIcon::for_action_type(3).id().to_owned()],
+            "Shortcut".to_owned()
+        )
     );
+    ui.action_picker.set_selected(6);
+    wait_for_frame(&fixture.window);
+    assert_eq!(card(widgets).0, ["play-sound"]);
     eprintln!("GTK action menu icon assertions executed");
+}
+
+/// How many handlers GObject holds for `picker`'s `notify::selected`.
+fn selection_handlers(picker: &gtk::DropDown) -> u32 {
+    use gtk::glib::{gobject_ffi, subclass::signal::SignalId, translate::IntoGlib};
+    let signal = SignalId::lookup("notify", picker.type_())
+        .expect("the notify signal")
+        .into_glib();
+    let detail = glib::Quark::from_str("selected").into_glib();
+    let mask = gobject_ffi::G_SIGNAL_MATCH_ID | gobject_ffi::G_SIGNAL_MATCH_DETAIL;
+    let instance = picker.as_ptr().cast::<gobject_ffi::GObject>();
+    // SAFETY: `instance` is a live GObject owned by this thread. Blocking every handler of one
+    // signal and detail and unblocking the same set at once leaves each of them as it was.
+    unsafe {
+        let count = gobject_ffi::g_signal_handlers_block_matched(
+            instance,
+            mask,
+            signal,
+            detail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        gobject_ffi::g_signal_handlers_unblock_matched(
+            instance,
+            mask,
+            signal,
+            detail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        count
+    }
+}
+
+/// Each row of the open list by name, with whether it shows the check mark.
+fn check_marks(panel: &gtk::Popover) -> Vec<(String, bool)> {
+    let mut rows: Vec<(String, bool)> = descendants::<GtkBox>(panel.upcast_ref())
+        .into_iter()
+        .filter(|row| row.has_css_class("icon-row") && row.is_mapped())
+        .map(|row| {
+            let name = descendants::<Label>(row.upcast_ref())[0].text().to_string();
+            let check = row
+                .last_child()
+                .and_downcast::<gtk::Image>()
+                .expect("the check mark ends the row");
+            (name, check.opacity() > 0.5)
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// A list row follows the selection only while it is bound, so opening and rewriting a list any
+/// number of times leaves at most one handler per row on the drop-down.
+#[test]
+fn opening_and_rewriting_an_icon_list_never_adds_selection_handlers() {
+    run_gtk_test(assert_flat_selection_handlers);
+}
+
+fn assert_flat_selection_handlers() {
+    if !init_gtk_for_test() {
+        return;
+    }
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
+    const ROWS: u32 = 3;
+    type Install = fn(&gtk::DropDown);
+    let cases: [(&str, Install); 2] = [
+        ("action rows", |picker| {
+            crate::binding_icon::icon_dropdown(picker, |_| BindingIcon::Generic)
+        }),
+        ("picture target rows", |picker| {
+            crate::binding_icon::target_dropdown(
+                picker,
+                Rc::new(|| (1..=3).map(ArtworkTarget::Keypad).collect()),
+                Rc::new(|_| Some((BindingIcon::Generic, "Generic".to_owned()))),
+                Rc::new(|| (&sdeck_plus::device_model::PLUS, Vec::new())),
+            )
+        }),
+    ];
+    for (case, install) in cases {
+        let names = gtk::StringList::new(&["a", "b", "c"]);
+        let picker = gtk::DropDown::new(Some(names.clone()), gtk::Expression::NONE);
+        let before = selection_handlers(&picker);
+        install(&picker);
+        let window = gtk::Window::builder()
+            .default_width(320)
+            .default_height(320)
+            .child(&picker)
+            .build();
+        window.present();
+        wait_for_frame(&window);
+        let panel = descendants::<gtk::Popover>(picker.upcast_ref())
+            .into_iter()
+            .next()
+            .expect("the drop-down's popover");
+        let added: Vec<u32> = (0..20)
+            .map(|round| {
+                open_popup(&picker, &panel);
+                let next: Vec<String> = (0..ROWS).map(|row| format!("{round} {row}")).collect();
+                let next: Vec<&str> = next.iter().map(String::as_str).collect();
+                names.splice(0, ROWS, &next);
+                wait_for_frame(&panel);
+                panel.popdown();
+                names.splice(0, ROWS, &["a", "b", "c"]);
+                wait_for_frame(&window);
+                selection_handlers(&picker) - before
+            })
+            .collect();
+        assert!(
+            added.iter().all(|count| *count <= ROWS),
+            "{case}: handlers left on the drop-down after each round: {added:?}"
+        );
+        // The rows still follow the selection while the list is open.
+        open_popup(&picker, &panel);
+        picker.set_selected(2);
+        assert_eq!(
+            check_marks(&panel),
+            [("a", false), ("b", false), ("c", true)].map(|(name, on)| (name.to_owned(), on)),
+            "{case}"
+        );
+        picker.set_selected(0);
+        assert_eq!(
+            check_marks(&panel),
+            [("a", true), ("b", false), ("c", false)].map(|(name, on)| (name.to_owned(), on)),
+            "{case}"
+        );
+        panel.popdown();
+        window.destroy();
+    }
 }
 
 #[test]
@@ -901,21 +1033,9 @@ fn assert_icon_action_consistency() {
         return;
     };
     let root = fixture.widgets.root.upcast_ref::<gtk::Widget>();
-    // Folder actions live on folder rows, so list one folder first.
-    let folder_name = descendants::<Entry>(root)
-        .into_iter()
-        .find(|entry| entry.placeholder_text().as_deref() == Some("New folder name"))
-        .expect("folder create entry");
-    folder_name.set_text("Icons");
-    folder_name.emit_activate();
+    let runtime = &fixture.widgets.feature_runtime;
     let mut deletes = Vec::new();
-    // The profile forms live in hidden modal dialogs, not under the root.
-    let scanned = descendants::<Button>(root).into_iter().chain(
-        profile_dialog_bodies(&fixture.window)
-            .into_iter()
-            .flat_map(|body| descendants::<Button>(&body)),
-    );
-    for button in scanned {
+    for button in descendants::<Button>(root) {
         if !button.has_css_class("icon-action") {
             continue;
         }
@@ -926,33 +1046,32 @@ fn assert_icon_action_consistency() {
             let name = image.icon_name().unwrap_or_default();
             assert!(name.ends_with("-symbolic"), "{caption}: {name}");
         }
-        // Removing a binding has its own red circled X, set by the toolbar.
+        // Removing a binding has its own red circled X, set by the footer button.
         if caption.starts_with("Delete") {
             deletes.push((caption, image_names(button.upcast_ref())));
         }
     }
-    for caption in ["Delete page", "Delete folder", "Delete touchscreen page"] {
-        assert!(
-            deletes.iter().any(|(shown, _)| shown.starts_with(caption)),
-            "{caption} is an icon action: {deletes:?}"
-        );
+    assert!(
+        deletes
+            .iter()
+            .any(|(shown, _)| shown.starts_with("Delete touchscreen page")),
+        "Delete touchscreen page is an icon action: {deletes:?}"
+    );
+    // Pages, folders and profiles are deleted from their row's menu, with the same trash.
+    super::tree_support::run(runtime, "Page 1", "New folder on this page…");
+    super::tree_support::submit_name(runtime, "Icons");
+    for (row, command) in [
+        ("Page 1", "Delete page…"),
+        ("Icons", "Delete folder…"),
+        ("Studio", "Delete profile…"),
+    ] {
+        let menu = super::tree_support::menu_of(runtime, row);
+        let delete = super::tree_support::command(&menu, command);
+        deletes.push((command.to_owned(), image_names(delete.upcast_ref())));
+        menu.popdown();
     }
     for (caption, names) in &deletes {
         assert_eq!(names, &["user-trash-symbolic"], "{caption}");
-    }
-    // Profile editing and deleting are the rows' pencil and trash, the same icons as the page bar.
-    let rows = descendants::<Button>(root)
-        .into_iter()
-        .filter(|button| button.has_css_class("rail-row-action"))
-        .collect::<Vec<_>>();
-    assert!(!rows.is_empty(), "profile rows carry icon actions");
-    for button in rows {
-        let expected = if button.has_css_class("profile-row-edit") {
-            "document-edit-symbolic"
-        } else {
-            "user-trash-symbolic"
-        };
-        assert_eq!(image_names(button.upcast_ref()), [expected]);
     }
     assert!(
         !descendants::<gtk::MenuButton>(root)
@@ -1184,45 +1303,26 @@ fn assert_more_action_icons() {
     let Some(fixture) = fixture("more-action-icons", |_| {}) else {
         return;
     };
-    let ui = &fixture.widgets.binding_ui;
-    // Keys hide the Action selector (their actions come from the catalog); dials show it.
+    let widgets = &fixture.widgets;
+    let ui = &widgets.binding_ui;
     ui.select_control(ControlKind::Encoder, Some(1), true)
         .unwrap();
-    let editor = ui.feature_editor.root.upcast_ref::<gtk::Widget>();
-    let pickers = descendants::<gtk::DropDown>(editor);
-    let (category, action) = (&pickers[0], &pickers[1]);
-    let menu_icons = |picker: &gtk::DropDown| {
-        let panel = descendants::<gtk::Popover>(picker.upcast_ref())
-            .into_iter()
-            .next()
-            .unwrap();
-        open_popup(picker, &panel);
-        let ids = icon_ids(panel.upcast_ref());
-        panel.popdown();
-        ids
-    };
-    ui.populate_action(&Action::Feature(FeatureAction::Navigation(
-        sdeck_plus::organization::NavigationAction::NextPage,
-    )));
     wait_for_frame(&fixture.window);
-    assert_eq!(category.selected(), 2);
-    // The inspector now follows the preview, so scroll its selectors into view.
-    let bounds = category.compute_bounds(&fixture.widgets.root).unwrap();
-    let adjustment = fixture.widgets.scroller.vadjustment();
-    adjustment.set_value(adjustment.value() + f64::from(bounds.y()) - 40.0);
-    wait_for_frame(&fixture.window);
+    let organization: Vec<String> = feature_editor::choice::Choice::ALL
+        .into_iter()
+        // The touch page actions are offered for touch controls only.
+        .filter(|choice| {
+            use feature_editor::choice::Choice;
+            choice.category() == 2
+                && !matches!(
+                    choice,
+                    Choice::NextTouchscreenPage | Choice::PreviousTouchscreenPage
+                )
+        })
+        .flat_map(|choice| row_icons(widgets, choice.label()))
+        .collect();
     assert_eq!(
-        menu_icons(category),
-        [
-            "application",
-            "play-pause",
-            "folder",
-            "brightness",
-            "obs-scene"
-        ]
-    );
-    assert_eq!(
-        menu_icons(action)[..5],
+        organization[..5],
         [
             "next-page",
             "previous-page",
@@ -1231,21 +1331,26 @@ fn assert_more_action_icons() {
             "parent-folder"
         ]
     );
-    // Guidance and the closed Action button name the chosen action, not "•••".
+    let editor = ui.feature_editor.root.upcast_ref::<gtk::Widget>();
+    ui.populate_action(&Action::Feature(FeatureAction::Navigation(
+        sdeck_plus::organization::NavigationAction::NextPage,
+    )));
+    wait_for_frame(&fixture.window);
+    // Guidance and the card name the chosen action, not "•••".
     let guidance: Vec<String> = icon_ids(editor)
         .into_iter()
         .filter(|id| id == "next-page")
         .collect();
     assert!(!guidance.is_empty(), "guidance shows the action icon");
-    let closed = |picker: &gtk::DropDown| icon_ids(&picker.first_child().unwrap());
-    assert_eq!(closed(&ui.action_picker), ["next-page"]);
+    assert_eq!(card(widgets).0, ["next-page"]);
     ui.populate_action(&Action::Feature(FeatureAction::Obs(
         sdeck_plus::obs::ObsAction::ToggleRecording,
     )));
-    assert_eq!(closed(&ui.action_picker), ["record"]);
-    assert_eq!(closed(category), ["obs-scene"]);
+    wait_for_frame(&fixture.window);
+    assert_eq!(card(widgets).0, ["record"]);
     ui.populate_action(&Action::Command("ls".into()));
-    assert_eq!(closed(&ui.action_picker), ["command"]);
+    wait_for_frame(&fixture.window);
+    assert_eq!(card(widgets).0, ["command"]);
     eprintln!("GTK more action icon assertions executed");
 }
 
@@ -1266,13 +1371,13 @@ fn assert_target_menu_icons() {
         return;
     };
     let widgets = &fixture.widgets;
-    // The Appearance section is for touch sections; keys use their right-click menu.
+    // Step 2's picture controls are for touch sections; keys have their own.
     widgets.zone_widgets[0]
         .clone()
         .downcast::<Button>()
         .unwrap()
         .emit_clicked();
-    widgets.artwork_section.set_expanded(true);
+    super::studio_sidebar_tests::open_step_in(widgets.root.upcast_ref(), "How it looks");
     wait_for_frame(&fixture.window);
     let picker = &widgets.target_picker;
     let panel = descendants::<gtk::Popover>(picker.upcast_ref())

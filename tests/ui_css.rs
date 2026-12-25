@@ -129,10 +129,25 @@ fn off_token_literals_are_gone_and_both_themes_define_the_same_tokens() {
 }
 
 #[test]
-fn rail_badge_only_spaces_the_status_badge_so_its_tone_comes_from_status_rules() {
-    // `.rail-badge` rides on a `.status-*` class (src/ui.rs); it must not recolour the badge.
-    let body = rule(DARK, ".rail-badge");
-    assert!(!body.contains("color"), "rail-badge sets a colour: {body}");
+fn the_connection_button_leaves_the_badges_tone_to_the_status_rules() {
+    // The header's connection badge is a `.status-*` pill inside `button.connection-button`
+    // (src/main.rs): no rule of the button may recolour what it holds.
+    rule(DARK, "button.connection-button");
+    for (theme, css) in [("dark", DARK), ("light", LIGHT)] {
+        for block in css.split('}') {
+            let Some((selector, body)) = block.rsplit_once('{') else {
+                continue;
+            };
+            if !selector.contains("connection-button") {
+                continue;
+            }
+            let recolours = body.split(';').any(|declaration| {
+                let property = declaration.split(':').next().unwrap_or("").trim();
+                matches!(property, "color" | "background-color")
+            });
+            assert!(!recolours, "{theme} {}: {body}", selector.trim());
+        }
+    }
     for tone in [".status-idle", ".status-online", ".status-error"] {
         assert!(rule(DARK, tone).contains("color: @desk_"), "{tone}");
     }
@@ -155,7 +170,7 @@ fn tone_tokens_as_plain_text_reach_4_5_on_surface_bg_field_and_hover() {
     assert!(failures.is_empty(), "below 4.5:1: {failures:#?}");
 }
 
-/// Audit P3-2: the form and help popovers set a black 0.45 shadow with a class selector, which
+/// The form and help popovers set a black 0.45 shadow with a class selector, which
 /// outranks the light theme's `popover > contents` override, so the light theme must restate it.
 #[test]
 fn light_theme_overrides_the_dark_shadow_of_form_and_help_popovers() {

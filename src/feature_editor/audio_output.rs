@@ -44,6 +44,7 @@ struct Widgets {
     /// None selects rotation; Some selects a stable device name.
     selected: RefCell<Option<String>>,
     updating: Cell<bool>,
+    changed: RefCell<Vec<Rc<dyn Fn()>>>,
 }
 
 impl OutputPicker {
@@ -53,7 +54,7 @@ impl OutputPicker {
         crate::bound_layer_picker(&picker);
         picker.set_hexpand(true);
         let refresh = crate::ui::button("view-refresh-symbolic", "Refresh");
-        // Refresh sits under the picker, so both fit the narrow inspector.
+        // Refresh sits under the picker, so both fit the narrow step panel.
         refresh.set_halign(gtk::Align::Start);
         let controls = GtkBox::new(Orientation::Vertical, 8);
         controls.append(&picker);
@@ -74,16 +75,24 @@ impl OutputPicker {
             names: RefCell::default(),
             selected: RefCell::default(),
             updating: Cell::new(false),
+            changed: RefCell::default(),
         }));
         let weak = Rc::downgrade(&this.0);
         this.0.picker.connect_selected_notify(move |picker| {
-            if let Some(widgets) = weak.upgrade() {
-                if !widgets.updating.get() {
-                    *widgets.selected.borrow_mut() = picker
-                        .selected()
-                        .checked_sub(1)
-                        .and_then(|index| widgets.names.borrow().get(index as usize).cloned());
-                }
+            let Some(widgets) = weak.upgrade().filter(|widgets| !widgets.updating.get()) else {
+                return;
+            };
+            let chosen = picker
+                .selected()
+                .checked_sub(1)
+                .and_then(|index| widgets.names.borrow().get(index as usize).cloned());
+            if *widgets.selected.borrow() == chosen {
+                return;
+            }
+            *widgets.selected.borrow_mut() = chosen;
+            let listeners = widgets.changed.borrow().clone();
+            for listener in listeners {
+                listener();
             }
         });
         let weak = Rc::downgrade(&this.0);
@@ -113,6 +122,12 @@ impl OutputPicker {
             (Kind::Input, Some(name)) => DesktopAction::SetAudioInput { name },
             (Kind::Input, None) => DesktopAction::CycleAudioInput,
         }
+    }
+
+    /// Calls `listener` whenever the user chooses another device or rotation. Filling the
+    /// picker ([`Self::select`]) and a new device list are not choices.
+    pub(super) fn connect_changed(&self, listener: impl Fn() + 'static) {
+        self.0.changed.borrow_mut().push(Rc::new(listener));
     }
 
     pub(super) fn select(&self, name: Option<&str>) {
@@ -197,7 +212,13 @@ impl OutputPicker {
 
     #[cfg(test)]
     pub(super) fn select_rotation(&self) {
-        self.0.picker.set_selected(0);
+        self.pick(0);
+    }
+
+    /// Picks row `index` of the dropdown, as a user does.
+    #[cfg(test)]
+    pub(super) fn pick(&self, index: u32) {
+        self.0.picker.set_selected(index);
     }
 
     #[cfg(test)]

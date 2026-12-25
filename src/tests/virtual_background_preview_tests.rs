@@ -1,4 +1,4 @@
-//! T6e (L30): a keypad background keeps the Stream Deck Classic's preview the
+//! A keypad background keeps the Stream Deck Classic's preview the
 //! size of the device. A picture of any size or shape (a wide 1920x1080 photo,
 //! a tall 600x1200 one, or the LCD's own 480x272) fills only the Background
 //! bar's 42x24 thumbnail and each key's share: the bar, the keys, the chassis,
@@ -251,7 +251,7 @@ fn capture(window: &ApplicationWindow, model: &DeviceModel, name: &str) {
         .unwrap();
 }
 
-/// Choose each sample in turn as the shown page's background, as Appearance's
+/// Choose each sample in turn as the shown page's background, as step 2's
 /// Image… does, and check that the preview keeps its geometry and shows the
 /// picture only in the bar's thumbnail and each key's share.
 fn check_backgrounds(
@@ -268,7 +268,7 @@ fn check_backgrounds(
         .expect("the Background bar")
         .downcast::<Button>()
         .unwrap();
-    // Selected as when its picture is chosen: Appearance points at it.
+    // Selected as when its picture is chosen: the strip picture picker points at it.
     bar.emit_clicked();
     assert_eq!(artwork.selected_target.get(), BACKGROUND);
     let without = geometry(window, preview);
@@ -388,7 +388,7 @@ fn the_virtual_classic_shown_over_the_real_hub_keeps_its_preview_with_a_backgrou
         };
         let _panel = turn_on_and_wait(&pair);
         let runtime = shown_session(&pair, &VIRTUAL_CLASSIC);
-        // L33 + L50: the preview is titled "VIRTUAL DECK" and the header
+        // The preview is titled "VIRTUAL DECK" and the header
         // names it "Virtual Deck", never "Classic".
         assert_eq!(
             header_label(&pair.window, "hardware-brand").text(),
@@ -396,7 +396,7 @@ fn the_virtual_classic_shown_over_the_real_hub_keeps_its_preview_with_a_backgrou
         );
         let window = pair.window.clone();
         wait_until("the header names the Virtual Deck", move || {
-            header_label(&window, "muted")
+            header_label(&window, "connection-detail")
                 .text()
                 .starts_with("Virtual Deck — served at ")
         });
@@ -430,10 +430,8 @@ fn the_simulated_classic_over_the_real_hub_keeps_its_preview_with_a_background()
     });
 }
 
-/// L33: "tambien al preview podrias sacarle el titulo de 'VIRTUAL STREAM DECK
-/// CLASSIC', con que diga 'VIRTUAL DECK' suficiente." The virtual Classic's
-/// preview reads "VIRTUAL DECK"; every real model keeps its name in capitals,
-/// and the title keeps its place.
+/// The virtual Classic's preview reads "VIRTUAL DECK"; every real model keeps
+/// its name in capitals, and the title keeps its place.
 #[test]
 fn the_virtual_classics_preview_reads_virtual_deck_and_real_models_keep_their_names() {
     run_gtk_test(|| {

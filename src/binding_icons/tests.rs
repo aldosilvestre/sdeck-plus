@@ -2816,7 +2816,7 @@ fn binding_icon_qa_pictures_when_explicitly_requested() {
             };
             for (name, action) in &actions {
                 let icon = BindingIcon::for_action(action);
-                let caption = crate::binding_editor::action_caption(action);
+                let caption = crate::binding_editor::action_caption(action, &Default::default());
                 let image = compose_key_image_over_for(model, icon, &caption, None, key_art)
                     .unwrap()
                     .expect("an icon key");
@@ -2905,7 +2905,7 @@ fn binding_icon_qa_pictures_when_explicitly_requested() {
             };
             for (name, action) in &actions {
                 let icon = BindingIcon::for_action(action);
-                let caption = crate::binding_editor::action_caption(action);
+                let caption = crate::binding_editor::action_caption(action, &Default::default());
                 let image = compose_span_image_for(
                     model,
                     SectionSpan::single(2),

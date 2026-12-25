@@ -19,7 +19,7 @@ use std::{
 
 mod audio_output;
 pub(crate) mod choice;
-use crate::feature_runtime::obs_sources::ObsSourcePicker;
+use crate::{autosave::EditKind, feature_runtime::obs_sources::ObsSourcePicker};
 use choice::Choice;
 #[cfg(test)]
 mod tests;
@@ -34,7 +34,6 @@ pub(crate) struct EditorWidgets {
     selectors: GtkBox,
     category: gtk::DropDown,
     action: gtk::DropDown,
-    action_model: gtk::StringList,
     first: Entry,
     second: Entry,
     text: TextView,
@@ -99,6 +98,86 @@ impl Drop for EditorWidgets {
     }
 }
 
+/// A widget of the editor that holds part of the action.
+enum FieldWidget<'a> {
+    Typed(&'a Entry),
+    Block(&'a TextView),
+    Picked(&'a gtk::DropDown),
+    Checked(&'a CheckButton),
+    Steps(&'a crate::multi_editor::StepList),
+    Source(&'a ObsSourcePicker),
+    Device(&'a audio_output::OutputPicker),
+}
+
+impl EditorWidgets {
+    /// Every widget that holds part of the action, listed once: [`FeatureEditor::connect_edited`]
+    /// reports each one's edits and [`FeatureEditor::snapshot`] reads each one, so none can be
+    /// reached by one and missed by the other. Every field of the editor is named here: a new
+    /// one does not compile until it is listed or set aside on purpose.
+    fn inputs(&self) -> Vec<FieldWidget<'_>> {
+        use FieldWidget::{Block, Checked, Device, Picked, Source, Steps, Typed};
+        let Self {
+            category,
+            action,
+            first,
+            second,
+            text,
+            number,
+            direction,
+            media,
+            obs_source,
+            flag,
+            audio_output,
+            audio_input,
+            steps,
+            // Captions, rows and containers; the Insert key and Browse buttons, which change a
+            // field listed above; and what the editor keeps for itself.
+            root: _,
+            selectors: _,
+            text_keys: _,
+            text_preview: _,
+            volume_mode: _,
+            first_row: _,
+            second_row: _,
+            text_row: _,
+            number_row: _,
+            direction_row: _,
+            media_row: _,
+            flag_row: _,
+            first_label: _,
+            second_label: _,
+            number_label: _,
+            description: _,
+            action_icon: _,
+            browse_file: _,
+            browse_folder: _,
+            generation: _,
+            touchscreen: _,
+            pickers_hidden: _,
+            direct_sound: _,
+            picker: _,
+            key_trigger: _,
+            step_form: _,
+        } = self;
+        let mut inputs = vec![
+            Picked(category),
+            Picked(action),
+            Typed(first),
+            Typed(second),
+            Block(text),
+            Typed(number),
+            Picked(direction),
+            Picked(media),
+            Checked(flag),
+            Source(obs_source),
+            Device(audio_output),
+            Device(audio_input),
+        ];
+        inputs.extend(steps.iter().map(Steps));
+        inputs
+    }
+}
+
 /// The caption of a key's Insert key button and the key's spoken name.
 fn text_key_caption(key: TextKey) -> (&'static str, &'static str) {
     match key {
@@ -113,7 +192,7 @@ fn text_key_caption(key: TextKey) -> (&'static str, &'static str) {
 }
 
 /// The "Insert key:" row under the Type text field: one compact button per key, in two linked
-/// groups (Enter, Tab and Esc, then the arrows under them) so the row fits the narrow inspector.
+/// groups (Enter, Tab and Esc, then the arrows under them) so the row fits the narrow step panel.
 fn text_key_row() -> (gtk::Grid, Vec<gtk::Button>) {
     let row = gtk::Grid::builder()
         .column_spacing(8)
@@ -206,8 +285,7 @@ impl FeatureEditor {
         let root = GtkBox::new(Orientation::Vertical, 12);
         let category =
             gtk::DropDown::from_strings(&["System", "Multimedia", "Organization", "Device", "OBS"]);
-        let action_model = gtk::StringList::new(&[]);
-        let action = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
+        let action = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
         let pickers = GtkBox::new(Orientation::Vertical, 12);
         pickers.append(&field("Category", &category).0);
         pickers.append(&field("Action", &action).0);
@@ -296,7 +374,6 @@ impl FeatureEditor {
             selectors: pickers,
             category,
             action,
-            action_model,
             first,
             second,
             text,
@@ -333,12 +410,7 @@ impl FeatureEditor {
             step_form,
             steps,
         }));
-        let weak = Rc::downgrade(&editor.0);
-        crate::binding_icon::icon_dropdown(&editor.action, move |position| {
-            weak.upgrade()
-                .and_then(|editor| Self(editor).choices().nth(position as usize))
-                .map_or(BindingIcon::Generic, Choice::binding_icon)
-        });
+        editor.show_action_icons();
         editor.refresh_choices();
         let weak = Rc::downgrade(&editor.0);
         editor.category.connect_selected_notify(move |_| {
@@ -510,8 +582,7 @@ impl FeatureEditor {
 
     fn refresh_choices(&self) {
         let labels: Vec<_> = self.choices().map(Choice::label).collect();
-        self.action_model
-            .splice(0, self.action_model.n_items(), &labels);
+        crate::set_choices(&self.action, &labels);
         self.action.set_selected(0);
         self.update_fields();
     }
@@ -757,45 +828,61 @@ impl FeatureEditor {
 
     /// Run `notify` whenever the user (or code) changes any editable field.
     pub(crate) fn connect_changed(&self, notify: impl Fn() + Clone + 'static) {
-        for entry in [&self.first, &self.second, &self.number] {
+        self.connect_edited(move |_| notify());
+    }
+
+    /// [`Self::connect_changed`] that says how the field was edited: typing into a text field or
+    /// a number, or choosing (a dropdown, the check box, a step, an OBS source).
+    pub(crate) fn connect_edited(&self, notify: impl Fn(EditKind) + Clone + 'static) {
+        for input in self.inputs() {
             let notify = notify.clone();
-            entry.connect_changed(move |_| notify());
+            match input {
+                FieldWidget::Typed(entry) => {
+                    entry.connect_changed(move |_| notify(EditKind::Text));
+                }
+                FieldWidget::Block(view) => {
+                    view.buffer()
+                        .connect_changed(move |_| notify(EditKind::Text));
+                }
+                FieldWidget::Picked(dropdown) => {
+                    dropdown.connect_selected_notify(move |_| notify(EditKind::Choice));
+                }
+                FieldWidget::Checked(check) => {
+                    check.connect_toggled(move |_| notify(EditKind::Choice));
+                }
+                FieldWidget::Steps(steps) => {
+                    steps.connect_changed(move || notify(EditKind::Choice));
+                }
+                FieldWidget::Source(source) => {
+                    source.connect_changed(move || notify(EditKind::Choice));
+                }
+                FieldWidget::Device(device) => {
+                    device.connect_changed(move || notify(EditKind::Choice));
+                }
+            }
         }
-        for dropdown in [&self.category, &self.action, &self.direction, &self.media] {
-            let notify = notify.clone();
-            dropdown.connect_selected_notify(move |_| notify());
-        }
-        let text_notify = notify.clone();
-        self.text.buffer().connect_changed(move |_| text_notify());
-        if let Some(steps) = &self.steps {
-            steps.connect_changed(notify.clone());
-        }
-        self.obs_source.connect_changed(notify.clone());
-        self.flag.connect_toggled(move |_| notify());
     }
 
     /// Raw widget values, used to tell whether the editor differs from a saved state.
     pub(crate) fn snapshot(&self) -> String {
-        let buffer = self.text.buffer();
-        [
-            self.category.selected().to_string(),
-            self.action.selected().to_string(),
-            self.first.text().to_string(),
-            self.second.text().to_string(),
-            buffer
-                .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                .to_string(),
-            self.number.text().to_string(),
-            self.direction.selected().to_string(),
-            self.media.selected().to_string(),
-            self.flag.is_active().to_string(),
-            self.obs_source.chosen(),
-            self.steps
-                .as_ref()
-                .map(crate::multi_editor::StepList::snapshot)
-                .unwrap_or_default(),
-        ]
-        .join("\u{1f}")
+        self.inputs()
+            .into_iter()
+            .map(|input| match input {
+                FieldWidget::Typed(entry) => entry.text().to_string(),
+                FieldWidget::Block(view) => {
+                    let buffer = view.buffer();
+                    buffer
+                        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                        .to_string()
+                }
+                FieldWidget::Picked(dropdown) => dropdown.selected().to_string(),
+                FieldWidget::Checked(check) => check.is_active().to_string(),
+                FieldWidget::Steps(steps) => steps.snapshot(),
+                FieldWidget::Source(source) => source.chosen(),
+                FieldWidget::Device(device) => format!("{:?}", device.action()),
+            })
+            .collect::<Vec<_>>()
+            .join("\u{1f}")
     }
 
     /// Start a fresh catalog draft using the same choices as the regular editor.
@@ -806,9 +893,9 @@ impl FeatureEditor {
         if let Some(index) = offered {
             self.action.set_selected(index as u32);
         } else {
-            // Not for this control (a multi action dropped on a dial): nothing is selected,
-            // so nothing can be saved, and the guidance says why.
-            self.action.set_selected(gtk::INVALID_LIST_POSITION);
+            // Not for this control: no action is offered, so none is selected and nothing can
+            // be saved, and the guidance says why. (A list with rows always has one selected.)
+            self.action.set_model(None::<&gtk::gio::ListModel>);
         }
         self.update_fields();
         if offered.is_none() {
@@ -843,8 +930,28 @@ impl FeatureEditor {
 
     /// Hide Category and Action while a key is edited: the catalog chooses them.
     pub(crate) fn set_pickers_hidden(&self, hidden: bool) {
-        self.pickers_hidden.set(hidden);
+        if self.pickers_hidden.replace(hidden) != hidden {
+            if hidden {
+                // A list nobody sees needs no icon rows. They must go: each row ever built
+                // keeps a handler on the drop-down (`icon_dropdown`), so every rewrite of the
+                // list would cost more than the last.
+                self.action.set_factory(None::<&gtk::ListItemFactory>);
+                self.action.set_list_factory(None::<&gtk::ListItemFactory>);
+            } else {
+                self.show_action_icons();
+            }
+        }
         self.update_picker_visibility();
+    }
+
+    /// The Action list's rows, each with its action's icon.
+    fn show_action_icons(&self) {
+        let weak = Rc::downgrade(&self.0);
+        crate::binding_icon::icon_dropdown(&self.action, move |position| {
+            weak.upgrade()
+                .and_then(|editor| Self(editor).choices().nth(position as usize))
+                .map_or(BindingIcon::Generic, Choice::binding_icon)
+        });
     }
 
     fn update_picker_visibility(&self) {

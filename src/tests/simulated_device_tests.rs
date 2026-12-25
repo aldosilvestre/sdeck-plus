@@ -3,10 +3,12 @@
 //! The simulated devices run through the real HID hub, so each one really
 //! shows its pictures and runs its model's actions.
 //!
-//!     cargo test --offline --bin sdeck-plus \
+//!     SDECK_TESTS_ON_MY_DESKTOP=1 cargo test --offline --bin sdeck-plus \
 //!         tests::simulated_device_tests::open_the_window_with_simulated_devices \
 //!         -- --ignored --nocapture --test-threads=1
 //!
+//! The variable asks for the window on your own desktop: without it GTK tests refuse to
+//! start there.
 //! `SDECK_SIMULATE_MODEL` is a comma list of model ids (default `plus-xl`):
 //! `plus,plus-xl` connects both, which shows the "Current" selector.
 use super::model_session_tests::remember;

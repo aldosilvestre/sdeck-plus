@@ -1,4 +1,12 @@
+use super::preview_model_tests::descendants_of;
 use super::*;
+
+/// The reference popover beside its link, while it is open.
+pub(super) fn open_reference(root: &gtk::Widget) -> Option<gtk::Popover> {
+    descendants_of::<gtk::Popover>(root)
+        .into_iter()
+        .find(|popover| popover.has_css_class("shortcut-reference") && popover.is_visible())
+}
 
 pub(super) fn assert_reference_dialog() {
     let (root, layers, store, _) = artwork_fixture("shortcut-reference");
@@ -43,9 +51,12 @@ pub(super) fn assert_reference_dialog() {
             "Adwaita"
         }));
         settings.set_gtk_application_prefer_dark_theme(prefer_dark);
-        for (width, height) in [(640, 480), (1000, 700), (1280, 800)] {
+        // The smallest window the app allows, the default one and a large one.
+        for (width, height) in [(935, 480), (1150, 884), (1280, 800)] {
+            window.set_default_size(width, height);
             widgets.root.set_size_request(width, height);
             widgets.root.allocate(width, height, -1, None);
+            wait_for_frame(&window);
             let save = |name: &str, widget: &gtk::Widget| {
                 let texture = rendered_texture(&window, widget);
                 if let Some(directory) = std::env::var_os("STREAMDECK_REFERENCE_QA_DIR") {
@@ -69,22 +80,21 @@ pub(super) fn assert_reference_dialog() {
             assert!(ui
                 .action_guidance
                 .emit_by_name::<bool>("activate-link", &[&"shortcut-reference"]));
-            let dialog = current_dialog();
-            let scroller = dialog
-                .content_area()
-                .last_child()
-                .unwrap()
-                .downcast::<gtk::ScrolledWindow>()
-                .unwrap();
-            let list = scroller.child().unwrap();
-            let list = if let Ok(viewport) = list.clone().downcast::<gtk::Viewport>() {
-                viewport.child().unwrap()
-            } else {
-                list
-            };
+            let popover = open_reference(widgets.root.upcast_ref()).expect("the reference popover");
+            wait_for_frame(&popover);
+            let scroller = descendants_of::<gtk::ScrolledWindow>(popover.upcast_ref())
+                .into_iter()
+                .next()
+                .expect("a scrolled body");
             let mut label_values = Vec::new();
-            collect_label_values(&list, &mut label_values);
+            collect_label_values(popover.upcast_ref(), &mut label_values);
+            // The modifiers are the toggle buttons under the field.
+            assert!(label_values.iter().any(|value| value
+                == "Names are case-insensitive. Enter one key or a chord such as CTRL + mute_mic. The modifier buttons add CTRL, SHIFT, ALT or SUPER."));
             // Then: every displayed token comes from the live parser catalogue.
+            for name in sdeck_plus::keyboard::supported_key_names() {
+                assert!(label_values.iter().any(|value| value == name), "{name}");
+            }
             for (alias, canonical) in sdeck_plus::keyboard::supported_key_aliases() {
                 assert!(label_values.iter().any(|value| value == canonical));
                 assert!(
@@ -95,8 +105,16 @@ pub(super) fn assert_reference_dialog() {
                     "{alias}"
                 );
             }
-            save("reference-top", dialog.upcast_ref());
-            assert!(dialog.width() <= width && dialog.height() <= height);
+            save("reference-top", popover.upcast_ref());
+            let content = popover.child().expect("content");
+            assert!(
+                content.width() <= window.width() && content.height() <= window.height() - 16,
+                "{}x{} in {}x{}",
+                content.width(),
+                content.height(),
+                window.width(),
+                window.height()
+            );
             let scroll = scroller.vadjustment();
             let step = scroll.page_size();
             assert!(step > 0.0);
@@ -105,19 +123,21 @@ pub(super) fn assert_reference_dialog() {
             let mut page = 1;
             while offset < end {
                 scroll.set_value(offset);
-                save(&format!("reference-page-{page}"), dialog.upcast_ref());
+                save(&format!("reference-page-{page}"), popover.upcast_ref());
                 offset += step;
                 page += 1;
             }
             scroll.set_value((scroll.upper() - scroll.page_size()).max(0.0));
-            save("reference-end", dialog.upcast_ref());
-            dialog.response(ResponseType::Close);
-            assert!(!dialog.is_visible());
+            save("reference-end", popover.upcast_ref());
+            popover.popdown();
+            assert!(!popover.is_visible());
             assert_eq!(ui.binding_from_widgets(&layers).unwrap(), original);
             assert!(
                 commands.try_recv().is_err(),
                 "reference must not save or execute"
             );
+            // Looking at another action's guidance, as code does: not an edit, so not saved.
+            let _looking = ui.autosave.quiet();
             ui.action_picker.set_selected(1);
             ui.update_action_visibility();
             assert!(!ui.action_guidance.uses_markup());

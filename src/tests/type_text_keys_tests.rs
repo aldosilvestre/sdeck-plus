@@ -72,13 +72,7 @@ impl Fixture {
     }
 
     fn save(&self) {
-        let mut buttons = Vec::new();
-        collect_layout_buttons(self.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .into_iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .expect("Save binding")
-            .emit_clicked();
+        commit_edits(self.ui());
     }
 
     /// Key 1's binding once the saved snapshot is written and read back from disk; nothing the
@@ -198,7 +192,7 @@ fn insert_key_buttons_put_tokens_at_the_cursor_preview_them_and_save_them() {
         // Then its token is inserted there and the edit is unsaved.
         assert_eq!(contents(&buffer), "aldo{Tab}");
         assert!(ui.is_dirty());
-        assert_eq!(ui.status.text(), "Unsaved changes.");
+        assert!(ui.autosave.is_waiting(), "typed text waits for its pause");
         buffer.insert_at_cursor("mi-clave");
         click_key(editor, "Enter");
         assert_eq!(contents(&buffer), "aldo{Tab}mi-clave{Enter}");
@@ -254,23 +248,31 @@ fn a_multi_action_step_inserts_keys_and_keeps_the_tokens() {
             .steps()
             .expect("the binding editor owns a step list")
             .clone();
-        // Given a Type text step in the Add step dialog.
+        // Given a Type text step in the Add step popover.
         list.add_step.emit_clicked();
-        let dialog = list.dialog().expect("Add step opens the dialog");
+        let dialog = list.dialog().expect("Add step opens the popover");
+        let popover =
+            super::preview_model_tests::descendants_of::<gtk::Popover>(list.root().upcast_ref())
+                .into_iter()
+                .find(|popover| popover.has_css_class("step-popover") && popover.is_visible())
+                .expect("the step popover");
         dialog.form.picker.set_selected(5);
         let step = &dialog.form.feature;
         step.populate(&FeatureAction::Desktop(DesktopAction::Text {
             value: "aldo".into(),
             enter: false,
         }));
-        wait_for_frame(&dialog.window);
+        wait_for_frame(&popover);
+        wait_for_frame(&popover);
         assert!(step
             .text_key_buttons()
             .iter()
             .all(|button| button.is_mapped()));
-        // The row fits the 400px step dialog without widening it.
-        let (minimum, _, _, _) = dialog.window.measure(gtk::Orientation::Horizontal, -1);
-        assert!(minimum <= 400, "the step dialog needs {minimum}px");
+        // The row fits the 340px step popover without widening it.
+        let content = popover.child().expect("content");
+        let (minimum, _, _, _) = content.measure(gtk::Orientation::Horizontal, -1);
+        assert!(minimum <= 338, "the step popover needs {minimum}px");
+        assert_eq!(content.width() + 2, 340);
         // When keys are inserted around more text.
         let buffer = step.text_buffer();
         buffer.place_cursor(&buffer.end_iter());
@@ -281,11 +283,10 @@ fn a_multi_action_step_inserts_keys_and_keeps_the_tokens() {
         assert_eq!(contents(&buffer), "aldo{Tab}mi-clave{Enter}");
         assert_eq!(step.text_preview().text(), "Types: aldo ⇥ mi-clave ⏎");
         dialog.primary.emit_clicked();
-        assert!(!dialog.window.is_visible());
+        assert!(!popover.is_visible());
         let expected = MultiStep::Action(typed("aldo{Tab}mi-clave{Enter}", false));
         assert_eq!(list.steps(), std::slice::from_ref(&expected));
-        assert!(ui.is_dirty(), "a new step is an unsaved edit");
-        fixture.save();
+        assert!(!ui.is_dirty(), "a new step is saved at once");
         assert_eq!(
             fixture.saved(),
             Some(Action::Feature(FeatureAction::Multi {

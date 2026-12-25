@@ -138,13 +138,11 @@ fn assert_touchscreen_page_indicators() {
     let original_keys = keys(&initial);
     widgets.binding_ui.control_picker.set_selected(2);
     // Find "New touchscreen page" by its name: the Delete button now follows it.
-    let create = std::iter::successors(
-        widgets.feature_runtime.touchscreen_controls().first_child(),
-        |child| child.next_sibling(),
+    let create = super::preview_model_tests::descendants_of::<Button>(
+        widgets.feature_runtime.touchscreen_controls().upcast_ref(),
     )
+    .into_iter()
     .find(|child| child.tooltip_text().as_deref() == Some("New touchscreen page"))
-    .unwrap()
-    .downcast::<Button>()
     .unwrap();
     create.emit_clicked();
     let middle = layers
@@ -410,19 +408,15 @@ fn assert_profile_owner() {
     layers.borrow_mut().select("Base");
     widgets.binding_ui.control_picker.set_selected(2);
     assert!(controls.is_visible());
+    // The strip's touch pages are part of step 2.
+    wait_for_frame(&window);
+    super::studio_sidebar_tests::open_step_in(widgets.root.upcast_ref(), "How it looks");
     wait_for_frame(&window);
     assert!(
         controls.is_mapped(),
         "touch page controls must be rendered, not merely present"
     );
-    let mut buttons = Vec::new();
-    let mut child = controls.first_child();
-    while let Some(widget) = child {
-        if let Some(button) = widget.downcast_ref::<Button>() {
-            buttons.push(button.clone());
-        }
-        child = widget.next_sibling();
-    }
+    let buttons = super::preview_model_tests::descendants_of::<Button>(controls.upcast_ref());
     let button = |caption: &str| {
         buttons
             .iter()
@@ -460,31 +454,22 @@ fn assert_profile_owner() {
     use sdeck_plus::features::{FeatureAction, TouchscreenAction};
     let next = Action::Feature(FeatureAction::Touchscreen(TouchscreenAction::NextPage));
     let previous = Action::Feature(FeatureAction::Touchscreen(TouchscreenAction::PreviousPage));
-    let picker = controls
-        .first_child()
-        .unwrap()
-        .next_sibling()
-        .unwrap()
-        .downcast::<gtk::DropDown>()
-        .unwrap();
-    let save = {
-        let mut all = Vec::new();
-        collect_layout_buttons(widgets.root.upcast_ref(), &mut all);
-        all.into_iter()
-            .find(|button| button_caption(button).as_deref() == Some("Save binding"))
-            .unwrap()
-    };
+    let picker = super::preview_model_tests::descendants_of::<gtk::DropDown>(controls.upcast_ref())
+        .into_iter()
+        .next()
+        .expect("the touch page drop-down");
     widgets.binding_ui.control_picker.set_selected(1);
     select_string(
         &widgets.binding_ui.event_model,
         &widgets.binding_ui.event_picker,
         "Press",
     );
-    widgets.binding_ui.populate_action(&Action::None);
-    save.emit_clicked();
+    widgets.binding_ui.action_picker.set_selected(4);
+    widgets.binding_ui.text_entry.set_text("second dial");
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::EncoderPress(1)),
-        Some(Action::None)
+        Some(Action::Emit("second dial".into()))
     );
     assert_eq!(
         widgets
@@ -506,7 +491,7 @@ fn assert_profile_owner() {
     picker.set_selected(1);
     assert_eq!(
         layers.borrow().binding("Base", &Trigger::EncoderPress(1)),
-        Some(Action::None)
+        Some(Action::Emit("second dial".into()))
     );
     widgets.binding_ui.control_picker.set_selected(2);
     select_string(
@@ -514,8 +499,12 @@ fn assert_profile_owner() {
         &widgets.binding_ui.event_picker,
         "Swipe right",
     );
-    widgets.binding_ui.populate_action(&previous);
-    save.emit_clicked();
+    widgets.binding_ui.action_picker.set_selected(5);
+    widgets
+        .binding_ui
+        .feature_editor
+        .choose_label("Previous touchscreen page");
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers
             .borrow()
@@ -528,8 +517,12 @@ fn assert_profile_owner() {
         &widgets.binding_ui.event_picker,
         "Swipe left",
     );
-    widgets.binding_ui.populate_action(&next);
-    save.emit_clicked();
+    widgets.binding_ui.action_picker.set_selected(5);
+    widgets
+        .binding_ui
+        .feature_editor
+        .choose_label("Next touchscreen page");
+    commit_edits(&widgets.binding_ui);
     assert_eq!(
         layers
             .borrow()

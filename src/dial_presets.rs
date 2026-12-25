@@ -1,6 +1,7 @@
-//! Dial presets: draggable turn/press configurations for the four dials.
+//! Dial presets: turn/press configurations of a dial, offered in the picker and draggable onto
+//! any dial of the deck.
 use crate::*;
-use action_catalog::row_button;
+use action_catalog::drop_target;
 use sdeck_plus::{
     desktop_actions::{
         DesktopAction as D, MediaCommand as M, ScrollDirection, VolumeDirection,
@@ -35,10 +36,39 @@ struct Preset {
     events: Vec<(DialEvent, Action)>,
 }
 
-/// The payload of a dragged preset: its index in [`presets`].
+/// A preset as the picker lists it.
+pub(crate) struct PresetRow {
+    pub(crate) label: &'static str,
+    pub(crate) summary: &'static str,
+    pub(crate) icon: BindingIcon,
+}
+
+/// Every preset, in the order [`DialPreset`] indexes them.
+pub(crate) fn rows() -> Vec<PresetRow> {
+    presets()
+        .into_iter()
+        .map(|preset| PresetRow {
+            // The microphone preset shows a microphone, not the speaker its volume steps share.
+            icon: if preset.label == "Microphone" {
+                BindingIcon::AudioInput
+            } else {
+                preset
+                    .events
+                    .first()
+                    .map_or(BindingIcon::Generic, |(_, action)| {
+                        BindingIcon::for_action(action)
+                    })
+            },
+            label: preset.label,
+            summary: preset.summary,
+        })
+        .collect()
+}
+
+/// The payload of a dragged preset: its index in [`rows`].
 #[derive(Clone, Copy, glib::Boxed)]
 #[boxed_type(name = "SdeckDialPreset")]
-struct DialPreset(usize);
+pub(crate) struct DialPreset(pub(crate) usize);
 
 fn desktop(action: D) -> Action {
     Action::Feature(FeatureAction::Desktop(action))
@@ -131,190 +161,116 @@ fn presets() -> Vec<Preset> {
     ]
 }
 
-type Assign = Rc<dyn Fn(usize, usize) -> bool>;
+/// What assigning a preset touches.
+#[derive(Clone)]
+pub(crate) struct PresetTarget {
+    pub(crate) ui: BindingUi,
+    pub(crate) layers: Rc<RefCell<LayerStore>>,
+    pub(crate) heading: Label,
+    pub(crate) runtime: feature_runtime::FeatureRuntime,
+    pub(crate) artwork: ArtworkUi,
+}
 
-/// Build the Dials tab and make the dial previews accept its presets.
-pub(crate) fn connect(
-    selected: Rc<Vec<gtk::Widget>>,
-    ui: &BindingUi,
-    layers: &Rc<RefCell<LayerStore>>,
-    heading: &Label,
-    runtime: &feature_runtime::FeatureRuntime,
-    artwork: &ArtworkUi,
-) -> GtkBox {
-    let presets = Rc::new(presets());
-    let assign: Assign = {
-        let ui = ui.clone();
-        let layers = layers.clone();
-        let heading = heading.clone();
-        let runtime = runtime.clone();
-        let artwork = artwork.clone();
-        let presets = presets.clone();
-        let widgets: Vec<_> = selected.iter().map(ObjectExt::downgrade).collect();
-        // The first dial's widget follows every key and the strip.
-        let dial_offset = preview::first_dial_widget(ui.model.get());
-        let guard_ui = ui.clone();
-        let guard_widgets = widgets.clone();
-        let apply: Assign = Rc::new(move |preset, dial| {
-            let Some(preset) = presets.get(preset) else {
-                return false;
-            };
-            let number = (dial + 1) as u8;
-            let Some(layer) = dropdown_value(&ui.layer_model, ui.layer_picker.selected()) else {
-                ui.error("Select a profile or page.");
-                return false;
-            };
-            // Bind on a copy so a failure never leaves a half-applied preset.
-            let mut next = layers.borrow().clone();
-            for (event, action) in &preset.events {
-                // A replaced event keeps no page return or live information.
-                let trigger = event.trigger(number);
-                if let Err(error) = next
-                    .set_return(&layer, &trigger, None)
-                    .and_then(|_| next.set_info(&layer, &trigger, None))
-                    .and_then(|_| next.bind(&layer, trigger, action.clone()))
-                {
-                    ui.error(&format!("Could not assign {}: {error}", preset.label));
-                    return false;
-                }
-            }
-            *layers.borrow_mut() = next.clone();
-            if ui
-                .select_control(ControlKind::Encoder, Some(number), true)
-                .is_err()
-            {
-                return false;
-            }
-            let controls: Vec<_> = widgets.iter().filter_map(glib::WeakRef::upgrade).collect();
-            set_selected_control(&controls, dial_offset + dial);
-            heading.set_text(&control_heading(ControlKind::Encoder, Some(number)));
-            ui.load_selected_binding(&layers);
-            if runtime.save_binding(next) {
-                ui.status.set_text(&format!(
-                    "Dial {number} set to {}; saving to disk…",
-                    preset.label
-                ));
-            } else {
-                ui.error("Could not save binding: saving worker is unavailable.");
-            }
-            ui.refresh_summaries(&layers);
-            artwork.refresh(true);
-            true
-        });
-        Rc::new(move |preset, dial| {
-            // A draft on this very dial is replaced; one elsewhere asks first.
-            let same_dial = guard_ui.control_kind() == ControlKind::Encoder
-                && guard_ui.control_number() == Some((dial + 1) as u8);
-            if guard_ui.is_dirty() && !same_dial {
-                let anchor = guard_widgets
-                    .get(dial_offset + dial)
-                    .and_then(glib::WeakRef::upgrade)
-                    .and_then(|control| control.downcast::<Button>().ok());
-                if let Some(anchor) = anchor {
-                    let apply = apply.clone();
-                    confirm_discard(
-                        &anchor,
-                        Rc::new(move || {
-                            apply(preset, dial);
-                        }),
-                    );
-                    return true;
-                }
-            }
-            apply(preset, dial)
-        })
-    };
-
-    let page = GtkBox::new(Orientation::Vertical, 8);
-    page.append(&ui::helper(
-        "Drag a preset onto a dial, or select a dial and click one. A preset replaces only the events it lists.",
-    ));
-    let list = GtkBox::new(Orientation::Vertical, 2);
-    list.add_css_class("catalog-rows");
-    for (index, preset) in presets.iter().enumerate() {
-        // The microphone preset shows a microphone, not the speaker its volume steps share.
-        let icon = if preset.label == "Microphone" {
-            BindingIcon::AudioInput
-        } else {
-            preset
-                .events
-                .first()
-                .map_or(BindingIcon::Generic, |(_, action)| {
-                    BindingIcon::for_action(action)
-                })
+impl PresetTarget {
+    /// Put preset `preset` on dial `dial` (zero-based) as one edit; `widgets` are the deck's
+    /// controls in the preview's catalogue order.
+    pub(crate) fn assign(&self, preset: usize, dial: usize, widgets: &[gtk::Widget]) -> bool {
+        let Self {
+            ui,
+            layers,
+            heading,
+            runtime,
+            artwork,
+        } = self;
+        let presets = presets();
+        let Some(preset) = presets.get(preset) else {
+            return false;
         };
-        let row = row_button(
-            preset.label,
-            Some(preset.summary),
-            icon,
-            &format!(
-                "Drag {} onto a dial, or click to assign to the selected dial.",
-                preset.label
-            ),
-        );
-        let source = gtk::DragSource::builder()
-            .actions(gtk::gdk::DragAction::COPY)
-            .build();
-        source.connect_prepare(move |_, _, _| {
-            Some(gtk::gdk::ContentProvider::for_value(
-                &DialPreset(index).to_value(),
-            ))
-        });
-        let weak = row.downgrade();
-        source.connect_drag_begin(move |source, _| {
-            if let Some(row) = weak.upgrade() {
-                source.set_icon(Some(&gtk::WidgetPaintable::new(Some(&row))), 16, 16);
-            }
-        });
-        row.add_controller(source);
-        let ui = ui.clone();
-        let assign = assign.clone();
-        let dials = ui.model.get().dials;
-        row.connect_clicked(
-            move |_| match ui.control_number().and_then(|n| n.checked_sub(1)) {
-                Some(dial) if ui.control_kind() == ControlKind::Encoder && dial < dials => {
-                    assign(index, usize::from(dial));
+        let number = (dial + 1) as u8;
+        // What was typed for the control shown now is saved to it before the preset.
+        ui.autosave.flush();
+        let Some(layer) = dropdown_value(&ui.layer_model, ui.layer_picker.selected()) else {
+            ui.error("Select a profile or page.");
+            return false;
+        };
+        if ui
+            .select_control(ControlKind::Encoder, Some(number), true)
+            .is_err()
+        {
+            return false;
+        }
+        // All or nothing: the events are bound on a copy of the store, which replaces it only
+        // when every one worked and the write was queued. A refusal (an import or a key swap is
+        // running) or a failed step leaves the store, and the message that says why, as they are.
+        let committed =
+            runtime.commit_recorded_edit(&layer, ControlKind::Encoder, number, |store| {
+                for (event, action) in &preset.events {
+                    // A replaced event keeps no page return or live information.
+                    let trigger = event.trigger(number);
+                    store.set_return(&layer, &trigger, None)?;
+                    store.set_info(&layer, &trigger, None)?;
+                    store.bind(&layer, trigger, action.clone())?;
                 }
-                _ => ui.error("Select a dial before assigning a preset."),
-            },
-        );
-        list.append(&row);
+                Ok(())
+            });
+        match committed {
+            Ok(((), id, edit)) => {
+                ui.autosave.recorded(edit, id, false);
+            }
+            Err(feature_runtime::CommitError::Refused(refusal)) => {
+                ui.error(refusal.message());
+                return false;
+            }
+            Err(feature_runtime::CommitError::Invalid(error)) => {
+                ui.error(&format!("Could not assign {}: {error}", preset.label));
+                return false;
+            }
+        }
+        // The preset replaces what an unfinished form of this dial was for.
+        ui.autosave.discard_draft();
+        // The first dial's widget follows every key and the strip.
+        set_selected_control(widgets, preview::first_dial_widget(ui.model.get()) + dial);
+        heading.set_text(&control_heading(ControlKind::Encoder, Some(number)));
+        ui.control_chosen();
+        ui.load_selected_binding(layers);
+        ui.status.set_text(&format!(
+            "Dial {number} set to {}; saving to disk…",
+            preset.label
+        ));
+        ui.refresh_summaries(layers);
+        artwork.refresh(true);
+        true
     }
-    page.append(&list);
+}
 
-    let model = ui.model.get();
-    for (dial, control) in selected
+/// Make the dials of the deck accept dragged presets; `assigned` hears each preset dropped.
+pub(crate) fn connect_drops(
+    widgets: &Rc<Vec<gtk::Widget>>,
+    target_of: PresetTarget,
+    assigned: Rc<dyn Fn(usize)>,
+) {
+    let model = target_of.ui.model.get();
+    let weak: Vec<_> = widgets.iter().map(ObjectExt::downgrade).collect();
+    for (dial, control) in widgets
         .iter()
         .skip(preview::first_dial_widget(model))
         .take(usize::from(model.dials))
         .enumerate()
     {
         // A distinct boxed type keeps presets apart from keys and key swapping.
-        let target = gtk::DropTarget::new(DialPreset::static_type(), gtk::gdk::DragAction::COPY);
-        let weak = control.downgrade();
-        target.connect_enter(move |_, _, _| {
-            if let Some(control) = weak.upgrade() {
-                control.add_css_class("action-drop-target");
-            }
-            gtk::gdk::DragAction::COPY
-        });
-        let weak = control.downgrade();
-        target.connect_leave(move |_| {
-            if let Some(control) = weak.upgrade() {
-                control.remove_css_class("action-drop-target");
-            }
-        });
-        let weak = control.downgrade();
-        let assign = assign.clone();
+        let target = drop_target::<DialPreset>(control);
+        let (control_ref, weak) = (control.downgrade(), weak.clone());
+        let (target_of, assigned) = (target_of.clone(), assigned.clone());
         target.connect_drop(move |_, value, _, _| {
-            if let Some(control) = weak.upgrade() {
+            if let Some(control) = control_ref.upgrade() {
                 control.remove_css_class("action-drop-target");
             }
-            value
-                .get::<DialPreset>()
-                .is_ok_and(|preset| assign(preset.0, dial))
+            value.get::<DialPreset>().is_ok_and(|preset| {
+                let widgets: Vec<_> = weak.iter().filter_map(glib::WeakRef::upgrade).collect();
+                assigned(preset.0);
+                target_of.assign(preset.0, dial, &widgets)
+            })
         });
         control.add_controller(target);
     }
-    page
 }

@@ -71,6 +71,9 @@ struct State {
     workers: Vec<Slot>,
     /// Paths with a worker that has not finished with its device yet.
     occupied: HashSet<String>,
+    /// Paths a worker let go of since the current listing began: what it
+    /// lists there may be the device that just left.
+    freed: HashSet<String>,
     /// Work addressed to a model that had no live device, in send order.
     pending: HashMap<Option<ModelKey>, Vec<ArtworkCommand>>,
     /// The latest complete picture of each model: its last snapshot plus the
@@ -141,6 +144,24 @@ impl Shared {
         self.state.lock().unwrap()
     }
 
+    /// Send artwork to the model the one-session adapter addresses: the first
+    /// connected device's, or the last one's while none is. The model is read
+    /// under the same lock that queues the command, so a device attaching in
+    /// between cannot leave it held for nobody.
+    fn send_artwork_to_active(&self, command: ArtworkCommand) -> Result<(), HubClosed> {
+        let state = self.lock();
+        let model = state.last_active;
+        Self::queue_artwork(state, model, command)
+    }
+
+    /// [`Self::send_artwork_to_active`] for a control. With no model yet the
+    /// intent is retained for the first device.
+    fn send_control_to_active(&self, action: DeviceAction) -> Result<(), HubClosed> {
+        let state = self.lock();
+        let model = state.last_active;
+        self.queue_control(state, model, action)
+    }
+
     /// Send artwork to every live device of the model; with none, hold it for
     /// the next. `None` is "no model yet", for work sent before any device.
     pub(super) fn send_artwork(
@@ -148,7 +169,14 @@ impl Shared {
         model: Option<ModelKey>,
         command: ArtworkCommand,
     ) -> Result<(), HubClosed> {
-        let mut guard = self.lock();
+        Self::queue_artwork(self.lock(), model, command)
+    }
+
+    fn queue_artwork(
+        mut guard: MutexGuard<'_, State>,
+        model: Option<ModelKey>,
+        command: ArtworkCommand,
+    ) -> Result<(), HubClosed> {
         let state = &mut *guard;
         if state.closed {
             return Err(HubClosed);
@@ -173,7 +201,15 @@ impl Shared {
         model: Option<ModelKey>,
         action: DeviceAction,
     ) -> Result<(), HubClosed> {
-        let mut guard = self.lock();
+        self.queue_control(self.lock(), model, action)
+    }
+
+    fn queue_control(
+        &self,
+        mut guard: MutexGuard<'_, State>,
+        model: Option<ModelKey>,
+        action: DeviceAction,
+    ) -> Result<(), HubClosed> {
         let state = &mut *guard;
         if state.closed {
             return Err(HubClosed);
@@ -203,23 +239,26 @@ impl Shared {
         Ok(())
     }
 
-    /// The model the one-session adapter addresses: the first connected
-    /// device's, or the last one's while none is.
-    fn active_model(&self) -> Option<ModelKey> {
-        self.lock().last_active
-    }
-
     fn live(&self) -> usize {
         self.lock().workers.len()
     }
 
-    /// Reserve a path; false when a worker still has it.
+    /// A listing is about to be taken; what was freed before it is in it.
+    fn begin_listing(&self) {
+        self.lock().freed.clear();
+    }
+
+    /// Reserve a path; false when a worker still has it, or had it while the
+    /// current listing was taken: the next one says what is there now.
     fn claim(&self, path: &str) -> bool {
-        self.lock().occupied.insert(path.to_owned())
+        let mut state = self.lock();
+        !state.freed.contains(path) && state.occupied.insert(path.to_owned())
     }
 
     pub(super) fn release(&self, path: &str) {
-        self.lock().occupied.remove(path);
+        let mut state = self.lock();
+        state.occupied.remove(path);
+        state.freed.insert(path.to_owned());
     }
 
     /// Start routing to a new device. A device that is not a mirror of a live
@@ -258,14 +297,12 @@ impl Shared {
             }
         }
         let held = state.pending.remove(&Some(id)).unwrap_or_default();
+        // What was sent before any model was known is in the snapshot by now,
+        // and only the first device, on a path never seen, finds any of it.
         let replay = if mirrored || seen.is_none() {
-            let mut all = state.snapshots.get(&id).cloned().unwrap_or_default();
-            all.extend(unaddressed);
-            all
+            state.snapshots.get(&id).cloned().unwrap_or_default()
         } else {
-            let mut all = unaddressed;
-            all.extend(held);
-            all
+            held
         };
         state.served = true;
         let (artwork, artwork_commands) = channel();
@@ -312,8 +349,7 @@ fn route_artwork(shared: &Shared, stop: &StopSignal, commands: Receiver<ArtworkC
     while stop.live() {
         match commands.recv_timeout(ROUTE_POLL) {
             Ok(command) => {
-                let model = shared.active_model();
-                if shared.send_artwork(model, command).is_err() {
+                if shared.send_artwork_to_active(command).is_err() {
                     return;
                 }
             }
@@ -327,8 +363,7 @@ fn route_controls(shared: &Shared, stop: &StopSignal, commands: Receiver<DeviceA
     while stop.live() {
         match commands.recv_timeout(ROUTE_POLL) {
             Ok(action) => {
-                // With no model yet the intent is retained for the first device.
-                if shared.send_control(shared.active_model(), action).is_err() {
+                if shared.send_control_to_active(action).is_err() {
                     return;
                 }
             }
@@ -427,9 +462,12 @@ where
             if !self.say(MonitorEvent::Heartbeat) {
                 return;
             }
-            if self.shared.live() == 0
-                && matches!(self.announced, Announced::Nothing | Announced::Connected)
-            {
+            // Before looking at what is live: a path freed from here on waits
+            // for the next listing, and a device lost from here on is reported
+            // by the next pass. So `Searching` comes first after the last one.
+            self.shared.begin_listing();
+            let idle = self.shared.live() == 0;
+            if idle && matches!(self.announced, Announced::Nothing | Announced::Connected) {
                 self.announced = Announced::Searching;
                 if !self.say(MonitorEvent::Connection(ConnectionState::Searching)) {
                     return;
@@ -439,7 +477,7 @@ where
             if !self.stop.live() {
                 return;
             }
-            if let Some(reason) = failure.filter(|_| self.shared.live() == 0) {
+            if let Some(reason) = failure.filter(|_| idle && self.shared.live() == 0) {
                 let unchanged = self.announced == Announced::Unavailable(reason.clone());
                 if !unchanged {
                     self.announced = Announced::Unavailable(reason.clone());
@@ -502,15 +540,18 @@ where
             return Ok(());
         }
         self.announced = Announced::Connected;
+        // Routed before it is announced: whatever the consumer sends on seeing
+        // `Connected` reaches this device.
+        let attachment = self.shared.attach(&key);
         if !self.say(MonitorEvent::Connection(ConnectionState::Connected {
             device: id,
             model,
         })) {
+            self.shared.detach(id, &attachment.artwork);
             drop(device);
             release(&self.shared);
             return Ok(());
         }
-        let attachment = self.shared.attach(&key);
         let stop = self.stop.child();
         let worker = DeviceWorker {
             id,
@@ -684,6 +725,97 @@ mod tests {
         assert_eq!(state.pending[&Some("plus-xl")].len(), 8);
         assert_eq!(state.pending[&None].len(), 8);
         assert_eq!(state.snapshots["plus-xl"].len(), 8);
+    }
+
+    fn plus_on(path: &str) -> DeviceKey {
+        DeviceKey {
+            path: path.into(),
+            serial: None,
+            model: &crate::device_model::PLUS,
+        }
+    }
+
+    #[test]
+    fn artwork_sent_before_any_model_is_known_reaches_the_first_device_once() {
+        let (events, _received) = channel();
+        let shared = Shared::new(events);
+        shared.send_artwork(None, clear(1)).unwrap();
+        shared.send_artwork(None, clear(2)).unwrap();
+        let attachment = shared.attach(&plus_on("p"));
+        let drawn: Vec<_> = attachment
+            .artwork
+            .try_iter()
+            .map(|command| command_target(&command))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                Some(ArtworkTarget::Keypad(1)),
+                Some(ArtworkTarget::Keypad(2))
+            ]
+        );
+    }
+
+    struct Idle;
+
+    impl Device for Idle {
+        fn read(&self, _: &mut [u8]) -> Result<usize, String> {
+            thread::park_timeout(Duration::from_millis(1));
+            Ok(0)
+        }
+        fn write(&self, report: &[u8]) -> Result<usize, String> {
+            Ok(report.len())
+        }
+        fn write_feature(&self, report: &[u8]) -> Result<usize, String> {
+            Ok(report.len())
+        }
+    }
+
+    /// What a consumer sends on seeing `Connected` must reach that device, so
+    /// the announcement may not overtake the routing. The test holds the
+    /// routing table while the device opens: nothing can be routed to it, so
+    /// it must not be announced yet.
+    #[test]
+    fn a_device_is_announced_only_once_commands_can_reach_it() {
+        let limit = Duration::from_secs(10);
+        let (events, received) = channel();
+        let (opening, opened) = channel();
+        let (resume, resumed) = channel::<()>();
+        let resumed = Arc::new(Mutex::new(resumed));
+        let mut hid = spawn(
+            events,
+            move |_| {
+                let (opening, resumed) = (opening.clone(), resumed.clone());
+                Ok(vec![Candidate {
+                    key: plus_on("p"),
+                    open: Box::new(move || {
+                        let _ = opening.send(());
+                        let _ = resumed.lock().unwrap().recv_timeout(limit);
+                        Ok(Idle)
+                    }),
+                }])
+            },
+            |_, _| Ok(Vec::new()),
+            Cadence::default(),
+        );
+        let connected = |event: &MonitorEvent| matches!(event, MonitorEvent::Connection(state) if state.is_connected());
+        opened.recv_timeout(limit).unwrap();
+        let shared = hid.handle.shared.clone().unwrap();
+        let routing = shared.lock();
+        resume.send(()).unwrap();
+        // An event that must not come has no signal to wait for.
+        let deadline = Instant::now() + Duration::from_millis(500);
+        let mut early = false;
+        while let Ok(event) =
+            received.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            early |= connected(&event);
+        }
+        // Released before asserting, so a failure does not poison the hub.
+        drop(routing);
+        assert!(!early, "announced before it can be reached");
+        while !connected(&received.recv_timeout(limit).expect("the announcement")) {}
+        hid.shutdown();
     }
 
     #[test]

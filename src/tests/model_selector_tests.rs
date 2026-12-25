@@ -1,7 +1,7 @@
-//! The header's 'Current' selector: when it exists, what it lists, how the
-//! shown model is chosen, and that a window with one model (or none) looks
-//! exactly as it did before the selector existed. No real device, HOME or
-//! network is involved.
+//! The 'Current' device row of the sidebar footer: when it is a selector, what it lists, how
+//! the shown model is chosen, and that with one model (or none) it only names it (the selector
+//! lives in the footer, not in the header; the header badge opens the connection's sentence).
+//! No real device, HOME or network is involved.
 use super::model_session_tests::{header_label, remember, start, tree, wait_until};
 use super::preview_model_tests::{model_fixture, ExplicitLook};
 use super::two_device_tests::{start_pair, start_pair_with, Pair, PLUS_PATH, XL_PATH};
@@ -73,8 +73,25 @@ fn texts(widget: &gtk::Widget, found: &mut Vec<String>) {
     }
 }
 
+/// Whether the device row offers a choice; with one model or none it only names one.
 fn selector_visible(pair: &Pair) -> bool {
-    pair.registry.selector().root.is_visible()
+    pair.registry.selector().dropdown.is_visible()
+}
+
+/// The labels the device row shows besides its drop-down.
+fn row_words(pair: &Pair) -> Vec<String> {
+    let row = pair.registry.selector().root;
+    let mut words = Vec::new();
+    let mut child = row.first_child();
+    while let Some(current) = child {
+        if let Some(label) = current.downcast_ref::<Label>() {
+            if label.is_visible() {
+                words.push(label.text().to_string());
+            }
+        }
+        child = current.next_sibling();
+    }
+    words
 }
 
 fn entries(pair: &Pair) -> Vec<String> {
@@ -99,7 +116,9 @@ fn select(pair: &Pair, model: &DeviceModel) {
 }
 
 fn status_text(pair: &Pair) -> String {
-    header_label(&pair.window, "muted").text().to_string()
+    header_label(&pair.window, "connection-detail")
+        .text()
+        .to_string()
 }
 
 fn remembered(pair: &Pair) -> String {
@@ -114,6 +133,7 @@ fn there_is_no_selector_with_no_device_one_device_or_two_of_one_model() {
         };
         assert!(!selector_visible(&pair), "no device");
         assert!(!pair.registry.selector().dropdown.is_focusable());
+        assert_eq!(row_words(&pair), ["Current", "Stream Deck +"]);
         let first = SimDevice::new(&PLUS);
         pair.bus.plug(PLUS_PATH, &first);
         pair.wait_devices(1);
@@ -147,6 +167,7 @@ fn a_lone_xl_shows_no_selector_and_the_original_status() {
             format!("Stream Deck + XL {STATUS_SUFFIX}")
         );
         assert_eq!(header_label(&pair.window, "status").text(), "Connected");
+        assert_eq!(row_words(&pair), ["Current", "Stream Deck + XL"]);
     });
 }
 
@@ -165,8 +186,11 @@ fn the_selector_appears_with_two_models_and_says_current() {
             selector.dropdown.tooltip_text().as_deref(),
             Some("Choose the Stream Deck to configure")
         );
-        let caption = selector.root.first_child().unwrap();
-        assert_eq!(caption.downcast_ref::<Label>().unwrap().text(), "Current");
+        assert_eq!(
+            row_words(&pair),
+            ["Current"],
+            "the drop-down names the model"
+        );
         let mut found = Vec::new();
         texts(pair.window.upcast_ref(), &mut found);
         assert!(found.iter().any(|text| text == "Current"));
@@ -176,7 +200,7 @@ fn the_selector_appears_with_two_models_and_says_current() {
         );
         let sentence = format!("Stream Deck + and Stream Deck + XL {STATUS_SUFFIX}");
         assert_eq!(status_text(&pair), sentence);
-        let tooltip = header_label(&pair.window, "muted")
+        let tooltip = header_label(&pair.window, "connection-detail")
             .tooltip_text()
             .unwrap()
             .to_string();
@@ -192,18 +216,24 @@ fn the_selector_appears_with_two_models_and_says_current() {
 }
 
 #[test]
-fn the_device_selector_is_immediately_left_of_menu_on_the_title_row() {
+fn the_device_selector_is_in_the_sidebar_footer_and_the_menu_stays_on_the_title_row() {
     run_gtk_test(|| {
         let Some(pair) = start_pair("selector-title-row") else {
             return;
         };
         let (_plus, _xl) = pair.plug_both();
-        let selector = &pair.registry.selector().root;
+        let selector = pair.registry.selector();
+        assert!(selector.dropdown.is_visible() && selector.dropdown.is_mapped());
+        assert!(selector.root.has_css_class("sidebar-device"));
+        let footer = selector.root.parent().expect("the footer");
+        assert!(footer.has_css_class("sidebar-footer"));
+        assert_eq!(
+            footer.last_child().as_ref(),
+            Some(selector.root.upcast_ref()),
+            "the device is the footer's last row"
+        );
         let menu = pair.registry.menu().button();
-        assert!(selector.is_visible());
-        assert_eq!(selector.parent(), menu.parent(), "same header row");
-        assert_eq!(selector.next_sibling().as_ref(), Some(menu.upcast_ref()));
-        let row = selector.parent().unwrap().downcast::<GtkBox>().unwrap();
+        let row = menu.parent().unwrap().downcast::<GtkBox>().unwrap();
         assert_eq!(row.orientation(), Orientation::Horizontal);
         assert_eq!(
             row.first_child()
@@ -213,7 +243,11 @@ fn the_device_selector_is_immediately_left_of_menu_on_the_title_row() {
                 .text(),
             "SDECK-PLUS"
         );
-        assert_eq!(selector.valign(), gtk::Align::Center);
+        assert_eq!(row.last_child().as_ref(), Some(menu.upcast_ref()));
+        assert!(
+            !selector.root.is_ancestor(&row),
+            "nothing of it in the header"
+        );
     });
 }
 
@@ -232,7 +266,7 @@ fn the_two_model_status_follows_the_supported_order_not_the_plug_order() {
             "one model keeps today's text"
         );
         assert_eq!(
-            header_label(&pair.window, "muted")
+            header_label(&pair.window, "connection-detail")
                 .tooltip_text()
                 .unwrap()
                 .as_str(),
@@ -436,7 +470,8 @@ fn choosing_a_model_shows_its_session_remembers_it_and_keeps_the_other_alive() {
         assert_eq!(pair.registry.model().id, "plus");
         // A draft in the + survives it being hidden; nothing asks.
         let ui = plus.binding_ui();
-        ui.text_entry.set_text("echo draft");
+        // Unfinished, so not saved: a command with no text yet.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty());
 
@@ -650,7 +685,8 @@ const GOLDEN: [(&str, Hashes); 2] = [
 /// the FNV-1a hash this file's `hash` computes. Run it with its own
 /// `CARGO_TARGET_DIR` for light/dark x searching/connected on the backend you
 /// use (`GDK_BACKEND=x11` or Wayland), paste the four hashes into `GOLDEN`
-/// under that backend and run this test with `-- --ignored`.
+/// under that backend and run this test with `-- --ignored` (on your own desktop, also with
+/// `SDECK_TESTS_ON_MY_DESKTOP=1`).
 #[test]
 #[ignore = "host-specific pixel hashes; see the doc comment to regenerate them"]
 fn the_window_with_a_plus_only_is_byte_identical_to_the_one_before_the_xl_work() {
@@ -700,8 +736,8 @@ fn the_window_with_a_plus_only_is_byte_identical_to_the_one_before_the_xl_work()
     });
 }
 
-/// The real window (stack, registry, selector built and hidden) renders the same
-/// pixels as the very same window without the selector widget in its header.
+/// With one model (or none) the real window renders the same pixels as the very same window
+/// without the drop-down in its device row.
 fn selector_adds_no_pixels(model: &'static DeviceModel, connected: bool, dark: bool) {
     let _look = ExplicitLook::apply_with(dark);
     let Some(harness) = start("selector-pixels", |roots| remember(roots, model)) else {
@@ -709,27 +745,23 @@ fn selector_adds_no_pixels(model: &'static DeviceModel, connected: bool, dark: b
     };
     if connected {
         harness.show_model(model);
-        let detail = header_label(&harness.window, "muted");
+        let detail = header_label(&harness.window, "connection-detail");
         wait_until("the connected text", move || {
             detail.text().ends_with(STATUS_SUFFIX)
         });
     }
-    let selector = harness.session.selector().root.clone();
-    assert!(!selector.is_visible());
+    let selector = harness.session.selector();
+    assert!(!selector.dropdown.is_visible());
     let with = window_hash(&harness.window);
-    let header = selector
-        .parent()
-        .and_then(|parent| parent.downcast::<GtkBox>().ok())
-        .expect("the header box");
-    header.remove(&selector);
+    selector.root.remove(&selector.dropdown);
     let without = window_hash(&harness.window);
     assert_eq!(
         with, without,
-        "{} connected {connected} dark {dark}: the hidden selector changes pixels",
+        "{} connected {connected} dark {dark}: the hidden drop-down changes pixels",
         model.id
     );
-    // Put it back, after the connection detail, for the registry's own bookkeeping.
-    header.insert_child_after(&selector, header.first_child().as_ref());
+    // Put it back, last in its row, for the footer's own bookkeeping.
+    selector.root.append(&selector.dropdown);
 }
 
 /// Host-independent: the + window's header has no 'Current' or 'Preview' text
@@ -743,7 +775,8 @@ fn the_plus_window_has_no_selector_text_and_no_selector_in_the_tab_order() {
         pair.bus.plug(PLUS_PATH, &SimDevice::new(&PLUS));
         pair.wait_devices(1);
         let selector = pair.registry.selector();
-        assert!(!selector.root.is_visible() && !selector.dropdown.is_focusable());
+        assert!(!selector.dropdown.is_visible() && !selector.dropdown.is_focusable());
+        assert_eq!(row_words(&pair), ["Current", "Stream Deck +"]);
         // Hidden widgets are skipped by Tab: walk the focusable visible widgets.
         fn focusable(widget: &gtk::Widget, found: &mut Vec<gtk::Widget>) {
             if !widget.is_visible() {
@@ -767,13 +800,15 @@ fn the_plus_window_has_no_selector_text_and_no_selector_in_the_tab_order() {
             "no selector widget is reachable with Tab"
         );
         let mut found = Vec::new();
-        let header = selector
-            .root
-            .parent()
-            .and_then(|detail_row| detail_row.parent())
+        let header = pair
+            .registry
+            .menu()
+            .button()
+            .ancestor(GtkBox::static_type())
+            .and_then(|title_row| title_row.parent())
             .expect("the header");
         texts(&header, &mut found);
-        // The caption exists but is not shown; no visible header text says it.
+        // The device row is in the sidebar; no visible header text says it.
         fn visible_texts(widget: &gtk::Widget, found: &mut Vec<String>) {
             if !widget.is_visible() {
                 return;
@@ -808,41 +843,72 @@ fn a_hidden_selector_adds_no_pixel_to_the_real_window_with_one_model_or_none() {
 }
 
 #[test]
-fn the_header_with_two_models_renders_at_the_minimum_width_in_both_themes() {
+fn the_header_and_device_row_with_two_models_fit_at_the_smallest_window_in_both_themes() {
     run_gtk_test(|| {
         let Some(pair) = start_pair("selector-render") else {
             return;
         };
         let (_plus, _xl) = pair.plug_both();
         let directory = std::env::var_os("STREAMDECK_QA_DIR");
-        for (dark, width) in [(false, 1000), (true, 1000), (false, 560), (true, 560)] {
+        let sizes = [(DEFAULT_WIDTH, DEFAULT_HEIGHT), (1, 1)];
+        for (dark, (width, height)) in [false, true]
+            .into_iter()
+            .flat_map(|dark| sizes.map(|size| (dark, size)))
+        {
             let _look = ExplicitLook::apply_with(dark);
-            pair.window.set_default_size(width, 700);
-            wait_for_frame(&pair.window);
-            let selector = pair.registry.selector();
-            assert!(selector.root.is_visible() && selector.root.is_mapped());
+            pair.window.set_default_size(width, height);
+            for _ in 0..30 {
+                wait_for_frame(&pair.window);
+            }
+            let at = format!(
+                "{}x{} dark {dark}",
+                pair.window.width(),
+                pair.window.height()
+            );
             let content = pair.window.child().unwrap();
-            let bounds = selector.root.compute_bounds(&content).unwrap();
-            assert!(bounds.width() > 0.0 && bounds.height() > 0.0);
+            let within = |widget: &gtk::Widget, whole: &gtk::Widget| {
+                assert!(widget.is_mapped(), "mapped at {at}");
+                let (part, all) = (
+                    widget.compute_bounds(&content).unwrap(),
+                    whole.compute_bounds(&content).unwrap(),
+                );
+                assert!(
+                    part.width() > 0.0
+                        && part.x() >= all.x() - 0.5
+                        && part.x() + part.width() <= all.x() + all.width() + 0.5,
+                    "{part:?} inside {all:?} at {at}"
+                );
+                part
+            };
+            let selector = pair.registry.selector();
+            let row: gtk::Widget = selector.root.clone().upcast();
+            let footer = row.parent().unwrap();
+            within(&row, &footer);
+            let dropdown = within(selector.dropdown.upcast_ref(), &row);
+            let caption = selector
+                .root
+                .first_child()
+                .and_then(|icon| icon.next_sibling())
+                .unwrap();
+            let caption = within(&caption, &row);
             assert!(
-                bounds.x() >= 0.0 && bounds.x() + bounds.width() <= content.width() as f32,
-                "the selector stays inside the window at {width} px (dark {dark})"
+                caption.x() + caption.width() <= dropdown.x() + 0.5,
+                "at {at}"
             );
+            // The chosen model's name stands whole in the drop-down's button.
+            let shown = super::preview_model_tests::descendants_of::<Label>(
+                selector.dropdown.first_child().unwrap().upcast_ref(),
+            )
+            .into_iter()
+            .find(|label| label.is_mapped())
+            .expect("the chosen model's name");
+            assert_eq!(shown.text(), "Stream Deck +");
+            assert!(!shown.layout().is_ellipsized(), "the name at {at}");
             let status = header_label(&pair.window, "status");
-            let status_bounds = status.compute_bounds(&content).unwrap();
-            let detail = header_label(&pair.window, "muted");
-            let detail_bounds = detail.compute_bounds(&content).unwrap();
-            assert!(
-                detail_bounds.x() + detail_bounds.width() <= bounds.x() + 1.0,
-                "the connection detail ends before the selector at {width} px (dark {dark})"
-            );
-            assert!(status.is_mapped() && status_bounds.width() > 0.0);
-            assert!(!status.layout().is_ellipsized(), "status at {width} px");
-            assert!(
-                bounds.y() + bounds.height() <= status_bounds.y()
-                    && detail_bounds.y() + detail_bounds.height() <= status_bounds.y(),
-                "both header controls clear the badge on the profile row at {width} px (dark {dark})"
-            );
+            within(status.upcast_ref(), &content);
+            assert!(!status.layout().is_ellipsized(), "status at {at}");
+            let menu = pair.registry.menu().button();
+            within(menu.upcast_ref(), &content);
             if let Some(directory) = &directory {
                 let texture = rendered_texture(&pair.window, &content);
                 let _ = texture.save_to_png(std::path::Path::new(directory).join(format!(
@@ -850,6 +916,27 @@ fn the_header_with_two_models_renders_at_the_minimum_width_in_both_themes() {
                     if dark { "dark" } else { "light" }
                 )));
             }
+            // The connection's sentence opens from the badge, whole.
+            let badge = status
+                .ancestor(Button::static_type())
+                .and_downcast::<Button>()
+                .expect("the badge is a button");
+            badge.emit_clicked();
+            wait_for_frame(&pair.window);
+            let detail = header_label(&pair.window, "connection-detail");
+            assert!(
+                detail.is_mapped() && !detail.layout().is_ellipsized(),
+                "at {at}"
+            );
+            assert_eq!(
+                detail.text(),
+                format!("Stream Deck + and Stream Deck + XL {STATUS_SUFFIX}")
+            );
+            detail
+                .ancestor(gtk::Popover::static_type())
+                .and_downcast::<gtk::Popover>()
+                .expect("in the popover")
+                .popdown();
         }
     });
 }
@@ -861,7 +948,7 @@ fn flip_counter(pair: &Pair) -> Rc<Cell<u32>> {
     let counter = flips.clone();
     pair.registry
         .selector()
-        .root
+        .dropdown
         .connect_visible_notify(move |_| counter.set(counter.get() + 1));
     flips
 }
@@ -1031,7 +1118,8 @@ fn switching_back_and_forth_leaves_every_root_byte_identical_and_asks_nothing() 
         pair.settle();
         let plus = pair.runtime(&PLUS);
         let ui = plus.binding_ui();
-        ui.text_entry.set_text("echo draft");
+        // Unfinished, so not saved: a command with no text yet.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty());
         let (plus_root, xl_root) = (pair.roots.data_dir.clone(), pair.roots.root_for(&PLUS_XL));
@@ -1047,36 +1135,6 @@ fn switching_back_and_forth_leaves_every_root_byte_identical_and_asks_nothing() 
         }
         assert_eq!(tree(&plus_root), plus_before);
         assert_eq!(tree(&xl_root), xl_before);
-    });
-}
-
-#[test]
-fn the_rail_badge_mirrors_the_connection_label() {
-    run_gtk_test(|| {
-        if !init_gtk_for_test() {
-            return;
-        }
-        let source = Label::new(None);
-        source.add_css_class("status");
-        let badge = ui::mirror_badge(&source);
-        // The mirror starts as the label is and follows every later change.
-        source.set_text("Not connected");
-        source.add_css_class("status-idle");
-        source.set_tooltip_text(Some("Plug a Stream Deck in"));
-        assert_eq!(badge.text(), "Not connected");
-        assert_eq!(
-            badge.tooltip_text().as_deref(),
-            Some("Plug a Stream Deck in")
-        );
-        assert!(badge.has_css_class("status") && badge.has_css_class("status-idle"));
-        assert!(badge.has_css_class("rail-badge"));
-        // A tone change replaces the old one.
-        source.remove_css_class("status-idle");
-        source.add_css_class("status-online");
-        source.set_text("Connected");
-        assert!(badge.has_css_class("status-online") && !badge.has_css_class("status-idle"));
-        source.set_text("Stream Deck + connected");
-        assert_eq!(badge.text(), "Stream Deck + connected");
     });
 }
 
@@ -1148,6 +1206,8 @@ fn confirm_dialogs_read_left_aligned_and_their_cancel_button_shows_an_escape_hin
             captions,
             [Some("Keep".to_string()), Some("Esc".to_string())]
         );
+        // Never presented, and still GTK's until it is destroyed.
+        dialog.destroy();
     });
 }
 
@@ -1341,7 +1401,7 @@ fn the_configuration_menu_lists_left_aligned_borderless_rows() {
         let mut rows = Vec::new();
         let mut stack = vec![popover.upcast::<gtk::Widget>()];
         while let Some(widget) = stack.pop() {
-            if widget.has_css_class("command-row") {
+            if widget.has_css_class("overlay-row") {
                 rows.push(widget.clone());
             }
             let mut child = widget.first_child();
@@ -1350,29 +1410,26 @@ fn the_configuration_menu_lists_left_aligned_borderless_rows() {
                 child = current.next_sibling();
             }
         }
+        let caption =
+            |row: &gtk::Widget| super::preview_model_tests::descendants_of::<Label>(row).remove(0);
         let mut captions: Vec<String> = rows
             .iter()
-            .filter_map(|row| row.downcast_ref::<Button>())
-            .filter_map(button_caption)
-            .map(|caption| caption.to_string())
+            .map(|row| caption(row).text().to_string())
             .collect();
         captions.sort();
         assert_eq!(
             captions,
             [
-                "Export configuration...",
+                "Export configuration\u{2026}",
                 "Help",
-                "Import configuration...",
+                "Import configuration\u{2026}",
                 "Updates"
             ]
         );
         for row in &rows {
-            let content = row.first_child().expect("row content");
-            assert_eq!(
-                content.halign(),
-                gtk::Align::Start,
-                "rows start at the left"
-            );
+            let borderless = !row.downcast_ref::<Button>().expect("a button").has_frame();
+            assert!(borderless, "borderless rows");
+            assert_eq!(caption(row).xalign(), 0.0, "rows start at the left");
         }
         window.destroy();
     });

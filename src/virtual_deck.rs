@@ -1,7 +1,7 @@
 //! The Virtual Deck's web server (internally a Stream Deck Classic: 15 keys
 //! and its keypad background): plain HTTP + WebSocket on the LAN, so no
 //! browser ever shows a certificate warning. Its pages call it "Virtual
-//! Deck" only (L50).
+//! Deck" only.
 //!
 //! A phone or browser opens `http://<lan-ip>:<port>/`, logs in with the
 //! password the app set for this session, and gets the deck page; the page then opens
@@ -238,7 +238,7 @@ impl Drop for VirtualDeckServer {
 mod page_tests {
     use super::{INDEX_PAGE, LOGIN_PAGE};
 
-    /// L50: both pages, served as they are, name the deck "Virtual Deck" and
+    /// Both pages, served as they are, name the deck "Virtual Deck" and
     /// never "Classic".
     #[test]
     fn the_pages_say_virtual_deck_and_never_classic() {

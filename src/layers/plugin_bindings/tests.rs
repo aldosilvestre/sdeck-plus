@@ -1,5 +1,5 @@
 //! [`LayerStore::persist_existing`] keeps the journaled paired save where a root has both
-//! `layers.conf` and `touchscreen.json` (odd/tasks/plugin-remove.md S4).
+//! `layers.conf` and `touchscreen.json`.
 use super::*;
 use crate::{
     local_artwork::ArtworkStore,

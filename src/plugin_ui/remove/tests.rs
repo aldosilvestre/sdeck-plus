@@ -1,5 +1,5 @@
-//! The texts of a plugin removal (odd/tasks/plugin-remove.md S3, S7, S8): the confirmation's
-//! body and the status line after each outcome. No GTK and no files.
+//! The texts of a plugin removal: the confirmation's body and the status line after each
+//! outcome. No GTK and no files.
 
 use super::*;
 

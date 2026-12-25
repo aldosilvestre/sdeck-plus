@@ -106,7 +106,7 @@ fn the_classic_registry_entry_follows_elgatos_full_lcd_image() {
         let (x, y, width, height) = CLASSIC.key_on_background(key).unwrap();
         assert!(x + width <= 480 && y + height <= 272, "key {key}");
     }
-    // The Classic is the only model that offers one (S6).
+    // The Classic is the only model that offers one.
     for model in DeviceModel::all()
         .iter()
         .filter(|model| model.id != "classic")

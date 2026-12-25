@@ -1,3 +1,4 @@
+use super::tree_support;
 use super::*;
 
 /// Closes a window however the test ends, so a failed assertion never leaves a visible window
@@ -72,18 +73,9 @@ pub(super) fn collect_catalog_buttons(widget: &gtk::Widget, buttons: &mut Vec<Bu
     }
 }
 
+/// Drags the picker's row `caption` and drops it on key `key` (0 based).
 pub(super) fn catalog_drop(widgets: &MonitorWidgets, caption: &str, key: usize) -> bool {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let row = buttons
-        .iter()
-        .find(|b| {
-            b.tooltip_text().as_deref()
-                == Some(&format!(
-                    "Drag {caption} onto a key or dial, or click to assign to the selected control."
-                ))
-        })
-        .expect("catalog action row");
+    let row = super::plugin_ui_tests::picker_row(widgets, caption);
     let source = row.observe_controllers();
     let source = (0..source.n_items())
         .find_map(|i| source.item(i)?.downcast::<gtk::DragSource>().ok())
@@ -134,7 +126,7 @@ fn dropping_parameter_free_action_assigns_without_executing() {
 }
 
 #[test]
-fn dropping_incomplete_action_preserves_binding_until_save() {
+fn dropping_incomplete_action_preserves_binding_until_it_is_valid() {
     run_gtk_test(|| {
         catalog_fixture("catalog-draft", |widgets, layers, requests| {
             while requests.try_recv().is_ok() {}
@@ -142,34 +134,35 @@ fn dropping_incomplete_action_preserves_binding_until_save() {
             let ui = &widgets.binding_ui;
             assert_eq!(ui.action_kind(), ActionKind::RunCommand);
             assert_eq!(ui.control_number(), Some(2));
-            assert!(ui.is_dirty());
+            assert!(ui.is_dirty(), "the form is not what is saved");
             assert!(ui.text_row.is_visible());
+            assert!(
+                ui.autosave.status().text().starts_with("Not saved yet: "),
+                "{}",
+                ui.autosave.status().text()
+            );
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(2)),
-                Some(Action::Command("original".into()))
+                Some(Action::Command("original".into())),
+                "the previous action stays active"
             );
             assert!(
                 requests.try_recv().is_err(),
                 "incomplete drop must not write or execute"
             );
-            // A draft elsewhere is only discarded after the user agrees.
-            assert!(catalog_drop(widgets, "Play / pause", 2));
-            discard_dialog().response(ResponseType::Cancel);
-            assert_eq!(ui.control_number(), Some(2));
-            assert_eq!(layers.borrow().binding("Base", &Trigger::KeyPress(3)), None);
+            // It becomes active once the form is valid.
             ui.text_entry.set_text("configured");
-            let mut buttons = Vec::new();
-            collect_layout_buttons(widgets.root.upcast_ref(), &mut buttons);
-            buttons
-                .iter()
-                .find(|b| button_caption(b).as_deref() == Some("Save binding"))
-                .unwrap()
-                .emit_clicked();
+            commit_edits(ui);
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(2)),
                 Some(Action::Command("configured".into()))
             );
             assert!(!ui.is_dirty());
+            assert!(matches!(
+                requests.try_recv(),
+                Ok(LayerCommand::SaveBinding(..))
+            ));
+            assert!(requests.try_recv().is_err(), "saving executes nothing");
         })
     });
 }
@@ -203,51 +196,42 @@ pub(super) fn set_search_text(search: &gtk::SearchEntry, text: &str) {
     assert!(!expired.get(), "search-changed was never emitted");
 }
 
+/// The step panel picker's search (profile drop-downs embed their own search entries).
 fn descendant_search(widget: &gtk::Widget) -> Option<gtk::SearchEntry> {
-    // Profile dropdowns embed their own search entries; pick the catalog's.
-    if let Ok(search) = widget.clone().downcast::<gtk::SearchEntry>() {
-        if search.placeholder_text().as_deref() == Some("Search actions") {
-            return Some(search);
-        }
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        if let Some(found) = descendant_search(&current) {
-            return Some(found);
-        }
-        child = current.next_sibling();
-    }
-    None
+    super::preview_model_tests::descendants_of::<gtk::SearchEntry>(widget)
+        .into_iter()
+        .find(|search| search.has_css_class("picker-search"))
+}
+
+/// The names the picker lists now.
+fn listed(widgets: &MonitorWidgets) -> Vec<String> {
+    super::plugin_ui_tests::picker_rows(widgets)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The picker's headings, in order.
+fn headings(widgets: &MonitorWidgets) -> Vec<String> {
+    let mut found = Vec::new();
+    collect_with_class(widgets.root.upcast_ref(), "picker-group", &mut found);
+    found.iter().map(label_text).collect()
 }
 
 #[test]
 fn searching_the_catalog_shows_only_matching_actions_and_restores_on_clear() {
     run_gtk_test(|| {
         catalog_fixture("catalog-search", |widgets, _layers, _requests| {
-            let mut buttons = Vec::new();
-            collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-            let find = |caption: &str| {
-                buttons
-                    .iter()
-                    .find(|b| {
-                        b.tooltip_text().as_deref()
-                            == Some(&format!(
-                                "Drag {caption} onto a key or dial, or click to assign to the selected control."
-                            ))
-                    })
-                    .unwrap()
-                    .clone()
-            };
-            let volume = find("Volume up");
-            let command = find("Run command");
-            // The row's section is its grandparent's parent: body -> revealer -> section.
-            let section = |row: &Button| row.parent().unwrap().parent().unwrap().parent().unwrap();
             let search = descendant_search(widgets.root.upcast_ref()).unwrap();
+            let all = listed(widgets);
+            assert!(all.iter().any(|name| name == "Volume up"));
+            assert!(all.iter().any(|name| name == "Run command"));
             set_search_text(&search, "volume");
-            assert!(volume.is_visible() && section(&volume).is_visible());
-            assert!(!command.is_visible() && !section(&command).is_visible());
+            let found = listed(widgets);
+            assert!(found.iter().any(|name| name == "Volume up"), "{found:?}");
+            assert!(!found.iter().any(|name| name == "Run command"), "{found:?}");
             set_search_text(&search, "");
-            assert!(command.is_visible() && section(&command).is_visible());
+            assert_eq!(listed(widgets), all);
         });
     });
 }
@@ -277,93 +261,31 @@ pub(super) fn label_text(widget: &gtk::Widget) -> String {
 }
 
 #[test]
-fn the_catalog_offers_only_the_search_entry_without_category_chips_or_a_drag_hint() {
-    run_gtk_test(|| {
-        catalog_fixture("catalog-search-only", |widgets, _layers, _requests| {
-            let root: &gtk::Widget = widgets.root.upcast_ref();
-            assert!(descendant_search(root).is_some(), "the search entry stays");
-            for class in ["catalog-chips", "catalog-chip"] {
-                let mut found = Vec::new();
-                collect_with_class(root, class, &mut found);
-                assert!(found.is_empty(), "no .{class} widget is built");
-            }
-            let mut toggles = Vec::new();
-            collect_toggle_labels(root, &mut toggles);
-            for name in [
-                "All",
-                "Basic",
-                "System",
-                "Organization",
-                "Device",
-                "OBS",
-                "Plugins",
-            ] {
-                assert!(
-                    !toggles.iter().any(|label| label == name),
-                    "no {name} filter button"
-                );
-            }
-            let mut labels = Vec::new();
-            collect_label_texts(root, &mut labels);
-            assert!(
-                !labels
-                    .iter()
-                    .any(|text| text.starts_with("Drag an action onto")),
-                "the drag hint above the search is gone"
-            );
-        });
-    });
-}
-
-fn collect_toggle_labels(widget: &gtk::Widget, found: &mut Vec<String>) {
-    if let Some(label) = widget
-        .downcast_ref::<gtk::ToggleButton>()
-        .and_then(|button| button.label())
-    {
-        found.push(label.to_string());
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        collect_toggle_labels(&current, found);
-        child = current.next_sibling();
-    }
-}
-
-fn collect_label_texts(widget: &gtk::Widget, found: &mut Vec<String>) {
-    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
-        found.push(label.text().to_string());
-    }
-    let mut child = widget.first_child();
-    while let Some(current) = child {
-        collect_label_texts(&current, found);
-        child = current.next_sibling();
-    }
-}
-
-#[test]
 fn multimedia_is_grouped_into_media_output_input_and_files_and_search_hides_the_headings() {
     run_gtk_test(|| {
         catalog_fixture("catalog-groups", |widgets, _layers, _requests| {
-            let mut headings = Vec::new();
-            collect_with_class(widgets.root.upcast_ref(), "catalog-group", &mut headings);
-            let names: Vec<_> = headings.iter().map(label_text).collect();
-            assert_eq!(
-                names,
-                [
-                    "Media",
-                    "Output (speakers, headphones)",
-                    "Input (microphone)",
-                    "Files"
-                ]
-            );
+            let multimedia = || -> Vec<String> {
+                headings(widgets)
+                    .into_iter()
+                    .filter(|heading| heading.starts_with("MULTIMEDIA"))
+                    .collect()
+            };
+            let grouped = [
+                "MULTIMEDIA · MEDIA",
+                "MULTIMEDIA · OUTPUT (SPEAKERS, HEADPHONES)",
+                "MULTIMEDIA · INPUT (MICROPHONE)",
+                "MULTIMEDIA · FILES",
+            ];
+            assert_eq!(multimedia(), grouped);
             let search = descendant_search(widgets.root.upcast_ref()).unwrap();
             set_search_text(&search, "microphone");
-            assert!(
-                headings.iter().all(|heading| !heading.is_visible()),
-                "headings disappear while filtering"
+            assert_eq!(
+                headings(widgets),
+                ["RESULTS"],
+                "headings give way to results"
             );
             set_search_text(&search, "");
-            assert!(headings.iter().all(|heading| heading.is_visible()));
+            assert_eq!(multimedia(), grouped);
         });
     });
 }
@@ -417,44 +339,26 @@ fn the_dial_event_menu_lists_compact_left_aligned_rows() {
 }
 
 #[test]
-fn the_profile_rail_is_the_same_at_every_width_with_names_and_labeled_tools() {
+fn the_sidebar_shows_profile_names_and_labelled_tools_and_the_header_the_badge() {
     run_gtk_test(|| {
         catalog_fixture("rail-consistent", |widgets, _layers, _requests| {
-            let tabs = widgets.feature_runtime.profile_tabs();
-            let names: Vec<String> = (0..tabs.n_pages())
-                .filter_map(|index| tabs.nth_page(Some(index)))
-                .filter_map(|page| tabs.tab_label(&page))
-                // A row is the name followed by its Edit and Delete icons.
-                .filter_map(|row| row.first_child()?.downcast::<gtk::Label>().ok())
-                .map(|label| label.text().to_string())
-                .collect();
+            let runtime = &widgets.feature_runtime;
+            let names = tree_support::profile_names(runtime);
             assert!(
                 names.iter().all(|name| name.chars().count() > 1),
-                "profile tabs show names, never initials: {names:?}"
+                "profiles show names, never initials: {names:?}"
             );
             assert!(names.contains(&"Base".to_string()));
-            // The tool keeps its caption beside its icon.
-            {
-                let menu = &widgets.obs_menu;
-                let content = menu.child().expect("menu button content");
-                // The tool starts at the same left edge as the profile names below them.
-                assert_eq!(content.halign(), gtk::Align::Start);
-                let mut caption = None;
-                let mut child = content.first_child();
-                while let Some(widget) = child {
-                    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
-                        caption = Some(label.is_visible());
-                    }
-                    child = widget.next_sibling();
-                }
-                assert_eq!(caption, Some(true), "the tool shows its caption");
-            }
+            // OBS keeps its caption beside its icon.
+            let sidebar = runtime.sidebar_root().expect("the sidebar");
+            assert!(
+                super::preview_model_tests::descendants_of::<gtk::Label>(&sidebar)
+                    .iter()
+                    .any(|label| label.text() == "OBS Studio" && label.is_visible())
+            );
             // The connection badge is a labelled pill, not a dot.
-            let mut badges = Vec::new();
-            collect_with_class(widgets.root.upcast_ref(), "rail-badge", &mut badges);
-            assert_eq!(badges.len(), 1);
-            assert!(!badges[0].has_css_class("rail-compact"));
-            assert!(!label_text(&badges[0]).is_empty());
+            assert!(widgets.status.has_css_class("status"));
+            assert!(widgets.status.is_visible() && !widgets.status.text().is_empty());
         })
     });
 }

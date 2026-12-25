@@ -4,13 +4,13 @@ A physical keypad key can have a short action and a separate **Hold 2 seconds** 
 
 ## Configure a key
 
-1. Select a key and choose **Device > Start timer** from the Actions catalog. Set the duration and use **Save binding**.
-2. Select **Hold 2 seconds** at the top of the Inspector form, then choose **Device > Cancel timer** from the catalog. This parameterless action saves automatically; actions with settings need **Save binding**.
+1. Select a key and, in step 1 (**What it does**), choose **Start timer** from the **Device** actions. Set the duration. It saves itself.
+2. Under the large preview, choose **Hold 2 seconds**, then choose **Cancel timer** in step 1. An action without settings is saved as soon as you choose it; one with settings is saved once they are complete.
 3. Release before two seconds to start the timer and show the time left on the key. Another short tap while it is running does nothing: it does not restart the countdown. Hold for at least two seconds to cancel it; releasing afterwards does not restart it. Start a new timer only after cancellation or completion.
 
-The hold action is optional and can be any catalog action, not only cancellation. Selecting an action for the same key keeps the current short/hold mode. Opening or toggling the editor does not create or execute a binding. To edit the short action again, clear **Hold 2 seconds**.
+The hold action is optional and can be any action, not only cancellation. Selecting an action for the same key keeps the current short/hold choice. Choosing an event or opening a step creates and runs nothing. To edit the short action again, choose **Press**. The large preview marks a key with a hold action with a *hold* badge.
 
-**Remove binding** clears the whole key in either mode: the short and the hold action together, with their page-return settings and live information. **Undo** in its toast restores all of it for ten seconds. An explicitly saved **None** secondary action is still a configured hold binding, so the short action keeps running on release rather than on key-down.
+**Remove** clears the whole key, whichever event is shown: the short and the hold action together, with their page-return settings and live information. Its button text and picture stay. **Undo** restores all of it. An explicitly chosen **None** secondary action is still a configured hold binding, so the short action keeps running on release rather than on key-down.
 
 ## What stays independent
 
@@ -21,6 +21,6 @@ The hold action is optional and can be any catalog action, not only cancellation
 
 ## Verification
 
-Display-backed binary tests configure the timer and cancellation through the real Actions catalog and save commands, persist and reload the actual layer-store directory, then send press/release reports through the production input channel. They await GTK signals with a bounded timeout to verify short-tap countdown, two-second cancellation, artwork restoration and release suppression. Separate editor coverage checks save/reload/remove/undo and primary live-information preservation.
+Display-backed binary tests configure the timer and cancellation through the real editor, persist and reload the actual layer-store directory, then send press/release reports through the production input channel. They await GTK signals with a bounded timeout to verify short-tap countdown, two-second cancellation, artwork restoration and release suppression. Separate editor coverage checks save/reload/remove/undo and primary live-information preservation.
 
 Library `key_hold` tests cover the two-second boundaries, duplicate snapshots, independent keys, captured actions/returns, cancellation, invalid input, swap/reload/unbind metadata and bundle round trips. Hardware behavior still requires a real device check; these tests do not access HID hardware.

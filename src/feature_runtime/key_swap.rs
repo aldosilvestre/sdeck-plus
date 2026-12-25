@@ -52,8 +52,11 @@ impl FeatureRuntime {
             };
             artwork.root().to_path_buf()
         };
+        // What was typed for a key is saved before the keys trade places.
+        self.flush_autosave();
         let store = self.layers.borrow().clone();
         self.key_swap_pending.set(true);
+        *self.swapping.borrow_mut() = Some((layer.into(), first, second));
         if !self.submit(LayerCommand::SwapKeys {
             store,
             artwork_root,
@@ -92,16 +95,26 @@ impl FeatureRuntime {
                 .root()
                 .to_path_buf();
             let model = self.layers.borrow().model();
-            let artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
+            let mut artwork = ArtworkStore::open_at_for_layer_model(root, Some(layer), model)
                 .map_err(|error| error.to_string())?;
+            // The same configuration: Undo steps of the keys that did not trade still apply.
+            if let Some(previous) = self.artwork.store.borrow().as_ref() {
+                artwork
+                    .continue_from(previous)
+                    .map_err(|error| error.to_string())?;
+            }
             self.layers
                 .borrow_mut()
                 .swap_keys(layer, first, second)
                 .map_err(|error| error.to_string())?;
+            // Writes still to be put right are now about the other key.
+            self.follow_key_swap(layer, first, second);
             *self.artwork.store.borrow_mut() = Some(artwork);
             if matches!(self.artwork.selected_target.get(),
                 sdeck_plus::local_artwork::ArtworkTarget::Keypad(key) if key == first || key == second)
             {
+                // A text that could not be written was for what the key held before.
+                self.ui.autosave.give_up_failed_text(None);
                 if let Some(editor) = self.artwork.text_editor.borrow().upgrade() {
                     editor.load_context(true);
                 }
@@ -119,11 +132,17 @@ impl FeatureRuntime {
         });
         match result {
             Ok(()) => self.report(&format!("Keys {first} and {second} swapped."), false),
-            Err(error) => self.report(&format!("Could not swap keys: {error}"), true),
+            Err(error) => {
+                self.note_lost(format!("the swap of Key {first} and Key {second}"));
+                self.report(&format!("Could not swap keys: {error}"), true);
+            }
         }
         self.reconcile_focus();
         if self.key_swap_deferred_persist.replace(false) {
             self.persist(self.layers.borrow().clone());
         }
+        // Failed writes waited for the swap, and so did the edits it held back.
+        self.close_failures();
+        self.ui.autosave.retry();
     }
 }

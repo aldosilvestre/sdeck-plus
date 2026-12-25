@@ -1,5 +1,6 @@
 use crate::device_model::{DeviceModel, PLUS};
 use crate::layers::{Action, LayerStore, SwipeDirection, Trigger};
+use crate::organization::PageNames;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,13 +25,13 @@ pub enum ControlKind {
     Window,
     /// The keypad background of a model that has one (the Stream Deck
     /// Classic's), number 1: the page's picture behind the keys. It runs no
-    /// action and has no event; its picture is set under Appearance.
+    /// action and has no event; its picture is set in step 2, How it looks.
     Background,
 }
 
 /// Why a binding cannot be saved or tested on the keypad background.
 pub const BACKGROUND_RUNS_NOTHING: &str =
-    "The background runs no action; choose its picture under Appearance.";
+    "The background runs no action; choose its picture in step 2, How it looks.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
@@ -104,6 +105,14 @@ pub fn events_for_control(control: ControlKind) -> Vec<EventKind> {
     }
 }
 
+/// Whether control `number` of this kind has `event`. A touch section has Tap and Hold of its
+/// own; the flick and the swipes belong to the whole strip (number 0).
+pub fn control_has_event(control: ControlKind, number: u8, event: EventKind) -> bool {
+    let of_a_section = matches!(event, EventKind::TouchTap | EventKind::TouchPress);
+    events_for_control(control).contains(&event)
+        && (control != ControlKind::Touch || number == 0 || of_a_section)
+}
+
 /// Why `number` is no control of `model`, in the editor's words; `None` when
 /// the model has it (the strip, number 0, is a valid touch selection on every
 /// model with a touch strip). A model without dials or a touch strip refuses
@@ -121,12 +130,12 @@ pub fn control_number_error(
             Some(format!("The {} has no touch strip.", model.name))
         }
         ControlKind::Button if !model.is_valid_key(number) => Some(format!(
-            "Button {number} does not exist on the {}; its buttons are 1..={}.",
+            "Key {number} does not exist on the {}; its keys are 1..={}.",
             model.name,
             model.keys()
         )),
         ControlKind::Encoder if !model.is_valid_dial(number) => Some(format!(
-            "Encoder {number} does not exist on the {}; its encoders are 1..={}.",
+            "Dial {number} does not exist on the {}; its dials are 1..={}.",
             model.name, model.dials
         )),
         ControlKind::Touch if number > model.zones() => Some(format!(
@@ -418,13 +427,15 @@ pub fn control_summary(
             let action = trigger_from_selection_for(store.model(), control, number, event)
                 .ok()
                 .and_then(|trigger| bindings.and_then(|bindings| bindings.get(&trigger)));
-            format!("{}: {}", summary_event_label(event), action_summary(action))
+            let summary = action_summary(action, &store.page_names());
+            format!("{}: {summary}", summary_event_label(event))
         })
         .collect();
     if control == ControlKind::Button {
         if let Some(action) = bindings.and_then(|bindings| bindings.get(&Trigger::KeyHold(number)))
         {
-            lines.push(format!("Hold 2 seconds: {}", action_summary(Some(action))));
+            let summary = action_summary(Some(action), &store.page_names());
+            lines.push(format!("Hold 2 seconds: {summary}"));
         }
     }
     if control == ControlKind::Touch {
@@ -436,8 +447,8 @@ pub fn control_summary(
                 ] {
                     if let Some(action) = bindings.get(&trigger) {
                         lines.push(format!(
-                            "Section {zone} {label}: {}",
-                            action_summary(Some(action))
+                            "Touch section {zone} {label}: {}",
+                            action_summary(Some(action), &store.page_names())
                         ));
                     }
                 }
@@ -451,7 +462,7 @@ pub fn control_summary(
                     if *index == number {
                         lines.push(format!(
                             "Exact {ticks:+} ticks: {}",
-                            action_summary(Some(action))
+                            action_summary(Some(action), &store.page_names())
                         ));
                     }
                 }
@@ -465,7 +476,8 @@ pub fn control_summary(
 /// counterclockwise, then exact-tick overrides), else pressing. `None` when the
 /// dial has no binding on the layer's current touchscreen page.
 pub fn dial_legend(store: &LayerStore, layer: &str, number: u8) -> Option<String> {
-    dial_action(store, layer, number).map(|action| action_summary(Some(&action)))
+    dial_action(store, layer, number)
+        .map(|action| action_summary(Some(&action), &store.page_names()))
 }
 
 /// The action a dial's caption describes: turn, then exact ticks, then press.
@@ -489,8 +501,8 @@ pub fn dial_action(store: &LayerStore, layer: &str, number: u8) -> Option<Action
 }
 
 /// The short caption a key or touch section without artwork shows under its
-/// binding icon: the same wording as the editor's summaries.
-pub fn action_caption(action: &Action) -> String {
+/// binding icon: the same wording as the editor's summaries, naming pages as `pages` does.
+pub fn action_caption(action: &Action, pages: &PageNames) -> String {
     use crate::desktop_actions::DesktopAction;
     use crate::features::FeatureAction;
     // A website key or section shows only where it goes; the icon says what.
@@ -499,15 +511,15 @@ pub fn action_caption(action: &Action) -> String {
             return host;
         }
     }
-    action_summary(Some(action))
+    action_summary(Some(action), pages)
 }
 
 /// One line naming a step of a multi action: its action's summary, or how long it waits
 /// ("Wait 2 s" for whole seconds, else "Wait 750 ms").
-pub fn step_summary(step: &crate::features::MultiStep) -> String {
+pub fn step_summary(step: &crate::features::MultiStep, pages: &PageNames) -> String {
     use crate::features::MultiStep;
     match step {
-        MultiStep::Action(action) => action_summary(Some(action)),
+        MultiStep::Action(action) => action_summary(Some(action), pages),
         MultiStep::Wait { milliseconds } if milliseconds % 1000 == 0 => {
             format!("Wait {} s", milliseconds / 1000)
         }
@@ -623,7 +635,7 @@ pub fn strip_gestures(store: &LayerStore, layer: &str) -> Vec<GestureBinding> {
             icon.shown_on_controls().then(|| GestureBinding {
                 gesture,
                 icon,
-                summary: action_summary(Some(&action)),
+                summary: action_summary(Some(&action), &store.page_names()),
                 default,
             })
         })
@@ -646,11 +658,11 @@ fn summary_event_label(event: EventKind) -> &'static str {
     }
 }
 
-fn action_summary(action: Option<&Action>) -> String {
+fn action_summary(action: Option<&Action>, pages: &PageNames) -> String {
     let text = match action {
         None => return "Unassigned".into(),
         Some(Action::None) => "None".into(),
-        Some(Action::SwitchLayer(target)) => format!("Go to {target}"),
+        Some(Action::SwitchLayer(target)) => format!("Go to {}", pages.label(target)),
         Some(Action::Command(command)) => format!("Run {command}"),
         Some(Action::KeyPress { key }) => format!("Shortcut {key}"),
         Some(Action::Launch { executable, .. }) => format!("Open {}", executable.display()),
@@ -702,16 +714,20 @@ mod tests {
             ("HTTPS://Example.COM/", "Example.COM"),
             ("https://[::1]:8443/x", "[::1]"),
         ] {
-            assert_eq!(action_caption(&website(url)), caption, "{url}");
+            assert_eq!(caption_of(&website(url)), caption, "{url}");
         }
         // Without a recognizable host the summary is kept.
-        assert_eq!(action_caption(&website("not a url")), "Website not a url");
-        // The summary itself (inspector, tooltips) is unchanged.
+        assert_eq!(caption_of(&website("not a url")), "Website not a url");
+        // The summary itself (step panel, tooltips) is unchanged.
         assert_eq!(
-            action_summary(Some(&website("https://example.com"))),
+            action_summary(Some(&website("https://example.com")), &PageNames::default()),
             "Website https://example.com"
         );
         assert_eq!(url_host("mailto:someone@example.com"), None);
+    }
+
+    fn caption_of(action: &Action) -> String {
+        action_caption(action, &PageNames::default())
     }
 
     static TEMP_ID: AtomicUsize = AtomicUsize::new(0);
@@ -794,7 +810,7 @@ mod tests {
             .bind("Base", Trigger::ZoneTap(2), Action::Command("run".into()))
             .unwrap();
         assert!(control_summary(&store, "Base", ControlKind::Touch, 0)
-            .ends_with("Swipe down: Unassigned\nSection 2 Tap: Run run"));
+            .ends_with("Swipe down: Unassigned\nTouch section 2 Tap: Run run"));
         assert_eq!(
             control_summary(&store, "Missing", ControlKind::Button, 1),
             "Press: Unassigned"
@@ -1040,7 +1056,7 @@ mod tests {
         assert!(control_number_error(&PLUS, ControlKind::Touch, 0).is_none());
         assert_eq!(
             control_number_error(&PLUS, ControlKind::Encoder, 5).unwrap(),
-            "Encoder 5 does not exist on the Stream Deck +; its encoders are 1..=4."
+            "Dial 5 does not exist on the Stream Deck +; its dials are 1..=4."
         );
     }
 
@@ -1240,9 +1256,11 @@ mod tests {
             features::FeatureAction,
         };
         let row = |percent| {
-            action_summary(Some(&Action::Feature(FeatureAction::Desktop(
-                DesktopAction::volume(VolumeDirection::Up, percent),
-            ))))
+            let action = Action::Feature(FeatureAction::Desktop(DesktopAction::volume(
+                VolumeDirection::Up,
+                percent,
+            )));
+            action_summary(Some(&action), &PageNames::default())
         };
         assert_eq!(row(10), "Volume up 10%");
         assert_eq!(row(5), "Media VolumeUp");

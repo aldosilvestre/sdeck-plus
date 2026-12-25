@@ -427,6 +427,8 @@ fn open_dial_action(window: &Window, (event, label): (u32, &str)) {
     ui.action_picker.set_selected(5);
     ui.update_action_visibility();
     ui.feature_editor.choose_label(label);
+    // The action's fields are under its card, in step 1.
+    window.open_step("What it does");
 }
 
 fn await_sources(window: &Window, labels: &[&str]) {
@@ -446,7 +448,6 @@ fn every_dial_event_offers_the_obs_volume_and_mute_actions_in_the_obs_category()
             |_| {},
             |window| {
                 let ui = window.ui();
-                window.open_binding_tab();
                 ui.select_control(ControlKind::Encoder, Some(1), true)
                     .unwrap();
                 for (event, kind, caption) in [
@@ -483,7 +484,6 @@ fn a_dial_is_set_up_for_an_obs_source_from_the_dropdown_and_saving_never_runs_it
             |_| {},
             |window| {
                 let ui = window.ui();
-                window.open_binding_tab();
                 let editor = &ui.feature_editor;
                 let source = editor.obs_source().clone();
 
@@ -500,7 +500,7 @@ fn a_dial_is_set_up_for_an_obs_source_from_the_dropdown_and_saving_never_runs_it
                 );
                 source.dropdown().set_selected(2);
                 assert_eq!(source.chosen(), "Mic/Aux");
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -514,7 +514,7 @@ fn a_dial_is_set_up_for_an_obs_source_from_the_dropdown_and_saving_never_runs_it
                 assert_eq!(source.chosen(), "", "a new draft starts with no source");
                 source.dropdown().set_selected(3);
                 editor.set_step("3");
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -523,7 +523,9 @@ fn a_dial_is_set_up_for_an_obs_source_from_the_dropdown_and_saving_never_runs_it
                     Some(volume("Music", VolumeDirection::Down, 3))
                 );
 
-                // The step is a setting with bounds, 1 to 20 dB.
+                // The step is a setting with bounds, 1 to 20 dB. Only the parser is asked here:
+                // typed by the user, the last valid value would be saved.
+                let bounds_only = ui.autosave.quiet();
                 for text in ["0", "21", "abc", ""] {
                     editor.set_step(text);
                     assert!(editor.parse().is_err(), "{text:?}");
@@ -532,13 +534,14 @@ fn a_dial_is_set_up_for_an_obs_source_from_the_dropdown_and_saving_never_runs_it
                     editor.set_step(text);
                     assert!(editor.parse().is_ok(), "{text:?}");
                 }
+                drop(bounds_only);
 
                 // Press: toggle the mute of Desktop Audio. It has no step field.
                 open_dial_action(window, PRESS);
                 assert!(source.row().is_visible());
                 assert!(!editor.step_visible());
                 source.dropdown().set_selected(1);
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -605,7 +608,6 @@ fn a_saved_dial_source_obs_does_not_list_stays_chosen_and_is_marked() {
             },
             |window| {
                 let ui = window.ui();
-                window.open_binding_tab();
                 ui.select_control(ControlKind::Encoder, Some(1), true)
                     .unwrap();
                 ui.event_picker.set_selected(1);
@@ -649,7 +651,6 @@ fn offline_the_source_stays_as_saved_and_nothing_is_run() {
             },
             |window| {
                 let ui = window.ui();
-                window.open_binding_tab();
                 ui.select_control(ControlKind::Encoder, Some(1), true)
                     .unwrap();
                 ui.event_picker.set_selected(0);

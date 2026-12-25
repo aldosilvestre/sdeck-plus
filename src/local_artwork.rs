@@ -9,6 +9,12 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod edit;
+pub use edit::{
+    control_exists, ArtworkEdit, ArtworkRestoreError, ArtworkSnapshot, UndoHistory, UndoStep,
+    EDIT_CONFLICT, MAX_KEPT_PICTURE_BYTES, UNDO_BYTES, UNDO_STEPS,
+};
+
 const CONFIG_VERSION: &str = "streamdeck-artwork-v1";
 const LAYER_VERSION: &str = "streamdeck-artwork-v2";
 const TEXT_VERSION: &str = "streamdeck-artwork-v3";
@@ -53,7 +59,7 @@ impl ArtworkTarget {
         Self::EncoderZone(4),
     ];
 
-    /// Destinations offered by the Appearance picker; keys use their right-click menu.
+    /// Destinations offered by step 2's picture picker; keys use their own text and picture.
     pub const TOUCH: [Self; 5] = [
         Self::TouchStripBackground,
         Self::EncoderZone(1),
@@ -71,7 +77,7 @@ impl ArtworkTarget {
             .collect()
     }
 
-    /// The Appearance picker destinations of `model`: the strip (or the
+    /// The destinations of step 2's picture picker for `model`: the strip (or the
     /// window, or the keypad background), then its sections.
     pub fn touch_for(model: &DeviceModel) -> Vec<Self> {
         Self::TouchStripBackground
@@ -132,6 +138,14 @@ impl ArtworkTarget {
     }
 }
 
+/// How much artwork some pages show (see [`ArtworkStore::contents_of`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArtworkContents {
+    pub pictures: usize,
+    /// Keys with a button text.
+    pub texts: usize,
+}
+
 /// Manages the versioned assignment file and copied, app-owned image assets.
 pub struct ArtworkStore {
     root: PathBuf,
@@ -141,6 +155,10 @@ pub struct ArtworkStore {
     legacy: bool,
     compatibility_layer: String,
     model: &'static DeviceModel,
+    /// Which opening this is and what it removed since, to refuse stale Undo steps.
+    lineage: edit::Lineage,
+    /// While [`Self::edit_control`] runs, the assets commits dropped: deleted when it ends.
+    held_back: Option<Vec<String>>,
 }
 
 impl ArtworkStore {
@@ -175,6 +193,8 @@ impl ArtworkStore {
             legacy,
             compatibility_layer,
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -225,6 +245,8 @@ impl ArtworkStore {
             legacy: false,
             compatibility_layer: active_layer.to_owned(),
             model,
+            lineage: edit::Lineage::new(),
+            held_back: None,
         })
     }
 
@@ -331,8 +353,7 @@ impl ArtworkStore {
         extension: &str,
     ) -> io::Result<PathBuf> {
         self.check_assignable(layer, target)?;
-        Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        decode(bytes)?;
         self.adopt(layer, target, plain_extension(Some(extension)), |output| {
             output.write_all(bytes)
         })
@@ -340,13 +361,18 @@ impl ArtworkStore {
 
     fn check_assignable(&self, layer: &str, target: ArtworkTarget) -> io::Result<()> {
         self.check_mutation(layer)?;
+        self.check_target(target)?;
+        self.check_background(target)
+    }
+
+    fn check_target(&self, target: ArtworkTarget) -> io::Result<()> {
         if target.id_in(self.model).is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "unsupported artwork target",
             ));
         }
-        self.check_background(target)
+        Ok(())
     }
 
     /// A keypad background belongs to a page, so it needs layer-aware storage.
@@ -376,19 +402,7 @@ impl ArtworkStore {
         let name = format!("{}-{stamp}.{extension}", target.id_in(self.model));
         let assets = self.root.join("assets");
         let destination = assets.join(&name);
-        // Never overwrite an existing owned asset, even on a name collision.
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)?;
-        let copied = (|| {
-            copy(&mut output)?;
-            output.sync_all()
-        })();
-        if let Err(error) = copied {
-            let _ = fs::remove_file(&destination);
-            return Err(error);
-        }
+        create_asset(&destination, copy)?;
         let mut next = self.assignments.clone();
         next.insert((layer.to_owned(), target), name);
         if let Err(error) = self.commit(next) {
@@ -507,6 +521,24 @@ impl ArtworkStore {
         self.commit(next)
     }
 
+    /// What the pages and touch pages `owners` show, and removing them loses: assigned pictures
+    /// (keys, touch sections, the strip, the keypad or information window background) and
+    /// button texts. Rows that `layers` no longer shows, left on a keypad page when the touch
+    /// pages took over, are not counted. Reads only.
+    pub fn contents_of(
+        &self,
+        layers: &crate::layers::LayerStore,
+        owners: &[String],
+    ) -> ArtworkContents {
+        let shown = |(layer, target): &&(String, ArtworkTarget)| {
+            owners.contains(layer) && layers.artwork_owner(layer, *target) == layer
+        };
+        ArtworkContents {
+            pictures: self.assignments.keys().filter(shown).count(),
+            texts: self.button_texts.keys().filter(shown).count(),
+        }
+    }
+
     /// Remove all assignments before layer deletion. Reusing its name starts empty.
     /// Assets still referenced by any other layer or target are retained.
     pub fn remove_layer(&mut self, layer: &str) -> io::Result<()> {
@@ -525,7 +557,10 @@ impl ArtworkStore {
         next.retain(|(name, _), _| !layers.contains(name));
         let mut texts = self.button_texts.clone();
         texts.retain(|(name, _), _| !layers.contains(name));
-        self.commit_with_text(next, texts)
+        self.commit_with_text(next, texts)?;
+        // Noted for every page, rows or none: a new page may take its name.
+        self.lineage.note_removed(layers);
+        Ok(())
     }
 
     fn check_mutation(&self, layer: &str) -> io::Result<()> {
@@ -571,17 +606,50 @@ impl ArtworkStore {
             }
         }
         self.button_texts = texts;
-        let old = std::mem::replace(&mut self.assignments, next);
-        for name in old.values() {
-            if !self.assignments.values().any(|remaining| remaining == name) {
-                // Cleanup is best effort after the configuration commit, never before.
-                if !name.starts_with("./imagenes/") {
-                    let _ = fs::remove_file(self.root.join("assets").join(name));
-                }
-            }
+        let dropped = std::mem::replace(&mut self.assignments, next).into_values();
+        if let Some(held_back) = &mut self.held_back {
+            held_back.extend(dropped);
+        } else {
+            self.delete_unused(dropped);
         }
         Ok(())
     }
+
+    /// Delete the owned assets among `names` that no assignment uses.
+    fn delete_unused(&self, names: impl IntoIterator<Item = String>) {
+        for name in names {
+            if !name.starts_with("./imagenes/")
+                && !self.assignments.values().any(|used| *used == name)
+            {
+                // Cleanup is best effort after the configuration commit, never before.
+                let _ = fs::remove_file(self.root.join("assets").join(name));
+            }
+        }
+    }
+}
+
+/// Write a new asset file with `copy`; no partial file stays on failure.
+fn create_asset(path: &Path, copy: impl FnOnce(&mut fs::File) -> io::Result<()>) -> io::Result<()> {
+    // Never overwrite an existing owned asset, even on a name collision.
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let copied = (|| {
+        copy(&mut output)?;
+        output.sync_all()
+    })();
+    if copied.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    copied
+}
+
+/// Whether `bytes` are a picture.
+fn decode(bytes: &[u8]) -> io::Result<()> {
+    Pixbuf::from_read(io::Cursor::new(bytes.to_vec()))
+        .map(drop)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// `extension` when it is a short plain word, else `img`.
@@ -901,8 +969,16 @@ fn persist_backgrounds(
 }
 
 /// Atomically replace `root/name` with `text` through `name.tmp`.
+///
+/// A `name.tmp` left behind by a crash or a full disk is removed first, so it cannot block every
+/// later write. It is removed, never opened, so a link there is not written through; a folder
+/// there still fails the write.
 fn replace_file(root: &Path, name: &str, text: &str) -> io::Result<()> {
     let temp = root.join(format!("{name}.tmp"));
+    match fs::remove_file(&temp) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -937,6 +1013,84 @@ mod tests {
         let pixbuf = Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 2, 2).unwrap();
         pixbuf.fill(u32::from_str_radix(color, 16).unwrap());
         pixbuf.savev(path, "png", &[]).unwrap();
+    }
+
+    fn saved_text() -> ButtonText {
+        ButtonText {
+            text: "Saved".into(),
+            ..ButtonText::default()
+        }
+    }
+
+    /// A crash, or a disk that filled up, in the middle of a save leaves the temporary file.
+    #[test]
+    fn a_temporary_file_left_behind_does_not_block_later_saves() {
+        let root = temp();
+        let source = root.join("source.png");
+        png(&source, "ff0000ff");
+        let mut store = ArtworkStore::open_at_for_layer(&root, Some("Base")).unwrap();
+        let leftover = root.join("artwork.conf.tmp");
+        fs::write(&leftover, "streamdeck-artwork-v3\n42").unwrap();
+        store
+            .set_button_text_in_layer("Base", ArtworkTarget::Keypad(1), saved_text())
+            .unwrap();
+        fs::write(&leftover, "cut short").unwrap();
+        store
+            .assign_in_layer("Base", ArtworkTarget::Keypad(1), &source)
+            .unwrap();
+        assert!(!leftover.exists());
+        let reopened = ArtworkStore::open_at_for_layer(&root, Some("Base")).unwrap();
+        assert!(reopened.diagnostics().is_empty());
+        assert_eq!(
+            reopened.button_text_in_layer("Base", ArtworkTarget::Keypad(1)),
+            Some(&saved_text())
+        );
+        assert!(reopened
+            .assigned_path_in_layer("Base", ArtworkTarget::Keypad(1))
+            .unwrap()
+            .is_file());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_temporary_keypad_background_file_left_behind_does_not_block_later_saves() {
+        let root = temp();
+        let source = root.join("source.png");
+        png(&source, "0000ffff");
+        let model = &crate::device_model::CLASSIC;
+        let mut store = ArtworkStore::open_at_for_layer_model(&root, Some("Base"), model).unwrap();
+        let leftover = root.join(format!("{KEYPAD_BACKGROUND_FILE}.tmp"));
+        fs::write(&leftover, "cut short").unwrap();
+        store
+            .assign_in_layer("Base", ArtworkTarget::TouchStripBackground, &source)
+            .unwrap();
+        assert!(!leftover.exists());
+        assert!(
+            ArtworkStore::open_at_for_layer_model(&root, Some("Base"), model)
+                .unwrap()
+                .assigned_path_in_layer("Base", ArtworkTarget::TouchStripBackground)
+                .is_some()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A link left where the temporary file goes is replaced, never written through.
+    #[test]
+    fn a_link_left_as_the_temporary_file_is_not_written_through() {
+        let root = temp();
+        let mut store = ArtworkStore::open_at_for_layer(&root, Some("Base")).unwrap();
+        let other = root.join("other");
+        fs::write(&other, "keep me").unwrap();
+        std::os::unix::fs::symlink(&other, root.join("artwork.conf.tmp")).unwrap();
+        store
+            .set_button_text_in_layer("Base", ArtworkTarget::Keypad(2), saved_text())
+            .unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "keep me");
+        assert!(!fs::symlink_metadata(root.join("artwork.conf"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

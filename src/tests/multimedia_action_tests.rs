@@ -52,8 +52,8 @@ fn assert_none_and_audio_output_bindings_are_editable_saved_and_dispatched() {
         for label in &widgets.key_labels {
             ui.action_picker.set_selected(1);
             key_button(label).emit_clicked();
-            // The unsaved edit is only discarded after the user agrees to it.
-            discard_dialog().response(ResponseType::Accept);
+            // The unfinished edit (a command with no text) is dropped without a prompt: it was
+            // never saved, and the control keeps what it had.
             assert!(
                 !ui.is_dirty(),
                 "a freshly loaded control must be clean: {:?} vs {:?}",
@@ -104,7 +104,7 @@ fn assert_none_and_audio_output_bindings_are_editable_saved_and_dispatched() {
     ui.update_action_visibility();
     assert_eq!(ui.binding_from_widgets(&layers).unwrap().2, Action::None);
     assert!(!ui.return_toggle.is_visible() && !ui.return_row.is_visible());
-    click("Save binding");
+    commit_edits(ui);
     let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
         panic!("expected saved None binding");
     };
@@ -140,11 +140,15 @@ fn assert_none_and_audio_output_bindings_are_editable_saved_and_dispatched() {
     let action = Action::Feature(FeatureAction::Desktop(DesktopAction::SetAudioOutput {
         name,
     }));
-    ui.populate_action(&action);
-    click("Save binding");
-    let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
-        panic!("expected saved audio output binding");
+    // Chosen from the library, then the device picked in its list.
+    let Action::Feature(FeatureAction::Desktop(DesktopAction::SetAudioOutput { name })) = &action
+    else {
+        unreachable!();
     };
+    dial_action_tests::catalog_row(&widgets, "Change audio output").emit_clicked();
+    ui.feature_editor.choose_audio_output(name);
+    commit_edits(ui);
+    let snapshot = last_save(&requests).expect("expected saved audio output binding");
     snapshot.persist().unwrap();
     let reloaded = LayerStore::open_at(snapshot.root()).unwrap();
     assert_eq!(
@@ -166,7 +170,7 @@ fn assert_none_and_audio_output_bindings_are_editable_saved_and_dispatched() {
     ui.feature_editor.select_audio_rotation();
     let rotate = Action::Feature(FeatureAction::Desktop(DesktopAction::CycleAudioOutput));
     assert_eq!(ui.binding_from_widgets(&layers).unwrap().2, rotate);
-    click("Save binding");
+    commit_edits(ui);
     let LayerCommand::SaveBinding(snapshot, _) = requests.try_recv().unwrap() else {
         panic!("expected saved rotating output binding");
     };

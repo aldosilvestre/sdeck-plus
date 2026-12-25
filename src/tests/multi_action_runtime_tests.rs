@@ -1,4 +1,4 @@
-//! Multi action runs (feature task T3): strict order across the GTK thread and
+//! Multi action runs: strict order across the GTK thread and
 //! the workers, non-blocking waits, stop on the first failure, one run per binding.
 use super::key_hold_ui_tests::HoldFixture;
 use super::*;
@@ -93,12 +93,10 @@ impl Fixture {
             status: widgets.status.clone(),
             connection_detail: widgets.connection_detail.clone(),
             toast: widgets.toast.clone(),
-            binding_status: widgets.binding_status.clone(),
             feature_runtime: widgets.feature_runtime.clone(),
             preview: widgets.preview.clone(),
             touch_status: widgets.touch_status.clone(),
             artwork: hold.artwork.clone(),
-            organization_writes: widgets.organization_writes.clone(),
             ticks: dial_totals(),
         };
         let fixture = Self {

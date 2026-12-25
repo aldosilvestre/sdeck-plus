@@ -1,5 +1,5 @@
-//! The virtual Stream Deck Classic's plain HTTP + WebSocket server (S4, S5,
-//! S1 clean stop).
+//! The virtual Stream Deck Classic's plain HTTP + WebSocket server: login,
+//! transport and a clean stop.
 //!
 //! Every test starts a real server on 127.0.0.1 with an ephemeral port, then
 //! talks to it over plain TCP and with a tungstenite WebSocket client, through

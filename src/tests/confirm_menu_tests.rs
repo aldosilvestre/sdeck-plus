@@ -1,6 +1,6 @@
-//! Confirmation dialogs, the headerless Menu popover and the profile rows' Delete icons,
-//! as drawn in design/overlays/03-compact-command.html.
-use super::profile_row_tests::delete_button;
+//! Removal questions from the tree, the import confirmation and the headerless Menu popover, as
+//! drawn in design/overlays/03-compact-command.html and design/guided-overlays.
+use super::tree_support;
 use super::ui_refresh_tests::fixture;
 use super::*;
 
@@ -32,24 +32,25 @@ fn find_row(root: &gtk::Widget, caption: &str) -> Button {
         .unwrap_or_else(|| panic!("{caption} button"))
 }
 
-fn open_confirmation() -> Option<gtk::MessageDialog> {
-    gtk::Window::toplevels()
-        .snapshot()
-        .into_iter()
-        .filter_map(|window| window.downcast::<gtk::MessageDialog>().ok())
-        .find(|dialog| dialog.is_visible())
+/// A menu row's caption: its first label.
+fn row_caption(row: &Button) -> String {
+    let mut found = Vec::new();
+    descendants_of::<Label>(row.upcast_ref(), &mut found);
+    found
+        .first()
+        .map(|label| label.text().to_string())
+        .unwrap_or_default()
 }
 
-fn labels_of(dialog: &gtk::MessageDialog) -> Vec<String> {
-    let mut labels = Vec::new();
-    let mut child = dialog.message_area().first_child();
-    while let Some(widget) = child {
-        if let Some(label) = widget.downcast_ref::<Label>() {
-            labels.push(label.text().to_string());
-        }
-        child = widget.next_sibling();
+fn descendants_of<T: IsA<gtk::Widget>>(widget: &gtk::Widget, found: &mut Vec<T>) {
+    if let Some(value) = widget.downcast_ref::<T>() {
+        found.push(value.clone());
     }
-    labels
+    let mut child = widget.first_child();
+    while let Some(current) = child {
+        descendants_of(&current, found);
+        child = current.next_sibling();
+    }
 }
 
 fn with_studio(store: &mut LayerStore) {
@@ -65,31 +66,37 @@ fn with_studio(store: &mut LayerStore) {
     store.select("Studio");
 }
 
-/// The Delete icon in a profile's rail row.
-fn row_delete(fixture: &super::ui_refresh_tests::Fixture, profile: &str) -> Button {
-    delete_button(&fixture.widgets, profile).unwrap_or_else(|| panic!("{profile} Delete icon"))
+/// The destructive row of a profile's menu, and the removal question it asks.
+fn ask_delete(fixture: &super::ui_refresh_tests::Fixture, profile: &str) -> gtk::Dialog {
+    let runtime = &fixture.widgets.feature_runtime;
+    tree_support::run(runtime, profile, "Delete profile…");
+    tree_support::question(runtime)
 }
 
 #[test]
-fn deleting_a_profile_asks_in_the_artboard_wording() {
+fn deleting_a_profile_names_it_and_counts_what_goes() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("confirm-profile", with_studio) else {
             return;
         };
-        row_delete(&fixture, "Studio").emit_clicked();
-        let dialog = open_confirmation().expect("confirmation is open");
-        assert!(dialog.has_css_class("confirm-dialog"));
+        let dialog = ask_delete(&fixture, "Studio");
+        assert!(dialog.has_css_class("guided-decision"));
         assert_eq!(
-            labels_of(&dialog),
+            tree_support::words(&dialog),
             [
-                "Delete \u{201c}Studio\u{201d}?",
-                "1 page and 2 bindings go with it. This cannot be undone."
+                "Delete profile \u{201c}Studio\u{201d}?",
+                "1 page and 2 bindings go with it.\n\nThis cannot be undone."
             ]
         );
         let cancel = find_row(dialog.upcast_ref(), "Cancel");
-        let delete = find_row(dialog.upcast_ref(), "Delete");
+        let delete = find_row(dialog.upcast_ref(), "Delete profile");
         assert!(delete.has_css_class("destructive-action"));
         assert!(!cancel.has_css_class("destructive-action"));
+        assert_eq!(
+            dialog.default_widget().as_ref(),
+            Some(cancel.upcast_ref()),
+            "nothing is lost by pressing Enter"
+        );
         let mut hints = Vec::new();
         let mut stack = vec![cancel.clone().upcast::<gtk::Widget>()];
         while let Some(widget) = stack.pop() {
@@ -109,29 +116,43 @@ fn deleting_a_profile_asks_in_the_artboard_wording() {
 }
 
 #[test]
-fn page_and_touchscreen_confirmations_use_the_same_buttons_and_quotes() {
+fn page_and_folder_questions_use_the_same_buttons_and_quotes() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("confirm-page", with_studio) else {
             return;
         };
-        let mut buttons = Vec::new();
-        collect_layout_buttons(fixture.widgets.root.upcast_ref(), &mut buttons);
-        let delete_page = buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Delete page"))
-            .expect("Delete page")
-            .clone();
-        delete_page.emit_clicked();
-        let dialog = open_confirmation().expect("confirmation is open");
-        let labels = labels_of(&dialog);
-        assert!(
-            labels[0].starts_with('\u{201c}') || labels[0].starts_with("Delete \u{201c}"),
-            "{labels:?}"
-        );
-        assert!(labels[1].ends_with("This cannot be undone."), "{labels:?}");
-        find_row(dialog.upcast_ref(), "Cancel");
-        assert!(find_row(dialog.upcast_ref(), "Delete").has_css_class("destructive-action"));
-        dialog.response(ResponseType::Cancel);
+        let runtime = &fixture.widgets.feature_runtime;
+        tree_support::run(runtime, "Page 1", "New folder on this page…");
+        tree_support::submit_name(runtime, "Audio");
+        tree_support::open_row(runtime, "New page");
+        tree_support::submit_name(runtime, "Extra");
+        for (row, command, title, verb) in [
+            (
+                "Extra",
+                "Delete page…",
+                "Delete page \u{201c}Extra\u{201d}?",
+                "Delete page",
+            ),
+            (
+                "Audio",
+                "Delete folder…",
+                "Delete folder \u{201c}Audio\u{201d}?",
+                "Delete folder",
+            ),
+        ] {
+            if row == "Audio" {
+                tree_support::open_row(runtime, "Page 1");
+                tree_support::expand(runtime, "Page 1", true);
+            }
+            tree_support::run(runtime, row, command);
+            let dialog = tree_support::question(runtime);
+            let words = tree_support::words(&dialog);
+            assert_eq!(words[0], title);
+            assert!(words[1].ends_with("This cannot be undone."), "{words:?}");
+            find_row(dialog.upcast_ref(), "Cancel");
+            assert!(find_row(dialog.upcast_ref(), verb).has_css_class("destructive-action"));
+            dialog.response(ResponseType::Cancel);
+        }
     });
 }
 
@@ -141,7 +162,6 @@ fn cancel_and_escape_keep_the_profile_and_delete_removes_it() {
         let Some(fixture) = fixture("confirm-keep", with_studio) else {
             return;
         };
-        let row = row_delete(&fixture, "Studio");
         let stores = || {
             fixture
                 .layers
@@ -152,37 +172,39 @@ fn cancel_and_escape_keep_the_profile_and_delete_removes_it() {
                 .collect::<Vec<_>>()
         };
         let before = stores();
-        row.emit_clicked();
-        open_confirmation().unwrap().response(ResponseType::Cancel);
+        ask_delete(&fixture, "Studio").response(ResponseType::Cancel);
         assert_eq!(stores(), before, "Cancel leaves the stores unchanged");
-        row.emit_clicked();
-        open_confirmation().unwrap().close();
+        ask_delete(&fixture, "Studio").close();
         assert_eq!(stores(), before, "Escape leaves the stores unchanged");
-        row.emit_clicked();
-        open_confirmation().unwrap().response(ResponseType::Accept);
+        ask_delete(&fixture, "Studio").response(ResponseType::Accept);
         assert!(!stores().contains(&"Studio".to_string()));
         assert!(stores().contains(&"Base".to_string()));
     });
 }
 
 #[test]
-fn a_profile_delete_icon_is_destructive_and_off_for_base() {
+fn a_profile_delete_command_is_destructive_and_off_for_base() {
     run_gtk_test(|| {
         let Some(base) = fixture("confirm-base", |_| {}) else {
             return;
         };
-        let row = row_delete(&base, "Base");
-        assert!(!row.is_sensitive(), "Base cannot be deleted");
+        let runtime = &base.widgets.feature_runtime;
+        let menu = tree_support::menu_of(runtime, "Base");
+        let command = tree_support::command(&menu, "Delete profile…");
+        assert!(!command.is_sensitive(), "Base cannot be deleted");
+        menu.popdown();
         let Some(studio) = fixture("confirm-studio", with_studio) else {
             return;
         };
-        let row = row_delete(&studio, "Studio");
-        assert!(row.is_sensitive());
-        assert!(row.has_css_class("destructive-action"));
-        // No shortcut chip is faked on the icon.
+        let menu = tree_support::menu_of(&studio.widgets.feature_runtime, "Studio");
+        let command = tree_support::command(&menu, "Delete profile…");
+        assert!(command.is_sensitive());
+        assert!(command.has_css_class("destructive"));
+        // The key hint names a real shortcut of the command.
         let mut chips = Vec::new();
-        descendants_with_class(row.upcast_ref(), "key-hint", &mut chips);
-        assert!(chips.is_empty());
+        descendants_with_class(command.upcast_ref(), "key-hint", &mut chips);
+        assert_eq!(chips.len(), 1);
+        menu.popdown();
     });
 }
 
@@ -212,18 +234,14 @@ fn the_menu_popover_is_headerless_and_keeps_its_items() {
         let popover = menu.button().popover().expect("menu popover");
         let mut buttons = Vec::new();
         buttons_of(popover.upcast_ref(), &mut buttons);
-        let mut captions: Vec<_> = buttons
-            .iter()
-            .filter_map(button_caption)
-            .map(|caption| caption.to_string())
-            .collect();
+        let mut captions: Vec<_> = buttons.iter().map(row_caption).collect();
         captions.sort();
         assert_eq!(
             captions,
             [
-                "Export configuration...",
+                "Export configuration\u{2026}",
                 "Help",
-                "Import configuration...",
+                "Import configuration\u{2026}",
                 "Updates"
             ],
             "no Close row"
@@ -231,7 +249,10 @@ fn the_menu_popover_is_headerless_and_keeps_its_items() {
         let mut titles = Vec::new();
         descendants_with_class(popover.upcast_ref(), "section-label", &mut titles);
         assert!(titles.is_empty(), "no title row");
-        assert!(popover.has_css_class("command-menu"));
+        let mut headers = Vec::new();
+        descendants_with_class(popover.upcast_ref(), "overlay-header", &mut headers);
+        assert!(headers.iter().all(|header| !header.get_visible()));
+        assert!(popover.has_css_class("app-menu"));
         window.destroy();
     });
 }
@@ -248,13 +269,19 @@ fn the_import_confirmation_reads_like_the_other_confirmations() {
             &window,
             &gtk::Box::new(gtk::Orientation::Vertical, 0),
         );
+        menu.follow_device(Rc::new(Cell::new("Stream Deck Mini")));
         menu.select_path_for_test(true, std::path::PathBuf::from("/tmp/none.sdeck-plus.json"));
         let dialog = menu.confirmation_for_test().expect("import confirmation");
-        assert!(dialog.has_css_class("confirm-dialog"));
-        let dialog = dialog
-            .downcast::<gtk::MessageDialog>()
-            .expect("message dialog");
-        assert_eq!(labels_of(&dialog)[0], "Import configuration?");
+        assert!(dialog.has_css_class("guided-decision"));
+        assert!(dialog.has_css_class("popup-dialog"));
+        let mut titles = Vec::new();
+        descendants_with_class(dialog.upcast_ref(), "dialog-title", &mut titles);
+        let titles: Vec<_> = titles
+            .iter()
+            .filter_map(|title| title.downcast_ref::<Label>())
+            .map(|title| title.text().to_string())
+            .collect();
+        assert_eq!(titles, ["Replace the Stream Deck Mini configuration?"]);
         find_row(dialog.upcast_ref(), "Cancel");
         assert!(find_row(dialog.upcast_ref(), "Import").has_css_class("destructive-action"));
         dialog.response(ResponseType::Cancel);
@@ -285,8 +312,7 @@ fn confirm_and_menu_capture() {
             .save_to_png(directory.join("menu-popover.png"))
             .unwrap();
         anchor.popdown();
-        row_delete(&fixture, "Studio").emit_clicked();
-        let dialog = open_confirmation().expect("confirmation");
+        let dialog = ask_delete(&fixture, "Studio");
         wait_for_frame(&dialog);
         rendered_texture(&dialog, &dialog.child().unwrap())
             .save_to_png(directory.join("confirm-delete-profile.png"))

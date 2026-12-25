@@ -150,8 +150,19 @@ pub enum MonitorEvent {
         name: String,
     },
     LayerError(String),
-    /// Result of an explicit Save binding request, after persistence finishes.
+    /// A write of the layers and views that answers only when it fails did.
+    LayerSaveFailed(String),
+    /// Result of one binding write, after persistence finishes.
     BindingSaveResult(Result<(), String>),
+    /// Result of the write that closes an episode of failed writes. When it failed too,
+    /// `on_disk` is what the file holds for the controls the write asked about, and
+    /// `unwritten` names, in words, what else the files lack of what the window shows
+    /// (`None` when the worker never wrote and cannot tell).
+    Reconciled {
+        result: Result<(), String>,
+        on_disk: Vec<crate::layers::ControlSnapshot>,
+        unwritten: Option<Vec<String>>,
+    },
     /// Result of an explicit profile save, after persistence finishes.
     ProfileSaveResult(Result<(), String>),
     ConfigurationExportResult {
@@ -1265,6 +1276,58 @@ mod tests {
             }
             hid.shutdown();
         }
+    }
+
+    /// A device whose cable is pulled when the test says so.
+    struct PulledDevice {
+        read_started: Sender<()>,
+        pull: Receiver<()>,
+        written: Sender<Vec<u8>>,
+    }
+
+    impl Device for PulledDevice {
+        fn read(&self, _: &mut [u8]) -> Result<usize, String> {
+            self.read_started.send(()).unwrap();
+            let _ = self.pull.recv_timeout(Duration::from_secs(10));
+            Err("unplugged".into())
+        }
+        fn write(&self, report: &[u8]) -> Result<usize, String> {
+            self.written.send(report.to_vec()).unwrap();
+            Ok(report.len())
+        }
+        fn write_feature(&self, report: &[u8]) -> Result<usize, String> {
+            self.written.send(report.to_vec()).unwrap();
+            Ok(report.len())
+        }
+    }
+
+    #[test]
+    fn a_device_that_went_is_not_blanked_by_a_shutdown_already_under_way() {
+        let (events, _receiver) = std::sync::mpsc::channel();
+        let (read_started, entry) = std::sync::mpsc::channel();
+        let (pull, pulled) = std::sync::mpsc::channel();
+        let (written, writes) = std::sync::mpsc::channel();
+        let mut device = Some(PulledDevice {
+            read_started,
+            pull: pulled,
+            written,
+        });
+        let mut controller = single(
+            events,
+            move |_| Ok(device.take().unwrap()),
+            |_, _| panic!("unexpected preparation"),
+        );
+        entry.recv_timeout(Duration::from_secs(10)).unwrap();
+        // The brightness restored on connect.
+        assert_eq!(writes.try_iter().count(), 1);
+        controller.request_stop();
+        pull.send(()).unwrap();
+        controller.shutdown();
+        assert_eq!(
+            writes.try_iter().count(),
+            0,
+            "written to a device that went"
+        );
     }
 
     #[test]

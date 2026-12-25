@@ -153,17 +153,8 @@ impl Drop for Scratch {
 }
 
 /// Runs the main loop until `done` holds; a wake-up source keeps it from blocking.
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let wake = glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
-    let started = std::time::Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(20),
-            "timed out waiting for {what}"
-        );
-        glib::MainContext::default().iteration(true);
-    }
-    wake.remove();
+fn wait_until(what: &str, done: impl FnMut() -> bool) {
+    super::harness::wait_within(what, Duration::from_secs(20), done);
 }
 
 fn process_gone(pid: &str) -> bool {
@@ -206,29 +197,21 @@ fn error_texts(dialog: &AddPluginDialog) -> Vec<String> {
         .collect()
 }
 
-fn add_button(widgets: &MonitorWidgets) -> Button {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let found: Vec<Button> = buttons
-        .into_iter()
-        .filter(|b| b.tooltip_text().as_deref() == Some("Add plugin…"))
-        .collect();
-    assert_eq!(found.len(), 1, "exactly one add button");
-    found.into_iter().next().unwrap()
+/// Opens (or presents) the Add plugin window as the management popover's Add plugin does: the
+/// app's window as its parent, the outcome reported in the toast.
+fn press_add(widgets: &MonitorWidgets) {
+    let ui = widgets.binding_ui.clone();
+    let parent = widgets.root.root().and_downcast::<gtk::Window>();
+    crate::plugin_ui::manage::add(
+        &widgets.binding_ui.plugins,
+        parent.as_ref(),
+        Rc::new(move |message, failed| ui.report(message, failed)),
+    );
 }
 
 fn open_dialog(widgets: &MonitorWidgets) -> AddPluginDialog {
-    add_button(widgets).emit_clicked();
+    press_add(widgets);
     plugin_add_ui::current(&widgets.binding_ui.plugins).expect("the add dialog opened")
-}
-
-/// The width the window takes on screen: its border box. Without a compositing manager (Xvfb)
-/// GTK draws the `solid-csd` frame (5 px a side with Adwaita) inside the requested size, so
-/// `width()`, the content box, is 10 px narrower than asked there.
-fn shown_width(window: &gtk::Window) -> i32 {
-    window
-        .compute_bounds(window)
-        .map_or(0, |bounds| bounds.width().round() as i32)
 }
 
 /// A main window with a hub on `scratch` (temp plugins folder, injected staging options) and
@@ -358,69 +341,10 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
     run_gtk_test(|| {
         catalog_fixture("add-button", |widgets, _layers, _requests| {
             let hub = &widgets.binding_ui.plugins;
-            // No plugin folder and no plugin: the heading is still there and the add button lives
-            // in the "Action library" title row, right before Update plugins (odd/tasks/
-            // plugin-sidebar-style.md S9.2).
-            let heading: Vec<Label> = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .filter(|label| label.has_css_class("plugin-heading"))
-                .collect();
-            assert_eq!(heading.len(), 1, "the heading is always visible");
-            let add = add_button(widgets);
-            assert!(add.label().is_none(), "icon only");
-            let image = add.child().and_downcast::<gtk::Image>().expect("icon");
-            assert_eq!(image.icon_name().as_deref(), Some("list-add-symbolic"));
-            assert_eq!(add.tooltip_text().as_deref(), Some("Add plugin…"));
-            super::accessible_name::assert_label(&add, "Add plugin");
-            assert!(add.is_focusable() && add.is_sensitive());
-            let row = add.parent().expect("toolbar row");
-            assert_ne!(
-                heading[0].parent().as_ref(),
-                Some(&row),
-                "the heading row holds only the label"
-            );
-            let reload = add.next_sibling().expect("Update plugins follows");
-            assert_eq!(reload.tooltip_text().as_deref(), Some("Update plugins"));
-            assert_eq!(row.last_child().as_ref(), Some(&reload));
-            assert_eq!(heading[0].accessible_role(), gtk::AccessibleRole::Heading);
-            let hint = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .map(|label| label.text().to_string())
-                .find(|text| text.starts_with("No plugins yet"))
-                .expect("empty-state hint");
-            assert_eq!(
-                hint,
-                "No plugins yet. Use the Add plugin button in the toolbar to add one."
-            );
-            let root = Scratch::new("hint");
-            hub.load(root.plugins());
-            let rooted = labels_in(widgets.root.upcast_ref())
-                .into_iter()
-                .map(|label| label.text().to_string())
-                .find(|text| text.starts_with("No plugins yet"))
-                .expect("hint with a root");
-            assert_eq!(
-                rooted,
-                format!(
-                    "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
-                    root.plugins().display()
-                )
-            );
-
-            if let Some(directory) = std::env::var_os("STREAMDECK_CATALOG_QA_DIR") {
-                let native = widgets.root.native().expect("native");
-                wait_for_frame(&widgets.root);
-                std::fs::create_dir_all(&directory).unwrap();
-                rendered_texture(&native, &row)
-                    .save_to_png(Path::new(&directory).join("add-plugin-toolbar.png"))
-                    .unwrap();
-            }
-            // Loading rebuilt the list, not the title row: the same button, focusable as before.
-            assert_eq!(add_button(widgets), add, "the title row is not rebuilt");
             assert!(plugin_add_ui::current(hub).is_none());
-            add.emit_clicked();
+            press_add(widgets);
             let dialog = plugin_add_ui::current(hub).expect("dialog opened");
-            add.emit_clicked();
+            press_add(widgets);
             let again = plugin_add_ui::current(hub).expect("still open");
             assert_eq!(dialog.window(), again.window(), "one instance at a time");
             let titled = gtk::Window::list_toplevels()
@@ -446,6 +370,33 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
             );
             assert!(!dialog.install_button().is_sensitive());
             assert_eq!(install_caption(&dialog), "Install");
+            // The shared anatomy: the title with its close button as the title bar, and one
+            // action row of Close (with its Esc hint) then Install.
+            let titlebar = window.titlebar().expect("the header");
+            assert_eq!(
+                with_class(&titlebar, "overlay-title")[0]
+                    .downcast_ref::<Label>()
+                    .unwrap()
+                    .text(),
+                "Add plugin"
+            );
+            let mut header = Vec::new();
+            collect_catalog_buttons(&titlebar, &mut header);
+            assert_eq!(header.len(), 1, "the close button");
+            super::accessible_name::assert_label(&header[0], "Close");
+            let footer = with_class(window.child().unwrap().upcast_ref(), "overlay-footer");
+            let mut actions = Vec::new();
+            collect_catalog_buttons(&footer[0], &mut actions);
+            let captions: Vec<Vec<String>> = actions
+                .iter()
+                .map(|button| {
+                    labels_in(button.upcast_ref())
+                        .iter()
+                        .map(|label| label.text().to_string())
+                        .collect()
+                })
+                .collect();
+            assert_eq!(captions, [vec!["Close", "Esc"], vec!["Install"]]);
             let texts: Vec<String> = labels_in(window.upcast_ref())
                 .iter()
                 .map(|label| label.text().to_string())
@@ -469,7 +420,7 @@ fn the_add_button_sits_next_to_update_plugins_and_opens_one_dialog() {
                 ],
             );
             assert!(handled && !window.is_visible(), "Escape closes the dialog");
-            add.emit_clicked();
+            press_add(widgets);
             let reopened = plugin_add_ui::current(hub).expect("reopened");
             assert_ne!(reopened.window(), window);
             reopened.window().close();
@@ -562,23 +513,25 @@ fn a_folder_is_checked_previewed_and_installed_disabled() {
                 assert!(widgets.toast.root.reveals_child());
                 assert_eq!(
                     widgets.toast.label.text().as_str(),
-                    "Installed Fixture 2.0.0. It is disabled: enable it in the Plugins section."
+                    "Installed Fixture 2.0.0. It is disabled: enable it under Plugins."
                 );
                 assert!(!widgets.toast.tone.has_css_class("feedback-error"));
                 assert!(widgets.binding_ui.status.parent().is_none());
-                // Its own sidebar item, titled with its name and marked Off.
-                let titles: Vec<Label> = labels_in(widgets.root.upcast_ref())
+                // Listed in the picker under its name, its actions dimmed while it is off.
+                wait_for_frame(&widgets.root);
+                let headings: Vec<String> = labels_in(widgets.root.upcast_ref())
                     .into_iter()
-                    .filter(|l| l.has_css_class("catalog-category-name") && l.text() == "Fixture")
+                    .filter(|label| label.has_css_class("picker-group"))
+                    .map(|label| label.text().to_string())
                     .collect();
-                assert_eq!(titles.len(), 1, "its own sidebar item");
-                let line = titles[0].parent().expect("the header line");
                 assert!(
-                    labels_in(&line)
-                        .iter()
-                        .any(|l| l.has_css_class("plugin-off-mark") && l.text() == "Off"),
-                    "installed off"
+                    headings.contains(&"PLUGIN · FIXTURE".to_owned()),
+                    "{headings:?}"
                 );
+                for action in &manifest.actions {
+                    assert!(super::plugin_ui_tests::picker_row(widgets, &action.name)
+                        .has_css_class("picker-disabled"));
+                }
                 scratch.nothing_staged();
             },
         )
@@ -714,7 +667,7 @@ fn an_installed_id_offers_replace_which_disables_the_plugin_only_when_pressed() 
                     texts
                         .iter()
                         .any(|t| t.contains("already installed (version 1.0.0)")
-                            && t.contains("disables it until you enable it again")),
+                            && t.contains("disables it until you enable it again under Plugins")),
                     "{texts:?}"
                 );
                 // Checking alone changed nothing: still enabled, old version in place.
@@ -1048,7 +1001,7 @@ fn closing_during_an_install_lets_it_finish_then_rescans_and_reports() {
                 assert!(!hub.manifest("late").unwrap().1, "installed disabled");
                 assert_eq!(
                     widgets.toast.label.text().as_str(),
-                    "Installed Fixture 1.0.0. It is disabled: enable it in the Plugins section."
+                    "Installed Fixture 1.0.0. It is disabled: enable it under Plugins."
                 );
                 assert!(plugins_json(scratch).is_none());
                 assert!(!scratch.plugins().join("late/ran.marker").exists());
@@ -1768,13 +1721,27 @@ fn the_callouts_are_pinned_outside_the_scrolled_area() {
                         .contains("already installed (version 1.0.0)")
                         && first[1]
                             .text()
-                            .contains("disables it until you enable it again"),
+                            .contains("disables it until you enable it again under Plugins"),
                     "{}",
                     first[1].text()
                 );
                 assert!(callouts[0].has_css_class("info") && callouts[1].has_css_class("warning"));
                 let window = dialog.window();
-                wait_for_frame(&window);
+                // The window grows to its new contents over several frames, so the callouts
+                // move until it does: wait until it keeps its height for a few of them.
+                let (mut height, mut still) = (0, 0);
+                for _ in 0..120 {
+                    wait_for_frame(&window);
+                    still = if window.height() == height {
+                        still + 1
+                    } else {
+                        0
+                    };
+                    height = window.height();
+                    if still >= 6 {
+                        break;
+                    }
+                }
                 let body = window.child().unwrap();
                 let top_of =
                     |widget: &gtk::Widget| widget.compute_bounds(&body).expect("laid out").y();
@@ -1831,15 +1798,32 @@ fn the_error_callout_lists_alert_sentences_and_goes_away_with_the_next_edit() {
     });
 }
 
+/// The app window's size for the guided overlays' smallest-window guarantee.
+const SMALL: (i32, i32) = (935, 480);
+
+/// The window under `dialog`, resized to `size`, and a fresh dialog over it: the bound is taken
+/// when the dialog opens and when its contents change.
+fn reopen_over(
+    widgets: &MonitorWidgets,
+    dialog: &AddPluginDialog,
+    size: (i32, i32),
+) -> AddPluginDialog {
+    let parent = dialog.window().transient_for().expect("parent");
+    dialog.window().close();
+    parent.set_default_size(size.0, size.1);
+    wait_until("the app window to take its size", || {
+        parent.height() > 0 && parent.height() <= size.1
+    });
+    open_dialog(widgets)
+}
+
 #[test]
-fn the_window_defaults_to_660_by_760_and_nothing_is_clipped_there_or_at_520() {
+fn the_window_is_560_wide_and_nothing_is_clipped_in_the_default_and_smallest_windows() {
     run_gtk_test(|| {
         with_dialog(
             "sizes",
             |scratch| scratch.options(),
-            |_widgets, scratch, dialog| {
-                let window = dialog.window();
-                assert_eq!(window.default_size(), (660, 760));
+            |widgets, scratch, dialog| {
                 installed(scratch, "old", "dup", "1.0.0");
                 let long = "a-very-long-plugin-name-that-has-to-be-ellipsised-not-wide";
                 let project = rich_project(scratch, "new", "dup", all_found());
@@ -1849,23 +1833,27 @@ fn the_window_defaults_to_660_by_760_and_nothing_is_clipped_there_or_at_520() {
                 .unwrap();
                 manifest["name"] = long.into();
                 std::fs::write(project.join("manifest.json"), manifest.to_string()).unwrap();
-                run_check(dialog, &project.to_string_lossy());
-                assert_eq!(dialog.state_phase(), Phase::Replace);
-                let body = window.child().unwrap();
-                let (min_width, ..) = body.measure(gtk::Orientation::Horizontal, -1);
-                assert!(
-                    min_width <= 520,
-                    "the content fits 520 px: needs {min_width}"
-                );
-                let (min_height, ..) = body.measure(gtk::Orientation::Vertical, 660);
-                assert!(
-                    min_height <= 760,
-                    "the content fits 760 px: needs {min_height}"
-                );
-                for width in [660, 520] {
-                    window.set_default_size(width, 760);
-                    wait_until("the window to take its size", || {
-                        shown_width(&window) == width && window.height() > 0
+                let check = |dialog: &AddPluginDialog, at: &str| {
+                    let window = dialog.window();
+                    let parent = window.transient_for().expect("parent");
+                    run_check(dialog, &project.to_string_lossy());
+                    assert_eq!(dialog.state_phase(), Phase::Replace);
+                    let body = window.child().unwrap();
+                    let (min_width, ..) = body.measure(gtk::Orientation::Horizontal, -1);
+                    assert!(
+                        min_width <= 560,
+                        "the content fits 560 px: needs {min_width}"
+                    );
+                    wait_until("the window to fit the app window", || {
+                        let scroller = dialog.scroller();
+                        // The window still has its old size at first, which fits too: the
+                        // body has the height it asks for once the window took its new one.
+                        window.width() == 560
+                            && window.height() <= parent.height()
+                            && scroller.height()
+                                == scroller
+                                    .measure(gtk::Orientation::Vertical, scroller.width())
+                                    .1
                     });
                     wait_for_frame(&window);
                     let inside = |widget: &gtk::Widget, what: &str| {
@@ -1877,40 +1865,109 @@ fn the_window_defaults_to_660_by_760_and_nothing_is_clipped_there_or_at_520() {
                                 && bounds.y() >= 0.0
                                 && bounds.x() + bounds.width() <= body.width() as f32 + 0.5
                                 && bounds.y() + bounds.height() <= body.height() as f32 + 0.5,
-                            "{what} is clipped at {width}: {bounds:?} in {}x{}",
+                            "{what} is clipped {at}: {bounds:?} in {}x{}",
                             body.width(),
                             body.height()
                         );
                         assert!(
                             bounds.width() > 0.0 && bounds.height() > 0.0,
-                            "{what} is empty"
+                            "{what} is empty {at}"
                         );
                     };
-                    inside(dialog.entry().upcast_ref(), "the entry");
-                    inside(dialog.check_button().upcast_ref(), "Check plugin");
-                    inside(dialog.browse_button().upcast_ref(), "Browse");
                     inside(dialog.install_button().upcast_ref(), "Replace");
                     inside(dialog.scroller().upcast_ref(), "the scrolled preview");
                     inside(dialog.pinned().upcast_ref(), "the callouts");
-                    for footer in with_class(body.upcast_ref(), "plugin-add-footer") {
-                        inside(&footer, "the footer");
-                    }
+                    let footers = with_class(body.upcast_ref(), "plugin-add-footer");
+                    assert_eq!(footers.len(), 1);
+                    inside(&footers[0], "the footer");
                     let scroller = dialog.scroller();
                     assert!(
                         dialog.card().width() <= scroller.width(),
                         "the card fits its scroller"
                     );
-                    assert!(scroller.height() >= 160, "the card keeps room at {width}");
-                    capture_sized(dialog, "sized", width);
-                }
+                    assert!(scroller.height() >= 100, "the card keeps room {at}");
+                    // The source controls are in the scrolled body: at its top they show.
+                    scroller.vadjustment().set_value(0.0);
+                    wait_for_frame(&window);
+                    inside(dialog.entry().upcast_ref(), "the entry");
+                    inside(dialog.check_button().upcast_ref(), "Check plugin");
+                    inside(dialog.browse_button().upcast_ref(), "Browse");
+                    capture_sized(dialog, "sized", parent.height());
+                };
+                check(dialog, "by default");
+                let small = reopen_over(widgets, dialog, SMALL);
+                let closes = ClosesWindow(small.window());
+                check(&small, "over the smallest window");
+                drop(closes);
             },
         )
     });
 }
 
-/// `capture` for a named width: only the dark variant matters for the clipping review.
-fn capture_sized(dialog: &AddPluginDialog, name: &str, width: i32) {
-    capture(dialog, &format!("{name}-{width}"));
+#[test]
+fn over_a_short_window_the_pinned_notes_are_one_line_and_the_warning_leads_the_preview() {
+    run_gtk_test(|| {
+        with_dialog(
+            "short",
+            |scratch| scratch.options(),
+            |widgets, scratch, dialog| {
+                installed(scratch, "old", "dup", "1.0.0");
+                let project = rich_project(scratch, "new", "dup", all_found());
+                // In a tall window the whole notes are pinned and nothing repeats them.
+                run_check(dialog, &project.to_string_lossy());
+                let warnings = |dialog: &AddPluginDialog| {
+                    labels_in(dialog.scroller().upcast_ref())
+                        .into_iter()
+                        .filter(|label| label.text().contains("runs with your user's privileges"))
+                        .count()
+                };
+                assert_eq!(warnings(dialog), 0);
+
+                let small = reopen_over(widgets, dialog, SMALL);
+                let closes = ClosesWindow(small.window());
+                run_check(&small, &project.to_string_lossy());
+                assert_eq!(small.state_phase(), Phase::Replace);
+                assert_eq!(
+                    warnings(&small),
+                    1,
+                    "the whole warning scrolls with the preview"
+                );
+                let pinned = with_class(small.pinned().upcast_ref(), "plugin-callout");
+                let texts: Vec<Vec<String>> = pinned
+                    .iter()
+                    .map(|note| {
+                        labels_in(note)
+                            .iter()
+                            .map(|label| label.text().to_string())
+                            .collect()
+                    })
+                    .collect();
+                assert_eq!(
+                    texts,
+                    [
+                        [
+                            "Replacing disables the plugin",
+                            "\u{b7} Version 1.0.0 is installed."
+                        ],
+                        [
+                            "Runs as your user, not as administrator",
+                            "\u{b7} Read its code before you enable it."
+                        ],
+                    ]
+                );
+                wait_for_frame(&small.window());
+                for note in &pinned {
+                    assert!(note.height() <= 24, "one line: {}", note.height());
+                }
+                drop(closes);
+            },
+        )
+    });
+}
+
+/// `capture` for the height of the window under the dialog.
+fn capture_sized(dialog: &AddPluginDialog, name: &str, height: i32) {
+    capture(dialog, &format!("{name}-{height}"));
 }
 
 #[test]
@@ -1972,12 +2029,12 @@ fn missing_row_visible(dialog: &AddPluginDialog) -> bool {
 }
 
 #[test]
-fn the_missing_required_command_is_visible_without_scrolling_at_660_and_520() {
+fn the_missing_required_command_is_visible_without_scrolling_in_both_windows() {
     run_gtk_test(|| {
         with_dialog(
             "missingvisible",
             |scratch| scratch.options(),
-            |_widgets, scratch, dialog| {
+            |widgets, scratch, dialog| {
                 let requirements = serde_json::json!([
                     {"kind": "command", "name": "sh"},
                     {"kind": "command", "name": "sdeck-absent-tool"},
@@ -1985,9 +2042,7 @@ fn the_missing_required_command_is_visible_without_scrolling_at_660_and_520() {
                     {"kind": "command", "name": "sdeck-absent-two", "optional": true}
                 ]);
                 let project = rich_project(scratch, "need", "need", requirements);
-                let window = dialog.window();
-                for width in [660, 520] {
-                    window.set_default_size(width, 760);
+                let check = |dialog: &AddPluginDialog, at: &str| {
                     run_check(dialog, &project.to_string_lossy());
                     assert_eq!(
                         dialog.state_phase(),
@@ -1997,21 +2052,30 @@ fn the_missing_required_command_is_visible_without_scrolling_at_660_and_520() {
                     );
                     assert!(!expander_in(dialog, "Actions").is_expanded());
                     wait_until("the missing row to be visible", || {
-                        shown_width(&window) == width && missing_row_visible(dialog)
+                        missing_row_visible(dialog)
                     });
+                    // And it stays there once the layout has settled.
+                    for _ in 0..8 {
+                        wait_for_frame(&dialog.window());
+                    }
+                    assert!(missing_row_visible(dialog), "still visible {at}");
                     let pinned = dialog.pinned();
                     assert!(
                         !pinned.is_ancestor(&dialog.scroller()),
                         "callouts stay pinned"
                     );
                     assert!(pinned.is_visible());
-                    capture(dialog, &format!("missing-{width}"));
+                    capture(dialog, &format!("missing-{at}"));
                     // The user can reopen Actions.
                     let actions = expander_in(dialog, "Actions");
                     actions.set_expanded(true);
                     assert!(actions.is_expanded());
-                    dialog.entry().set_text("");
-                }
+                };
+                check(dialog, "by-default");
+                let small = reopen_over(widgets, dialog, SMALL);
+                let closes = ClosesWindow(small.window());
+                check(&small, "over-the-smallest-window");
+                drop(closes);
             },
         )
     });

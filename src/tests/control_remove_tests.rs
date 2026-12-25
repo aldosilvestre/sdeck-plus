@@ -21,16 +21,9 @@ fn click(widgets: &MonitorWidgets, caption: &str) {
         .emit_clicked();
 }
 
-/// Click a Dials-tab preset to assign it to the selected dial.
+/// Click a dial preset in the picker to assign it to the selected dial.
 fn apply_preset(widgets: &MonitorWidgets, caption: &str) {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let tooltip = format!("Drag {caption} onto a dial, or click to assign to the selected dial.");
-    buttons
-        .iter()
-        .find(|button| button.tooltip_text().as_deref() == Some(tooltip.as_str()))
-        .expect("dial preset row")
-        .emit_clicked();
+    super::dial_action_tests::catalog_row(widgets, caption).emit_clicked();
 }
 
 /// Use the Undo that the removal's toast offers.
@@ -67,7 +60,7 @@ fn removing_a_dial_after_a_preset_clears_every_turn_and_the_legend() {
             apply_preset(widgets, "Volume");
             assert!(ui.dial_legends[0].is_visible());
             // The event picker is back on Press, yet the whole dial goes.
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             let store = layers.borrow();
             for trigger in [
                 Trigger::EncoderPress(1),
@@ -123,7 +116,7 @@ fn one_undo_restores_every_event_return_and_display_of_the_dial() {
             select_dial(widgets, layers, 2);
             while requests.try_recv().is_ok() {}
             // Remove with Press selected, then move to another control.
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             assert!(layers
                 .borrow()
                 .binding("Base", &Trigger::Rotation(2, 3))
@@ -183,7 +176,7 @@ fn removing_a_key_with_a_hold_action_clears_both_and_undo_restores_both() {
             ui.select_control(ControlKind::Button, Some(3), true)
                 .unwrap();
             ui.load_selected_binding(layers);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             assert!(layers
                 .borrow()
                 .binding("Base", &Trigger::KeyPress(3))
@@ -213,7 +206,7 @@ fn removing_a_key_with_a_single_event_works_as_before() {
             ui.select_control(ControlKind::Button, Some(2), true)
                 .unwrap();
             ui.load_selected_binding(layers);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             assert!(layers
                 .borrow()
                 .binding("Base", &Trigger::KeyPress(2))
@@ -228,13 +221,13 @@ fn removing_a_key_with_a_single_event_works_as_before() {
 }
 
 #[test]
-fn removing_a_control_says_so_only_in_the_toast_and_leaves_no_undo_button() {
+fn removing_a_control_says_so_only_in_the_toast_and_enables_the_one_undo_button() {
     run_gtk_test(|| {
         catalog_fixture("remove-toast-only", |widgets, layers, _requests| {
             let ui = &widgets.binding_ui;
             select_key(widgets, layers, 2);
             assert_eq!(ui.status.text(), "Binding loaded for editing.");
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             assert!(layers
                 .borrow()
                 .binding("Base", &Trigger::KeyPress(2))
@@ -255,53 +248,52 @@ fn removing_a_control_says_so_only_in_the_toast_and_leaves_no_undo_button() {
                 .filter_map(button_caption)
                 .filter(|caption| caption.contains("Undo"))
                 .collect();
-            assert!(undo_buttons.is_empty(), "{undo_buttons:?}");
+            // One Undo button stands in the panel's footer (the history's, as the toast's is),
+            // and the removal is its latest step.
+            assert_eq!(undo_buttons, ["Undo"]);
+            assert!(ui.autosave.undo_button().is_sensitive());
         })
     });
 }
 
-/// The side panel's toolbar, found from the window body: it holds only the plugin buttons row.
-fn binding_toolbar(widgets: &MonitorWidgets) -> gtk::Widget {
-    fn find(widget: &gtk::Widget) -> Option<gtk::Widget> {
-        if widget.has_css_class("binding-toolbar") {
-            return Some(widget.clone());
-        }
-        let mut child = widget.first_child();
-        while let Some(current) = child {
-            if let Some(found) = find(&current) {
-                return Some(found);
-            }
-            child = current.next_sibling();
-        }
-        None
-    }
-    find(widgets.root.upcast_ref()).expect("the side panel has a binding toolbar")
-}
-
+/// Only the toast confirms a removal: the panel's footer line carries the autosave state, never
+/// the removal's message, and the editor's status line is not in the window.
 #[test]
 fn no_status_message_shows_below_the_plugin_buttons() {
     run_gtk_test(|| {
         catalog_fixture("remove-no-status-row", |widgets, layers, _requests| {
             let ui = &widgets.binding_ui;
-            let toolbar = binding_toolbar(widgets);
-            let buttons = toolbar.first_child().expect("plugin buttons row");
-            assert!(buttons.next_sibling().is_none(), "only the buttons row");
-            toolbar
-                .next_sibling()
-                .and_downcast::<gtk::StackSwitcher>()
-                .expect("the Action/Dials/Binding tabs follow the toolbar");
+            let footer_texts = || -> Vec<String> {
+                super::preview_model_tests::descendants_of::<gtk::Box>(widgets.root.upcast_ref())
+                    .into_iter()
+                    .filter(|row| row.has_css_class("step-footer"))
+                    .flat_map(|footer| {
+                        super::preview_model_tests::descendants_of::<Label>(footer.upcast_ref())
+                    })
+                    .filter(|label| label.is_mapped())
+                    .map(|label| label.text().to_string())
+                    .collect()
+            };
             let check = |when: &str| {
-                wait_for_frame(&toolbar);
+                wait_for_frame(&widgets.root);
                 assert!(!ui.status.is_mapped(), "{when}: no inline message");
-                assert!(!ui.status.is_ancestor(&toolbar), "{when}");
-                assert_eq!(toolbar.height(), buttons.height(), "{when}: no blank row");
+                for message in [
+                    "Control configuration removed.",
+                    "No binding exists for that control.",
+                ] {
+                    let shown = footer_texts();
+                    assert!(
+                        !shown.iter().any(|text| text == message),
+                        "{when}: {shown:?}"
+                    );
+                }
             };
 
             select_key(widgets, layers, 2);
             check("binding loaded");
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             check("removed");
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             check("nothing to remove");
             assert!(widgets.toast.root.reveals_child());
             assert_eq!(
@@ -328,7 +320,7 @@ fn the_toast_shows_at_the_top_center_of_the_window() {
             window.set_child(Some(&widgets.toast.wrap(&widgets.root)));
             wait_for_frame(&window);
             select_key(widgets, layers, 2);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             let toast = &widgets.toast.root;
             let overlay = toast.parent().expect("the toast overlays the window body");
             wait_for_frame(toast);
@@ -357,7 +349,7 @@ fn the_undo_toast_stays_ten_seconds_and_then_can_no_longer_restore() {
         catalog_fixture("remove-undo-expiry", |widgets, layers, _requests| {
             select_key(widgets, layers, 2);
             let shown = std::time::Instant::now();
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             let lifetime = ui::time_until_closed(&widgets.toast, shown, Duration::from_secs(15))
                 .expect("the removal toast closes by itself");
             assert!(lifetime >= Duration::from_secs(10), "{lifetime:?}");
@@ -387,9 +379,9 @@ fn a_later_removal_replaces_the_earlier_undo_which_runs_once() {
                 )
                 .unwrap();
             select_key(widgets, layers, 2);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             select_key(widgets, layers, 3);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             undo(widgets);
             assert_eq!(
                 layers.borrow().binding("Base", &Trigger::KeyPress(3)),
@@ -468,7 +460,7 @@ fn undo_after_a_later_edit_refuses_and_keeps_the_new_binding() {
             ui.select_control(ControlKind::Button, Some(2), true)
                 .unwrap();
             ui.load_selected_binding(layers);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             layers
                 .borrow_mut()
                 .bind(
@@ -519,7 +511,7 @@ fn touch_remove_and_undo(number: u8, gone: &[Trigger], kept: &[Trigger]) {
         ui.select_control(ControlKind::Touch, Some(number), true)
             .unwrap();
         ui.load_selected_binding(layers);
-        click(widgets, "Remove binding");
+        click(widgets, "Remove");
         for trigger in gone {
             assert!(
                 layers.borrow().binding("Base", trigger).is_none(),
@@ -580,7 +572,7 @@ fn removing_a_binding_offers_undo_in_the_toast_and_using_it_restores_the_binding
                     .unwrap();
             }
             select_dial(widgets, layers, 2);
-            click(widgets, "Remove binding");
+            click(widgets, "Remove");
             assert!(layers
                 .borrow()
                 .binding("Base", &Trigger::EncoderPress(2))

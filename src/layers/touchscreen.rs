@@ -268,7 +268,10 @@ impl Touchscreens {
         Ok(result)
     }
 
+    /// Write `touchscreen.json` alone. The caller holds the root (see `root_lock`).
     pub(super) fn persist(&self, root: &Path) -> io::Result<()> {
+        // A dead writer's journal reads the staged file, which is about to be replaced.
+        recover(root)?;
         match self.stage(root)? {
             Some(temp) => fs::rename(temp, root.join(FILE)),
             None => Ok(()),
@@ -277,6 +280,7 @@ impl Touchscreens {
 
     /// The synced intent and staged touch inode make interrupted publication
     /// restart-recoverable: pending touch means rollback; consumed touch means commit.
+    /// The caller holds the root (see `root_lock`), so a journal found here has no live writer.
     pub(super) fn persist_with_layers(&self, root: &Path, layers: &[u8]) -> io::Result<()> {
         recover(root)?;
         let touch_temp = self.stage(root)?;
@@ -301,15 +305,24 @@ impl Touchscreens {
             fs::File::open(root)?.sync_all()?;
             #[cfg(test)]
             interrupt_save(2);
+            #[cfg(test)]
+            refuse_cleanup(root);
             Ok(())
         })();
-        recover(root).map_err(|error| {
-            io::Error::other(format!(
+        match (publication, recover(root)) {
+            (publication, Ok(())) => publication,
+            // Both files are in place and synced, so the pair is saved: the journal left behind
+            // says so to whoever reads next (consumed touch means commit). A failure here would
+            // have the caller act as if the files held what they held before.
+            (Ok(()), Err(error)) => {
+                eprintln!("The journal of a saved configuration stays for now: {error}");
+                Ok(())
+            }
+            (Err(_), Err(error)) => Err(io::Error::other(format!(
                 "paired save recovery pending at {}: {error}",
                 root.join(JOURNAL).display()
-            ))
-        })?;
-        publication
+            ))),
+        }
     }
 
     fn stage(&self, root: &Path) -> io::Result<Option<PathBuf>> {
@@ -465,20 +478,59 @@ impl Touchscreens {
     }
 }
 
+/// What the journal of an unfinished paired save records: whether there was a `layers.conf`
+/// before it. `None` when there is no journal.
+fn journal(root: &Path) -> io::Result<Option<bool>> {
+    match fs::read(root.join(JOURNAL)) {
+        Ok(intent) => match intent.as_slice() {
+            b"layers" => Ok(Some(true)),
+            b"empty" => Ok(Some(false)),
+            _ => Err(invalid("invalid paired save recovery journal")),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The `layers.conf` the last finished save left, found without changing anything: the backup
+/// while an interrupted pair is unrepaired, `None` while there was none before it.
+/// `touchscreen.json` needs no such answer: until a save is complete it is still the old one.
+pub(crate) fn committed_layers(root: &Path) -> io::Result<Option<PathBuf>> {
+    let current = root.join("layers.conf");
+    let Some(had_layers) = journal(root)? else {
+        return Ok(Some(current));
+    };
+    if !root.join("touchscreen.json.tmp").try_exists()? {
+        return Ok(Some(current));
+    }
+    if !had_layers {
+        return Ok(None);
+    }
+    let backup = root.join(BACKUP);
+    // A lost backup is an error, not an empty configuration.
+    fs::metadata(&backup)?;
+    Ok(Some(backup))
+}
+
+/// Before the pair is read: repair what a dead writer left, where `lock` proves it is dead and
+/// the folder can be written, and say which `layers.conf` to read.
+pub(super) fn settle(root: &Path, lock: &root_lock::RootLock) -> io::Result<Option<PathBuf>> {
+    if lock.held() {
+        match recover(root) {
+            Ok(()) => return Ok(Some(root.join("layers.conf"))),
+            Err(error) if root_lock::cannot_write(&error) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    committed_layers(root)
+}
+
 /// Reconcile an interrupted pair before parsing either configuration file.
 /// Keep the backup linked until the recovery decision itself is durable.
-pub(super) fn recover(root: &Path) -> io::Result<()> {
-    let intent = match fs::read(root.join(JOURNAL)) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return discard(&root.join(BACKUP))
-        }
-        Err(error) => return Err(error),
-    };
-    let had_layers = match intent.as_slice() {
-        b"layers" => true,
-        b"empty" => false,
-        _ => return Err(invalid("invalid paired save recovery journal")),
+/// Only for the holder of the root: a journal is otherwise a running save's.
+fn recover(root: &Path) -> io::Result<()> {
+    let Some(had_layers) = journal(root)? else {
+        return discard(&root.join(BACKUP));
     };
     if root.join("touchscreen.json.tmp").try_exists()? {
         if had_layers {
@@ -496,8 +548,10 @@ pub(super) fn recover(root: &Path) -> io::Result<()> {
     discard(&root.join(BACKUP))
 }
 
+/// Remove `path` if it is there. A read-only filesystem refuses even to remove nothing, so
+/// look first.
 fn discard(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
+    match fs::symlink_metadata(path).and_then(|_| fs::remove_file(path)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
@@ -513,10 +567,28 @@ fn interrupt_save(step: u8) {
     });
 }
 
+/// Step 3 of the test hook: the folder stops taking changes once both files are in place.
+#[cfg(test)]
+fn refuse_cleanup(root: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    super::INTERRUPT_TOUCH_SAVE.with(|flag| {
+        if flag.get() == 3 {
+            flag.set(0);
+            fs::set_permissions(root, fs::Permissions::from_mode(0o500))
+                .expect("the folder of a test");
+        }
+    });
+}
+
 fn stage_file(root: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     use std::io::Write;
     let temp = root.join(format!("{name}.tmp"));
-    let mut file = fs::File::create(&temp)?;
+    // A crash can leave one behind, not always writable: replace it, never write through it.
+    discard(&temp)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     Ok(temp)
@@ -677,7 +749,10 @@ impl LayerStore {
         }
         // Copy all references in one atomic artwork commit, with originals retained.
         artwork.copy_touchscreen_assignments(&copies)?;
-        next.persist(&self.root)?;
+        {
+            let _lock = root_lock::acquire(&self.root)?;
+            next.persist(&self.root)?;
+        }
         self.touchscreens = next;
         Ok(())
     }
@@ -689,6 +764,16 @@ impl LayerStore {
             return Ok(());
         }
         let profiles = organization.profiles();
+        let removed: Vec<String> = self
+            .touchscreens
+            .profiles
+            .iter()
+            .filter(|(name, _)| !profiles.contains(*name))
+            .flat_map(|(_, profile)| profile.pages.iter().map(|page| page.name.clone()))
+            .collect();
+        for page in removed {
+            self.lineage.note_removed(&page);
+        }
         self.touchscreens
             .profiles
             .retain(|name, _| profiles.contains(name));
@@ -778,6 +863,7 @@ impl LayerStore {
             return Err(invalid("a profile must keep at least one touchscreen page"));
         }
         data.pages.remove(index);
+        self.lineage.note_removed(owner);
         if index < data.selected {
             data.selected -= 1;
         }

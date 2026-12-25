@@ -1,7 +1,7 @@
-//! The virtual deck's remembered settings (S5 port; S4 says the password is
-//! never among them): `virtual-deck.json` in the app's config directory holds
-//! the port only, validated when read, replaced atomically, private (0600),
-//! and never overwritten while invalid. A file from an earlier build that
+//! The virtual deck's remembered settings (the port; the password is never
+//! among them): `virtual-deck.json` in the app's config directory holds the
+//! port only, validated when read, replaced atomically, private (0600), and
+//! never overwritten while invalid. A file from an earlier build that
 //! still holds a password (an Argon2id `password_hash`, or a verifier's
 //! `salt`, `iterations`, `stored_key` and `server_key`) is valid: its port is
 //! kept, those fields are ignored, and the next save drops them.
@@ -172,7 +172,7 @@ fn a_missing_config_directory_is_created_private() {
     assert_eq!(mode(&dir.join(FILE_NAME)), 0o600);
 }
 
-/// L40: the password lives in memory only. A file an earlier build wrote
+/// The password lives in memory only. A file an earlier build wrote
 /// with a password in it opens without error on its port, is left as it is
 /// until the next save, and that save keeps the port and drops the rest.
 #[test]

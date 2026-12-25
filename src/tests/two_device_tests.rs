@@ -122,11 +122,7 @@ pub(super) fn start_pair_with(tag: &str, prepare: impl FnOnce(&SessionRoots)) ->
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     seed(&roots);
     prepare(&roots);
-    // An id of its own: earlier tests may still hold the anonymous application path.
-    let app = gtk::Application::new(
-        Some("dev.streamdeck.SimulatedPairTest"),
-        gtk::gio::ApplicationFlags::NON_UNIQUE,
-    );
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let bus = SimBus::default();
     let slot = Rc::new(RefCell::new(None));
@@ -405,6 +401,8 @@ fn saving_in_the_shown_session_writes_only_that_models_root() {
             let root = plus_root.clone();
             move || stored_binding(&root, &PLUS, 5)
         });
+        // The binding's file is one of several the save writes.
+        drain_worker(&pair.runtime(&PLUS));
         assert_eq!(
             tree(&xl_root),
             xl_before,
@@ -418,6 +416,7 @@ fn saving_in_the_shown_session_writes_only_that_models_root() {
             let root = xl_root.clone();
             move || stored_binding(&root, &PLUS_XL, 20)
         });
+        drain_worker(&pair.runtime(&PLUS_XL));
         assert_eq!(
             tree(&plus_root),
             plus_before,
@@ -688,7 +687,7 @@ fn focus_events_reach_every_session() {
 }
 
 #[test]
-fn the_menu_and_updates_follow_the_shown_session_and_open_one_dialog() {
+fn the_menu_and_updates_follow_the_shown_session_and_open_one_page() {
     run_gtk_test(|| {
         let Some(pair) = start_pair("pair-menu") else {
             return;
@@ -699,19 +698,35 @@ fn the_menu_and_updates_follow_the_shown_session_and_open_one_dialog() {
             Rc::ptr_eq(bound.layers(), pair.runtime(model).layers())
         };
         assert!(bound_to(&PLUS));
+        let popover = pair.registry.menu().button().popover().unwrap();
+        // The Updates page of the one Menu popover, never a window of its own.
         let open = || {
-            gtk::Window::list_toplevels()
+            let pages = super::preview_model_tests::descendants_of::<Label>(popover.upcast_ref())
+                .into_iter()
+                .filter(|label| {
+                    label.is_mapped()
+                        && label.has_css_class("overlay-title")
+                        && label.text() == "Updates"
+                })
+                .count();
+            let windows = gtk::Window::list_toplevels()
                 .into_iter()
                 .filter_map(|w| w.downcast::<gtk::Dialog>().ok())
                 .filter(|d| d.is_visible() && d.title().as_deref() == Some("Updates"))
-                .count()
+                .count();
+            (popover.is_visible(), pages, windows)
         };
         for model in [&PLUS_XL, &PLUS, &PLUS_XL] {
             pair.registry.show(model, SwitchReason::Device);
             assert!(bound_to(model), "the menu acts on {}", model.name);
             pair.registry.menu().present_updates();
             pair.registry.menu().present_updates();
-            assert_eq!(open(), 1, "one Updates dialog after showing {}", model.name);
+            assert_eq!(
+                open(),
+                (true, 1, 0),
+                "one Updates page after showing {}",
+                model.name
+            );
         }
         assert_eq!(
             pair.app
@@ -1163,6 +1178,25 @@ impl Seeded {
     }
 }
 
+/// Waits until the layer worker of `runtime` has finished every write it was sent: it takes its
+/// commands in order, so its answer to a command that does nothing comes after them.
+fn drain_worker(runtime: &FeatureRuntime) {
+    // Watch every change of the status: what a device does may replace the answer before the
+    // next look at it.
+    let answered = Rc::new(Cell::new(false));
+    let seen = answered.clone();
+    let watch = runtime.status.connect_label_notify(move |status| {
+        if status.text().starts_with("Could not execute layer action:") {
+            seen.set(true);
+        }
+    });
+    // An empty command is refused before anything runs: nothing is written, only answered.
+    runtime.execute("drain".into(), Action::Command(String::new()));
+    let seen = answered.clone();
+    wait_until("the layer worker to answer", move || seen.get());
+    runtime.status.disconnect(watch);
+}
+
 #[test]
 fn a_random_script_only_ever_changes_the_edited_models_root() {
     run_gtk_test(|| {
@@ -1174,26 +1208,19 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
         let models: [&'static DeviceModel; 2] = [&PLUS, &PLUS_XL];
         let devices = [&plus_device, &xl_device];
         let mut random = Seeded(0x5DEC_0DE5_1234_ABCD);
-        // Let startup writes land before the first snapshot.
-        pair.settle();
-        let stable = |root: &Path| {
-            let mut last = tree(root);
-            loop {
-                let until = Instant::now() + Duration::from_millis(8);
-                while Instant::now() < until {
-                    glib::MainContext::default().iteration(false);
-                }
-                let now = tree(root);
-                if now == last {
-                    return now;
-                }
-                last = now;
+        // Both roots, once neither worker has a write left to finish.
+        let settled = || {
+            for model in models {
+                drain_worker(&pair.runtime(model));
             }
+            [tree(&roots[0]), tree(&roots[1])]
         };
+        // Let startup writes be asked for, then finish, before the first snapshot.
+        pair.settle();
+        let mut before = settled();
         for step in 0..300u32 {
             let side = random.next(2) as usize;
             let (own, other) = (side, 1 - side);
-            let before = [stable(&roots[0]), stable(&roots[1])];
             let runtime = pair.runtime(models[own]);
             let writes = match random.next(4) {
                 0 => {
@@ -1227,7 +1254,7 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
                     true
                 }
                 2 => {
-                    // A tap on a key nothing is bound to.
+                    // A tap, which writes nothing: key 7 is unbound or emits an earlier edit.
                     tap_key(devices[own], models[own], 6);
                     false
                 }
@@ -1236,16 +1263,15 @@ fn a_random_script_only_ever_changes_the_edited_models_root() {
                     false
                 }
             };
+            let after = settled();
             if writes {
-                let root = roots[own].clone();
-                let unchanged = before[own].clone();
-                wait_until("the write to land", move || tree(&root) != unchanged);
+                assert_ne!(after[own], before[own], "step {step}: the write landed");
             }
-            let after = stable(&roots[other]);
             assert_eq!(
-                after, before[other],
+                after[other], before[other],
                 "step {step} changed the other model's root"
             );
+            before = after;
         }
     });
 }

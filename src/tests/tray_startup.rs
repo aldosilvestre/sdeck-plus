@@ -17,17 +17,10 @@ impl ksni::Tray for TestTray {
 fn isolated(test: fn()) {
     const CHILD: &str = "SDECK_TRAY_STARTUP_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let result = std::process::Command::new("dbus-run-session")
-            .arg("--")
-            .arg(std::env::current_exe().unwrap())
-            .args([
-                std::thread::current().name().unwrap(),
-                "--exact",
-                "--nocapture",
-            ])
-            .env(CHILD, "1")
-            .status()
-            .unwrap();
+        let name = std::thread::current().name().unwrap().to_owned();
+        let result = super::harness::run_on_own_bus(&name, |child| {
+            child.env(CHILD, "1");
+        });
         assert!(result.success(), "isolated tray test failed: {result}");
         return;
     }
@@ -302,7 +295,7 @@ fn production_install_handles_absent_pending_and_late_trays_without_changing_pre
         let original = std::fs::read(&preference).unwrap();
         super::run_gtk_test(|| {
             for mode in ["absent", "pending", "late"] {
-                let app = gtk::Application::new(None::<&str>, gio::ApplicationFlags::NON_UNIQUE);
+                let app = super::harness::application();
                 let window = Rc::new(RefCell::new(None::<gtk::ApplicationWindow>));
                 let created = window.clone();
                 app.connect_startup(move |app| {
@@ -371,6 +364,13 @@ fn production_install_handles_absent_pending_and_late_trays_without_changing_pre
                 if let Some(window) = window.borrow_mut().take() {
                     window.destroy();
                 }
+                // Closing the window leaves the "System tray unavailable" notice, which is a
+                // window of its own.
+                for window in gtk::Window::list_toplevels() {
+                    if let Ok(notice) = window.downcast::<gtk::MessageDialog>() {
+                        notice.destroy();
+                    }
+                }
                 watcher.borrow_mut().take();
                 assert_eq!(result, glib::ExitCode::SUCCESS, "{mode}");
                 assert!(!expired.get(), "lifecycle guard expired: {mode}");
@@ -392,7 +392,7 @@ fn production_install_handles_absent_pending_and_late_trays_without_changing_pre
 #[test]
 fn pending_close_is_safe_and_late_readiness_preserves_open_configuration() {
     super::run_gtk_test(|| {
-        let app = gtk::Application::new(None::<&str>, gio::ApplicationFlags::NON_UNIQUE);
+        let app = super::harness::application();
         app.register(gio::Cancellable::NONE).unwrap();
         let action = crate::tray::install_close_preference(&app, false);
         let window = gtk::ApplicationWindow::builder().application(&app).build();

@@ -1,6 +1,6 @@
-//! Removing an installed plugin: its folder under the plugins root and its config folder
-//! (odd/tasks/plugin-remove.md S5, S6). Headless, no GTK; the bindings that use the plugin are
-//! removed by the caller first ([`crate::layers::LayerStore::remove_plugin_bindings`]).
+//! Removing an installed plugin: its folder under the plugins root and its config folder.
+//! Headless, no GTK; the bindings that use the plugin are removed by the caller first
+//! ([`crate::layers::LayerStore::remove_plugin_bindings`]).
 
 use super::install::unused_name;
 use super::{valid_id, PluginError, PluginRegistry};

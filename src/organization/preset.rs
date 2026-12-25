@@ -1,7 +1,7 @@
-//! Applying a plugin preset (odd/tasks/plugin-presets.md S7, S13): a new keypad page named after
-//! the preset in the current profile and folder and, when the preset has dial or touch content, a
-//! new touch page in the same profile with its merges. Every binding goes to a new page, so no
-//! existing page changes. Built on copies: an error changes neither store.
+//! Applying a plugin preset: a new keypad page named after the preset in the current profile and
+//! folder and, when the preset has dial or touch content, a new touch page in the same profile
+//! with its merges. Every binding goes to a new page, so no existing page changes. Built on
+//! copies: an error changes neither store.
 
 use super::{invalid, Organization};
 use crate::device_model::DeviceModel;
@@ -90,8 +90,8 @@ pub fn describe_missing_controls(missing: &[MissingControl]) -> String {
             }),
         ),
         (
-            "section",
-            "sections",
+            "touch section",
+            "touch sections",
             numbers(|control| match control {
                 MissingControl::Section(n) => Some(n),
                 _ => None,
@@ -161,7 +161,7 @@ pub struct PresetPlan {
 pub struct AppliedPreset {
     /// Layer key of the new keypad page.
     pub page: String,
-    /// Its display name.
+    /// What to show for it; see [`super::PageNames`].
     pub page_name: String,
     /// Owner of the new touch page, when the preset has dial or touch content.
     pub touch_page: Option<String>,
@@ -249,9 +249,11 @@ impl Organization {
         }
         *self = organization;
         *layers = next;
+        // The plan's name is unique in its folder only; a namesake elsewhere adds the number.
+        let page_name = self.page_names().name(&page).to_owned();
         Ok(AppliedPreset {
             page,
-            page_name: plan.page_name,
+            page_name,
             touch_page,
         })
     }

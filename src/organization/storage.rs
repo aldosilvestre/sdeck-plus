@@ -233,15 +233,23 @@ pub(super) fn persist(
     })
     .map_err(io::Error::other)?;
     fs::create_dir_all(root)?;
-    let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-    let temp = root.join(format!(
-        ".organization.json.{}.{sequence}.tmp",
-        std::process::id()
-    ));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)?;
+    let (temp, mut file) = loop {
+        let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let temp = root.join(format!(
+            ".organization.json.{}.{sequence}.tmp",
+            std::process::id()
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+        {
+            Ok(file) => break (temp, file),
+            // Left by a crashed run that had the same process number.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
     let result = (|| {
         file.write_all(&bytes)?;
         file.sync_all()?;

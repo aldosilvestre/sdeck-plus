@@ -1,6 +1,9 @@
-use super::{action, invalid, LayerStore, NavigationAction, Organization};
+use super::{
+    action, invalid, page_name, LayerStore, NavigationAction, Organization, View, OWNER_GONE,
+    PAGE_GONE,
+};
 use crate::{features::FeatureAction, layers::Action};
-use std::io;
+use std::{collections::BTreeSet, io};
 
 /// Whether `action` opens the folder `name`.
 fn opens_folder(action: &Action, name: &str) -> bool {
@@ -11,16 +14,41 @@ fn opens_folder(action: &Action, name: &str) -> bool {
 impl Organization {
     /// Sorted direct child folders belonging to the selected page.
     pub fn folders(&self, layers: &LayerStore) -> Vec<String> {
+        self.folders_on(layers, layers.active())
+    }
+
+    /// Sorted direct child folders of the page `page`.
+    pub fn folders_on(&self, layers: &LayerStore, page: &str) -> Vec<String> {
         self.views
             .iter()
             .filter(|(key, view)| {
-                layers.layers().contains_key(*key)
-                    && view.parent_page.as_deref() == Some(layers.active())
+                layers.layers().contains_key(*key) && view.parent_page.as_deref() == Some(page)
             })
             .filter_map(|(_, view)| view.folder.last().cloned())
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
+    }
+
+    /// Rename the selected page without changing its layer key or coordinates.
+    ///
+    /// # Errors
+    /// Rejects blank names, control characters and names longer than 64 bytes
+    /// before changing metadata. Surrounding spaces are trimmed.
+    pub fn rename_page(&mut self, layers: &LayerStore, name: &str) -> io::Result<()> {
+        self.rename_page_at(layers, layers.active(), name)
+    }
+
+    /// [`Self::rename_page`] for the page `key`.
+    ///
+    /// # Errors
+    /// The same as [`Self::rename_page`], and an unknown `key`; nothing changes then.
+    pub fn rename_page_at(&mut self, layers: &LayerStore, key: &str, name: &str) -> io::Result<()> {
+        let name = page_name(name)?;
+        let mut view = self.page_view(layers, key, PAGE_GONE)?;
+        view.page_name = Some(name);
+        self.views.insert(key.to_owned(), view);
+        Ok(())
     }
 
     /// Remove the selected page and its owned descendants.
@@ -28,42 +56,66 @@ impl Organization {
     /// # Errors
     /// Base is protected. Errors leave both stores unchanged.
     pub fn remove_page(&mut self, layers: &mut LayerStore) -> io::Result<()> {
-        if layers.active() == crate::layers::DEFAULT_LAYER {
+        let active = layers.active().to_owned();
+        self.remove_page_at(layers, &active)
+    }
+
+    /// Remove the page `key` and its owned descendants. The selection moves only when it goes
+    /// with them: to the nearest page of `key`'s folder, else to the page that holds it, else
+    /// to another page of the profile, else to Base.
+    ///
+    /// # Errors
+    /// Base is protected and `key` must exist. Errors leave both stores unchanged.
+    pub fn remove_page_at(&mut self, layers: &mut LayerStore, key: &str) -> io::Result<()> {
+        if key == crate::layers::DEFAULT_LAYER {
             return Err(invalid("Base page is protected"));
         }
-        let active = self.active_view(layers);
-        let removed = self.descendants([layers.active().to_owned()]);
-        let selection = self
-            .views
+        let target = self.page_view(layers, key, PAGE_GONE)?;
+        let removed = self.descendants([key.to_owned()]);
+        let selection = removed
+            .contains(layers.active())
+            .then(|| self.selection_after(layers, &target, &removed));
+        self.remove_views(layers, &removed)?;
+        if let Some(selection) = selection {
+            layers.select(&selection);
+        }
+        Ok(())
+    }
+
+    fn selection_after(
+        &self,
+        layers: &LayerStore,
+        target: &View,
+        removed: &BTreeSet<String>,
+    ) -> String {
+        let survives = |key: &str| !removed.contains(key) && layers.layers().contains_key(key);
+        self.views
             .iter()
-            .filter(|(key, view)| {
-                !removed.contains(*key)
-                    && layers.layers().contains_key(*key)
-                    && view.same_folder(&active)
-            })
-            .min_by_key(|(_, view)| (view.page.abs_diff(active.page), view.page))
+            .filter(|(key, view)| survives(key) && view.same_folder(target))
+            .min_by_key(|(_, view)| (view.page.abs_diff(target.page), view.page))
             .map(|(key, _)| key.clone())
-            .or_else(|| {
-                active
-                    .parent_page
-                    .clone()
-                    .filter(|key| !removed.contains(key) && layers.layers().contains_key(key))
-            })
+            .or_else(|| target.parent_page.clone().filter(|key| survives(key)))
             .or_else(|| {
                 self.views
                     .iter()
-                    .filter(|(key, view)| {
-                        !removed.contains(*key)
-                            && layers.layers().contains_key(*key)
-                            && view.profile == active.profile
-                    })
+                    .filter(|(key, view)| survives(key) && view.profile == target.profile)
                     .min_by_key(|(_, view)| (view.folder.len(), view.page))
                     .map(|(key, _)| key.clone())
             })
-            .unwrap_or_else(|| crate::layers::DEFAULT_LAYER.to_owned());
-        self.remove_views(layers, &removed)?;
-        layers.select(&selection);
-        Ok(())
+            .unwrap_or_else(|| crate::layers::DEFAULT_LAYER.to_owned())
+    }
+
+    /// The pages of the folder `name` that hangs from `page`.
+    fn folder_pages(&self, layers: &LayerStore, page: &str, name: &str) -> Vec<String> {
+        self.views
+            .iter()
+            .filter(|(key, view)| {
+                layers.layers().contains_key(*key)
+                    && view.parent_page.as_deref() == Some(page)
+                    && view.folder.last().is_some_and(|folder| folder == name)
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// Remove only the selected page's named child folder and its descendants.
@@ -74,25 +126,31 @@ impl Organization {
     /// # Errors
     /// Invalid or missing local folder names leave both stores unchanged.
     pub fn remove_folder(&mut self, layers: &mut LayerStore, name: &str) -> io::Result<()> {
+        let active = layers.active().to_owned();
+        self.remove_folder_on(layers, &active, name)
+    }
+
+    /// [`Self::remove_folder`] for the folder `name` that hangs from `page`. The selection moves
+    /// only when it is inside the folder, to `page`.
+    ///
+    /// # Errors
+    /// The same as [`Self::remove_folder`], and an unknown `page`; both stores stay unchanged.
+    pub fn remove_folder_on(
+        &mut self,
+        layers: &mut LayerStore,
+        page: &str,
+        name: &str,
+    ) -> io::Result<()> {
         action::validate_folder(name)?;
-        let children: Vec<_> = self
-            .views
-            .iter()
-            .filter(|(key, view)| {
-                layers.layers().contains_key(*key)
-                    && view.parent_page.as_deref() == Some(layers.active())
-                    && view.folder.last().is_some_and(|folder| folder == name)
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
+        self.page_view(layers, page, OWNER_GONE)?;
+        let children = self.folder_pages(layers, page, name);
         if children.is_empty() {
             return Err(invalid("unknown local folder"));
         }
-        let owner = layers.active().to_owned();
         let opens = |action: &Action| opens_folder(action, name);
         let links: Vec<_> = layers
             .layers()
-            .get(&owner)
+            .get(page)
             .ok_or_else(|| invalid("unknown owning page"))?
             .bindings
             .iter()
@@ -100,17 +158,21 @@ impl Organization {
             .map(|(trigger, action)| (trigger.clone(), action.clone().without_steps(opens)))
             .collect();
         let removed = self.descendants(children);
+        let inside = removed.contains(layers.active());
         // Stage the link cleanup so any error leaves both stores unchanged.
         let mut updated = layers.clone();
         for (trigger, kept) in links {
             match kept {
-                Some(action) => updated.bind_configuration(&owner, trigger, action)?,
+                Some(action) => updated.bind_configuration(page, trigger, action)?,
                 None => {
-                    updated.unbind(&owner, &trigger)?;
+                    updated.unbind(page, &trigger)?;
                 }
             }
         }
         self.remove_views(&mut updated, &removed)?;
+        if inside {
+            updated.select(page);
+        }
         *layers = updated;
         Ok(())
     }
@@ -131,25 +193,35 @@ impl Organization {
         old: &str,
         new: &str,
     ) -> io::Result<()> {
+        let active = layers.active().to_owned();
+        self.rename_folder_on(layers, &active, old, new)
+    }
+
+    /// [`Self::rename_folder`] for the folder `old` that hangs from `page`.
+    ///
+    /// # Errors
+    /// The same as [`Self::rename_folder`], and an unknown `page`; both stores stay unchanged.
+    pub fn rename_folder_on(
+        &mut self,
+        layers: &mut LayerStore,
+        page: &str,
+        old: &str,
+        new: &str,
+    ) -> io::Result<()> {
         action::validate_folder(new)?;
-        let owner = layers.active().to_owned();
-        let children: Vec<_> = self
-            .views
-            .iter()
-            .filter(|(key, view)| {
-                layers.layers().contains_key(*key)
-                    && view.parent_page.as_deref() == Some(owner.as_str())
-                    && view.folder.last().is_some_and(|folder| folder == old)
-            })
-            .map(|(key, _)| key.clone())
-            .collect();
+        self.page_view(layers, page, OWNER_GONE)?;
+        let children = self.folder_pages(layers, page, old);
         let Some(depth) = children.first().map(|key| self.views[key].folder.len() - 1) else {
             return Err(invalid("unknown local folder"));
         };
         if old == new {
             return Ok(());
         }
-        if self.folders(layers).iter().any(|folder| folder == new) {
+        if self
+            .folders_on(layers, page)
+            .iter()
+            .any(|folder| folder == new)
+        {
             return Err(invalid("folder already exists"));
         }
         // Stage both stores so any error leaves them untouched.
@@ -168,7 +240,7 @@ impl Organization {
         let opens = |action: &Action| opens_folder(action, old);
         let links: Vec<_> = layers
             .layers()
-            .get(&owner)
+            .get(page)
             .ok_or_else(|| invalid("unknown owning page"))?
             .bindings
             .iter()
@@ -185,7 +257,7 @@ impl Organization {
                     leaf
                 }
             });
-            updated.bind_configuration(&owner, trigger, action)?;
+            updated.bind_configuration(page, trigger, action)?;
         }
         *layers = updated;
         self.views = views;
@@ -200,7 +272,7 @@ impl Organization {
         if profile == crate::layers::DEFAULT_LAYER {
             return Err(invalid("Base profile is protected"));
         }
-        let removed: std::collections::BTreeSet<_> = layers
+        let removed: BTreeSet<_> = layers
             .layers()
             .keys()
             .filter(|key| self.profile_for_key(key) == profile)
@@ -212,11 +284,8 @@ impl Organization {
         self.remove_views(layers, &removed)
     }
 
-    fn descendants(
-        &self,
-        roots: impl IntoIterator<Item = String>,
-    ) -> std::collections::BTreeSet<String> {
-        let mut removed: std::collections::BTreeSet<_> = roots.into_iter().collect();
+    fn descendants(&self, roots: impl IntoIterator<Item = String>) -> BTreeSet<String> {
+        let mut removed: BTreeSet<_> = roots.into_iter().collect();
         loop {
             let before = removed.len();
             for (key, view) in &self.views {
@@ -237,7 +306,7 @@ impl Organization {
     fn remove_views(
         &mut self,
         layers: &mut LayerStore,
-        removed: &std::collections::BTreeSet<String>,
+        removed: &BTreeSet<String>,
     ) -> io::Result<()> {
         if removed.contains(crate::layers::DEFAULT_LAYER) {
             return Err(invalid("Base page is protected"));

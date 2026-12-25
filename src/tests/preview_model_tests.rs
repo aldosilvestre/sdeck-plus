@@ -69,6 +69,17 @@ pub(super) fn model_fixture(
     model: &'static DeviceModel,
     setup: impl FnOnce(&mut LayerStore, &mut ArtworkStore),
 ) -> Option<ModelFixture> {
+    model_fixture_at(tag, model, std::path::Path::new("layers"), setup)
+}
+
+/// [`model_fixture`] with its layer store in `folder` under the fixture's scratch directory:
+/// `devices/<id>` makes it that model's data folder, as in the app.
+pub(super) fn model_fixture_at(
+    tag: &str,
+    model: &'static DeviceModel,
+    folder: &std::path::Path,
+    setup: impl FnOnce(&mut LayerStore, &mut ArtworkStore),
+) -> Option<ModelFixture> {
     if !init_gtk_for_test() {
         return None;
     }
@@ -83,7 +94,7 @@ pub(super) fn model_fixture(
             .unwrap()
             .as_nanos()
     ));
-    let mut store = LayerStore::open_at_model(root.join("layers"), model).unwrap();
+    let mut store = LayerStore::open_at_model(root.join(folder), model).unwrap();
     let mut images =
         ArtworkStore::open_at_for_layer_model(root.join("artwork"), Some("Base"), model).unwrap();
     setup(&mut store, &mut images);
@@ -276,8 +287,8 @@ pub(super) fn tab_order(
 }
 
 /// Studio's unscaled Stream Deck + drawing, rendered with the fixed look below. Its strip's
-/// gesture badges draw 11 px binding glyphs, so it follows their weights and centring
-/// (odd/tasks/binding-icon-style.md); nothing else in it changed.
+/// gesture badges draw 11 px binding glyphs, so it follows their weights and centring; nothing
+/// else in it changed.
 const PLUS_GOLDEN_HASH: u64 = 0xa17bb3d5c6a89692;
 
 /// Unrealizes the renderer however the test ends: GSK aborts if a realized renderer is freed.
@@ -452,7 +463,7 @@ fn plus_preview_retains_the_shipped_geometry_and_renders_the_studio_theme() {
         for (index, zone) in buttons[9..13].iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         assert!(buttons[0].has_css_class("control-selected"));
@@ -507,7 +518,7 @@ fn xl_preview_has_36_keys_six_dials_and_six_aligned_sections() {
         for (index, zone) in zones.iter().enumerate() {
             assert_eq!(
                 zone.tooltip_text().unwrap(),
-                format!("Touch zone {}", index + 1)
+                format!("Touch section {}", index + 1)
             );
         }
         // Each section is centred over its dial.
@@ -567,32 +578,36 @@ fn the_preview_contract_holds_at_the_default_window_for_both_models() {
             );
             let chassis = chassis_of(&root);
             let scale = chassis.compute_transform(&bin).unwrap().to_2d().unwrap().0 as f32;
+            // The artboard's columns (sidebar 252, step panel 340) leave the deck 558 px of the
+            // default window: the + shows at 100% or more, the wider + XL just under it.
+            let least = if model == &PLUS { 1.0 } else { 0.97 };
             assert!(
-                (1.0..=PREVIEW_MAX_SCALE as f32).contains(&scale),
-                "{}",
+                (least..=PREVIEW_MAX_SCALE as f32).contains(&scale),
+                "{}: {scale}",
                 model.id
             );
+            eprintln!("GTK default window preview scale of {}: {scale}", model.id);
             let displayed = card.compute_bounds(&bin).unwrap();
             assert!((displayed.width() - card_bounds.width() * scale).abs() < 1.0);
             assert!((displayed.height() - card_bounds.height() * scale).abs() < 1.0);
-            // The preview sits beside the catalog, entirely inside the window.
+            // The preview sits beside the step panel, entirely inside the window.
             let window_bounds = bin
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(window_bounds.x() + window_bounds.width() <= DEFAULT_WIDTH as f32);
-            let sidebar = class_of(&root, "settings-sidebar");
-            let side = sidebar
+            let panel = class_of(&root, "studio-panel");
+            let side = panel
                 .compute_bounds(&f.widgets.scroller.child().unwrap())
                 .unwrap();
             assert!(
-                side.x() + side.width() <= window_bounds.x(),
-                "{}: the catalog stays in its own column",
+                window_bounds.x() + window_bounds.width() <= side.x() + 0.5,
+                "{}: the panel stays in its own column",
                 model.id
             );
             assert!(
                 side.y() <= window_bounds.y()
                     && side.y() + side.height() >= window_bounds.y() + window_bounds.height(),
-                "{}: the library spans the full height of the preview",
+                "{}: the panel spans the full height of the preview",
                 model.id
             );
             // Every control is a usable target and is not clipped.
@@ -993,10 +1008,10 @@ fn dial_6_shows_its_action_caption_and_hover_summary_on_the_xl() {
         // The hover text names the control on the model's own numbering.
         assert_eq!(
             dial.tooltip_text().unwrap(),
-            format!("Encoder 6 · {}", summary.text().replace('\n', " · ")),
+            format!("Dial 6 · {}", summary.text().replace('\n', " · ")),
         );
         let key = f.widgets.preview.control(ControlRef::Key(30)).unwrap();
-        assert!(key.tooltip_text().unwrap().starts_with("Button 30 · "));
+        assert!(key.tooltip_text().unwrap().starts_with("Key 30 · "));
         assert!(key.tooltip_text().unwrap().contains("echo thirty"));
         // Unbinding clears the caption on the next refresh.
         f.layers
@@ -1121,15 +1136,14 @@ fn the_artwork_target_picker_and_clicks_follow_the_models_sections() {
             return;
         };
         let root: gtk::Widget = h.window.clone().upcast();
-        // The shown session's picker; the expander keeps its content outside
-        // the widget chain while collapsed.
+        // The shown session's picker, in its step panel.
         let shown_picker = || {
-            let section = descendants_of::<gtk::Expander>(&root)
+            let page = descendants_of::<gtk::Stack>(&root)
                 .into_iter()
-                .find(|expander| expander.label().as_deref() == Some("Artwork and touch zones"))
-                .and_then(|expander| expander.child())
-                .expect("the artwork section");
-            descendants_of::<gtk::DropDown>(&section)
+                .find(|stack| stack.child_by_name(PLUS.id).is_some())
+                .and_then(|stack| stack.visible_child())
+                .expect("the shown session's page");
+            descendants_of::<gtk::DropDown>(&page)
                 .into_iter()
                 .find(|picker| picker.has_css_class("artwork-target"))
                 .expect("the artwork target picker")
@@ -1156,7 +1170,7 @@ fn the_artwork_target_picker_and_clicks_follow_the_models_sections() {
         let artwork = h.session.runtime().artwork_ui().clone();
         let listed = names(&picker);
         assert_eq!(listed.len(), 7, "the strip and six sections");
-        assert_eq!(listed[6], "Touch zone 6");
+        assert_eq!(listed[6], "Touch section 6");
         // Clicking section 6 points the picker and the artwork target at it.
         preview
             .control(ControlRef::Zone(6))

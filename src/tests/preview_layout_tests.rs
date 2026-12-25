@@ -21,7 +21,13 @@ fn preview_grows_proportionally_with_window_size_and_stays_stable_during_edits()
 }
 
 fn assert_preview_is_fixed() {
-    let Some(fixture) = fixture("preview-fixed", |_| {}) else {
+    // A page that already holds something: an empty one shows its guide, which leaves with the
+    // first edit and gives the deck its room.
+    let Some(fixture) = fixture("preview-fixed", |store| {
+        store
+            .bind("Base", Trigger::KeyPress(2), Action::Command("kept".into()))
+            .unwrap();
+    }) else {
         return;
     };
     let widgets = &fixture.widgets;

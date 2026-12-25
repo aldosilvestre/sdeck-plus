@@ -1,8 +1,8 @@
 //! Merging and splitting the touch sections of the shown touch page from the
-//! touch section editor (odd/tasks/plugin-presets.md S5, S11). A merge that
-//! takes bindings or pictures away asks first; both are saved with the
-//! paired layers save and redrawn on the device. The pictures a merge takes
-//! in are removed only once the worker confirms its save (T7).
+//! touch section editor. A merge that takes bindings or pictures away asks
+//! first; both are saved with the paired layers save and redrawn on the
+//! device. The pictures a merge takes in are removed only once the worker
+//! confirms its save.
 use super::*;
 use sdeck_plus::binding_editor::ControlKind;
 use sdeck_plus::layers::{MergeLoss, SectionSpan, Trigger};
@@ -14,7 +14,7 @@ const SPLIT: &str = "Split";
 const SPLIT_NAME: &str = "Split section";
 
 /// The section row of the touch section editor: what the selected section
-/// is ("Section 2", "Sections 2–3"), then Merge with next and Split.
+/// is ("Touch section 2", "Touch sections 2–3"), then Merge with next and Split.
 #[derive(Clone)]
 pub(super) struct SectionControls {
     pub(super) root: GtkBox,
@@ -23,7 +23,7 @@ pub(super) struct SectionControls {
     split: Button,
     /// The one open merge confirmation.
     confirmation: Rc<RefCell<Option<gtk::Dialog>>>,
-    /// The Appearance picker, which lists a merged section once.
+    /// The strip picture picker of step 2, which lists a merged section once.
     targets: Rc<RefCell<glib::WeakRef<gtk::DropDown>>>,
     /// Merges queued for saving whose taken-in sections hold pictures, in
     /// the order the worker saves them.
@@ -39,18 +39,18 @@ struct UnsavedMerge {
 
 impl SectionControls {
     pub(super) fn new() -> Self {
-        let root = GtkBox::new(Orientation::Horizontal, 6);
-        let label = Label::new(Some("Section"));
+        let root = GtkBox::new(Orientation::Vertical, 4);
+        let label = Label::new(Some("Touch section"));
         label.set_xalign(0.0);
-        // "Sections 2–3" fits, so the buttons stay put as the text changes.
-        label.set_width_chars(12);
         let merge = crate::ui::button("insert-link-symbolic", MERGE);
         merge.update_property(&[gtk::accessible::Property::Label(MERGE_NAME)]);
         let split = crate::ui::button("edit-cut-symbolic", SPLIT);
         split.update_property(&[gtk::accessible::Property::Label(SPLIT_NAME)]);
         root.append(&label);
-        root.append(&merge);
-        root.append(&split);
+        let row = GtkBox::new(Orientation::Horizontal, 6);
+        row.append(&merge);
+        row.append(&split);
+        root.append(&row);
         root.set_visible(false);
         Self {
             root,
@@ -85,7 +85,7 @@ impl FeatureRuntime {
         &self.section_controls.root
     }
 
-    /// The Appearance picker follows the merges of the shown touch page.
+    /// The strip picture picker follows the merges of the shown touch page.
     pub(crate) fn attach_appearance_targets(&self, picker: &gtk::DropDown) {
         *self.section_controls.targets.borrow_mut() = picker.downgrade();
     }
@@ -113,7 +113,7 @@ impl FeatureRuntime {
     }
 
     /// Show the section row for a touch section, with what it can do there,
-    /// and keep the Appearance picker on the shown touch page's sections.
+    /// and keep the strip picture picker on the shown touch page's sections.
     pub(super) fn refresh_section_controls(&self) {
         let controls = &self.section_controls;
         let selected = self.selected_span();
@@ -121,9 +121,9 @@ impl FeatureRuntime {
         if let Some((_, span)) = selected {
             let zones = self.layers.borrow().model().zones();
             controls.label.set_text(&if span.is_merged() {
-                format!("Sections {}\u{2013}{}", span.first, span.last)
+                format!("Touch sections {}\u{2013}{}", span.first, span.last)
             } else {
-                format!("Section {}", span.first)
+                format!("Touch section {}", span.first)
             });
             let next = span.last < zones;
             controls.merge.set_sensitive(next);
@@ -201,9 +201,9 @@ impl FeatureRuntime {
             dialog.destroy();
         }
         let title = if merge.count() == 2 {
-            format!("Merge sections {} and {}?", merge.first, merge.last)
+            format!("Merge touch sections {} and {}?", merge.first, merge.last)
         } else {
-            format!("Merge sections {} to {}?", merge.first, merge.last)
+            format!("Merge touch sections {} to {}?", merge.first, merge.last)
         };
         let dialog = gtk::MessageDialog::builder()
             .transient_for(&parent)
@@ -212,7 +212,7 @@ impl FeatureRuntime {
             .message_type(gtk::MessageType::Question)
             .text(title)
             .secondary_text(format!(
-                "The merged section keeps the tap, hold and picture of section {}. Merging removes:",
+                "The merged section keeps the tap, hold and picture of touch section {}. Merging removes:",
                 merge.first
             ))
             .build();
@@ -270,6 +270,7 @@ impl FeatureRuntime {
                 .map(|action| {
                     sdeck_plus::binding_editor::action_caption(
                         &sdeck_plus::asset_links::unlink_action(layers.root(), &action),
+                        &layers.page_names(),
                     )
                 })
                 .unwrap_or_default()
@@ -282,13 +283,13 @@ impl FeatureRuntime {
             ] {
                 if loss.bindings.contains(&trigger) {
                     lines.push(format!(
-                        "\u{2022} Section {section}, {event}: {}",
+                        "\u{2022} Touch section {section}, {event}: {}",
                         caption(&trigger)
                     ));
                 }
             }
             if loss.artwork.contains(&section) {
-                lines.push(format!("\u{2022} Section {section}, picture"));
+                lines.push(format!("\u{2022} Touch section {section}, picture"));
             }
         }
         lines.join("\n")
@@ -343,7 +344,10 @@ impl FeatureRuntime {
         }
         self.sections_changed();
         self.ui.report(
-            &format!("Sections {}\u{2013}{} merged.", merge.first, merge.last),
+            &format!(
+                "Touch sections {}\u{2013}{} merged.",
+                merge.first, merge.last
+            ),
             false,
         );
     }
@@ -376,9 +380,10 @@ impl FeatureRuntime {
                 ""
             };
             self.ui.report(
-                &format!("The merge of sections {sections} was not saved: {error}.{kept}"),
+                &format!("The merge of touch sections {sections} was not saved: {error}.{kept}"),
                 true,
             );
+            self.layer_save_failed(&error);
             return;
         }
         let Some(unsaved) = unsaved else {
@@ -398,7 +403,7 @@ impl FeatureRuntime {
         if let Err(error) = cleared {
             self.ui.report(
                 &format!(
-                    "Sections {sections} merged. Their pictures could not be removed: {error}"
+                    "Touch sections {sections} merged. Their pictures could not be removed: {error}"
                 ),
                 true,
             );
@@ -430,14 +435,14 @@ impl FeatureRuntime {
         self.persist(self.layers.borrow().clone());
         self.sections_changed();
         self.ui.report(
-            &format!("Sections {}\u{2013}{} split.", span.first, span.last),
+            &format!("Touch sections {}\u{2013}{} split.", span.first, span.last),
             false,
         );
     }
 
     /// After a merge or split: the summaries, the whole strip on the device
     /// (the page is the same, so only a forced redraw sends it), the section
-    /// row and the Appearance picker.
+    /// row and the strip picture picker.
     fn sections_changed(&self) {
         self.ui.refresh_summaries(&self.layers);
         self.artwork.refresh(true);

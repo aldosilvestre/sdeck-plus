@@ -476,3 +476,57 @@ fn bundles_carry_unknown_rows_through_export_and_import() {
         canonical()
     );
 }
+
+#[test]
+fn the_info_window_takes_information_while_its_action_is_a_newer_builds() {
+    use crate::{
+        binding_editor::ControlKind,
+        device_model::NEO,
+        info::InfoSource,
+        layers::{DisplayBinding, DisplayBindingKind},
+    };
+    let fixture = Fixture::new();
+    let row = format!("binding\t{BASE}\twindow\t{}", plugin_action());
+    fixture.write("layers.conf", &format!("{HEADER}layer\t{BASE}\n{row}\n"));
+    let mut store = LayerStore::open_at_model(&fixture.0, &NEO).unwrap();
+    assert!(store.diagnostics().is_empty());
+    let clock = DisplayBinding::Source(InfoSource::Clock);
+
+    let (_, edit) = store
+        .edit_control("Base", ControlKind::Window, 1, |store| {
+            store.set_binding("Base", &Trigger::Window, Action::None, None, Some(clock))
+        })
+        .expect("information is set beside an action this build cannot read");
+    store.persist().unwrap();
+
+    let reopened = LayerStore::open_at_model(&fixture.0, &NEO).unwrap();
+    assert!(reopened.diagnostics().is_empty(), "the file loads again");
+    assert!(reopened.conflicts().iter().all(|conflict| conflict.kept));
+    assert_eq!(
+        reopened.info_source("Base", &Trigger::Window),
+        Some(InfoSource::Clock)
+    );
+    assert!(fixture.read("layers.conf").lines().any(|line| line == row));
+    // Undo takes it back, and a second one of clearing it puts it back.
+    store.restore_control(&edit.before, &edit.after).unwrap();
+    assert_eq!(store.display_binding("Base", &Trigger::Window), None);
+    store
+        .set_display(
+            "Base",
+            &Trigger::Window,
+            Some(DisplayBindingKind::Source(InfoSource::Clock)),
+        )
+        .unwrap();
+    let (_, cleared) = store
+        .edit_control("Base", ControlKind::Window, 1, |store| {
+            store.set_binding("Base", &Trigger::Window, Action::None, None, None)
+        })
+        .unwrap();
+    store
+        .restore_control(&cleared.before, &cleared.after)
+        .expect("the information goes back beside the unreadable action");
+    assert_eq!(
+        store.info_source("Base", &Trigger::Window),
+        Some(InfoSource::Clock)
+    );
+}

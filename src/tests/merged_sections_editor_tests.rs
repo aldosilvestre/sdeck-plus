@@ -1,11 +1,10 @@
-//! Merging and splitting touch sections from the editor
-//! (odd/tasks/plugin-presets.md S5, S11): the selected section of a touch
-//! page merges with the next one or splits back, on models with touch
-//! sections only. A merge that would take bindings or pictures away asks
+//! Merging and splitting touch sections from the editor: the selected section
+//! of a touch page merges with the next one or splits back, on models with
+//! touch sections only. A merge that would take bindings or pictures away asks
 //! first and changes nothing on Cancel; the result is saved with the layers
-//! and redrawn on the device, and the Appearance picker lists a merged
+//! and redrawn on the device, and step 2's picture picker lists a merged
 //! section once. The pictures a merge takes away go only once the layer
-//! worker confirms the save (T7): a failed save keeps them and says so.
+//! worker confirms the save: a failed save keeps them and says so.
 use super::preview_model_tests::{descendants_of, model_fixture, ModelFixture};
 use super::*;
 use sdeck_plus::{
@@ -64,12 +63,10 @@ fn surface(f: &ModelFixture) -> EventSurface {
         status: f.widgets.status.clone(),
         connection_detail: f.widgets.connection_detail.clone(),
         toast: f.widgets.toast.clone(),
-        binding_status: f.widgets.binding_status.clone(),
         feature_runtime: f.widgets.feature_runtime.clone(),
         preview: f.widgets.preview.clone(),
         touch_status: f.widgets.touch_status.clone(),
         artwork: f.artwork.clone(),
-        organization_writes: f.widgets.organization_writes.clone(),
         ticks: dial_totals(),
     }
 }
@@ -171,7 +168,8 @@ fn shown(widget: &impl IsA<gtk::Widget>) -> bool {
 fn section_label(f: &ModelFixture) -> String {
     button(f, MERGE)
         .parent()
-        .and_then(|row| row.first_child())
+        .and_then(|row| row.parent())
+        .and_then(|section| section.first_child())
         .and_downcast::<Label>()
         .expect("the section row's label")
         .text()
@@ -195,7 +193,7 @@ fn merge_dialog(f: &ModelFixture) -> Option<gtk::MessageDialog> {
                 && dialog.transient_for().as_ref() == Some(f.window.upcast_ref::<gtk::Window>())
                 && dialog
                     .text()
-                    .is_some_and(|text| text.starts_with("Merge sections"))
+                    .is_some_and(|text| text.starts_with("Merge touch sections"))
         })
 }
 
@@ -271,7 +269,7 @@ fn assert_merge_without_loss_and_split() {
     let merge = button(&f, MERGE);
     let split = button(&f, SPLIT);
     assert!(shown(&merge) && shown(&split));
-    assert_eq!(section_label(&f), "Section 2");
+    assert_eq!(section_label(&f), "Touch section 2");
     assert!(merge.is_sensitive());
     assert!(!split.is_sensitive(), "section 2 is not merged");
     snapshot(&f);
@@ -280,7 +278,7 @@ fn assert_merge_without_loss_and_split() {
     merge.emit_clicked();
     assert!(merge_dialog(&f).is_none(), "nothing is lost: no question");
     assert_eq!(f.layers.borrow().merged_sections("Base"), [span(2, 3)]);
-    assert_eq!(f.widgets.toast.label.text(), "Sections 2–3 merged.");
+    assert_eq!(f.widgets.toast.label.text(), "Touch sections 2–3 merged.");
     assert_eq!(save_queued(&f), 1);
     let written: serde_json::Value =
         serde_json::from_slice(&read(root.join("touchscreen.json"))).unwrap();
@@ -305,16 +303,16 @@ fn assert_merge_without_loss_and_split() {
     // The preview shows one cell; the row names the merge.
     assert!(f.widgets.zone_widgets[1].is_visible());
     assert!(!f.widgets.zone_widgets[2].is_visible());
-    assert_eq!(section_label(&f), "Sections 2–3");
+    assert_eq!(section_label(&f), "Touch sections 2–3");
     assert!(merge.is_sensitive() && split.is_sensitive());
-    // Appearance lists the merge once, as its first section.
+    // The picture picker lists the merge once, as its first section.
     assert_eq!(
         appearance_names(&f),
         [
             "Touch strip background",
-            "Touch zone 1",
-            "Touch zones 2–3",
-            "Touch zone 4"
+            "Touch section 1",
+            "Touch sections 2–3",
+            "Touch section 4"
         ]
     );
     f.widgets.target_picker.set_selected(2);
@@ -327,7 +325,7 @@ fn assert_merge_without_loss_and_split() {
     merge.emit_clicked();
     assert!(merge_dialog(&f).is_none());
     assert_eq!(f.layers.borrow().merged_sections("Base"), [span(2, 4)]);
-    assert_eq!(section_label(&f), "Sections 2–4");
+    assert_eq!(section_label(&f), "Touch sections 2–4");
     assert!(!merge.is_sensitive(), "no section after the last");
     assert!(split.is_sensitive());
     assert_eq!(save_queued(&f), 1);
@@ -336,17 +334,21 @@ fn assert_merge_without_loss_and_split() {
         Some(vec![(2, 4)])
     );
 
-    // Another touch page has its own sections: the row and Appearance follow
+    // Another touch page has its own sections: the row and the picker follow
     // the shown page.
     touch_page_button(&f, "New touchscreen page").emit_clicked();
-    assert_eq!(section_label(&f), "Section 2");
+    assert_eq!(section_label(&f), "Touch section 2");
     assert!(merge.is_sensitive() && !split.is_sensitive());
     assert_eq!(appearance_names(&f).len(), 5);
     touch_page_button(&f, "Previous touchscreen page").emit_clicked();
-    assert_eq!(section_label(&f), "Sections 2–4");
+    assert_eq!(section_label(&f), "Touch sections 2–4");
     assert_eq!(
         appearance_names(&f),
-        ["Touch strip background", "Touch zone 1", "Touch zones 2–4"]
+        [
+            "Touch strip background",
+            "Touch section 1",
+            "Touch sections 2–4"
+        ]
     );
     save_queued(&f);
     snapshot(&f);
@@ -355,7 +357,7 @@ fn assert_merge_without_loss_and_split() {
     split.emit_clicked();
     assert!(merge_dialog(&f).is_none());
     assert!(f.layers.borrow().merged_sections("Base").is_empty());
-    assert_eq!(f.widgets.toast.label.text(), "Sections 2–4 split.");
+    assert_eq!(f.widgets.toast.label.text(), "Touch sections 2–4 split.");
     assert_eq!(save_queued(&f), 1);
     let text = String::from_utf8(read(root.join("touchscreen.json"))).unwrap();
     assert!(
@@ -371,16 +373,16 @@ fn assert_merge_without_loss_and_split() {
     let sent = snapshot(&f).expect("a full redraw");
     assert!(drawn_merges(&sent).is_empty());
     assert!(f.widgets.zone_widgets.iter().all(|zone| zone.is_visible()));
-    assert_eq!(section_label(&f), "Section 2");
+    assert_eq!(section_label(&f), "Touch section 2");
     assert!(merge.is_sensitive() && !split.is_sensitive());
     assert_eq!(
         appearance_names(&f),
         [
             "Touch strip background",
-            "Touch zone 1",
-            "Touch zone 2",
-            "Touch zone 3",
-            "Touch zone 4"
+            "Touch section 1",
+            "Touch section 2",
+            "Touch section 3",
+            "Touch section 4"
         ]
     );
 }
@@ -443,13 +445,16 @@ fn assert_merge_with_loss() {
         Some(dialog.upcast_ref::<gtk::Dialog>()),
         "one confirmation, held until answered"
     );
-    assert_eq!(dialog.text().as_deref(), Some("Merge sections 1 and 2?"));
+    assert_eq!(
+        dialog.text().as_deref(),
+        Some("Merge touch sections 1 and 2?")
+    );
     assert_eq!(
         dialog_texts(&dialog),
         [
-            "Merge sections 1 and 2?",
-            "The merged section keeps the tap, hold and picture of section 1. Merging removes:",
-            "• Section 2, tap: Emit lost tap\n• Section 2, press and hold: Run echo lost\n• Section 2, picture",
+            "Merge touch sections 1 and 2?",
+            "The merged section keeps the tap, hold and picture of touch section 1. Merging removes:",
+            "• Touch section 2, tap: Emit lost tap\n• Touch section 2, press and hold: Run echo lost\n• Touch section 2, picture",
             "The dials keep their bindings. This cannot be undone.",
         ]
     );
@@ -477,7 +482,7 @@ fn assert_merge_with_loss() {
     assert!(merge_dialog(&f).is_none());
     assert!(runtime.section_confirmation_for_test().is_none());
     assert_eq!(f.layers.borrow().merged_sections("Base"), [span(1, 2)]);
-    assert_eq!(f.widgets.toast.label.text(), "Sections 1–2 merged.");
+    assert_eq!(f.widgets.toast.label.text(), "Touch sections 1–2 merged.");
     // Section 2's picture goes only once the worker has saved the merge.
     assert_eq!(
         picture_kept(&f, &owner, 2),
@@ -491,7 +496,7 @@ fn assert_merge_with_loss() {
             .any(|event| matches!(event, MonitorEvent::LayerError(_))),
         "{events:?}"
     );
-    assert_eq!(f.widgets.toast.label.text(), "Sections 1–2 merged.");
+    assert_eq!(f.widgets.toast.label.text(), "Touch sections 1–2 merged.");
     assert!(!f.widgets.toast.dismiss.is_visible(), "a success");
     assert_eq!(picture_kept(&f, &owner, 2), (false, false));
     let reopened = LayerStore::open_at_model(&root, &PLUS).unwrap();
@@ -582,7 +587,7 @@ fn assert_unsaved_merge_keeps_pictures() {
     // The user is told the merge was not saved, as an error that stays.
     let told = f.widgets.toast.label.text();
     assert!(
-        told.starts_with("The merge of sections 1–2 was not saved: ")
+        told.starts_with("The merge of touch sections 1–2 was not saved: ")
             && told.ends_with(". Their pictures were kept."),
         "{told}"
     );
@@ -594,11 +599,11 @@ fn assert_unsaved_merge_keeps_pictures() {
     select_section(&f, 3);
     button(&f, MERGE).emit_clicked();
     assert!(merge_dialog(&f).is_none(), "nothing is lost: no question");
-    assert_eq!(f.widgets.toast.label.text(), "Sections 3–4 merged.");
+    assert_eq!(f.widgets.toast.label.text(), "Touch sections 3–4 merged.");
     save_through_worker(&f);
     let told = f.widgets.toast.label.text();
     assert!(
-        told.starts_with("The merge of sections 3–4 was not saved: ")
+        told.starts_with("The merge of touch sections 3–4 was not saved: ")
             && told.ends_with('.')
             && !told.contains("picture"),
         "{told}"

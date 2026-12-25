@@ -1,12 +1,13 @@
-//! The header menu's Virtual Deck, as drawn in
-//! design/virtual-classic/04-all-in-menu.html: a "Virtual Deck" switch below
-//! Export configuration..., and everything the switch needs. Users only see
-//! the name "Virtual Deck" (L50); internally it is the `virtual-classic`
+//! The header menu's Virtual Deck, as design/guided-overlays draws it on the
+//! shared overlay anatomy: a "Virtual Deck" switch below Export
+//! configuration, with what it is doing said under its name, and everything
+//! the switch needs, which the menu scrolls under its rows. Users only see
+//! the name "Virtual Deck"; internally it is the `virtual-classic`
 //! model, a Stream Deck Classic the app serves.
 //!
 //! The switch is off on every launch. The password lives in memory for the
-//! session only (L40): the first time the switch is turned on, it stays on and
-//! shows an inline form below it (L45), and nothing runs yet (the server never
+//! session only: the first time the switch is turned on, it stays on and
+//! shows an inline form below it, and nothing runs yet (the server never
 //! starts without a password); **Save and turn on** starts the server, and
 //! once the deck is on the panel holds the password's verifier, so turning the
 //! deck off and on again reuses it without asking, Change… replaces it, and
@@ -17,9 +18,11 @@
 //! keeps the port, and Save and turn on rewrites it with the port only,
 //! dropping any password an earlier build left there. While on,
 //! the menu shows the page address (`http://…`: QR code, Copy, Open), the
-//! password (Change…), the port ("Restarts the server") and the viewers, each
-//! with Disconnect; the header says "Virtual Deck on · N viewers". The
-//! password changes only while the deck is on, so a server that starts or
+//! password (Change…), the port ("Press Enter to restart the server on it.")
+//! and the viewers, each with Disconnect; the header says "Virtual Deck on ·
+//! N viewers". Changing the password asks no second question: the form says
+//! above its red "Change password" button that every viewer is disconnected.
+//! The password changes only while the deck is on, so a server that starts or
 //! restarts always serves the session's current password.
 //!
 //! Turning it on starts the plain HTTP server, attaches the virtual deck
@@ -35,7 +38,10 @@ mod glue;
 mod hold;
 mod qr;
 
-use crate::ui;
+use crate::ui::{
+    self,
+    overlay::{note_around, Field, Note, Tone},
+};
 use gtk::{glib, prelude::*, Box as GtkBox, Button, Label, Orientation};
 use sdeck_plus::{
     event_api::{virtual_deck_pair, VirtualDeck, VirtualDeckLink},
@@ -47,6 +53,7 @@ use sdeck_plus::{
 };
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     net::{IpAddr, Ipv4Addr},
     path::PathBuf,
     rc::Rc,
@@ -67,12 +74,10 @@ pub(crate) const TITLE: &str = "Virtual Deck";
 pub(crate) const SESSION_PASSWORD: &str =
     "Set a password for this session. It is forgotten when sdeck-plus closes.";
 pub(crate) const MISMATCH: &str = "The passwords do not match.";
+/// Said under "New password", before anything fails.
+pub(crate) const PASSWORD_RULE: &str = "8 to 128 characters.";
 pub(crate) const NO_VIEWERS: &str = "No one is viewing the deck yet.";
-pub(crate) const CHANGE_TITLE: &str = "Change the password?";
 pub(crate) const CHANGE_WARNING: &str = "Changing the password disconnects every viewer.";
-/// The confirmation's text while the server restarts: it can be confirmed once on.
-pub(crate) const CONFIRM_WAIT: &str =
-    "The server is restarting. Confirm once it is on; changing the password disconnects every viewer.";
 /// Why a new password is refused while the server restarts.
 pub(crate) const CHANGE_WAIT: &str = "The server is restarting. Change the password once it is on.";
 const SWITCH_TIP: &str = "Serve the Virtual Deck in a web page on this network";
@@ -82,10 +87,6 @@ const QR_SIZE: i32 = 112;
 const VIEWER_ROWS: i32 = 4;
 /// One viewer row: 40px plus its divider.
 const VIEWER_ROW_HEIGHT: i32 = 41;
-/// The width of the forms and details, so the menu matches the artboard's 380px.
-const CONTENT_WIDTH: i32 = 344;
-/// The details' tallest natural height; past it (or on a short screen) they scroll.
-const DETAILS_HEIGHT: i32 = 620;
 
 /// The HID hub, as far as the virtual deck needs it.
 pub(crate) trait DeckHub {
@@ -167,12 +168,17 @@ fn set_served_at(url: Option<String>) {
     SERVED_AT.with(|served| *served.borrow_mut() = url);
 }
 
+/// "1 viewer", "2 viewers".
+fn viewer_count(viewers: usize) -> String {
+    match viewers {
+        1 => "1 viewer".to_string(),
+        count => format!("{count} viewers"),
+    }
+}
+
 /// "Virtual Deck on · 2 viewers" (one viewer is "1 viewer").
 pub(crate) fn badge_text(viewers: usize) -> String {
-    match viewers {
-        1 => "Virtual Deck on · 1 viewer".to_string(),
-        count => format!("Virtual Deck on · {count} viewers"),
-    }
+    format!("Virtual Deck on · {}", viewer_count(viewers))
 }
 
 /// The server moved to `port` but the settings could not remember it.
@@ -216,41 +222,57 @@ fn checked_verifier(new: &str, repeat: &str) -> Result<Verifier, String> {
     }
 }
 
-/// A "New password" and "Repeat it" pair with its error line and buttons.
+/// A "New password" and "Repeat it" pair with their errors and buttons.
 pub(crate) struct PasswordForm {
     pub(crate) root: GtkBox,
     pub(crate) new: gtk::PasswordEntry,
     pub(crate) repeat: gtk::PasswordEntry,
-    pub(crate) error: Label,
+    new_field: Field,
+    repeat_field: Field,
+    /// Why the whole request failed, above the buttons.
+    failure: Note,
     pub(crate) cancel: Button,
     pub(crate) submit: Button,
+    spinner: gtk::Spinner,
+    /// Counts the times the form was emptied, so that a password derived for
+    /// what it held before changes nothing.
+    round: Cell<u64>,
 }
 
 impl PasswordForm {
-    fn new(submit: &str) -> Self {
-        let root = GtkBox::new(Orientation::Vertical, 8);
+    /// `warning` is what the action costs: it is written above the buttons and
+    /// `submit` is then drawn as destructive.
+    fn new(submit: &str, warning: Option<&str>) -> Self {
+        let root = GtkBox::new(Orientation::Vertical, 10);
         let new = password_entry("New password");
         let repeat = password_entry("Repeat it");
-        for (caption, entry) in [("New password", &new), ("Repeat it", &repeat)] {
-            let label = Label::new(Some(caption));
-            label.add_css_class("section-label");
-            label.set_xalign(0.0);
-            label.set_mnemonic_widget(Some(entry));
-            root.append(&label);
-            root.append(entry);
+        let new_field = Field::new("New password", &new);
+        new_field.set_help(Some(PASSWORD_RULE));
+        let repeat_field = Field::new("Repeat it", &repeat);
+        root.append(&new_field.root);
+        root.append(&repeat_field.root);
+        if let Some(warning) = warning {
+            root.append(&Note::new(Tone::Warning, None, warning).root);
         }
-        let error = Label::new(None);
-        error.set_xalign(0.0);
-        error.set_wrap(true);
-        error.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        error.set_max_width_chars(38);
-        error.set_visible(false);
-        root.append(&error);
-        let actions = GtkBox::new(Orientation::Horizontal, 6);
+        let failure = Note::new(Tone::Error, None, "");
+        failure.root.set_visible(false);
+        root.append(&failure.root);
+        let actions = GtkBox::new(Orientation::Horizontal, 8);
         actions.set_halign(gtk::Align::End);
         let cancel = Button::with_label("Cancel");
-        let submit = Button::with_label(submit);
-        submit.add_css_class("suggested-action");
+        let content = GtkBox::new(Orientation::Horizontal, 8);
+        let spinner = gtk::Spinner::new();
+        spinner.set_visible(false);
+        content.append(&spinner);
+        content.append(&Label::new(Some(submit)));
+        let button = Button::builder().child(&content).build();
+        button.update_property(&[gtk::accessible::Property::Label(submit)]);
+        button.add_css_class(if warning.is_some() {
+            "destructive-action"
+        } else {
+            "suggested-action"
+        });
+        let submit = button;
         actions.append(&cancel);
         actions.append(&submit);
         root.append(&actions);
@@ -269,9 +291,13 @@ impl PasswordForm {
             root,
             new,
             repeat,
-            error,
+            new_field,
+            repeat_field,
+            failure,
             cancel,
             submit,
+            spinner,
+            round: Cell::new(0),
         }
     }
 
@@ -280,17 +306,35 @@ impl PasswordForm {
     }
 
     fn clear(&self) {
+        self.round.set(self.round.get() + 1);
         self.new.set_text("");
         self.repeat.set_text("");
-        ui::clear_feedback(&self.error);
-        self.error.set_visible(false);
+        self.clear_errors();
         self.set_busy(false);
     }
 
-    fn show_error(&self, message: &str) {
-        self.error.set_text(message);
-        self.error.set_visible(true);
-        ui::feedback(&self.error, true);
+    fn clear_errors(&self) {
+        self.new_field.set_error(None);
+        self.repeat_field.set_error(None);
+        self.failure.root.set_visible(false);
+    }
+
+    /// A password that was not accepted: said under the field it is about,
+    /// which takes the focus.
+    fn show_refusal(&self, message: &str) {
+        let (field, entry) = if message == MISMATCH {
+            (&self.repeat_field, &self.repeat)
+        } else {
+            (&self.new_field, &self.new)
+        };
+        field.set_error(Some(message));
+        entry.grab_focus();
+    }
+
+    /// Anything else that stopped the request.
+    fn show_failure(&self, message: &str) {
+        self.failure.message.set_text(message);
+        self.failure.root.set_visible(true);
     }
 
     /// While the verifier is derived nothing in the form can be used.
@@ -303,13 +347,49 @@ impl PasswordForm {
         ] {
             widget.set_sensitive(!busy);
         }
+        self.spinner.set_visible(busy);
+        self.spinner.set_spinning(busy);
     }
 
     fn open(&self) {
         self.clear();
         self.root.set_visible(true);
         self.new.grab_focus();
+        bring_into_view(&self.root);
     }
+}
+
+/// Scrolls `form` into the menu's view once it has its place: the focus alone does not move the
+/// view to a form that was just opened, or whose menu was just reopened.
+fn bring_into_view(form: &GtkBox) {
+    let frames = Cell::new(0);
+    form.add_tick_callback(move |form, _| {
+        // The first frame may still hold the place the form had before.
+        frames.set(frames.get() + 1);
+        // Closed again, or never given a place: nothing to scroll to.
+        if !form.is_visible() || frames.get() > 30 {
+            return glib::ControlFlow::Break;
+        }
+        if frames.get() < 2 || form.height() == 0 {
+            return glib::ControlFlow::Continue;
+        }
+        let scroller = form
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>();
+        if let Some(scroller) = scroller {
+            let content = scroller
+                .child()
+                .and_downcast::<gtk::Viewport>()
+                .and_then(|viewport| viewport.child());
+            if let Some(bounds) = content.and_then(|content| form.compute_bounds(&content)) {
+                scroller.vadjustment().clamp_page(
+                    f64::from(bounds.y()),
+                    f64::from(bounds.y() + bounds.height()),
+                );
+            }
+        }
+        glib::ControlFlow::Break
+    });
 }
 
 /// What a hidden password shows per character: a bullet, lighter than GTK's
@@ -332,9 +412,13 @@ fn password_entry(name: &str) -> gtk::PasswordEntry {
 
 /// Every widget of the menu section.
 pub(crate) struct Widgets {
-    /// What the menu shows below its separator.
+    /// The switch row, which the menu pins under its own rows.
+    pub(crate) row: GtkBox,
+    /// The details under the switch, which the menu scrolls.
     pub(crate) section: GtkBox,
     pub(crate) switch: gtk::Switch,
+    /// What the switch is doing, in words, under the name.
+    state_line: Label,
     /// Why turning on (or opening the browser) failed.
     pub(crate) feedback: Label,
     pub(crate) first_time: GtkBox,
@@ -351,6 +435,8 @@ pub(crate) struct Widgets {
     pub(crate) change_form: PasswordForm,
     pub(crate) port: gtk::Entry,
     pub(crate) port_feedback: Label,
+    /// Why nothing about the server can change for a moment.
+    restarting: GtkBox,
     pub(crate) viewers_heading: Label,
     pub(crate) viewers: gtk::ListBox,
     pub(crate) viewers_scroll: gtk::ScrolledWindow,
@@ -359,7 +445,10 @@ pub(crate) struct Widgets {
 
 /// A wrapping feedback line, hidden until it has something to say.
 fn feedback_line() -> Label {
-    let label = Label::new(None);
+    let label = Label::builder()
+        .accessible_role(gtk::AccessibleRole::Alert)
+        .hexpand(true)
+        .build();
     label.set_xalign(0.0);
     label.set_wrap(true);
     label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
@@ -391,20 +480,26 @@ fn row_heading(text: &str) -> Label {
 }
 
 fn build_widgets() -> Widgets {
-    let section = GtkBox::new(Orientation::Vertical, 0);
-    section.add_css_class("virtual-deck");
-
     let row = GtkBox::new(Orientation::Horizontal, 10);
     row.add_css_class("virtual-deck-row");
     let icon = gtk::Image::from_icon_name("input-dialpad-symbolic");
     icon.set_pixel_size(16);
     icon.set_accessible_role(gtk::AccessibleRole::Presentation);
     row.append(&icon);
+    let names = GtkBox::new(Orientation::Vertical, 0);
+    names.set_hexpand(true);
     let title = Label::new(Some(TITLE));
     title.add_css_class("virtual-deck-title");
     title.set_xalign(0.0);
-    title.set_hexpand(true);
-    row.append(&title);
+    names.append(&title);
+    let state_line = Label::builder()
+        .label("Off")
+        .xalign(0.0)
+        .accessible_role(gtk::AccessibleRole::Status)
+        .build();
+    state_line.add_css_class("virtual-deck-state");
+    names.append(&state_line);
+    row.append(&names);
     let switch = gtk::Switch::new();
     switch.set_valign(gtk::Align::Center);
     switch.set_tooltip_text(Some(SWITCH_TIP));
@@ -413,45 +508,29 @@ fn build_widgets() -> Widgets {
         gtk::accessible::Property::Description(SWITCH_TIP),
     ]);
     row.append(&switch);
-    section.append(&row);
 
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.add_css_class("virtual-deck-content");
-    content.set_margin_top(4);
-    content.set_margin_start(10);
-    content.set_margin_end(10);
-    content.set_margin_bottom(10);
-    // On a short screen the menu still opens: the details scroll instead.
-    let details = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .propagate_natural_width(true)
-        .propagate_natural_height(true)
-        .max_content_height(DETAILS_HEIGHT)
-        .child(&content)
-        .build();
-    section.append(&details);
+    let section = GtkBox::new(Orientation::Vertical, 12);
+    section.add_css_class("virtual-deck");
     let feedback = feedback_line();
-    content.append(&feedback);
+    section.append(&feedback);
+    note_around(Tone::Error, &feedback);
 
     // First time in this session: no password yet. The notice informs; it is
     // no warning, since nothing went wrong.
-    let first_time = GtkBox::new(Orientation::Vertical, 8);
-    first_time.set_size_request(CONTENT_WIDTH, -1);
+    let first_time = GtkBox::new(Orientation::Vertical, 10);
     let first_notice = Label::new(Some(SESSION_PASSWORD));
     first_notice.add_css_class("helper");
     first_notice.set_xalign(0.0);
     first_notice.set_wrap(true);
     first_notice.set_max_width_chars(38);
     first_time.append(&first_notice);
-    let first_form = PasswordForm::new("Save and turn on");
+    let first_form = PasswordForm::new("Save and turn on", None);
     first_time.append(&first_form.root);
     first_time.set_visible(false);
-    content.append(&first_time);
+    section.append(&first_time);
 
     // On: address, password, port and viewers.
     let running = GtkBox::new(Orientation::Vertical, 12);
-    running.set_size_request(CONTENT_WIDTH, -1);
     let address_row = GtkBox::new(Orientation::Horizontal, 12);
     let qr = qr::QrView::new(QR_SIZE);
     address_row.append(&qr.area);
@@ -487,7 +566,8 @@ fn build_widgets() -> Widgets {
     change.set_tooltip_text(Some("Change the password; every viewer is disconnected"));
     password_row.append(&change);
     running.append(&password_row);
-    let change_form = PasswordForm::new("Change password");
+    let change_form = PasswordForm::new("Change password", Some(CHANGE_WARNING));
+    change_form.root.add_css_class("virtual-deck-subform");
     change_form.root.set_visible(false);
     running.append(&change_form.root);
 
@@ -504,16 +584,35 @@ fn build_widgets() -> Widgets {
     port.update_property(&[gtk::accessible::Property::Label("Port")]);
     port_heading.set_mnemonic_widget(Some(&port));
     port_row.append(&port);
-    let restarts = Label::new(Some("Restarts the server"));
-    restarts.add_css_class("helper");
-    restarts.set_xalign(0.0);
-    port_row.append(&restarts);
+    let applies = Label::new(Some("Press Enter to restart the server on it."));
+    applies.add_css_class("overlay-field-help");
+    applies.set_xalign(0.0);
+    applies.set_wrap(true);
+    applies.set_max_width_chars(28);
+    applies.set_hexpand(true);
+    port_row.append(&applies);
     running.append(&port_row);
+    // Why the port was not taken, under its row.
+    let port_error = GtkBox::new(Orientation::Horizontal, 6);
+    port_error.add_css_class("overlay-field-error");
+    let error_icon = gtk::Image::from_icon_name("dialog-error-symbolic");
+    error_icon.set_pixel_size(16);
+    error_icon.set_valign(gtk::Align::Start);
+    error_icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+    port_error.append(&error_icon);
     let port_feedback = feedback_line();
-    running.append(&port_feedback);
+    port_error.append(&port_feedback);
+    port_feedback
+        .bind_property("visible", &port_error, "visible")
+        .sync_create()
+        .build();
+    running.append(&port_error);
+    let restarting = Note::busy(CHANGE_WAIT).root;
+    restarting.set_visible(false);
+    running.append(&restarting);
 
     let viewers_heading = Label::new(Some("Viewers (0)"));
-    viewers_heading.add_css_class("section-label");
+    viewers_heading.add_css_class("overlay-field-label");
     viewers_heading.set_xalign(0.0);
     running.append(&viewers_heading);
     let viewers = gtk::ListBox::new();
@@ -535,22 +634,22 @@ fn build_widgets() -> Widgets {
     no_viewers.set_xalign(0.0);
     running.append(&no_viewers);
     running.set_visible(false);
-    content.append(&running);
-    // The details' padding shows only around something: off, the menu ends at the switch.
+    section.append(&running);
+    // The details show only around something: off, the menu ends at the switch.
     let sync = {
         let parts = [
             feedback.clone().upcast::<gtk::Widget>().downgrade(),
             first_time.clone().upcast::<gtk::Widget>().downgrade(),
             running.clone().upcast::<gtk::Widget>().downgrade(),
         ];
-        let details = details.downgrade();
+        let section = section.downgrade();
         Rc::new(move || {
-            if let Some(details) = details.upgrade() {
+            if let Some(section) = section.upgrade() {
                 let shown = parts
                     .iter()
                     .filter_map(|part| part.upgrade())
                     .any(|part| part.get_visible());
-                details.set_visible(shown);
+                section.set_visible(shown);
             }
         })
     };
@@ -565,8 +664,10 @@ fn build_widgets() -> Widgets {
     }
 
     Widgets {
+        row,
         section,
         switch,
+        state_line,
         feedback,
         first_time,
         #[cfg(test)]
@@ -581,6 +682,7 @@ fn build_widgets() -> Widgets {
         change_form,
         port,
         port_feedback,
+        restarting,
         viewers_heading,
         viewers,
         viewers_scroll,
@@ -659,9 +761,9 @@ enum Outcome {
     Stopped {
         last: bool,
     },
-    /// The first-time form's verifier, for the form opened `round`th.
+    /// A form's verifier, for what it held after being emptied `round` times.
     FirstPassword(u64, Result<Verifier, String>),
-    NewPassword(Result<Verifier, String>),
+    NewPassword(u64, Result<Verifier, String>),
 }
 
 struct Worker {
@@ -682,19 +784,21 @@ struct State {
     session: RefCell<Option<Verifier>>,
     /// The verifier Save and turn on accepted, while its server starts.
     pending: RefCell<Option<Verifier>>,
-    /// Counts the first-time form's openings and closings, so a verifier
-    /// derived for an earlier one starts nothing.
-    form_round: Cell<u64>,
     running: RefCell<Option<Running>>,
+    /// Replaced servers that may still be stopping, by the port each one holds; a receiver
+    /// disconnects once its server is gone.
+    stopping: RefCell<HashMap<u16, mpsc::Receiver<()>>>,
     generation: Cell<u64>,
     /// Set while the app moves the switch itself.
     syncing: Cell<bool>,
     workers: RefCell<Vec<Worker>>,
-    confirmation: RefCell<Option<gtk::MessageDialog>>,
     closed: Cell<bool>,
     /// Holds server starts on their workers while a test acts.
     #[cfg(test)]
     hold: RefCell<Option<hold::Gate>>,
+    /// Holds the stop of a replaced server the same way.
+    #[cfg(test)]
+    stop_hold: RefCell<Option<hold::Gate>>,
 }
 
 impl State {
@@ -702,9 +806,6 @@ impl State {
     fn close(&self) {
         if self.closed.replace(true) {
             return;
-        }
-        if let Some(dialog) = self.confirmation.borrow_mut().take() {
-            dialog.destroy();
         }
         if let Some(running) = self.running.borrow_mut().take() {
             self.env.hub.detach();
@@ -749,23 +850,53 @@ impl VirtualDeckPanel {
             phase: Cell::new(Phase::Off),
             session: RefCell::default(),
             pending: RefCell::default(),
-            form_round: Cell::new(0),
             running: RefCell::default(),
+            stopping: RefCell::default(),
             generation: Cell::new(0),
             syncing: Cell::new(false),
             workers: RefCell::default(),
-            confirmation: RefCell::default(),
             closed: Cell::new(false),
             #[cfg(test)]
             hold: RefCell::default(),
+            #[cfg(test)]
+            stop_hold: RefCell::default(),
         }));
         panel.connect();
         panel
     }
 
-    /// What the menu shows below its separator.
+    /// The switch row, which the menu shows below its rows.
+    pub(crate) fn row(&self) -> &GtkBox {
+        &self.0.widgets.row
+    }
+
+    /// The details under the switch; the menu scrolls them.
     pub(crate) fn section(&self) -> &GtkBox {
         &self.0.widgets.section
+    }
+
+    /// The form the deck is asking to be filled, if any.
+    fn asking_form(&self) -> Option<&PasswordForm> {
+        let w = self.widgets();
+        if w.first_time.get_visible() {
+            Some(&w.first_form)
+        } else if w.running.get_visible() && w.change_form.root.get_visible() {
+            Some(&w.change_form)
+        } else {
+            None
+        }
+    }
+
+    /// The password field being asked for, which an opening menu focuses.
+    pub(crate) fn asking(&self) -> Option<gtk::Widget> {
+        self.asking_form().map(|form| form.new.clone().upcast())
+    }
+
+    /// Scrolls the form being asked for into the opened menu's view.
+    pub(crate) fn reveal(&self) {
+        if let Some(form) = self.asking_form() {
+            bring_into_view(&form.root);
+        }
     }
 
     /// Stop the server, detach the deck and join every thread (app quit).
@@ -827,17 +958,17 @@ impl VirtualDeckPanel {
         });
         w.open.connect_clicked(move |_| open());
         let change = self.on(|panel| {
-            if panel.phase() == Phase::On {
-                panel.widgets().change_form.open();
+            let form = &panel.widgets().change_form;
+            // Nothing while a submitted password is being checked: emptying the form then
+            // would silently drop it.
+            if panel.phase() == Phase::On && form.submit.is_sensitive() {
+                form.open();
             }
         });
         w.change.connect_clicked(move |_| change());
         let submit = self.on(Self::submit_change);
         w.change_form.submit.connect_clicked(move |_| submit());
-        let cancel = self.on(|panel| {
-            panel.widgets().change_form.clear();
-            panel.widgets().change_form.root.set_visible(false);
-        });
+        let cancel = self.on(Self::close_change_form);
         w.change_form.cancel.connect_clicked(move |_| cancel());
         let apply = self.on(Self::apply_port);
         w.port.connect_activate(move |_| apply());
@@ -874,30 +1005,50 @@ impl VirtualDeckPanel {
         }
         w.running.set_visible(on);
         self.0.badge.set_visible(on);
-        if on {
-            self.sync_confirmation();
-        } else {
+        if !on {
             w.change_form.clear();
             w.change_form.root.set_visible(false);
-            w.port_feedback.set_visible(false);
-            self.close_confirmation();
+            self.clear_port_error();
         }
+        // On again: whatever waited for the server can be tried now.
+        if phase == Phase::On {
+            w.change_form.failure.root.set_visible(false);
+        }
+        self.sync_restarting();
+        self.sync_state_line();
     }
 
-    /// The confirmation can be accepted only while on; meanwhile it says why.
-    fn sync_confirmation(&self) {
-        let confirmation = self.0.confirmation.borrow().clone();
-        if let Some(dialog) = confirmation {
-            let ready = self.phase() == Phase::On;
-            dialog.set_response_sensitive(gtk::ResponseType::Accept, ready);
-            dialog.set_secondary_text(Some(if ready { CHANGE_WARNING } else { CONFIRM_WAIT }));
-        }
+    /// What the switch is doing, in words, under the name.
+    fn sync_state_line(&self) {
+        let text = match self.phase() {
+            Phase::Off | Phase::Stopping => "Off".to_string(),
+            Phase::NeedsPassword => "Set a password to turn it on".to_string(),
+            Phase::Starting => "Starting\u{2026}".to_string(),
+            Phase::Restarting => "Restarting\u{2026}".to_string(),
+            Phase::On => {
+                let viewers = self
+                    .0
+                    .running
+                    .borrow()
+                    .as_ref()
+                    .map_or(0, |running| running.server.viewers().len());
+                format!("On · {}", viewer_count(viewers))
+            }
+        };
+        self.widgets().state_line.set_text(&text);
+    }
+
+    /// While the server moves, the menu says why nothing can change; an open
+    /// change form says it itself once asked.
+    fn sync_restarting(&self) {
+        let w = self.widgets();
+        w.restarting
+            .set_visible(self.phase() == Phase::Restarting && !w.change_form.root.get_visible());
     }
 
     /// Show the first-time form, empty, below the switch.
     fn open_first_form(&self) {
         let w = self.widgets();
-        self.0.form_round.set(self.0.form_round.get() + 1);
         w.first_time.set_visible(true);
         w.first_form.open();
     }
@@ -905,36 +1056,51 @@ impl VirtualDeckPanel {
     /// Hide the first-time form and forget what it held.
     fn close_first_form(&self) {
         let w = self.widgets();
-        self.0.form_round.set(self.0.form_round.get() + 1);
         w.first_form.clear();
         w.first_time.set_visible(false);
     }
 
-    fn close_confirmation(&self) {
-        let confirmation = self.0.confirmation.borrow_mut().take();
-        if let Some(dialog) = confirmation {
-            dialog.destroy();
-        }
+    /// Hide the change form, forget what it held and give the focus back.
+    fn close_change_form(&self) {
+        let w = self.widgets();
+        w.change_form.clear();
+        w.change_form.root.set_visible(false);
+        self.sync_restarting();
+        w.change.grab_focus();
     }
 
     fn report(&self, message: &str) {
         let label = &self.widgets().feedback;
         label.set_text(message);
         label.set_visible(true);
-        ui::feedback(label, true);
     }
 
     fn clear_feedback(&self) {
-        let label = &self.widgets().feedback;
-        ui::clear_feedback(label);
-        label.set_visible(false);
+        self.widgets().feedback.set_visible(false);
     }
 
+    /// Said under the port's row.
     fn port_error(&self, message: &str) {
         let label = &self.widgets().port_feedback;
         label.set_text(message);
         label.set_visible(true);
-        ui::feedback(label, true);
+    }
+
+    /// The typed port was not taken: its field is marked invalid too.
+    fn port_refused(&self, message: &str) {
+        let port = &self.widgets().port;
+        port.add_css_class("overlay-invalid");
+        port.update_state(&[gtk::accessible::State::Invalid(
+            gtk::AccessibleInvalidState::True,
+        )]);
+        self.port_error(message);
+    }
+
+    fn clear_port_error(&self) {
+        let w = self.widgets();
+        w.port.remove_css_class("overlay-invalid");
+        w.port.reset_state(gtk::AccessibleState::Invalid);
+        w.port_feedback.set_visible(false);
     }
 
     fn url(&self) -> Option<String> {
@@ -1015,6 +1181,41 @@ impl VirtualDeckPanel {
         }
     }
 
+    /// What the stop worker of a replaced server does first: nothing in the app; a test may
+    /// hold it there.
+    fn hold_stop(&self) -> impl FnOnce() + Send + 'static {
+        #[cfg(test)]
+        let gate = self.0.stop_hold.borrow().clone();
+        move || {
+            #[cfg(test)]
+            {
+                if let Some(gate) = gate {
+                    gate.pass();
+                }
+            }
+        }
+    }
+
+    /// What a restart worker does before it binds `port`: it waits for a replaced server that
+    /// is still stopping there. It waits on its worker, never on GTK.
+    fn freed(&self, port: u16) -> impl FnOnce() + Send + 'static {
+        let old = self.0.stopping.borrow_mut().remove(&port);
+        #[cfg(test)]
+        let gate = self.0.stop_hold.borrow().clone();
+        move || {
+            if let Some(stopped) = old {
+                #[cfg(test)]
+                {
+                    if let Some(gate) = gate {
+                        gate.awaited();
+                    }
+                }
+                // Returns when the stop worker drops its sender.
+                let _ = stopped.recv();
+            }
+        }
+    }
+
     /// Join the workers that are done.
     fn reap(&self) {
         let finished: Vec<Worker> = {
@@ -1046,7 +1247,7 @@ impl VirtualDeckPanel {
                 }
             }
             Outcome::FirstPassword(round, result) => self.first_password_derived(round, result),
-            Outcome::NewPassword(result) => self.new_password_derived(result),
+            Outcome::NewPassword(round, result) => self.new_password_derived(round, result),
         }
     }
 
@@ -1113,7 +1314,7 @@ impl VirtualDeckPanel {
                 self.set_phase(Phase::NeedsPassword);
                 let form = &self.widgets().first_form;
                 form.set_busy(false);
-                form.show_error(&error);
+                form.show_failure(&error);
             }
             Err(error) => {
                 self.set_phase(Phase::Off);
@@ -1235,6 +1436,7 @@ impl VirtualDeckPanel {
         w.viewers_scroll.set_visible(!viewers.is_empty());
         w.no_viewers.set_visible(viewers.is_empty());
         self.0.badge.set_text(&badge_text(viewers.len()));
+        self.sync_state_line();
     }
 
     fn viewer_row(&self, viewer: &Viewer) -> gtk::ListBoxRow {
@@ -1319,7 +1521,8 @@ impl VirtualDeckPanel {
             return;
         }
         let (new, repeat) = form.texts();
-        let round = self.0.form_round.get();
+        let round = form.round.get();
+        form.clear_errors();
         form.set_busy(true);
         self.run(
             "virtual-deck-password",
@@ -1331,24 +1534,24 @@ impl VirtualDeckPanel {
     fn first_password_derived(&self, round: u64, result: Result<Verifier, String>) {
         // The form closed (or opened again) meanwhile: this password is no
         // longer asked for.
-        if self.phase() != Phase::NeedsPassword || round != self.0.form_round.get() {
+        let form = &self.widgets().first_form;
+        if self.phase() != Phase::NeedsPassword || round != form.round.get() {
             return;
         }
-        let form = &self.widgets().first_form;
         form.set_busy(false);
         let verifier = match result {
             Ok(verifier) => verifier,
-            Err(error) => return form.show_error(&error),
+            Err(error) => return form.show_refusal(&error),
         };
         let mut store = match self.open_store() {
             Ok(store) => store,
-            Err(error) => return form.show_error(&error),
+            Err(error) => return form.show_failure(&error),
         };
         // Saving keeps the port and drops any password an earlier build left
         // in the file; the password itself stays in memory.
         let port = store.settings().port;
         if let Err(error) = store.set_port(port) {
-            return form.show_error(&error);
+            return form.show_failure(&error);
         }
         // The form waits, insensitive, while the server starts: it says why
         // if it cannot. The verifier becomes the session's once it is on.
@@ -1359,90 +1562,52 @@ impl VirtualDeckPanel {
 
     fn submit_change(&self) {
         let form = &self.widgets().change_form;
+        // One request at a time.
+        if !form.submit.is_sensitive() {
+            return;
+        }
+        form.clear_errors();
         if self.phase() != Phase::On {
-            return form.show_error(CHANGE_WAIT);
+            return form.show_failure(CHANGE_WAIT);
         }
         let (new, repeat) = form.texts();
+        let round = form.round.get();
         form.set_busy(true);
         self.run(
             "virtual-deck-password",
-            move || Outcome::NewPassword(checked_verifier(&new, &repeat)),
-            |error| Outcome::NewPassword(Err(error)),
+            move || Outcome::NewPassword(round, checked_verifier(&new, &repeat)),
+            move |error| Outcome::NewPassword(round, Err(error)),
         );
     }
 
-    fn new_password_derived(&self, result: Result<Verifier, String>) {
+    /// Pressing the red button under its warning was the decision: a checked
+    /// password becomes the session's at once.
+    fn new_password_derived(&self, round: u64, result: Result<Verifier, String>) {
         let form = &self.widgets().change_form;
+        // The form was emptied meanwhile (the deck was turned off): this
+        // password is no longer asked for.
+        if round != form.round.get() {
+            return;
+        }
         form.set_busy(false);
-        // Turned off meanwhile: the form was closed and there is nothing to confirm.
-        if !matches!(self.phase(), Phase::On | Phase::Restarting) {
-            return;
-        }
         match result {
-            Ok(verifier) => self.confirm_change(verifier),
-            Err(error) => form.show_error(&error),
+            Ok(verifier) => self.apply_password(verifier),
+            Err(error) => form.show_refusal(&error),
         }
-    }
-
-    /// "Changing the password disconnects every viewer." Cancel is the default.
-    /// While the server restarts it waits: "Change password" acts only while on.
-    fn confirm_change(&self, verifier: Verifier) {
-        let Some(window) = self.widgets().section.root().and_downcast::<gtk::Window>() else {
-            return;
-        };
-        self.close_confirmation();
-        let dialog = gtk::MessageDialog::builder()
-            .transient_for(&window)
-            .modal(true)
-            .destroy_with_parent(true)
-            .message_type(gtk::MessageType::Question)
-            .text(CHANGE_TITLE)
-            .secondary_text(CHANGE_WARNING)
-            .build();
-        ui::style_confirm_dialog(&dialog);
-        ui::dismiss_button(dialog.upcast_ref(), "Cancel", gtk::ResponseType::Cancel);
-        dialog
-            .add_button("Change password", gtk::ResponseType::Accept)
-            .add_css_class("destructive-action");
-        dialog.set_default_response(gtk::ResponseType::Cancel);
-        let weak = Rc::downgrade(&self.0);
-        dialog.connect_response(move |dialog, response| {
-            if let Some(state) = weak.upgrade() {
-                let panel = Self(state);
-                let current = panel.0.confirmation.borrow().as_ref() == Some(dialog);
-                if current {
-                    if response == gtk::ResponseType::Accept && panel.phase() != Phase::On {
-                        // Not on yet: the confirmation keeps asking and says why.
-                        panel.sync_confirmation();
-                        return;
-                    }
-                    panel.0.confirmation.borrow_mut().take();
-                    if response == gtk::ResponseType::Accept {
-                        panel.apply_password(verifier.clone());
-                    }
-                }
-            }
-            dialog.destroy();
-        });
-        self.0.confirmation.replace(Some(dialog.clone()));
-        self.sync_confirmation();
-        dialog.present();
     }
 
     /// Make the new verifier the session's (in memory only), then give it to
     /// the server, which disconnects every viewer. Only while on: a server
-    /// still starting would miss it.
+    /// still starting would miss it, so the form stays and says why.
     fn apply_password(&self, verifier: Verifier) {
-        let form = &self.widgets().change_form;
         if self.phase() != Phase::On {
-            return form.show_error(CHANGE_WAIT);
+            return self.widgets().change_form.show_failure(CHANGE_WAIT);
         }
         self.0.session.replace(Some(verifier.clone()));
         if let Some(running) = self.0.running.borrow().as_ref() {
             running.server.set_password(verifier);
         }
-        form.clear();
-        form.root.set_visible(false);
+        self.close_change_form();
         if let Some(toast) = &self.0.toast {
             toast.show("Password changed. Every viewer was disconnected.", false);
         }
@@ -1453,7 +1618,7 @@ impl VirtualDeckPanel {
         let w = self.widgets();
         let port = match parse_port(&w.port.text()) {
             Ok(port) => port,
-            Err(error) => return self.port_error(&error),
+            Err(error) => return self.port_refused(&error),
         };
         if self.phase() != Phase::On {
             return;
@@ -1471,18 +1636,19 @@ impl VirtualDeckPanel {
         let Some(verifier) = self.0.session.borrow().clone() else {
             return;
         };
-        ui::clear_feedback(&w.port_feedback);
-        w.port_feedback.set_visible(false);
+        self.clear_port_error();
         if port == current {
             return;
         }
         let config = self.server_config(port);
+        let freed = self.freed(port);
         self.set_phase(Phase::Restarting);
         let hold = self.hold();
         self.run(
             "virtual-deck-restart",
             move || {
                 hold();
+                freed();
                 Outcome::Restarted(port, start_server(config, verifier))
             },
             move |error| Outcome::Restarted(port, Err(error)),
@@ -1498,17 +1664,24 @@ impl VirtualDeckPanel {
         self.set_phase(Phase::On);
         let started = match result {
             Ok(started) => started,
-            Err(error) => return self.port_error(&error),
+            Err(error) => return self.port_refused(&error),
         };
         let old = self.0.running.borrow_mut().take();
         match self.launch(started) {
             Ok(running) => {
                 self.0.running.replace(Some(running));
                 if let Some(old) = old {
+                    let (gone, stopped) = mpsc::channel::<()>();
+                    let held = old.server.local_port();
+                    self.0.stopping.borrow_mut().insert(held, stopped);
+                    let hold = self.hold_stop();
                     self.run(
                         "virtual-deck-stop",
                         move || {
+                            hold();
                             stop_running(old);
+                            // The port is free: a restart waiting for it may bind.
+                            drop(gone);
                             Outcome::Stopped { last: false }
                         },
                         |_| Outcome::Stopped { last: false },
@@ -1522,7 +1695,7 @@ impl VirtualDeckPanel {
             }
             Err(error) => {
                 self.0.running.replace(old);
-                self.port_error(&error);
+                self.port_refused(&error);
             }
         }
     }
@@ -1550,8 +1723,23 @@ impl VirtualDeckPanel {
             .map(|running| running.server.local_port())
     }
 
-    pub(crate) fn test_confirmation(&self) -> Option<gtk::MessageDialog> {
-        self.0.confirmation.borrow().clone()
+    /// Hold the stop of every server replaced from now on, until the returned hold is released
+    /// or dropped.
+    pub(crate) fn test_hold_stops(&self) -> hold::ServerHold {
+        let gate = hold::Gate::held();
+        self.0.stop_hold.replace(Some(gate.clone()));
+        hold::ServerHold::new(gate)
+    }
+
+    /// The Debug output of what the panel holds about the password and the server.
+    pub(crate) fn test_debug(&self) -> String {
+        format!(
+            "{:?} {:?} {:?} {:?}",
+            self.phase(),
+            self.0.session.borrow(),
+            self.0.pending.borrow(),
+            self.test_port().map(|port| self.server_config(port))
+        )
     }
 
     /// Hold every server start or restart begun from now on before it starts
@@ -1613,6 +1801,21 @@ mod tests {
             "Unknown browser",
         ] {
             assert_eq!(viewer_icon(browser), "computer-symbolic", "{browser}");
+        }
+    }
+
+    #[test]
+    fn the_rule_said_under_the_field_is_the_one_enforced() {
+        assert_eq!(PASSWORD_RULE, "8 to 128 characters.");
+        for (length, refusal) in [
+            (7, "At least 8 characters."),
+            (129, "At most 128 characters."),
+        ] {
+            let password = "x".repeat(length);
+            assert_eq!(
+                checked_verifier(&password, &password),
+                Err(refusal.to_string())
+            );
         }
     }
 

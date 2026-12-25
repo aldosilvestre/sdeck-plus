@@ -1,6 +1,7 @@
 //! In-process model sessions: startup, hardware changes, the 'Current' selector and the
 //! data each model keeps. No real device, HOME or network is involved: the
 //! window is built over scratch directories and a detached monitor.
+use super::window_banner_tests::banner_texts;
 use super::*;
 use feature_runtime::{FeatureRuntime, ModelSession, SessionRoots};
 use sdeck_plus::{
@@ -11,7 +12,6 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::Instant,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -41,8 +41,11 @@ impl Drop for Harness {
             }
         }
         self.window.destroy();
-        let _ = fs_set_writable(&self.roots.data_dir.join("devices"));
-        let _ = std::fs::remove_dir_all(&self.base);
+        // An empty base was handed to the app opened again over it.
+        if !self.base.as_os_str().is_empty() {
+            let _ = fs_set_writable(&self.roots.data_dir.join("devices"));
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
     }
 }
 
@@ -71,26 +74,16 @@ pub(super) fn roots_in(base: &Path) -> SessionRoots {
 
 /// Run the main loop until `condition` holds, failing after a bounded wait.
 pub(super) fn wait_until(what: &str, condition: impl Fn() -> bool + 'static) {
-    if condition() {
-        return;
+    super::harness::wait_within(what, Duration::from_secs(20), condition);
+}
+
+impl Harness {
+    /// Quit the app, as closing it does, and open it again over the same folders.
+    pub(super) fn reopen(mut self) -> Harness {
+        let base = std::mem::take(&mut self.base);
+        drop(self);
+        start_over(base)
     }
-    let main_loop = glib::MainLoop::new(None, false);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let satisfied = Rc::new(Cell::new(false));
-    let (quit, flag) = (main_loop.clone(), satisfied.clone());
-    glib::timeout_add_local(Duration::from_millis(5), move || {
-        if condition() {
-            flag.set(true);
-        }
-        if flag.get() || Instant::now() > deadline {
-            quit.quit();
-            glib::ControlFlow::Break
-        } else {
-            glib::ControlFlow::Continue
-        }
-    });
-    main_loop.run();
-    assert!(satisfied.get(), "timed out waiting for {what}");
 }
 
 /// Start the window over `roots` prepared by `prepare`; `None` without a display.
@@ -108,7 +101,14 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
     // Automatic update checks are off: nothing may reach the network.
     std::fs::write(&updates, br#"{"automatic_check":false}"#).unwrap();
     prepare(&roots);
-    let app = gtk::Application::new(None::<&str>, gtk::gio::ApplicationFlags::NON_UNIQUE);
+    Some(start_over(base))
+}
+
+/// The window over the folders `base` already holds.
+fn start_over(base: PathBuf) -> Harness {
+    let roots = roots_in(&base);
+    let updates = base.join("config/sdeck-plus/updates.json");
+    let app = super::harness::application();
     app.register(None::<&gtk::gio::Cancellable>).unwrap();
     let monitor = Rc::new(RefCell::new(None));
     let slot = monitor.clone();
@@ -126,7 +126,7 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
     let session = build_ui_in(&app, true, || environment).expect("the window opens");
     let (events, artwork, controls) = monitor.borrow_mut().take().unwrap();
     let window = configuration_window(&app).unwrap();
-    Some(Harness {
+    Harness {
         base,
         roots,
         app,
@@ -135,7 +135,7 @@ pub(super) fn start(tag: &str, prepare: impl FnOnce(&SessionRoots)) -> Option<Ha
         events,
         artwork,
         _controls: controls,
-    })
+    }
 }
 
 impl Harness {
@@ -211,7 +211,8 @@ impl Harness {
         let runtime = self.session.runtime();
         let ui = runtime.binding_ui();
         assert!(!ui.is_dirty());
-        ui.text_entry.set_text("echo changed");
+        // A command with no text yet: a complete edit would be saved at once.
+        ui.text_entry.set_text("");
         ui.action_picker.set_selected(1);
         assert!(ui.is_dirty(), "the draft differs from the saved binding");
     }
@@ -253,9 +254,18 @@ pub(super) fn remember(roots: &SessionRoots, model: &DeviceModel) {
 }
 
 pub(super) fn stored_binding(root: &Path, model: &'static DeviceModel, key: u8) -> bool {
-    // A save in flight can briefly hide a file; the caller polls until it settles.
-    LayerStore::open_at_model(root, model)
-        .is_ok_and(|store| store.binding("Base", &Trigger::KeyPress(key)).is_some())
+    // A copy is opened: opening `root` itself recovers its save journal, which takes back a save
+    // the layer worker has not finished, and the caller polls while it saves.
+    let Ok(saved) = std::fs::read(root.join("layers.conf")) else {
+        return false;
+    };
+    let copy = std::env::temp_dir().join(format!("sdeck-stored-binding-{}", std::process::id()));
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("layers.conf"), saved).unwrap();
+    let found = LayerStore::open_at_model(&copy, model)
+        .is_ok_and(|store| store.binding("Base", &Trigger::KeyPress(key)).is_some());
+    std::fs::remove_dir_all(&copy).unwrap();
+    found
 }
 
 pub(super) fn header_label(window: &ApplicationWindow, class: &str) -> Label {
@@ -264,13 +274,10 @@ pub(super) fn header_label(window: &ApplicationWindow, class: &str) -> Label {
         if super::preview_model_tests::is_hidden_session(widget) {
             return None;
         }
-        // The 'Current' selector's muted caption is not a header status line.
-        if widget.has_css_class("model-selector") {
-            return None;
-        }
         if let Some(label) = widget.downcast_ref::<Label>() {
-            // The connection badge is shown in the profile rail; the header keeps a hidden source.
-            if label.has_css_class(class) && label.is_visible() {
+            // The connection's sentence waits in the popover the header badge opens.
+            let shown = label.is_visible() || class == "connection-detail";
+            if label.has_css_class(class) && shown {
                 return Some(label.clone());
             }
         }
@@ -318,7 +325,7 @@ fn startup_without_a_device_shows_the_stream_deck_plus_by_default() {
             harness.roots.data_dir
         );
         assert!(
-            !harness.session.selector().root.is_visible(),
+            !harness.session.selector().dropdown.is_visible(),
             "no device, no selector"
         );
     });
@@ -356,11 +363,11 @@ fn startup_with_a_damaged_preference_shows_the_plus_and_keeps_the_file() {
             std::fs::read(&harness.roots.preference).unwrap(),
             b"not json"
         );
-        let dialog = harness.dialogs();
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
         assert!(
-            dialog.iter().any(|dialog| dialog
-                .text()
-                .is_some_and(|text| text.contains("last-used device model"))),
+            banner_texts(&harness.window)
+                .iter()
+                .any(|text| text.contains("last-used device model")),
             "the damaged preference is reported"
         );
     });
@@ -467,7 +474,7 @@ fn connecting_the_model_already_shown_changes_nothing_and_resends_pictures() {
             harness.artwork_sent().first(),
             Some(ArtworkCommand::Replace(_))
         ));
-        assert!(!harness.session.selector().root.is_visible());
+        assert!(!harness.session.selector().dropdown.is_visible());
     });
 }
 
@@ -526,7 +533,7 @@ fn a_hidden_session_keeps_its_timer_running_and_the_switch_notice_ends_its_undo(
         );
         buttons
             .iter()
-            .find(|button| button_caption(button).as_deref() == Some("Remove binding"))
+            .find(|button| button_caption(button).as_deref() == Some("Remove"))
             .expect("Remove binding button")
             .emit_clicked();
         assert!(runtime
@@ -613,9 +620,10 @@ fn a_failed_open_keeps_the_previous_session_and_sends_nothing_to_the_device() {
             !harness.roots.preference.exists(),
             "the model is not remembered after a failure"
         );
-        assert!(harness.dialogs().iter().any(|dialog| dialog
-            .text()
-            .is_some_and(|text| text.contains("Stream Deck + XL"))));
+        assert!(harness.dialogs().is_empty(), "nothing to decide");
+        assert!(banner_texts(&harness.window)
+            .iter()
+            .any(|text| text.contains("Stream Deck + XL")));
 
         // The next connection event retries.
         fs_set_writable(&harness.roots.data_dir.join("devices")).unwrap();
@@ -803,7 +811,7 @@ fn the_header_uses_the_connected_models_own_wording() {
         let Some(harness) = start("header", |_| {}) else {
             return;
         };
-        let detail = header_label(&harness.window, "muted");
+        let detail = header_label(&harness.window, "connection-detail");
         assert!(detail.text().contains("No Stream Deck connected"));
         harness.connect(&PLUS_XL);
         harness.wait_for_model(&PLUS_XL);
@@ -885,14 +893,17 @@ fn a_plus_import_preserves_the_devices_directory() {
 }
 
 #[test]
-fn the_updates_entry_opens_exactly_one_dialog_even_after_switches() {
+fn the_updates_entry_opens_exactly_one_page_even_after_switches() {
     run_gtk_test(|| {
         let Some(h) = start("one-updates", |_| {}) else {
             return;
         };
+        // A menu row is named by its first label.
         fn find_button_named(widget: &gtk::Widget, caption: &str) -> Option<Button> {
             if let Some(button) = widget.downcast_ref::<Button>() {
-                if button_caption(button).as_deref() == Some(caption) {
+                let labels =
+                    super::preview_model_tests::descendants_of::<Label>(button.upcast_ref());
+                if labels.first().is_some_and(|label| label.text() == caption) {
                     return Some(button.clone());
                 }
             }
@@ -923,22 +934,36 @@ fn the_updates_entry_opens_exactly_one_dialog_even_after_switches() {
             None
         }
         let entry = find_updates(h.window.upcast_ref()).expect("Updates menu entry");
+        let popover = entry
+            .ancestor(gtk::Popover::static_type())
+            .and_downcast::<gtk::Popover>()
+            .expect("the menu popover");
+        // The Updates page of the one Menu popover, never a window of its own.
         let open = || {
-            gtk::Window::list_toplevels()
+            let pages = super::preview_model_tests::descendants_of::<Label>(popover.upcast_ref())
+                .into_iter()
+                .filter(|label| {
+                    label.is_mapped()
+                        && label.has_css_class("overlay-title")
+                        && label.text() == "Updates"
+                })
+                .count();
+            let windows = gtk::Window::list_toplevels()
                 .into_iter()
                 .filter_map(|w| w.downcast::<gtk::Dialog>().ok())
                 .filter(|d| d.is_visible() && d.title().as_deref() == Some("Updates"))
-                .count()
+                .count();
+            (popover.is_visible(), pages, windows)
         };
         for round in 0..3 {
             entry.emit_clicked();
             entry.emit_clicked();
-            assert_eq!(open(), 1, "round {round}");
+            assert_eq!(open(), (true, 1, 0), "round {round}");
             h.connect(if round % 2 == 0 { &PLUS_XL } else { &PLUS });
             h.wait_for_model(if round % 2 == 0 { &PLUS_XL } else { &PLUS });
         }
         entry.emit_clicked();
-        assert_eq!(open(), 1);
+        assert_eq!(open(), (true, 1, 0));
     });
 }
 
@@ -953,18 +978,6 @@ fn an_xl_session_saves_xl_keys_through_the_layer_worker_into_the_xl_root_only() 
         let runtime = harness.session.runtime();
         let ui = runtime.binding_ui().clone();
         let preview = runtime.preview().expect("the preview");
-        let click_in_window = |caption: &str| {
-            let mut buttons = Vec::new();
-            super::action_catalog_tests::collect_catalog_buttons(
-                harness.window.upcast_ref(),
-                &mut buttons,
-            );
-            buttons
-                .iter()
-                .find(|button| button_caption(button).as_deref() == Some(caption))
-                .unwrap_or_else(|| panic!("{caption} button"))
-                .emit_clicked();
-        };
         let root = harness.root(&PLUS_XL);
         for (control, trigger_key) in [
             (sdeck_plus::preview_layout::ControlRef::Key(36), 36u8),
@@ -978,7 +991,7 @@ fn an_xl_session_saves_xl_keys_through_the_layer_worker_into_the_xl_root_only() 
                 .emit_clicked();
             ui.action_picker.set_selected(1);
             ui.text_entry.set_text("echo e2e");
-            click_in_window("Save binding");
+            commit_edits(&ui);
             let root = root.clone();
             wait_until("the XL binding on disk", move || {
                 stored_binding(&root, &PLUS_XL, trigger_key)
@@ -1008,13 +1021,13 @@ fn session_preview_and_header_agree_at_every_model_change() {
             assert_eq!(harness.model(), model);
             assert_eq!(brand(harness), model.name.to_uppercase(), "preview brand");
             assert_eq!(harness.session.runtime().preview().unwrap().model(), model);
-            assert!(!harness.session.selector().root.is_visible());
+            assert!(!harness.session.selector().dropdown.is_visible());
         };
         agree(&harness, &PLUS_XL);
         for model in [&PLUS, &PLUS_XL, &PLUS] {
             harness.show_model(model);
             agree(&harness, model);
-            let detail = header_label(&harness.window, "muted");
+            let detail = header_label(&harness.window, "connection-detail");
             let prefix = format!("{} connected", model.name);
             wait_until("the connected text", move || {
                 detail.text().starts_with(&prefix)

@@ -1,9 +1,9 @@
 //! Popovers, menu and dropdown rows and dialogs follow design/overlays/03-compact-command.html:
 //! form popovers carry no title bar, Close or arrow; rows are 38px; every dialog has ONE
 //! right-aligned action row of natural-width buttons, the dismissal (with its Esc hint) first.
-use super::profile_row_tests::{delete_button, edit_button};
-use super::rail_tests::new_profile_button;
+use super::tree_support;
 use super::ui_refresh_tests::{fixture, Fixture};
+use super::window_banner_tests::{banner_texts, banners};
 use super::*;
 
 fn all<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget) -> Vec<T> {
@@ -98,18 +98,6 @@ fn visible_message_dialog() -> Option<gtk::MessageDialog> {
         .find(|dialog| dialog.is_visible())
 }
 
-fn titled_window(parent: &ApplicationWindow, title: &str) -> Option<gtk::Window> {
-    gtk::Window::toplevels()
-        .snapshot()
-        .into_iter()
-        .filter_map(|window| window.downcast::<gtk::Window>().ok())
-        .find(|window| {
-            window.is_visible()
-                && window.title().as_deref() == Some(title)
-                && window.transient_for().as_ref() == Some(parent.upcast_ref())
-        })
-}
-
 /// The dialog's single action row holds exactly `captions`, in order, side by side at their
 /// natural width, flush right inside the 14px padding; the first has the Esc hint.
 fn assert_single_action_row(dialog: &gtk::Window, captions: &[&str], title_inset: bool) {
@@ -190,76 +178,65 @@ fn with_studio(store: &mut LayerStore) {
     }
 }
 
+/// The sidebar's popovers share the guided overlay anatomy: a title, no arrow, no Close button,
+/// and they close on Escape or an outside click. A form does not autohide: it answers that click
+/// itself and keeps its text through a focus change (`form_popover_tests`).
 #[test]
-fn form_popovers_have_no_close_no_arrow_and_their_title_inside() {
+fn the_sidebar_popovers_have_a_title_no_close_and_no_arrow() {
     run_gtk_test(|| {
-        let Some(fixture) = fixture("popup-forms", |_| {}) else {
+        let Some(fixture) = fixture("popup-guided", |_| {}) else {
             return;
         };
-        let widgets = &fixture.widgets;
-        let cases = [
-            ("OBS Studio", widgets.obs_menu.popover().unwrap()),
-            (
-                "Page folders",
-                widgets.feature_runtime.folder_menu().popover().unwrap(),
-            ),
-            ("Button text", widgets._text_editor.panel.clone()),
-        ];
-        for (title, panel) in cases {
-            assert!(!panel.has_arrow(), "{title}: no arrow");
-            assert!(!panel.has_css_class("organize-popover"));
-            let content = panel.child().and_downcast::<gtk::Box>().expect(title);
-            assert_eq!(
-                (content.margin_top(), content.margin_start()),
-                (12, 12),
-                "{title}: 12px inner padding"
-            );
-            let heading = all::<Label>(content.upcast_ref())
-                .into_iter()
-                .find(|label| label.has_css_class("popover-title"))
-                .unwrap_or_else(|| panic!("{title}: title inside the body"));
-            assert_eq!(heading.text(), title);
-            let subtitle = all::<Label>(content.upcast_ref())
-                .into_iter()
-                .find(|label| label.has_css_class("popover-subtitle"))
-                .unwrap_or_else(|| panic!("{title}: muted subtitle"));
-            assert!(!subtitle.text().is_empty());
-            let closes: Vec<_> = all::<Button>(content.upcast_ref())
-                .into_iter()
-                .filter(|button| caption(button) == "Close")
-                .collect();
-            assert!(closes.is_empty(), "{title}: no Close button");
-            assert!(
-                heading.compute_bounds(&content).unwrap().y() <= 1.0,
-                "{title}: the title is the first line"
-            );
-        }
-        // Escape and an outside click close the autohiding ones (GTK's default); the text
-        // editor keeps its font dialog's focus change from dismissing it and closes on Escape.
-        assert!(widgets.obs_menu.popover().unwrap().is_autohide());
-        assert!(widgets
-            .feature_runtime
-            .folder_menu()
-            .popover()
-            .unwrap()
-            .is_autohide());
+        let runtime = &fixture.widgets.feature_runtime;
+        let obs = runtime.obs_form().popover().clone();
+        runtime.obs_form().open();
+        check_guided(&obs, "OBS Studio", true);
+        obs.popdown();
+        tree_support::run(runtime, "Page 1", "New folder on this page…");
+        let folder = tree_support::name_form(runtime);
+        check_guided(&folder, "New folder", true);
+        folder.popdown();
+        runtime.manage_plugins_popover().open();
+        let plugins = runtime.manage_plugins_popover().popover().clone();
+        check_guided(&plugins, "Plugins", false);
+        plugins.popdown();
     });
 }
 
-#[test]
-fn escape_closes_the_button_text_popover_without_saving() {
-    run_gtk_test(|| {
-        let Some(fixture) = fixture("popup-text-escape", |_| {}) else {
-            return;
-        };
-        let editor = &fixture.widgets._text_editor;
-        let before = names(&fixture);
-        key_button(&fixture.widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        assert!(escape_shortcut(&editor.panel), "Escape is handled");
-        assert!(!editor.panel.is_visible(), "Escape closes the popover");
-        assert_eq!(names(&fixture), before, "nothing was saved");
-    });
+fn check_guided(panel: &gtk::Popover, title: &str, form: bool) {
+    assert!(panel.is_visible(), "{title} opens");
+    assert!(!panel.has_arrow(), "{title}: no arrow");
+    assert!(
+        panel.has_css_class("guided-popover"),
+        "{title}: shared anatomy"
+    );
+    assert_eq!(panel.is_autohide(), !form, "{title}: a form keeps its text");
+    let heading = all::<Label>(panel.upcast_ref())
+        .into_iter()
+        .find(|label| label.has_css_class("overlay-title"))
+        .unwrap_or_else(|| panic!("{title}: a title"));
+    assert_eq!(heading.text(), title);
+    assert!(
+        all::<Button>(panel.upcast_ref())
+            .iter()
+            .filter(|button| button.is_visible())
+            .all(|button| caption(button) != "Close"),
+        "{title}: no Close button"
+    );
+}
+
+/// Cancel, with its Esc hint, then the primary action, side by side.
+fn assert_action_pair(popover: &gtk::Popover, primary: &str) {
+    let cancel = tree_support::cancel(popover);
+    let confirm = tree_support::primary(popover);
+    assert!(has_hint(&cancel, "Esc"), "the dismissal shows Esc");
+    assert!(!has_hint(&confirm, "Esc"));
+    assert_eq!(caption(&confirm), primary);
+    assert_eq!(
+        cancel.next_sibling().as_ref(),
+        Some(confirm.upcast_ref()),
+        "one row, the dismissal first"
+    );
 }
 
 #[test]
@@ -340,13 +317,14 @@ fn dropdown_list_rows_are_38px() {
         let Some(fixture) = fixture("popup-dropdown-rows", |_| {}) else {
             return;
         };
-        // Keys hide the Action selector (their actions come from the catalog); dials show it.
-        fixture
-            .widgets
-            .binding_ui
-            .select_control(ControlKind::Encoder, Some(1), true)
-            .unwrap();
-        let picker = fixture.widgets.binding_ui.action_picker.clone();
+        // The live information source of step 2 is a plain drop-down.
+        fixture.widgets.binding_ui.info_toggle.set_active(true);
+        super::studio_sidebar_tests::open_step_in(
+            fixture.widgets.root.upcast_ref(),
+            "How it looks",
+        );
+        wait_for_frame(&fixture.window);
+        let picker = fixture.widgets.binding_ui.info_source.clone();
         let mut ancestor = picker.parent();
         while let Some(widget) = ancestor {
             if let Some(scroll) = widget.downcast_ref::<gtk::ScrolledWindow>() {
@@ -420,7 +398,7 @@ fn delete_and_other_confirmations_have_one_right_aligned_action_row() {
 }
 
 #[test]
-fn the_import_confirmation_and_artwork_error_follow_the_dialog_layout() {
+fn an_import_is_confirmed_in_a_dialog_and_an_artwork_error_is_a_banner() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-import", |_| {}) else {
             return;
@@ -431,87 +409,75 @@ fn the_import_confirmation_and_artwork_error_follow_the_dialog_layout() {
             &gtk::Box::new(gtk::Orientation::Vertical, 0),
         );
         menu.select_path_for_test(true, std::path::PathBuf::from("/tmp/none.sdeck-plus.json"));
-        let dialog = menu
-            .confirmation_for_test()
-            .expect("import confirmation")
-            .downcast::<gtk::MessageDialog>()
-            .expect("message dialog");
+        let dialog = menu.confirmation_for_test().expect("import confirmation");
         dialog.present();
-        assert_single_action_row(dialog.upcast_ref(), &["Cancel", "Import"], true);
+        // The shared decision: the title sits beside an icon tile, which starts the padding.
+        assert_single_action_row(dialog.upcast_ref(), &["Cancel", "Import"], false);
+        let content = dialog.child().unwrap();
+        let tile = all::<gtk::Image>(&content)
+            .into_iter()
+            .find(|image| image.has_css_class("overlay-icon"))
+            .expect("the icon tile");
+        let x = tile.compute_bounds(&content).unwrap().x()
+            - content.compute_bounds(&content).unwrap().x();
+        assert!((x - 14.0).abs() <= 1.0, "14px padding, tile at {x}");
         dialog.response(ResponseType::Cancel);
         assert_eq!(names(&fixture), before);
+        // Nothing to decide: a banner in the window, not a dialog.
         show_artwork_error(&fixture.window, "Could not read the image.");
-        let error = visible_message_dialog().expect("artwork error dialog");
-        assert!(
-            error.has_css_class("confirm-dialog"),
-            "styled like the rest"
-        );
-        assert_single_action_row(error.upcast_ref(), &["Close"], true);
-        error.close();
+        assert!(visible_message_dialog().is_none());
+        assert_eq!(banner_texts(&fixture.window), ["Could not read the image."]);
+        let banner = banners(&fixture.window).remove(0);
+        assert_eq!(banner.accessible_role(), gtk::AccessibleRole::Alert);
+        assert!(banner.has_css_class("overlay-note") && banner.has_css_class("error"));
     });
 }
 
 #[test]
-fn the_page_name_dialog_has_cancel_with_esc_then_the_primary() {
+fn the_page_name_form_has_cancel_with_esc_then_the_primary() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-page-name", |_| {}) else {
             return;
         };
+        let runtime = &fixture.widgets.feature_runtime;
         let before = names(&fixture);
-        let mut buttons = Vec::new();
-        collect_layout_buttons(fixture.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some("New page"))
-            .expect("New page")
-            .emit_clicked();
-        let dialog = gtk::Window::toplevels()
-            .snapshot()
-            .into_iter()
-            .filter_map(|window| window.downcast::<gtk::Dialog>().ok())
-            .find(|dialog| dialog.is_visible() && dialog.has_css_class("page-name-dialog"))
-            .expect("page-name dialog");
-        assert_single_action_row(dialog.upcast_ref(), &["Cancel", "Create page"], true);
-        dialog.close();
+        tree_support::open_row(runtime, "New page");
+        let form = tree_support::name_form(runtime);
+        assert_action_pair(&form, "Create page");
+        assert!(escape_shortcut(&form), "Escape is handled");
+        assert!(!form.is_visible());
         assert_eq!(names(&fixture), before, "Escape creates nothing");
     });
 }
 
 #[test]
-fn the_profile_dialogs_put_their_actions_in_one_row() {
+fn the_profile_popovers_put_their_actions_in_one_row() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-profile", with_studio) else {
             return;
         };
+        let runtime = &fixture.widgets.feature_runtime;
         let before = names(&fixture);
-        new_profile_button(&fixture.widgets).emit_clicked();
-        let dialog = titled_window(&fixture.window, "New profile").expect("New profile");
-        assert_single_action_row(&dialog, &["Cancel", "Create profile"], true);
-        let create = all::<Button>(dialog.upcast_ref())
-            .into_iter()
-            .find(|button| caption(button) == "Create profile")
-            .unwrap();
-        assert!(create.has_css_class("suggested-action"));
-        assert!(escape_shortcut(&dialog), "Escape is handled");
-        assert!(!dialog.is_visible());
+        tree_support::run_new(runtime, "New profile…");
+        let form = runtime.new_profile_form().popover().clone();
+        assert_action_pair(&form, "Create profile");
+        assert!(tree_support::primary(&form).has_css_class("suggested-action"));
+        assert!(escape_shortcut(&form), "Escape is handled");
+        assert!(!form.is_visible());
         assert_eq!(names(&fixture), before, "Escape creates nothing");
 
-        edit_button(&fixture.widgets, "Base").emit_clicked();
-        let dialog = titled_window(&fixture.window, "Edit profile").expect("Edit profile");
-        assert_single_action_row(&dialog, &["Cancel", "Save changes"], true);
-        let captions: Vec<String> = all::<Button>(dialog.upcast_ref())
+        tree_support::run(runtime, "Studio", "Automatic switching…");
+        let rule = runtime.rule_form().popover().clone();
+        assert_action_pair(&rule, "Save changes");
+        let captions: Vec<String> = all::<Button>(rule.upcast_ref())
             .iter()
             .map(caption)
             .collect();
         assert!(
             !captions.contains(&"Delete profile".to_string()),
-            "Delete lives on the profile row: {captions:?}"
+            "Delete lives in the profile row's menu: {captions:?}"
         );
-        assert!(
-            delete_button(&fixture.widgets, "Studio").is_some(),
-            "the row's Delete icon is still the way to delete"
-        );
-        assert!(escape_shortcut(&dialog));
+        assert!(escape_shortcut(&rule));
         assert_eq!(names(&fixture), before, "Escape changes nothing");
     });
 }
@@ -522,46 +488,72 @@ fn setup_help_pads_its_content_and_closes_with_esc() {
         let Some(fixture) = fixture("popup-help", |_| {}) else {
             return;
         };
-        let menu = crate::configuration_menu::ConfigurationMenu::new(
-            &fixture.window,
-            &gtk::Box::new(gtk::Orientation::Vertical, 0),
-        );
-        let help = all::<Button>(menu.button().popover().unwrap().upcast_ref())
+        // The window's own menu, which holds the real steps.
+        let button = &fixture.widgets.help_menu;
+        let popover = button.popover().unwrap();
+        open_popover(&popover, || button.popup());
+        let help = all::<Button>(popover.upcast_ref())
             .into_iter()
             .find(|button| caption(button) == "Help")
             .expect("Help row");
         help.emit_clicked();
-        let dialog = titled_window(&fixture.window, "Setup help").expect("Setup help dialog");
-        assert_single_action_row(&dialog, &["Close"], false);
-        let content = dialog.child().unwrap();
-        let scroller = all::<gtk::ScrolledWindow>(&content)
+        wait_for_frame(&popover);
+        let title = all::<Label>(popover.upcast_ref())
             .into_iter()
-            .next()
-            .expect("help body");
-        let own = content.compute_bounds(&content).unwrap();
-        let x = scroller.compute_bounds(&content).unwrap().x() - own.x();
-        assert!((x - 14.0).abs() <= 1.0, "14px padding, body at {x}");
-        dialog.close();
-        assert!(!dialog.is_visible());
+            .find(|label| label.is_mapped() && label.has_css_class("overlay-title"))
+            .expect("the page's title");
+        assert_eq!(title.text(), "Setup help");
+        let content = popover.child().unwrap();
+        let icon = all::<gtk::Image>(&content)
+            .into_iter()
+            .find(|image| image.is_mapped() && image.pixel_size() == 20)
+            .expect("the first step's icon");
+        let x = icon.compute_bounds(&content).unwrap().x();
+        assert!((x - 16.0).abs() <= 1.0, "16px padding, steps at {x}");
+        assert!(escape_shortcut(&popover), "Escape is handled");
+        assert!(!popover.is_visible(), "Escape closes the menu");
     });
 }
 
 #[test]
-fn the_shortcut_reference_closes_with_an_esc_hint_inside_the_padding() {
+fn the_shortcut_reference_is_a_popover_that_closes_with_escape_inside_its_padding() {
     run_gtk_test(|| {
         let Some(fixture) = fixture("popup-reference", |_| {}) else {
             return;
         };
-        let guidance = Label::new(None);
-        fixture.window.set_child(Some(&guidance));
+        let guidance = Label::new(Some("Key names and aliases"));
+        let host = GtkBox::new(Orientation::Vertical, 0);
+        host.append(&guidance);
+        fixture.window.set_child(Some(&host));
+        wait_for_frame(&fixture.window);
         crate::shortcut_reference::connect(&guidance);
+        let windows = || gtk::Window::toplevels().n_items();
+        let before = windows();
         let handled =
             guidance.emit_by_name::<bool>("activate-link", &[&"shortcut-reference".to_string()]);
         assert!(handled);
-        let dialog = titled_window(&fixture.window, "Shortcut key reference")
-            .expect("shortcut reference dialog");
-        assert_single_action_row(&dialog, &["Close"], false);
-        dialog.close();
+        assert_eq!(windows(), before, "no window opens");
+        let popover = super::shortcut_reference_tests::open_reference(host.upcast_ref())
+            .expect("shortcut reference popover");
+        wait_for_frame(&popover);
+        assert!(!popover.has_arrow(), "no arrow");
+        assert!(popover.is_autohide(), "a click outside closes it");
+        super::accessible_name::assert_label(&popover, "Shortcut key reference");
+        let content = popover.child().expect("content");
+        let title = all::<Label>(&content)
+            .into_iter()
+            .find(|label| label.text() == "Shortcut key reference")
+            .expect("the title inside");
+        let x = title.compute_bounds(&content).unwrap().x();
+        assert!((x - 16.0).abs() <= 1.0, "16px padding, title at {x}");
+        assert!(
+            all::<Button>(&content)
+                .iter()
+                .all(|button| !button.is_visible() || caption(button) != "Close"),
+            "Escape or a click outside closes it, no Close button"
+        );
+        assert!(escape_shortcut(&popover), "Escape is handled");
+        assert!(!popover.is_visible());
     });
 }
 
@@ -594,24 +586,15 @@ fn popups_capture() {
                 .save_to_png(directory.join(format!("{name}.png")))
                 .unwrap();
         };
-        for (name, menu) in [
-            ("obs-settings", widgets.obs_menu.clone()),
-            (
-                "page-folders",
-                widgets.feature_runtime.folder_menu().clone(),
-            ),
-        ] {
-            let panel = menu.popover().unwrap();
-            panel.set_autohide(false);
-            open_popover(&panel, || menu.popup());
-            save(name, &panel);
-            menu.popdown();
-        }
-        let editor = &widgets._text_editor;
-        key_button(&widgets.key_labels[0]).emit_clicked();
-        open_popover(&editor.panel, || editor.popup());
-        save("button-text", &editor.panel);
-        editor.panel.popdown();
+        let runtime = &widgets.feature_runtime;
+        let obs = runtime.obs_form().popover().clone();
+        obs.set_autohide(false);
+        open_popover(&obs, || runtime.obs_form().open());
+        save("obs-settings", &obs);
+        obs.popdown();
+        let folders = tree_support::menu_of(runtime, "Studio");
+        save("profile-menu", &folders);
+        folders.popdown();
         let key = widgets.key_widgets[2].clone();
         let controllers = key.observe_controllers();
         let gesture = (0..controllers.n_items())
@@ -641,6 +624,14 @@ fn popups_capture() {
         fixture.window.set_titlebar(Some(&anchor));
         open_popover(&panel, || anchor.popup());
         save("menu-popover", &panel);
+        anchor.popdown();
+        let help = all::<Button>(panel.upcast_ref())
+            .into_iter()
+            .find(|button| caption(button) == "Help")
+            .unwrap();
+        open_popover(&panel, || anchor.popup());
+        help.emit_clicked();
+        save("setup-help", &panel);
         anchor.popdown();
         widgets
             .binding_ui
@@ -676,24 +667,13 @@ fn popups_capture() {
         confirm.present();
         window_save("delete-confirmation", confirm.upcast_ref());
         confirm.close();
-        new_profile_button(widgets).emit_clicked();
-        window_save(
-            "new-profile",
-            &titled_window(&fixture.window, "New profile").unwrap(),
-        );
-        edit_button(widgets, "Base").emit_clicked();
-        window_save(
-            "edit-profile",
-            &titled_window(&fixture.window, "Edit profile").unwrap(),
-        );
-        let help = all::<Button>(configuration.button().popover().unwrap().upcast_ref())
-            .into_iter()
-            .find(|button| caption(button) == "Help")
-            .unwrap();
-        help.emit_clicked();
-        window_save(
-            "setup-help",
-            &titled_window(&fixture.window, "Setup help").unwrap(),
-        );
+        tree_support::run_new(runtime, "New profile…");
+        let form = runtime.new_profile_form().popover().clone();
+        save("new-profile", &form);
+        form.popdown();
+        tree_support::run(runtime, "Studio", "Automatic switching…");
+        let rule = runtime.rule_form().popover().clone();
+        save("automatic-switching", &rule);
+        rule.popdown();
     });
 }

@@ -248,13 +248,17 @@ fn a_touch_button_is_selected_edited_saved_and_run_once_per_touch() {
                 .collect::<Vec<_>>(),
             ["Press"]
         );
-        // The Event and Action selectors are shown: the catalog does not serve it.
-        assert!(ui.action_picker.is_mapped());
+        // Its action comes from the step panel's picker, like every control's.
+        assert!(super::preview_model_tests::descendants_of::<gtk::Widget>(
+            f.widgets.root.upcast_ref()
+        )
+        .into_iter()
+        .any(|widget| widget.has_css_class("action-picker") && widget.is_mapped()));
 
         ui.action_picker.set_selected(1);
         ui.text_entry.set_text("echo touched");
         while f.requests.as_ref().unwrap().try_recv().is_ok() {}
-        click(&f, "Save binding");
+        commit_edits(&f.widgets.binding_ui);
         assert!(executed(&f).is_empty(), "saving never runs the action");
         let action = Action::Command("echo touched".into());
         assert_eq!(
@@ -289,7 +293,7 @@ fn a_touch_button_is_selected_edited_saved_and_run_once_per_touch() {
         assert!(executed(&f).is_empty());
 
         // Remove clears it and Undo puts it back.
-        click(&f, "Remove binding");
+        click(&f, "Remove");
         assert_eq!(
             f.layers.borrow().binding("Base", &Trigger::TouchButton(1)),
             None

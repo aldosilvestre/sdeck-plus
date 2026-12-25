@@ -4,21 +4,28 @@ use crate::{
     binding_editor::{control_triggers, ControlKind},
     device_model::{DeviceModel, PLUS},
     keyboard::{parse_chord, supported_key_names, Chord, Keyboard, Modifier},
+    organization::PageNames,
     protocol::Event,
 };
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
     process::{Child, Command},
+    sync::Arc,
 };
 
+mod control_edit;
 mod plugin_bindings;
+pub(crate) mod root_lock;
 mod touch_buttons;
 mod touchscreen;
 
+pub use control_edit::{ControlEdit, ControlSnapshot, RestoreError};
 pub use plugin_bindings::PluginBindingCounts;
 pub use touch_buttons::TouchButtonPresses;
+pub(crate) use touchscreen::committed_layers;
 pub use touchscreen::{MergeLoss, SectionSpan};
 
 const VERSION: &str = "streamdeck-layers-v1";
@@ -399,7 +406,19 @@ pub struct LayerStore {
     diagnostics: Vec<String>,
     touchscreens: touchscreen::Touchscreens,
     model: &'static DeviceModel,
+    /// Which opening this is and what it removed since, to refuse stale Undo steps.
+    lineage: control_edit::Lineage,
+    /// What the pages are called where one is chosen or named. Never stored: whoever holds the
+    /// organization sets it, and without it a page reads as its layer key.
+    page_names: PageNameCell,
 }
+
+/// The pages' names, replaceable through a shared reference, so naming them never needs the
+/// store for writing. Only ever swapped whole: a panic cannot leave them half written.
+#[derive(Clone, Debug, Default)]
+struct PageNameCell(RefCell<Arc<PageNames>>);
+
+impl std::panic::RefUnwindSafe for PageNameCell {}
 
 #[cfg(test)]
 thread_local! {
@@ -416,6 +435,13 @@ impl LayerStore {
     }
 
     /// [`Self::open_at`] for a store that accepts the controls of `model`.
+    ///
+    /// A save another writer of `root` is running is waited for, never touched. A save that died
+    /// is repaired; where the folder cannot be written, what it replaced is read instead.
+    ///
+    /// # Errors
+    /// Filesystem errors, an unreadable save journal, and `ErrorKind::TimedOut` while another
+    /// writer does not finish.
     pub fn open_at_model(
         root: impl Into<PathBuf>,
         model: &'static DeviceModel,
@@ -423,7 +449,10 @@ impl LayerStore {
         let root = root.into();
         crate::device_roots::ensure_root_fits(&root, model)?;
         fs::create_dir_all(&root)?;
-        touchscreen::recover(&root)?;
+        // Held until the files are read and cleaned up: no save is half done meanwhile, and the
+        // clean-up cannot overwrite a newer one.
+        let lock = root_lock::acquire(&root)?;
+        let committed = touchscreen::settle(&root, &lock)?;
         let mut store = Self {
             root,
             layers: BTreeMap::new(),
@@ -433,6 +462,8 @@ impl LayerStore {
             kept: Vec::new(),
             touchscreens: touchscreen::Touchscreens::default(),
             model,
+            lineage: control_edit::Lineage::new(),
+            page_names: PageNameCell::default(),
         };
         store.layers.insert(
             DEFAULT_LAYER.into(),
@@ -444,7 +475,7 @@ impl LayerStore {
                 merged: Vec::new(),
             },
         );
-        store.load()?;
+        store.load(committed.as_deref())?;
         match touchscreen::Touchscreens::load(&store.root, &store.layers, model) {
             Ok(touchscreens) => store.touchscreens = touchscreens,
             Err(error) => {
@@ -467,6 +498,19 @@ impl LayerStore {
     /// The device model whose controls this store accepts.
     pub fn model(&self) -> &'static DeviceModel {
         self.model
+    }
+
+    /// What to show for a page's layer key.
+    pub fn page_names(&self) -> Arc<PageNames> {
+        Arc::clone(&self.page_names.0.borrow())
+    }
+    /// Takes the pages' names from the organization; `true` when they differ from those held.
+    pub fn set_page_names(&self, names: PageNames) -> bool {
+        let changed = **self.page_names.0.borrow() != names;
+        if changed {
+            self.page_names.0.replace(Arc::new(names));
+        }
+        changed
     }
 
     /// Shared storage root for organization and integration settings.
@@ -519,6 +563,7 @@ impl LayerStore {
             return Ok(false);
         }
         self.layers.remove(name).expect("checked");
+        self.lineage.note_removed(name);
         self.kept.retain(|row| row.layer != name);
         self.touchscreens.remove_references(name);
         for layer in self.layers.values_mut() {
@@ -537,7 +582,9 @@ impl LayerStore {
             .name
             .clone();
         self.bind_configuration(&owner, trigger.clone(), action)?;
-        self.forget_kept_binding(layer, &trigger);
+        // Only the row this binding replaces goes: the one on the configuration that now holds
+        // the binding. A row kept on a keypad layer for a trigger that a touch page owns now is
+        // the old page's, and stays.
         self.forget_kept_binding(&owner, &trigger);
         Ok(())
     }
@@ -593,7 +640,8 @@ impl LayerStore {
             data.displays.remove(trigger);
         }
         let removed = data.bindings.remove(trigger);
-        self.forget_kept_binding(layer, trigger);
+        let owner = data.name.clone();
+        self.forget_kept_binding(&owner, trigger);
         Ok(removed)
     }
 
@@ -606,7 +654,8 @@ impl LayerStore {
         data.returns.remove(trigger);
         data.displays.remove(trigger);
         let removed = data.bindings.remove(trigger).is_some();
-        self.forget_kept_control(layer, trigger);
+        let owner = data.name.clone();
+        self.forget_kept_control(&owner, trigger);
         Ok(removed)
     }
     /// Remove every trigger of one control, with its page returns and live
@@ -633,10 +682,10 @@ impl LayerStore {
         // Everything is validated: the removal below cannot fail halfway.
         let mut removed = Vec::new();
         for trigger in triggers {
-            self.forget_kept_control(layer, &trigger);
             let Some(data) = self.binding_layer_mut(layer, &trigger) else {
                 continue;
             };
+            let owner = data.name.clone();
             let page_return = data.returns.remove(&trigger);
             let display = data.displays.remove(&trigger);
             let action = data.bindings.remove(&trigger);
@@ -650,8 +699,8 @@ impl LayerStore {
             });
             if had_action || page_return.is_some() || display.is_some() {
                 removed.push(RemovedBinding {
-                    layer: data.name.clone(),
-                    trigger,
+                    layer: owner.clone(),
+                    trigger: trigger.clone(),
                     action: action.unwrap_or(Action::None),
                     had_action,
                     page_return,
@@ -659,6 +708,7 @@ impl LayerStore {
                     display,
                 });
             }
+            self.forget_kept_control(&owner, &trigger);
         }
         Ok(removed)
     }
@@ -672,38 +722,7 @@ impl LayerStore {
     /// `ErrorKind::AlreadyExists` ([`RESTORE_CONFLICT`]) after such an edit;
     /// otherwise owners, pages or actions that no longer validate.
     pub fn restore_removed(&mut self, removed: &[RemovedBinding]) -> io::Result<()> {
-        for item in removed {
-            let data = self
-                .layers
-                .get(&item.layer)
-                .or_else(|| self.touchscreens.page(&item.layer));
-            if data.is_some_and(|data| {
-                data.bindings.contains_key(&item.trigger)
-                    || data.returns.contains_key(&item.trigger)
-                    || data.displays.contains_key(&item.trigger)
-            }) {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    RESTORE_CONFLICT,
-                ));
-            }
-        }
-        let mut next = self.clone();
-        for item in removed {
-            if item.had_action {
-                next.bind(&item.layer, item.trigger.clone(), item.action.clone())?;
-            } else {
-                next.unbind_action(&item.layer, &item.trigger)?;
-            }
-            next.set_return(&item.layer, &item.trigger, item.page_return.clone())?;
-            let display = item
-                .display
-                .clone()
-                .or_else(|| item.info.map(DisplayBindingKind::Source));
-            next.set_display(&item.layer, &item.trigger, display)?;
-        }
-        *self = next;
-        Ok(())
+        self.restore_removed_rows(removed)
     }
     /// Set or clear the page return that follows an existing binding.
     ///
@@ -811,6 +830,10 @@ impl LayerStore {
                 "live information is available on keys, dials and the touch strip only",
             ));
         }
+        // An entry this build cannot read is an entry all the same.
+        let unreadable_entry = self
+            .binding_layer(layer, trigger)
+            .is_some_and(|data| has_kept_binding(&self.kept, &data.name, trigger));
         let data = self
             .binding_layer_mut(layer, trigger)
             .ok_or_else(|| invalid("unknown layer"))?;
@@ -818,6 +841,7 @@ impl LayerStore {
         if value.is_some()
             && needs_entry_for_information(trigger)
             && !data.bindings.contains_key(trigger)
+            && !unreadable_entry
         {
             return Err(invalid("no binding for this control"));
         }
@@ -831,9 +855,7 @@ impl LayerStore {
             }
         }
         self.kept.retain(|row| {
-            !(row.kind == KeptKind::Info
-                && row.is_for(trigger)
-                && (row.layer == layer || row.layer == owner))
+            !(row.kind == KeptKind::Info && row.is_for(trigger) && row.layer == owner)
         });
         Ok(())
     }
@@ -1004,7 +1026,8 @@ impl LayerStore {
         let removed = conflicts.iter().any(|conflict| !conflict.kept);
         self.conflicts = conflicts;
         if removed {
-            if let Err(error) = self.persist() {
+            // Loading holds the root already.
+            if let Err(error) = self.persist_held() {
                 eprintln!("Could not save the cleaned layer configuration: {error}");
             }
         }
@@ -1020,8 +1043,11 @@ impl LayerStore {
         self.kept
             .retain(|row| !(row.layer == layer && row.is_for(trigger)));
     }
-    fn load(&mut self) -> io::Result<()> {
-        let path = self.root.join("layers.conf");
+    /// Read `path`, the committed `layers.conf`; there is none before the first save.
+    fn load(&mut self, path: Option<&Path>) -> io::Result<()> {
+        let Some(path) = path else {
+            return Ok(());
+        };
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1047,7 +1073,19 @@ impl LayerStore {
         }
         Ok(())
     }
+    /// Save `layers.conf`, together with `touchscreen.json` when there are touch pages: after a
+    /// crash at any point both are the old ones or both the new ones.
+    ///
+    /// # Errors
+    /// Encoding and filesystem errors, and `ErrorKind::TimedOut` while another save, import or
+    /// open of this root does not finish.
     pub fn persist(&self) -> io::Result<()> {
+        let _lock = root_lock::acquire(&self.root)?;
+        self.persist_held()
+    }
+
+    /// [`Self::persist`] for a caller that already holds the root.
+    fn persist_held(&self) -> io::Result<()> {
         let mut text = format!("{VERSION}\nactive\t{}\n", hex(self.active.as_bytes()));
         for layer in self.layers.values() {
             text.push_str(&format!("layer\t{}\n", hex(layer.name.as_bytes())));
@@ -1136,7 +1174,7 @@ fn validate_trigger(model: &DeviceModel, t: &Trigger) -> io::Result<()> {
         | Trigger::EncoderCounterClockwise(n)
             if !model.is_valid_dial(*n) =>
         {
-            Err(invalid("encoder index out of range"))
+            Err(invalid("dial index out of range"))
         }
         Trigger::ZoneTap(n) | Trigger::ZonePress(n) if !model.is_valid_zone(*n) => {
             Err(invalid("touch section out of range"))
@@ -1374,13 +1412,11 @@ fn decode_trigger(model: &DeviceModel, s: &str) -> Result<Trigger, String> {
     let t = match p.as_slice() {
         ["k", n] => Trigger::KeyPress(n.parse().map_err(|_| "invalid key")?),
         ["kh", n] => Trigger::KeyHold(n.parse().map_err(|_| "invalid key")?),
-        ["b", n] => Trigger::EncoderPress(n.parse().map_err(|_| "invalid encoder")?),
-        ["r", n, "+"] => Trigger::EncoderClockwise(n.parse().map_err(|_| "invalid encoder")?),
-        ["r", n, "-"] => {
-            Trigger::EncoderCounterClockwise(n.parse().map_err(|_| "invalid encoder")?)
-        }
+        ["b", n] => Trigger::EncoderPress(n.parse().map_err(|_| "invalid dial")?),
+        ["r", n, "+"] => Trigger::EncoderClockwise(n.parse().map_err(|_| "invalid dial")?),
+        ["r", n, "-"] => Trigger::EncoderCounterClockwise(n.parse().map_err(|_| "invalid dial")?),
         ["r", n, ticks] => Trigger::Rotation(
-            n.parse().map_err(|_| "invalid encoder")?,
+            n.parse().map_err(|_| "invalid dial")?,
             ticks.parse().map_err(|_| "invalid ticks")?,
         ),
         ["tap"] => Trigger::TouchTap,
@@ -1597,7 +1633,7 @@ enum KeptControl {
 }
 
 /// A `layers.conf` row this build cannot interpret, stored as read.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct KeptRow {
     layer: String,
     control: KeptControl,
@@ -1676,7 +1712,14 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
     let mut active = DEFAULT_LAYER.to_string();
     let mut conflicts = Vec::new();
     let mut kept = Vec::new();
+    // The window's information rows: whether the window has its entry is known only once every
+    // row is read, since an entry this build cannot read is written after them.
+    let mut window_information = Vec::new();
     for row in lines {
+        let mut cells = row.split('\t');
+        if matches!(cells.next(), Some("info" | "info2")) && cells.nth(1) == Some("window") {
+            window_information.push(row);
+        }
         match apply_row(model, &mut layers, &mut active, &mut kept, row) {
             Ok(None) => {}
             Ok(Some(reason)) => {
@@ -1685,6 +1728,28 @@ fn parse(model: &DeviceModel, text: &str) -> Result<Parsed, String> {
                 conflicts.push(conflict);
             }
             Err(reason) => conflicts.push(conflict_for(row, reason)),
+        }
+    }
+    for row in window_information {
+        let Some(name) = row
+            .split('\t')
+            .nth(1)
+            .and_then(|cell| unhex(cell).ok())
+            .map(|name| canonical_layer_name(&name))
+        else {
+            continue;
+        };
+        let has_entry = has_kept_binding(&kept, &name, &Trigger::Window);
+        if let Some(data) = layers.get_mut(&name) {
+            if !has_entry
+                && !data.bindings.contains_key(&Trigger::Window)
+                && data.displays.remove(&Trigger::Window).is_some()
+            {
+                conflicts.push(conflict_for(
+                    row,
+                    "invalid or duplicate live information".into(),
+                ));
+            }
         }
     }
     let names: Vec<String> = layers.keys().cloned().collect();
@@ -1866,10 +1931,7 @@ fn apply_row(
                 }
                 None => return Err("unknown information source".into()),
             };
-            if !shows_information(&trigger)
-                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
-                || data.displays.contains_key(&trigger)
-            {
+            if !shows_information(&trigger) || data.displays.contains_key(&trigger) {
                 return Err("invalid or duplicate live information".into());
             }
             data.displays
@@ -1906,10 +1968,7 @@ fn apply_row(
                 return Ok(Some(format!("unknown information binding kind '{kind}'")));
             }
             let binding = decode_display_binding(value)?;
-            if !shows_information(&trigger)
-                || (needs_entry_for_information(&trigger) && !data.bindings.contains_key(&trigger))
-                || data.displays.contains_key(&trigger)
-            {
+            if !shows_information(&trigger) || data.displays.contains_key(&trigger) {
                 return Err("invalid or duplicate live information".into());
             }
             data.displays.insert(trigger, binding);
@@ -2695,6 +2754,13 @@ mod tests {
         assert!(decode_trigger(&PLUS, "r:1:-").is_ok());
         assert!(decode_trigger(&PLUS, "swipe:left").is_ok());
         assert!(decode_trigger(&PLUS, "swipe:diagonal").is_err());
+        for row in ["b:x", "r:x:+", "r:x:-", "r:x:2"] {
+            assert_eq!(
+                decode_trigger(&PLUS, row),
+                Err("invalid dial".into()),
+                "{row}"
+            );
+        }
     }
 
     #[test]

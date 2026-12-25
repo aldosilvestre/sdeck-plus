@@ -1,4 +1,5 @@
 use super::*;
+use crate::ui::overlay::Note;
 use sdeck_plus::local_artwork::ArtworkStore;
 use std::path::{Path, PathBuf};
 
@@ -8,9 +9,43 @@ pub(super) enum Operation {
     Export,
 }
 
+impl Operation {
+    /// What it is doing, as the banner and the status line say it.
+    fn progress(self) -> &'static str {
+        match self {
+            Self::Import => "Importing configuration...",
+            Self::Export => "Exporting configuration...",
+        }
+    }
+}
+
+/// The banner over the editor while it does not respond (design/guided-overlays/02-dialogs.html,
+/// "progress"), hidden until a configuration moves.
+pub(super) fn busy_banner() -> Note {
+    let banner = Note::busy("The window waits until it finishes.");
+    banner.message.set_max_width_chars(40);
+    banner.title.set_visible(true);
+    banner.root.add_css_class("busy-banner");
+    banner.root.set_halign(gtk::Align::Center);
+    banner.root.set_valign(gtk::Align::Start);
+    banner.root.set_visible(false);
+    banner
+}
+
 impl FeatureRuntime {
     pub(crate) fn attach_configuration_root(&self, root: &gtk::Widget) {
         *self.configuration_root.borrow_mut() = root.downgrade();
+    }
+
+    /// The banner the window lays over that root, outside it, so that it can be read.
+    pub(crate) fn configuration_banner(&self) -> gtk::Widget {
+        self.configuration_banner.root.clone().upcast()
+    }
+
+    /// Whether an import left files that cannot be read back: only a restart takes up editing
+    /// and saving again.
+    pub(crate) fn needs_restart(&self) -> bool {
+        self.restart_needed.get()
     }
 
     fn begin_configuration(&self, operation: Operation) -> bool {
@@ -31,17 +66,27 @@ impl FeatureRuntime {
         if let Some(root) = self.configuration_root.borrow().upgrade() {
             root.set_sensitive(false);
         }
+        self.configuration_banner
+            .title
+            .set_text(operation.progress());
+        self.configuration_banner.root.set_visible(true);
         true
     }
 
     fn finish_configuration(&self) {
         self.configuration_operation.set(None);
+        self.configuration_banner.root.set_visible(false);
         if let Some(root) = self.configuration_root.borrow().upgrade() {
             root.set_sensitive(true);
         }
+        // Failed writes waited for it, and so did the edits it held back.
+        self.close_failures();
+        self.ui.autosave.retry();
     }
 
     pub(crate) fn export_configuration(&self, destination: PathBuf) {
+        // What was typed last is in the bundle.
+        self.flush_autosave();
         if !self.begin_configuration(Operation::Export) {
             return;
         }
@@ -54,11 +99,15 @@ impl FeatureRuntime {
         }) {
             self.finish_configuration();
         } else {
-            self.report("Exporting configuration...", false);
+            // The export saves the store first: it is the last word on the disk so far.
+            self.overtake_closing();
+            self.report(Operation::Export.progress(), false);
         }
     }
 
     pub(crate) fn import_configuration(&self, source: PathBuf) {
+        // The import replaces the stores: what was typed is saved before, not lost in them.
+        self.flush_autosave();
         if !self.begin_configuration(Operation::Import) {
             return;
         }
@@ -66,7 +115,7 @@ impl FeatureRuntime {
         if !self.submit(LayerCommand::ImportConfiguration { root, source }) {
             self.finish_configuration();
         } else {
-            self.report("Importing configuration...", false);
+            self.report(Operation::Import.progress(), false);
         }
     }
 
@@ -98,6 +147,9 @@ impl FeatureRuntime {
         if let Err(error) = self.reload_configuration(root) {
             // Disk installation succeeded. Keep writes blocked rather than let
             // stale in-memory state overwrite the imported configuration.
+            // Nothing is left to wait for: the status says what to do.
+            self.restart_needed.set(true);
+            self.configuration_banner.root.set_visible(false);
             self.report(&format!(
                 "Configuration imported, but reload failed: {error}. Restart the application before editing."
             ), true);
@@ -141,16 +193,10 @@ impl FeatureRuntime {
         self.artwork.info.borrow_mut().clear();
         self.profile_memory.borrow_mut().clear();
         self.manual_profile.set(true);
-        self.page_controls.root.set_sensitive(true);
-        self.page_controls.navigation_group.set_sensitive(true);
-        self.page_controls.folders.set_sensitive(true);
-        self.organization_management.set_sensitive(true);
-        self.obs_valid.set(true);
-        self.obs_save.set_sensitive(true);
-        self.obs_test.set_sensitive(true);
-        self.endpoint.set_text(&obs.endpoint);
-        self.password.set_text(&obs.password);
+        self.apply_obs(Ok(obs));
+        self.forget_page_colours();
         self.sync_info_from(&self.layers.borrow());
+        self.forget_history();
         self.refresh_selection();
         if let Some(editor) = self.artwork.text_editor.borrow().upgrade() {
             editor.load_context(true);

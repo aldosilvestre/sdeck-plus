@@ -1,0 +1,21 @@
+{
+  "title": "Guided overlays",
+  "brief": "One system for every popover, menu, dropdown list, dialog, confirmation, toast and banner of sdeck-plus, in the language of the chosen guided workspace (design/ui-refresh-2026/03-guided-workspace.html). User request: \"tambien recuerda de mejorar los popover y los popups/modals.\" (L6, S9). Inventory with each overlay's fate: inventory.md. Both boards show the real window behind, open each overlay in place (state switcher, 935x480 window, dark and light) and can lay them all side by side.",
+  "feature": "odd/tasks/guided-workspace.md",
+  "artboards": [
+    {
+      "file": "01-popovers-and-menus.html",
+      "title": "Popovers and menus",
+      "tradeoff": "What changes for the user: everything that is not a delete or a replace opens next to what was clicked and closes with Esc or a click outside; Updates and Setup help become pages of the Menu; profile, page and folder operations move to the tree rows (the Page folders popover goes away); Manage plugins gathers details, presets and skipped folders in one popover, so Apply preset and Change password no longer ask a second question (the consequence is written above the button); the font is a searchable list instead of a font window. Cost: a click outside dismisses a half-typed name, and popovers over the 935x480 window scroll inside.",
+      "width": 1150,
+      "height": 884
+    },
+    {
+      "file": "02-dialogs.html",
+      "title": "Dialogs and feedback",
+      "tradeoff": "What changes for the user: only deleting, removing, merging with loss, replacing the configuration and installing a plugin stop the app, always titled with the target (\"Delete page “Streaming”?\") with Cancel focused; new profile, its auto-switch rule, the step editor and the key reference become popovers; error windows become banners or field lines where the problem is, and a start-up configuration error fills the window instead of opening a dialog over a blank one. Cost: a banner can be overlooked more easily than a dialog, so errors stay until dismissed or fixed.",
+      "width": 1150,
+      "height": 884
+    }
+  ]
+}

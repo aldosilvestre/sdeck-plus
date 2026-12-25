@@ -1,10 +1,10 @@
 //! Native GTK pieces for external plugins: the shared registry view, the generic settings form
-//! and the per-plugin sidebar controls. Browsing and saving only read manifests and the
+//! and what managing them does ([`manage`]). Browsing and saving only read manifests and the
 //! enabled state; a plugin runs solely through the plugin worker (`plugin_runtime`).
-use crate::feature_runtime::plugin_values::ValueCatalog;
-use gtk::{prelude::*, Box as GtkBox, Button, CheckButton, Entry, Image, Label, Orientation};
+use crate::{autosave::EditKind, feature_runtime::plugin_values::ValueCatalog};
+use gtk::{prelude::*, Box as GtkBox, CheckButton, Entry, Label, Orientation};
 use sdeck_plus::binding_editor::{ControlKind, EventKind};
-use sdeck_plus::plugins::{missing_commands, Requirement, StageOptions};
+use sdeck_plus::plugins::StageOptions;
 use sdeck_plus::plugins::{
     PluginAction, PluginBinding, PluginControl, PluginDisplay, PluginManifest, PluginRegistry,
     PluginValue, PluginValueBinding, SettingField, Settings,
@@ -27,22 +27,11 @@ pub(crate) mod remove;
 /// The action-type row the plugin editor answers to (after "None").
 pub(crate) const PLUGIN_PICKER: u32 = 8;
 
+/// The warning the plugin popover's Details page shows.
 pub(crate) const UNTRUSTED_WARNING: &str =
     "Plugins are separate programs that run with your user's privileges: no administrator \
 (root) rights are requested or given, but a plugin can do what you can do. Process \
 separation is not sandboxing, so enable only plugins you trust.";
-
-/// The one-line legend of a disabled plugin's item; the whole warning is in its Details.
-const TRUST_NOTE: &str = "Only enable plugins you trust.";
-
-/// The first tooltip line of a plugin item's Details button.
-const DETAILS: &str = "Details";
-
-/// The second tooltip line of a plugin item's header.
-const HEADER_HINT: &str = "Show or hide its actions and bindings";
-
-/// How wide the content of a plugin legend popover is (the popover adds its padding).
-const LEGEND_WIDTH: i32 = 264;
 
 /// The plugin control an event of `kind` on `control` maps to.
 pub(crate) fn plugin_control(control: ControlKind, event: EventKind) -> PluginControl {
@@ -86,7 +75,7 @@ impl BindingState {
         match self {
             Self::Available | Self::Disabled => String::new(),
             Self::Missing => format!(
-                "Plugin \"{plugin}\" is not installed. The saved action \"{action}\" and its settings are kept; install the plugin and rescan, or choose another action."
+                "Plugin \"{plugin}\" is not installed. The saved action \"{action}\" and its settings are kept; install the plugin and use Update plugins, or choose another action."
             ),
             Self::UnknownAction | Self::UnknownValue => format!(
                 "Plugin \"{plugin}\" no longer offers \"{action}\". The saved settings are kept until you choose another action."
@@ -114,16 +103,10 @@ struct HubState {
     stage_override: RefCell<Option<StageOptions>>,
     /// The session plugin presets are applied to (`presets::attach`).
     preset_host: RefCell<Option<presets::Host>>,
-    /// The single open "Apply preset" confirmation.
-    preset_confirmation: RefCell<Option<gtk::MessageDialog>>,
-    /// The app side of plugin removals (`remove::Host`); the sidebar offers Remove only with it.
+    /// The app side of plugin removals (`remove::Host`); Remove is offered only with it.
     removal_host: RefCell<Option<remove::Host>>,
     /// The single open "Remove plugin" confirmation.
     removal_confirmation: RefCell<Option<gtk::MessageDialog>>,
-    /// Test hook: how many plugin items were built from this hub (`item_builds`); every build
-    /// of the Action library's plugin items adds one per plugin.
-    #[cfg(test)]
-    item_builds: Cell<usize>,
     #[cfg(test)]
     install_delay: Cell<std::time::Duration>,
     #[cfg(test)]
@@ -140,7 +123,6 @@ struct HubState {
 
 impl Drop for HubState {
     fn drop(&mut self) {
-        presets::close_confirmation(self);
         remove::close_confirmation(self);
     }
 }
@@ -225,10 +207,10 @@ impl PluginHub {
         *self.0.slot.borrow_mut() = slot.clone();
     }
 
-    /// What a plugin item offers depends on what is attached to its hub: Remove needs a removal
-    /// host, the presets' Apply a preset host. Whatever the order of loading and attaching, the
-    /// items that were already built are built again; before the first load nothing was built
-    /// from any plugin, and the load builds them.
+    /// What managing a plugin offers depends on what is attached to its hub: Remove needs a
+    /// removal host, the presets' Apply a preset host. Whatever the order of loading and
+    /// attaching, whoever shows the plugins hears of it again; before the first load there is
+    /// nothing to show, and the load tells them.
     fn attached(&self) {
         if self.0.registry.borrow().is_some() {
             notify(&self.0.changed);
@@ -299,12 +281,6 @@ impl PluginHub {
     #[cfg(test)]
     pub(crate) fn install_delay(&self) -> std::time::Duration {
         self.0.install_delay.get()
-    }
-
-    /// How many plugin items the Action library built from this hub so far.
-    #[cfg(test)]
-    pub(crate) fn item_builds(&self) -> usize {
-        self.0.item_builds.get()
     }
 
     pub(crate) fn add_dialog(&self) -> Option<Rc<crate::plugin_add_ui::State>> {
@@ -556,76 +532,25 @@ impl PluginHub {
     }
 }
 
-/// The icon-only rescan control at the right end of the binding toolbar. It only reads the
-/// plugin folder again; nothing is run.
-pub(crate) fn rescan_button(hub: &PluginHub) -> Button {
-    let rescan = crate::ui::icon_button("view-refresh-symbolic", "Update plugins");
-    rescan.set_halign(gtk::Align::End);
-    let hub = hub.clone();
-    rescan.connect_clicked(move |_| hub.rescan());
-    rescan
+/// What a form says of a binding whose plugin, called `name`, is turned off.
+fn disabled_notice(name: &str) -> String {
+    format!("Plugin \"{name}\" is disabled. The binding and its settings are kept; turn it on under Plugins to use it.")
 }
 
-/// The icon-only "Add plugin…" control, left of the rescan control in the binding toolbar. It
-/// opens the single add dialog over the window it sits in; `installed` receives the message of
-/// a finished install.
-pub(crate) fn add_button(hub: &PluginHub, installed: crate::plugin_add_ui::Notify) -> Button {
-    let add = crate::ui::icon_button("list-add-symbolic", "Add plugin…");
-    add.update_property(&[gtk::accessible::Property::Label("Add plugin")]);
-    add.set_halign(gtk::Align::End);
-    let hub = hub.clone();
-    add.connect_clicked(move |button| {
-        let parent = button
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok());
-        crate::plugin_add_ui::open(parent.as_ref(), &hub, installed.clone());
-    });
-    add
-}
-
-/// Where the plugin entries of the sidebar begin: a divider, a "Plugins" heading row, then an
-/// unusable enabled-state file, or the empty-state hint. Always shown, so the
-/// way to add a plugin (the toolbar's Add plugin button) is explained before any plugin exists.
-/// Skipped plugin folders are one line after the items ([`skipped_line`]).
-pub(crate) fn heading(hub: &PluginHub) -> GtkBox {
-    let problems = hub.problems();
-    let root = hub.root();
-    let bar = GtkBox::new(Orientation::Vertical, 6);
-    bar.add_css_class("plugin-toolbar");
-    bar.append(&gtk::Separator::new(Orientation::Horizontal));
-    let row = GtkBox::new(Orientation::Horizontal, 6);
-    row.add_css_class("plugin-heading-row");
-    let title = Label::builder()
-        .label("Plugins")
-        .xalign(0.0)
-        .hexpand(true)
-        .accessible_role(gtk::AccessibleRole::Heading)
-        .build();
-    title.add_css_class("plugin-heading");
-    row.append(&title);
-    bar.append(&row);
-    for problem in problems {
-        let label = Label::builder()
-            .label(&problem)
-            .wrap(true)
-            .xalign(0.0)
-            .max_width_chars(38)
-            .accessible_role(gtk::AccessibleRole::Alert)
-            .build();
-        label.add_css_class("feedback-error");
-        bar.append(&label);
+/// The plugin, the action or value and the settings `display` names.
+fn parts(display: &PluginDisplay) -> (&str, Choice, &Settings) {
+    match display {
+        PluginDisplay::Action(binding) => (
+            &binding.plugin_id,
+            Choice::Action(binding.action_id.clone()),
+            &binding.settings,
+        ),
+        PluginDisplay::Value(binding) => (
+            &binding.plugin_id,
+            Choice::Value(binding.value_id.clone()),
+            &binding.settings,
+        ),
     }
-    if hub.plugins().is_empty() {
-        let hint = match root {
-            Some(root) => format!(
-                "No plugins yet. Use the Add plugin button in the toolbar, or copy a plugin folder into {} and use Update plugins.",
-                root.display()
-            ),
-            None => "No plugins yet. Use the Add plugin button in the toolbar to add one.".to_owned(),
-        };
-        bar.append(&crate::ui::helper(&hint));
-    }
-    bar
 }
 
 /// "Invalid plugin manifest: …" from "invalid plugin manifest: …".
@@ -636,403 +561,36 @@ fn sentence(text: &str) -> String {
     })
 }
 
-/// A wrapping legend line of a plugin popover.
-fn legend_text(text: &str) -> Label {
-    let label = Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.set_wrap(true);
-    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    label.set_max_width_chars(36);
-    label.add_css_class("plugin-legend");
-    label
-}
+/// What managing the installed plugins does, for the window's plugin popover: the data its pages
+/// show and the actions its controls ask for.
+pub(crate) mod manage;
 
-/// [`legend_text`] in the muted tone.
-fn muted_legend(text: &str) -> Label {
-    let label = legend_text(text);
-    label.add_css_class("plugin-legend-muted");
-    label
-}
-
-/// A legend line led by an icon (a warning or the safety shield).
-fn legend_lead(icon: &str, text: &str) -> GtkBox {
-    let lead = GtkBox::new(Orientation::Horizontal, 8);
-    lead.add_css_class("plugin-legend-lead");
-    let image = Image::from_icon_name(icon);
-    image.set_valign(gtk::Align::Start);
-    image.add_css_class("plugin-legend-icon");
-    lead.append(&image);
-    let label = legend_text(text);
-    label.set_hexpand(true);
-    lead.append(&label);
-    lead
-}
-
-/// The popover of a plugin legend (details, a binding's description, the skipped folders):
-/// beside the Action library, without an arrow, a bold `title` and then `parts`, 12px inside
-/// the popover's own padding. Escape or a click outside closes it.
-fn legend_popover(title: &str, parts: &[gtk::Widget]) -> gtk::Popover {
-    let popover = gtk::Popover::new();
-    popover.set_position(gtk::PositionType::Right);
-    popover.set_has_arrow(false);
-    popover.add_css_class("plugin-popover");
-    popover.update_property(&[gtk::accessible::Property::Label(title)]);
-    crate::ui::track_motion(&popover);
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    content.set_size_request(LEGEND_WIDTH, -1);
-    let heading = legend_text(title);
-    heading.add_css_class("plugin-popover-title");
-    content.append(&heading);
-    for part in parts {
-        content.append(part);
-    }
-    popover.set_child(Some(&content));
-    popover
-}
-
-/// A quiet icon button of a plugin item (Details, Remove, Apply): muted until hovered,
-/// `tooltip` as its tooltip and `name` as its accessible name.
-fn tool_button(icon: &str, tooltip: &str, name: &str) -> Button {
-    let button = Button::from_icon_name(icon);
-    button.add_css_class("flat");
-    button.add_css_class("plugin-tool");
-    button.set_valign(gtk::Align::Center);
-    button.set_tooltip_text(Some(tooltip));
-    button.update_property(&[gtk::accessible::Property::Label(name)]);
-    button
-}
-
-/// The small muted label of a group inside a plugin item ("Actions", "Bindings").
-fn group_label(text: &str) -> Label {
-    let label = Label::new(Some(text));
-    label.set_xalign(0.0);
-    label.add_css_class("plugin-group");
-    label
-}
-
-/// A requirement's name with its version, as in "relayd >= 2.1".
-fn requirement_name(requirement: &Requirement) -> String {
-    match &requirement.version {
-        Some(version) => format!("{} {version}", requirement.name),
-        None => requirement.name.clone(),
-    }
-}
-
-/// What a plugin item shows besides its action rows, built from one `PATH` lookup each time
-/// the sidebar is rebuilt (every rescan or change): nothing here blocks enabling or assigning,
-/// and nothing runs.
-pub(crate) struct ItemParts {
-    /// Whether the plugin is disabled: its header reads muted.
-    pub(crate) off: bool,
-    /// Between the header's name and its count: "Off" while disabled, and a warning mark
-    /// while a required command is missing.
-    pub(crate) marks: Vec<gtk::Widget>,
-    /// The header's accessible name: the plugin's name, then its state.
-    pub(crate) name: String,
-    /// The header's tooltip: the whole name, then what the header does.
-    pub(crate) tooltip: String,
-    /// Before the action rows: the control row, the trust note while off, "Actions".
-    pub(crate) preface: GtkBox,
-    /// After the action rows: the "Bindings" group of an enabled plugin with presets.
-    pub(crate) bindings: Option<GtkBox>,
-}
-
-/// The parts of plugin `manifest`'s sidebar item; `fail` shows a refused enable change.
-pub(crate) fn item_parts(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    enabled: bool,
-    fail: Rc<dyn Fn(&str)>,
-) -> ItemParts {
-    #[cfg(test)]
-    hub.0.item_builds.set(hub.0.item_builds.get() + 1);
-    let absent = missing_commands(&manifest.requirements);
-    let required: Vec<&Requirement> = absent
-        .iter()
-        .copied()
-        .filter(|requirement| !requirement.optional)
-        .collect();
-    let mut marks: Vec<gtk::Widget> = Vec::new();
-    let mut name = manifest.name.clone();
-    if !enabled {
-        let off = Label::new(Some("Off"));
-        off.add_css_class("plugin-off-mark");
-        marks.push(off.upcast());
-        name.push_str(", off");
-    }
-    if !required.is_empty() {
-        let names: Vec<String> = required.iter().map(|r| requirement_name(r)).collect();
-        let noun = if names.len() == 1 {
-            "command"
-        } else {
-            "commands"
-        };
-        let mark = Image::from_icon_name("dialog-warning-symbolic");
-        mark.add_css_class("plugin-warning-mark");
-        mark.set_tooltip_text(Some(&format!(
-            "Missing {noun}: {}. Open Details to see the requirements.",
-            names.join(", ")
-        )));
-        marks.push(mark.upcast());
-        name.push_str(", a required command is missing");
-    }
-    ItemParts {
-        off: !enabled,
-        marks,
-        name,
-        tooltip: format!("{}\n{HEADER_HINT}", manifest.name),
-        preface: preface(hub, manifest, enabled, &absent, fail),
-        bindings: presets::section(hub, manifest, enabled),
-    }
-}
-
-/// The top of one plugin's item body: a control row (the explicit enable switch with its state, the
-/// Details button and, right after it, the Remove trash when this session can remove plugins, as
-/// in the chosen artboard 06), the one-line trust note while the plugin is off, then the
-/// "Actions" group label. `absent` are the plugin's commands that no `PATH` directory provides.
-/// The plugin's header row carries no control: it is a plain category-style row.
-fn preface(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    enabled: bool,
-    absent: &[&Requirement],
-    fail: Rc<dyn Fn(&str)>,
-) -> GtkBox {
-    let preface = GtkBox::new(Orientation::Vertical, 0);
-    preface.add_css_class("plugin-preface");
-    let controls = GtkBox::new(Orientation::Horizontal, 4);
-    controls.add_css_class("plugin-controls");
-    let toggle = gtk::Switch::new();
-    toggle.set_active(enabled);
-    toggle.set_valign(gtk::Align::Center);
-    toggle.set_tooltip_text(Some(if enabled {
-        "On: its actions can run. Click to turn it off."
-    } else {
-        "Off: nothing of it runs. Click to turn it on."
-    }));
-    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Enable {}",
-        manifest.name
-    ))]);
-    let (switched, id) = (hub.clone(), manifest.id.clone());
-    toggle.connect_active_notify(move |toggle| {
-        if let Err(error) = switched.set_enabled(&id, toggle.is_active()) {
-            fail(&error);
-        }
-    });
-    controls.append(&toggle);
-    // The switch already tells assistive technology its state.
-    let state = Label::builder()
-        .label(if enabled { "On" } else { "Off" })
-        .xalign(0.0)
-        .hexpand(true)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    state.add_css_class("plugin-state");
-    if !enabled {
-        state.add_css_class("off");
-    }
-    controls.append(&state);
-    controls.append(&details_button(hub, manifest, absent));
-    if let Some(remove) = remove::button(hub, manifest) {
-        controls.append(&remove);
-    }
-    preface.append(&controls);
-    if !enabled {
-        let note = Label::new(Some(TRUST_NOTE));
-        note.set_xalign(0.0);
-        note.set_wrap(true);
-        note.add_css_class("plugin-note");
-        preface.append(&note);
-    }
-    preface.append(&group_label("Actions"));
-    preface
-}
-
-/// The ⓘ button of a plugin item: its popover holds the untrusted-code warning, the version,
-/// ID and folder, and every declared requirement with whether it was found. Amber while a
-/// required command is missing.
-fn details_button(
-    hub: &PluginHub,
-    manifest: &PluginManifest,
-    absent: &[&Requirement],
-) -> gtk::MenuButton {
-    let mut parts: Vec<gtk::Widget> =
-        vec![legend_lead("security-high-symbolic", UNTRUSTED_WARNING).upcast()];
-    let about = gtk::Grid::new();
-    about.set_column_spacing(8);
-    about.set_row_spacing(6);
-    about.add_css_class("plugin-about");
-    let folder = hub
-        .root()
-        .map(|root| root.join(&manifest.id).display().to_string());
-    let facts = [
-        ("Version", Some(manifest.version.clone())),
-        ("ID", Some(manifest.id.clone())),
-        ("Folder", folder),
-    ];
-    for (row, (key, value)) in facts.into_iter().enumerate() {
-        let Some(value) = value else { continue };
-        let row = row as i32;
-        let key = Label::new(Some(key));
-        key.set_xalign(0.0);
-        key.set_valign(gtk::Align::Start);
-        key.set_width_chars(8);
-        key.add_css_class("plugin-about-key");
-        about.attach(&key, 0, row, 1, 1);
-        let value = legend_text(&value);
-        value.set_hexpand(true);
-        about.attach(&value, 1, row, 1, 1);
-    }
-    parts.push(about.upcast());
-    if let Some(list) = requirement_list(manifest, absent) {
-        parts.push(gtk::Separator::new(Orientation::Horizontal).upcast());
-        let heading = Label::new(Some("Requirements"));
-        heading.set_xalign(0.0);
-        heading.add_css_class("plugin-popover-heading");
-        parts.push(heading.upcast());
-        parts.push(list.upcast());
-    }
-    let popover = legend_popover(&manifest.name, &parts);
-    let button = gtk::MenuButton::builder()
-        .icon_name("help-about-symbolic")
-        .popover(&popover)
-        .valign(gtk::Align::Center)
-        .build();
-    button.add_css_class("plugin-tool");
-    button.set_tooltip_text(Some(&format!(
-        "{DETAILS}\nSafety, version, folder and requirements."
-    )));
-    let mut name = format!("Details of {}", manifest.name);
-    if absent.iter().any(|requirement| !requirement.optional) {
-        button.add_css_class("plugin-warning");
-        name.push_str(", a required command is missing");
-    }
-    button.update_property(&[gtk::accessible::Property::Label(&name)]);
-    button
-}
-
-/// One row per declared requirement: its name and version, Found / Missing / Optional, not
-/// found / Not checked (only commands are looked up on `PATH`), its kind, how to fix a missing
-/// required command, and its description as the row's tooltip. `None` when none is declared.
-fn requirement_list(manifest: &PluginManifest, absent: &[&Requirement]) -> Option<GtkBox> {
-    if manifest.requirements.is_empty() {
-        return None;
-    }
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    list.add_css_class("plugin-requirements");
-    for requirement in &manifest.requirements {
-        let row = GtkBox::new(Orientation::Vertical, 1);
-        row.add_css_class("plugin-requirement");
-        row.set_tooltip_text(requirement.description.as_deref());
-        let line = GtkBox::new(Orientation::Horizontal, 8);
-        let name = legend_text(&requirement_name(requirement));
-        name.set_hexpand(true);
-        name.add_css_class("plugin-requirement-name");
-        line.append(&name);
-        let missing = absent.contains(&requirement);
-        let (icon, text, tone) = if requirement.kind.as_str() != "command" {
-            (None, "Not checked", "unchecked")
-        } else if !missing {
-            (Some("object-select-symbolic"), "Found", "found")
-        } else if requirement.optional {
-            (None, "Optional, not found", "unchecked")
-        } else {
-            (Some("window-close-symbolic"), "Missing", "missing")
-        };
-        let status = GtkBox::new(Orientation::Horizontal, 4);
-        status.add_css_class("plugin-requirement-status");
-        status.add_css_class(tone);
-        status.set_valign(gtk::Align::Start);
-        if let Some(icon) = icon {
-            status.append(&Image::from_icon_name(icon));
-        }
-        status.append(&Label::new(Some(text)));
-        if requirement.kind.as_str() != "command" {
-            status.set_tooltip_text(Some("Only commands are looked up on PATH."));
-        }
-        line.append(&status);
-        row.append(&line);
-        let mut kind = sentence(requirement.kind.as_str());
-        if requirement.optional {
-            kind.push_str(" \u{b7} optional");
-        }
-        let kind = Label::new(Some(&kind));
-        kind.set_xalign(0.0);
-        kind.add_css_class("plugin-requirement-kind");
-        row.append(&kind);
-        if missing && !requirement.optional {
-            let fix = muted_legend("Not found on PATH. Install it, then press Update plugins.");
-            fix.set_margin_top(3);
-            row.append(&fix);
-        }
-        list.append(&row);
-    }
-    Some(list)
-}
-
-/// One muted line after the plugin items standing for every skipped plugin folder; its popover
-/// lists each folder with why it was skipped. `None` when nothing was skipped.
-pub(crate) fn skipped_line(hub: &PluginHub) -> Option<gtk::MenuButton> {
-    let skipped = hub.skipped();
-    if skipped.is_empty() {
-        return None;
-    }
-    let one = skipped.len() == 1;
-    let title = if one {
-        "1 plugin folder skipped".to_owned()
-    } else {
-        format!("{} plugin folders skipped", skipped.len())
-    };
-    let list = GtkBox::new(Orientation::Vertical, 8);
-    list.add_css_class("plugin-skipped-list");
-    for (folder, reason) in &skipped {
-        let entry = GtkBox::new(Orientation::Vertical, 2);
-        let name = legend_text(folder);
-        name.add_css_class("plugin-skipped-folder");
-        entry.append(&name);
-        entry.append(&muted_legend(reason));
-        list.append(&entry);
-    }
-    let fix = if one {
-        "Fix its manifest, then press Update plugins."
-    } else {
-        "Fix each manifest, then press Update plugins."
-    };
-    let note = match (hub.root(), one) {
-        (Some(root), true) => format!("This folder is in {}. {fix}", root.display()),
-        (Some(root), false) => format!("These folders are in {}. {fix}", root.display()),
-        (None, _) => fix.to_owned(),
-    };
-    let popover = legend_popover(&title, &[list.upcast(), muted_legend(&note).upcast()]);
-    let caption = GtkBox::new(Orientation::Horizontal, 8);
-    let label = Label::new(Some(&title));
-    label.set_xalign(0.0);
-    label.set_hexpand(true);
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    caption.append(&label);
-    caption.append(&Image::from_icon_name("help-about-symbolic"));
-    let line = gtk::MenuButton::new();
-    line.set_child(Some(&caption));
-    line.set_popover(Some(&popover));
-    line.add_css_class("plugin-skipped");
-    line.set_tooltip_text(Some(if one {
-        "Show why it was skipped"
-    } else {
-        "Show why they were skipped"
-    }));
-    line.update_property(&[gtk::accessible::Property::Label(&title)]);
-    Some(line)
-}
-
+/// A field's widget and what it shows when the settings have no value for it.
 enum Input {
-    Text(Entry),
-    Integer(gtk::SpinButton),
-    Boolean(CheckButton),
+    Text {
+        entry: Entry,
+        default: String,
+    },
+    Integer {
+        spin: gtk::SpinButton,
+        min: i64,
+        max: i64,
+        default: i64,
+    },
+    Boolean {
+        check: CheckButton,
+        default: bool,
+    },
+}
+
+impl Input {
+    fn widget(&self) -> &gtk::Widget {
+        match self {
+            Self::Text { entry, .. } => entry.upcast_ref(),
+            Self::Integer { spin, .. } => spin.upcast_ref(),
+            Self::Boolean { check, .. } => check.upcast_ref(),
+        }
+    }
 }
 
 struct FieldWidget {
@@ -1040,28 +598,118 @@ struct FieldWidget {
     input: Input,
 }
 
-type Callback = Rc<dyn Fn()>;
+impl FieldWidget {
+    /// Shows `settings`' value, or the default, as a newly built field would.
+    fn fill(&self, settings: Option<&Settings>) {
+        let saved = settings.and_then(|settings| settings.get(&self.id));
+        match &self.input {
+            Input::Text { entry, default } => {
+                entry.set_text(saved.and_then(Value::as_str).unwrap_or(default));
+                start_over(entry);
+            }
+            Input::Integer {
+                spin,
+                min,
+                max,
+                default,
+            } => {
+                let number = saved
+                    .and_then(Value::as_i64)
+                    .unwrap_or(*default)
+                    .clamp(*min, *max);
+                spin.set_value(number as f64);
+                start_over(spin);
+            }
+            Input::Boolean { check, default } => {
+                check.set_active(saved.and_then(Value::as_bool).unwrap_or(*default));
+            }
+        }
+    }
+}
+
+/// Puts the caret of a refilled `field` at its start and forgets what was typed in it, so that
+/// its own Undo never brings back what another control held.
+fn start_over(field: &impl IsA<gtk::Editable>) {
+    field.set_position(0);
+    field.set_enable_undo(false);
+    field.set_enable_undo(true);
+}
+
+/// Everything a set of fields is built from; they are reused only while all of it is the same.
+#[derive(PartialEq, Eq)]
+struct FormKey {
+    plugin: String,
+    version: String,
+    enabled: bool,
+    choice: Choice,
+    definitions: Vec<SettingField>,
+}
+
+/// The setting fields of one entry of the second list. They are kept and refilled rather than
+/// built each time: some input method modules (fcitx5) never free a text field that has been
+/// on screen, so every new one would stay for the rest of the run.
+struct Form {
+    key: FormKey,
+    /// Each field under its label, in the manifest's order.
+    rows: Vec<GtkBox>,
+    fields: Vec<FieldWidget>,
+}
+
+type Callback = Rc<dyn Fn(EditKind)>;
+
+/// No plugin has an empty id: asking the form for it leaves the choice open.
+const NOTHING_CHOSEN: &str = "";
+
+/// A binding the installed plugins cannot show, kept until another one is chosen.
+#[derive(Clone)]
+struct Kept {
+    display: PluginDisplay,
+    /// Set when its settings were never complete, so it cannot be saved: why.
+    refusal: Option<String>,
+    /// It became unusable while the form was not on screen, so the user has not seen it so.
+    unseen: bool,
+}
+
+/// The number `spin` shows: what is typed in it when that is a number in its range, before the
+/// widget itself takes it, and its value otherwise.
+fn spin_number(spin: &gtk::SpinButton) -> i64 {
+    let (min, max) = spin.range();
+    spin.text()
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|number| (min..=max).contains(&(*number as f64)))
+        .unwrap_or_else(|| i64::from(spin.value_as_int()))
+}
 
 struct EditorState {
     root: GtkBox,
     hub: PluginHub,
     plugin: gtk::DropDown,
-    plugin_model: gtk::StringList,
     action: gtk::DropDown,
-    action_model: gtk::StringList,
+    /// The second list with its caption; not shown while no plugin is chosen.
+    action_row: GtkBox,
     display_only: bool,
     description: Label,
     notice: Label,
     form: GtkBox,
-    fields: RefCell<Vec<FieldWidget>>,
-    plugin_ids: RefCell<Vec<String>>,
+    /// The fields built so far, at most one set per plugin entry.
+    built: RefCell<Vec<Rc<Form>>>,
+    /// The set whose rows are in `form`.
+    shown: RefCell<Option<Rc<Form>>>,
+    /// The plugin behind each row of the first list; `None` for the row that stands for no
+    /// choice.
+    plugin_ids: RefCell<Vec<Option<String>>>,
     /// What the second list offers for the selected plugin, in list order.
     offers: RefCell<Vec<Offer>>,
-    /// A saved binding the installed plugins cannot show; kept verbatim until another action is chosen.
-    preserved: RefCell<Option<PluginDisplay>>,
-    /// The saved binding `populate` showed and the user has not replaced; a rescan that makes it
-    /// unavailable must keep it instead of falling back to the first plugin and action.
+    preserved: RefCell<Option<Kept>>,
+    /// The binding `populate` showed, while the user has changed nothing in the form. A change
+    /// of the installed plugins keeps it as it was saved.
     saved: RefCell<Option<PluginDisplay>>,
+    /// Set once what the form holds is the control's: chosen or typed here, or read to be
+    /// saved. A change of the plugins keeps it even while the form is not on screen; a form
+    /// nobody used follows the installed plugins.
+    claimed: Cell<bool>,
     quiet: Cell<bool>,
     changed: RefCell<Vec<Callback>>,
 }
@@ -1150,12 +798,10 @@ impl PluginEditor {
 
     fn with_mode(hub: &PluginHub, display_only: bool) -> Self {
         let root = GtkBox::new(Orientation::Vertical, 12);
-        let plugin_model = gtk::StringList::new(&[]);
-        let plugin = gtk::DropDown::new(Some(plugin_model.clone()), gtk::Expression::NONE);
-        let action_model = gtk::StringList::new(&[]);
-        let action = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
-        // Plugin and action names are the plugin's own: long ones never widen the Inspector
-        // (L-inspector-width), and neither does a notice naming a long plugin or action id.
+        let plugin = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
+        let action = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
+        // Plugin and action names are the plugin's own: long ones never widen the step panel,
+        // and neither does a notice naming a long plugin or action id.
         crate::bound_layer_picker(&plugin);
         crate::bound_layer_picker(&action);
         let notice = Label::new(None);
@@ -1166,14 +812,15 @@ impl PluginEditor {
         let description = crate::ui::helper("");
         let form = GtkBox::new(Orientation::Vertical, 10);
         root.append(&crate::labeled("Plugin", &plugin));
-        root.append(&crate::labeled(
+        let action_row = crate::labeled(
             if display_only {
                 "Plugin value and settings"
             } else {
                 "Plugin action"
             },
             &action,
-        ));
+        );
+        root.append(&action_row);
         root.append(&description);
         root.append(&notice);
         root.append(&form);
@@ -1181,18 +828,19 @@ impl PluginEditor {
             root,
             hub: hub.clone(),
             plugin,
-            plugin_model,
             action,
-            action_model,
+            action_row,
             display_only,
             description,
             notice,
             form,
-            fields: RefCell::default(),
+            built: RefCell::default(),
+            shown: RefCell::default(),
             plugin_ids: RefCell::default(),
             offers: RefCell::default(),
             preserved: RefCell::default(),
             saved: RefCell::default(),
+            claimed: Cell::new(false),
             quiet: Cell::new(false),
             changed: RefCell::default(),
         }));
@@ -1228,37 +876,54 @@ impl PluginEditor {
         editor
     }
 
-    pub(crate) fn connect_changed(&self, notify: impl Fn() + Clone + 'static) {
+    /// Run `notify` when the user edits the form: typing into a text or number field is
+    /// [`EditKind::Text`], choosing a plugin, an action or a check box is [`EditKind::Choice`].
+    pub(crate) fn connect_edited(&self, notify: impl Fn(EditKind) + Clone + 'static) {
         self.0.changed.borrow_mut().push(Rc::new(notify));
     }
 
+    /// What the form holds is the control's from now on.
+    pub(crate) fn claim(&self) {
+        self.0.claimed.set(true);
+    }
+
+    /// A choice was made.
     fn emit(&self) {
+        self.emit_as(EditKind::Choice);
+    }
+
+    fn emit_as(&self, kind: EditKind) {
         if self.0.quiet.get() {
             return;
         }
+        self.0.saved.borrow_mut().take();
+        self.claim();
         let callbacks: Vec<Callback> = self.0.changed.borrow().clone();
         for callback in callbacks {
-            callback();
+            callback(kind);
         }
     }
 
     /// The user picked another plugin or action: any kept binding is replaced.
     fn user_chose(&self, plugin_changed: bool) {
+        // The row that stands for no choice chooses nothing.
+        let Some(plugin) = self.selected_plugin() else {
+            return;
+        };
         self.0.preserved.borrow_mut().take();
         self.0.saved.borrow_mut().take();
-        let plugin = self.selected_plugin();
         let choice = if plugin_changed {
             None
         } else {
             self.selected_choice()
         };
-        self.show(plugin.as_deref(), choice.as_ref(), None);
+        self.show(Some(&plugin), choice.as_ref(), None);
         self.emit();
     }
 
     fn selected_plugin(&self) -> Option<String> {
         let index = usize::try_from(self.0.plugin.selected()).ok()?;
-        self.0.plugin_ids.borrow().get(index).cloned()
+        self.0.plugin_ids.borrow().get(index).cloned().flatten()
     }
 
     fn selected_offer(&self) -> Option<Offer> {
@@ -1270,31 +935,119 @@ impl PluginEditor {
         self.selected_offer().map(|offer| offer.choice())
     }
 
-    /// Re-reads the hub (after a rescan, an enable change or another control) and keeps what
-    /// the user has chosen where it still exists.
+    /// The plugin action the form is about, as ids: the kept saved binding, else the chosen
+    /// one. `None` while nothing is chosen or a standalone value is.
+    pub(crate) fn chosen_action(&self) -> Option<(String, String)> {
+        match self.0.preserved.borrow().as_ref().map(|kept| &kept.display) {
+            Some(PluginDisplay::Action(kept)) => {
+                return Some((kept.plugin_id.clone(), kept.action_id.clone()))
+            }
+            Some(PluginDisplay::Value(_)) => return None,
+            None => {}
+        }
+        match self.selected_choice()? {
+            Choice::Action(action) => Some((self.selected_plugin()?, action)),
+            Choice::Value(_) => None,
+        }
+    }
+
+    /// Re-reads the hub (after a rescan, an enable change or another control). What the form
+    /// holds for its control never turns into another plugin or action: it is shown again, or
+    /// kept and said to be unavailable.
     fn refresh(&self) {
         let kept = self.0.preserved.borrow().clone();
-        match kept {
-            Some(display) => self.populate_display(&display),
-            None => {
-                let saved = self.0.saved.borrow().clone();
-                if let Some(saved) = saved.filter(|saved| {
-                    let state = self.0.hub.display_state(saved);
-                    !matches!(state, BindingState::Available)
-                        && !(state == BindingState::Disabled && !self.0.display_only)
-                }) {
-                    self.populate_display(&saved);
-                    return;
-                }
-                let (plugin, choice) = (self.selected_plugin(), self.selected_choice());
-                let settings = self.current_settings();
-                self.show(plugin.as_deref(), choice.as_ref(), Some(&settings));
+        if let Some(Kept {
+            display,
+            refusal,
+            unseen,
+        }) = kept
+        {
+            self.show_held(&display, refusal.is_none());
+            self.mark_unseen(unseen);
+            return;
+        }
+        // A form in use, and one whose content is the control's, holds what the control is, or
+        // is about to be, bound to.
+        let in_use = self.0.root.get_visible();
+        let claimed = self.0.claimed.get();
+        let saved = self.0.saved.borrow().clone();
+        let held = match saved {
+            Some(saved) => Some((saved, true)),
+            None if in_use || claimed => self.draft(),
+            None => None,
+        };
+        if let Some((display, complete)) = held {
+            self.show_held(&display, complete);
+            self.mark_unseen(!in_use);
+            return;
+        }
+        // Nothing to keep: a form nobody uses follows the installed plugins.
+        let listed = |id: &String| {
+            let found = self.0.hub.manifest(id);
+            found.is_some_and(|(_, enabled)| enabled || !self.0.display_only)
+        };
+        let plugin = match self.selected_plugin() {
+            Some(id) if in_use || listed(&id) => Some(id),
+            // What was chosen here is gone, or the choice is open already: it stays open.
+            _ if claimed => Some(NOTHING_CHOSEN.to_owned()),
+            _ => None,
+        };
+        let (choice, settings) = (self.selected_choice(), self.current_settings());
+        self.show(plugin.as_deref(), choice.as_ref(), Some(&settings));
+    }
+
+    /// What the widgets describe, read against the offer they were built from, whatever the
+    /// installed plugins and the selected control are by now; `false` when its settings are not
+    /// complete. `None` while nothing is chosen.
+    fn draft(&self) -> Option<(PluginDisplay, bool)> {
+        let plugin = self.selected_plugin()?;
+        let settings = self.current_settings();
+        Some(match self.selected_offer()? {
+            Offer::Action(action) => {
+                let checked = action.validate_settings(&settings);
+                let complete = checked.is_ok();
+                let binding = PluginBinding::new(plugin, action.id, checked.unwrap_or(settings));
+                let complete = complete && binding.validate().is_ok();
+                (PluginDisplay::Action(binding), complete)
             }
+            Offer::Value(value) => {
+                let checked = value.validate_settings(&settings);
+                let complete = checked.is_ok();
+                let binding =
+                    PluginValueBinding::new(plugin, value.id, checked.unwrap_or(settings));
+                let complete = complete && binding.validate().is_ok();
+                (PluginDisplay::Value(binding), complete)
+            }
+        })
+    }
+
+    /// Says whether the binding kept, if one is, became unusable out of the user's sight.
+    fn mark_unseen(&self, unseen: bool) {
+        if let Some(kept) = self.0.preserved.borrow_mut().as_mut() {
+            kept.unseen = unseen;
+        }
+    }
+
+    /// Shows `display` again. One whose settings are not `complete` stays a draft while its
+    /// plugin still offers it, and is kept, never to be saved, once it does not.
+    fn show_held(&self, display: &PluginDisplay, complete: bool) {
+        if complete {
+            self.populate_display(display);
+            return;
+        }
+        let (plugin, choice, settings) = parts(display);
+        if self.show(Some(plugin), Some(&choice), Some(settings)) {
+            self.0.preserved.borrow_mut().take();
+        } else {
+            self.keep(display, true);
         }
     }
 
     /// Fills the plugin and action lists for the current control and selects the requested
-    /// entries (or the first ones); returns whether the requested action was shown.
+    /// entries (or the first ones); returns whether the requested action was shown. A requested
+    /// plugin that is not listed is never replaced by another: the choice is left open. A
+    /// `choice` belongs to its `plugin`, and `settings` to that very entry: the fields of any
+    /// other one start from their defaults.
     fn show(
         &self,
         plugin: Option<&str>,
@@ -1302,8 +1055,16 @@ impl PluginEditor {
         settings: Option<&Settings>,
     ) -> bool {
         let state = &self.0;
+        let choice = choice.filter(|_| plugin.is_some());
         let was_quiet = state.quiet.replace(true);
         let all_plugins = state.hub.plugins();
+        // The fields of a plugin that was updated, turned off or on, or removed are let go.
+        state.built.borrow_mut().retain(|form| {
+            all_plugins.iter().any(|(manifest, enabled)| {
+                (&manifest.id, &manifest.version, *enabled)
+                    == (&form.key.plugin, &form.key.version, form.key.enabled)
+            })
+        });
         let plugins: Vec<_> = if state.display_only {
             all_plugins
                 .into_iter()
@@ -1322,23 +1083,30 @@ impl PluginEditor {
                 }
             })
             .collect();
-        *state.plugin_ids.borrow_mut() = plugins.iter().map(|(m, _)| m.id.clone()).collect();
-        state.plugin_model.splice(
-            0,
-            state.plugin_model.n_items(),
-            &names.iter().map(String::as_str).collect::<Vec<_>>(),
-        );
-        let plugin_index = plugin
-            .and_then(|id| plugins.iter().position(|(manifest, _)| manifest.id == id))
-            .unwrap_or(0);
+        let plugin_index = match plugin {
+            Some(id) => plugins.iter().position(|(manifest, _)| manifest.id == id),
+            None => (!plugins.is_empty()).then_some(0),
+        };
+        // A drop-down cannot show that nothing is selected while it has rows (GTK selects one
+        // all the same), so a row says it.
+        let open = plugin_index.is_none() && !plugins.is_empty();
+        let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut ids: Vec<Option<String>> =
+            plugins.iter().map(|(m, _)| Some(m.id.clone())).collect();
+        if open {
+            names.insert(0, "Choose a plugin");
+            ids.insert(0, None);
+        }
+        *state.plugin_ids.borrow_mut() = ids;
+        self.list_plugins(&names);
         state.plugin.set_selected(if plugins.is_empty() {
             gtk::INVALID_LIST_POSITION
         } else {
-            plugin_index as u32
+            plugin_index.unwrap_or(0) as u32
         });
+        let listed = plugin_index.and_then(|index| plugins.get(index));
         let control = state.hub.control();
-        let offered: Vec<Offer> = plugins
-            .get(plugin_index)
+        let offered: Vec<Offer> = listed
             .map(|(manifest, _)| {
                 let actions = manifest
                     .actions
@@ -1362,23 +1130,23 @@ impl PluginEditor {
                 actions.chain(values).collect()
             })
             .unwrap_or_default();
-        let value_labels: &[PluginValue] = plugins
-            .get(plugin_index)
-            .map_or(&[], |(manifest, _)| manifest.values.as_slice());
+        let value_labels: &[PluginValue] =
+            listed.map_or(&[], |(manifest, _)| manifest.values.as_slice());
         let labels: Vec<String> = offered
             .iter()
             .map(|offer| offer.label(value_labels, state.display_only))
             .collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        state
-            .action_model
-            .splice(0, state.action_model.n_items(), &labels);
+        crate::set_choices(&state.action, &labels);
+        // With no plugin chosen there is nothing to choose in it.
+        state.action_row.set_visible(!open);
         let offer_index = choice.and_then(|wanted| {
             offered
                 .iter()
                 .position(|candidate| candidate.choice() == *wanted)
         });
-        let found = offer_index.is_some() || choice.is_none();
+        let found = plugin_index.is_some() && (offer_index.is_some() || choice.is_none());
+        let settings = settings.filter(|_| offer_index.is_some());
         let index = offer_index.unwrap_or(0);
         state.action.set_selected(if offered.is_empty() {
             gtk::INVALID_LIST_POSITION
@@ -1387,33 +1155,59 @@ impl PluginEditor {
         });
         let chosen = offered.get(index).cloned();
         *state.offers.borrow_mut() = offered;
-        self.build_form(chosen.as_ref(), settings);
-        let disabled = plugins
-            .get(plugin_index)
-            .is_some_and(|(_, enabled)| !enabled);
+        let entry = listed
+            .zip(chosen.as_ref())
+            .map(|((manifest, enabled), offer)| FormKey {
+                plugin: manifest.id.clone(),
+                version: manifest.version.clone(),
+                enabled: *enabled,
+                choice: offer.choice(),
+                definitions: offer.fields().to_vec(),
+            });
+        self.show_form(
+            entry,
+            chosen.as_ref().and_then(Offer::description),
+            settings,
+        );
+        let disabled = listed
+            .filter(|(_, enabled)| !enabled)
+            .map(|(manifest, _)| disabled_notice(&manifest.name));
         self.set_notice(if plugins.is_empty() {
             if state.display_only {
                 "No enabled plugin display values are available. Enable a plugin with a declared display value."
             } else {
-                "No plugins are installed. Add one to the plugin folder and rescan."
+                "No plugins are installed. Use Add plugin, or copy one into the plugin folder and use Update plugins."
             }
+        } else if open {
+            ""
         } else if chosen.is_none() {
             if state.display_only {
                 "This plugin has no display value."
             } else {
                 "This plugin has no actions for the selected control."
             }
-        } else if disabled {
-            if state.display_only {
-                "This plugin is disabled. Its saved information stays selected, but no query runs until it is enabled."
-            } else {
-                "This plugin is disabled. The binding can be saved; enable the plugin in the sidebar to run it."
-            }
         } else {
-            ""
+            disabled.as_deref().unwrap_or_default()
         });
         state.quiet.set(was_quiet);
         found
+    }
+
+    /// Gives the first list the rows `names`. It is often rewritten while it reports the
+    /// user's choice, to take out the row that stood for none: replacing the whole list there
+    /// would leave GTK holding a freed one, so only that row goes.
+    fn list_plugins(&self, names: &[&str]) {
+        let held = self.0.plugin.model().and_downcast::<gtk::StringList>();
+        let without_first_row = held.filter(|held| {
+            held.n_items() as usize == names.len() + 1
+                && (1..)
+                    .zip(names)
+                    .all(|(index, name)| held.string(index).is_some_and(|row| row == *name))
+        });
+        match without_first_row {
+            Some(held) => held.splice(0, 1, &[]),
+            None => crate::set_choices(&self.0.plugin, names),
+        }
     }
 
     fn set_notice(&self, text: &str) {
@@ -1423,21 +1217,72 @@ impl PluginEditor {
         self.0.notice.add_css_class("feedback-warning");
     }
 
-    fn build_form(&self, offer: Option<&Offer>, settings: Option<&Settings>) {
+    /// Puts the fields of `key` in the form, filled from `settings`; none without a key. The
+    /// caller holds `quiet`: filling is not an edit.
+    fn show_form(
+        &self,
+        key: Option<FormKey>,
+        description: Option<&str>,
+        settings: Option<&Settings>,
+    ) {
         let state = &self.0;
+        let typing_in = state
+            .form
+            .root()
+            .and_downcast::<gtk::Window>()
+            .filter(|window| {
+                gtk::prelude::GtkWindowExt::focus(window)
+                    .is_some_and(|focus| focus.is_ancestor(&state.form))
+            });
+        // The rows leave even when they come straight back, so that they start as new ones.
         while let Some(child) = state.form.first_child() {
             state.form.remove(&child);
         }
-        state.fields.borrow_mut().clear();
-        state
-            .description
-            .set_text(offer.and_then(Offer::description).unwrap_or(""));
+        state.shown.take();
+        // Rows that come back would keep the keyboard where it was. It is dropped while they
+        // are away, so that nothing reads this as a field being left.
+        if let Some(window) = &typing_in {
+            gtk::prelude::GtkWindowExt::set_focus(window, gtk::Widget::NONE);
+        }
+        state.description.set_text(description.unwrap_or(""));
         state
             .description
             .set_visible(!state.description.text().is_empty());
-        let Some(offer) = offer else { return };
-        for field in offer.fields() {
-            let saved = settings.and_then(|settings| settings.get(field.id()));
+        let Some(key) = key else { return };
+        let form = self.form_for(key);
+        for field in &form.fields {
+            field.fill(settings);
+        }
+        for row in &form.rows {
+            state.form.append(row);
+        }
+        *state.shown.borrow_mut() = Some(form.clone());
+        // Then it goes to the first field shown, as GTK moves it when fields are built anew.
+        if let (Some(_), Some(first)) = (typing_in, form.fields.first()) {
+            first.input.widget().grab_focus();
+        }
+    }
+
+    /// The fields for `key`: those built before from the same, else new ones.
+    fn form_for(&self, key: FormKey) -> Rc<Form> {
+        if let Some(form) = self.0.built.borrow().iter().find(|form| form.key == key) {
+            return form.clone();
+        }
+        let form = Rc::new(self.build_form(key));
+        let mut built = self.0.built.borrow_mut();
+        // The same entry, defined differently until now: its old fields do not fit it.
+        built.retain(|old| {
+            (&old.key.plugin, &old.key.choice) != (&form.key.plugin, &form.key.choice)
+        });
+        built.push(form.clone());
+        form
+    }
+
+    /// New, empty fields for `key`, reporting what the user changes in them.
+    fn build_form(&self, key: FormKey) -> Form {
+        let mut rows = Vec::new();
+        let mut fields = Vec::new();
+        for field in &key.definitions {
             let input = match field {
                 SettingField::Text {
                     max_length,
@@ -1448,68 +1293,76 @@ impl PluginEditor {
                         .hexpand(true)
                         .max_length(*max_length as i32)
                         .build();
-                    let text = saved
-                        .and_then(Value::as_str)
-                        .or(default.as_deref())
-                        .unwrap_or("");
-                    entry.set_text(text);
                     let weak = Rc::downgrade(&self.0);
                     entry.connect_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
-                            Self(state).emit();
+                            Self(state).emit_as(EditKind::Text);
                         }
                     });
-                    Input::Text(entry)
+                    Input::Text {
+                        entry,
+                        default: default.clone().unwrap_or_default(),
+                    }
                 }
                 SettingField::Integer {
                     min, max, default, ..
                 } => {
                     let spin = gtk::SpinButton::with_range(*min as f64, *max as f64, 1.0);
                     spin.set_hexpand(true);
-                    let value = saved.and_then(Value::as_i64).or(*default).unwrap_or(0);
-                    spin.set_value(value.clamp(*min, *max) as f64);
                     let weak = Rc::downgrade(&self.0);
                     spin.connect_value_changed(move |_| {
                         if let Some(state) = weak.upgrade() {
-                            Self(state).emit();
+                            Self(state).emit_as(EditKind::Text);
                         }
                     });
-                    Input::Integer(spin)
+                    // A spin button takes a typed number only on Enter or on leaving it: report
+                    // the typing too, so it is saved like every other number.
+                    let weak = Rc::downgrade(&self.0);
+                    spin.connect_changed(move |_| {
+                        if let Some(state) = weak.upgrade() {
+                            Self(state).emit_as(EditKind::Text);
+                        }
+                    });
+                    Input::Integer {
+                        spin,
+                        min: *min,
+                        max: *max,
+                        default: default.unwrap_or(0),
+                    }
                 }
                 SettingField::Boolean { default, .. } => {
                     let check = CheckButton::new();
-                    check.set_active(saved.and_then(Value::as_bool).or(*default).unwrap_or(false));
                     let weak = Rc::downgrade(&self.0);
                     check.connect_toggled(move |_| {
                         if let Some(state) = weak.upgrade() {
                             Self(state).emit();
                         }
                     });
-                    Input::Boolean(check)
+                    Input::Boolean {
+                        check,
+                        default: default.unwrap_or(false),
+                    }
                 }
             };
-            let widget: gtk::Widget = match &input {
-                Input::Text(widget) => widget.clone().upcast(),
-                Input::Integer(widget) => widget.clone().upcast(),
-                Input::Boolean(widget) => widget.clone().upcast(),
-            };
-            state.form.append(&crate::labeled(field.label(), &widget));
-            state.fields.borrow_mut().push(FieldWidget {
+            rows.push(crate::labeled(field.label(), input.widget()));
+            fields.push(FieldWidget {
                 id: field.id().to_owned(),
                 input,
             });
         }
+        Form { key, rows, fields }
     }
 
     /// The form's values as settings; empty optional text is left out.
     fn current_settings(&self) -> Settings {
         let mut settings = Settings::new();
-        for field in self.0.fields.borrow().iter() {
+        let shown = self.0.shown.borrow();
+        for field in shown.iter().flat_map(|form| &form.fields) {
             let value = match &field.input {
-                Input::Text(entry) if entry.text().is_empty() => continue,
-                Input::Text(entry) => Value::from(entry.text().to_string()),
-                Input::Integer(spin) => Value::from(spin.value_as_int() as i64),
-                Input::Boolean(check) => Value::from(check.is_active()),
+                Input::Text { entry, .. } if entry.text().is_empty() => continue,
+                Input::Text { entry, .. } => Value::from(entry.text().to_string()),
+                Input::Integer { spin, .. } => Value::from(spin_number(spin)),
+                Input::Boolean { check, .. } => Value::from(check.is_active()),
             };
             settings.insert(field.id.clone(), value);
         }
@@ -1524,61 +1377,74 @@ impl PluginEditor {
     /// [`Self::populate`] for a saved action binding or a saved standalone value.
     pub(crate) fn populate_display(&self, display: &PluginDisplay) {
         let state = self.0.hub.display_state(display);
-        let (plugin, choice, settings) = match display {
-            PluginDisplay::Action(binding) => (
-                binding.plugin_id.as_str(),
-                Choice::Action(binding.action_id.clone()),
-                &binding.settings,
-            ),
-            PluginDisplay::Value(binding) => (
-                binding.plugin_id.as_str(),
-                Choice::Value(binding.value_id.clone()),
-                &binding.settings,
-            ),
-        };
+        let (plugin, choice, settings) = parts(display);
         let shown = matches!(state, BindingState::Available | BindingState::Disabled)
             && (!self.0.display_only || state == BindingState::Available)
             && self.show(Some(plugin), Some(&choice), Some(settings));
         if shown {
             self.0.preserved.borrow_mut().take();
             *self.0.saved.borrow_mut() = Some(display.clone());
-            return;
+        } else {
+            self.keep(display, false);
         }
-        let state = if matches!(state, BindingState::Available | BindingState::Disabled) {
-            match display {
+    }
+
+    /// Keeps a binding the form cannot show and says why, with no plugin or action chosen, so
+    /// that choosing any of them (the first too) replaces it. An `unfinished` one is never
+    /// saved.
+    fn keep(&self, display: &PluginDisplay, unfinished: bool) {
+        let state = match self.0.hub.display_state(display) {
+            // The information lists offer enabled plugins only: being off is why this one is
+            // not shown.
+            BindingState::Disabled if self.0.display_only => BindingState::Disabled,
+            BindingState::Available | BindingState::Disabled => match display {
                 PluginDisplay::Action(_) => BindingState::UnknownAction,
                 PluginDisplay::Value(_) => BindingState::UnknownValue,
-            }
-        } else {
-            state
+            },
+            state => state,
         };
-        *self.0.preserved.borrow_mut() = Some(display.clone());
-        self.show(None, None, None);
-        // Nothing is selected, so choosing any entry (even the first) replaces the kept binding.
-        let was_quiet = self.0.quiet.replace(true);
-        self.0.plugin.set_selected(gtk::INVALID_LIST_POSITION);
-        self.0.action.set_selected(gtk::INVALID_LIST_POSITION);
-        self.build_form(None, None);
-        self.0.quiet.set(was_quiet);
-        let (plugin_id, saved_id) = match display {
-            PluginDisplay::Action(binding) => (&binding.plugin_id, &binding.action_id),
-            PluginDisplay::Value(binding) => (&binding.plugin_id, &binding.value_id),
-        };
-        let as_binding = PluginBinding::new(plugin_id, saved_id, settings.clone());
-        let mut text = state.describe(&as_binding);
-        if matches!(
-            state,
-            BindingState::UnknownAction | BindingState::UnknownValue
-        ) {
-            text = format!(
+        self.show(Some(NOTHING_CHOSEN), None, None);
+        let (plugin_id, choice, settings) = parts(display);
+        let (Choice::Action(saved_id) | Choice::Value(saved_id)) = choice;
+        let text = match &state {
+            BindingState::Disabled => disabled_notice(
+                &self
+                    .0
+                    .hub
+                    .manifest(plugin_id)
+                    .map_or_else(|| plugin_id.to_owned(), |(manifest, _)| manifest.name),
+            ),
+            BindingState::UnknownAction | BindingState::UnknownValue => format!(
                 "\"{plugin_id}/{saved_id}\" is not available for the selected control or plugin. The saved settings are kept until you choose another action."
-            );
-        }
-        if self.0.display_only && state == BindingState::Disabled {
-            self.set_notice("This plugin is disabled. The saved information binding and settings are kept; enable it to query the value.");
-        } else {
-            self.set_notice(&text);
-        }
+            ),
+            state => state.describe(&PluginBinding::new(plugin_id, &saved_id, settings.clone())),
+        };
+        self.set_notice(&text);
+        *self.0.preserved.borrow_mut() = Some(Kept {
+            display: display.clone(),
+            refusal: unfinished.then_some(text),
+            unseen: false,
+        });
+    }
+
+    /// Why the binding the form keeps cannot be offered, when it became so while the form was
+    /// not on screen.
+    pub(crate) fn unusable_unseen(&self) -> Option<String> {
+        let unseen = self.0.preserved.borrow().as_ref().is_some_and(|k| k.unseen);
+        unseen.then(|| self.0.notice.text().into())
+    }
+
+    /// Whether the form on screen holds settings that were never complete and can no longer be:
+    /// the owner shows what its control holds instead. One not on screen waits, so that what is
+    /// being typed elsewhere is left alone.
+    pub(crate) fn lost_draft(&self) -> bool {
+        self.0.root.get_visible()
+            && self
+                .0
+                .preserved
+                .borrow()
+                .as_ref()
+                .is_some_and(|kept| kept.refusal.is_some())
     }
 
     /// Starts a fresh draft for `plugin/action` (catalog assignment).
@@ -1592,6 +1458,7 @@ impl PluginEditor {
     pub(crate) fn reset(&self) {
         self.0.preserved.borrow_mut().take();
         self.0.saved.borrow_mut().take();
+        self.0.claimed.set(false);
         self.show(None, None, None);
     }
 
@@ -1611,7 +1478,10 @@ impl PluginEditor {
     /// be enabled), or the kept saved binding.
     pub(crate) fn display(&self) -> Result<PluginDisplay, String> {
         if let Some(kept) = self.0.preserved.borrow().clone() {
-            return Ok(kept);
+            return match kept.refusal {
+                Some(why) => Err(why),
+                None => Ok(kept.display),
+            };
         }
         let (Some(plugin), Some(offer)) = (self.selected_plugin(), self.selected_offer()) else {
             return Err("Select a plugin action.".into());
@@ -1652,7 +1522,7 @@ impl PluginEditor {
 
     /// Raw values, to tell whether the editor differs from a saved state.
     pub(crate) fn snapshot(&self) -> String {
-        match self.0.preserved.borrow().as_ref() {
+        match self.0.preserved.borrow().as_ref().map(|kept| &kept.display) {
             Some(PluginDisplay::Action(kept)) => {
                 return format!(
                     "kept:{}/{}:{:?}",
@@ -1680,9 +1550,72 @@ impl PluginEditor {
         self.0.notice.text().to_string()
     }
 
+    /// Test hook: what the plugin and the action list show, `None` for no selection.
+    #[cfg(test)]
+    pub(crate) fn selected_labels(&self) -> (Option<String>, Option<String>) {
+        let label = |list: &gtk::DropDown| {
+            list.selected_item()
+                .and_downcast::<gtk::StringObject>()
+                .map(|item| item.string().to_string())
+        };
+        (label(&self.0.plugin), label(&self.0.action))
+    }
+
+    /// Test hook: the ids of the plugin and of the action or value the lists show.
+    #[cfg(test)]
+    pub(crate) fn selected_ids(&self) -> (Option<String>, Option<String>) {
+        let choice = self.selected_choice().map(|choice| match choice {
+            Choice::Action(id) | Choice::Value(id) => id,
+        });
+        (self.selected_plugin(), choice)
+    }
+
+    /// Test hook: picks a row of the plugin list, or of the action list when `second`, as a
+    /// user does; `pick` counts round the rows there are.
+    #[cfg(test)]
+    pub(crate) fn choose_row(&self, second: bool, pick: usize) {
+        let list = if second {
+            &self.0.action
+        } else {
+            &self.0.plugin
+        };
+        let rows = list.model().map_or(0, |model| model.n_items() as usize);
+        if rows > 0 {
+            list.set_selected((pick % rows) as u32);
+        }
+    }
+
+    /// Test hook: whether the action list is offered.
+    #[cfg(test)]
+    pub(crate) fn action_list_shown(&self) -> bool {
+        self.0.action_row.get_visible()
+    }
+
+    /// Test hook: the values of the fields shown.
+    #[cfg(test)]
+    pub(crate) fn field_values(&self) -> Settings {
+        self.current_settings()
+    }
+
+    /// Test hook: chooses plugin `name` in the first list, as a user does.
+    #[cfg(test)]
+    pub(crate) fn choose_plugin(&self, name: &str) {
+        let names = self.0.plugin.model().and_downcast::<gtk::StringList>();
+        let index = names.and_then(|names| {
+            (0..names.n_items()).find(|&index| names.string(index).is_some_and(|held| held == name))
+        });
+        self.0
+            .plugin
+            .set_selected(index.expect("the plugin is listed"));
+    }
+
     #[cfg(test)]
     pub(crate) fn field_count(&self) -> usize {
-        self.0.fields.borrow().len()
+        self.0
+            .shown
+            .borrow()
+            .as_ref()
+            .map_or(0, |form| form.fields.len())
     }
 
     #[cfg(test)]
@@ -1700,8 +1633,9 @@ impl PluginEditor {
 
     #[cfg(test)]
     pub(crate) fn set_text(&self, id: &str, text: &str) {
-        for field in self.0.fields.borrow().iter() {
-            if let (true, Input::Text(entry)) = (field.id == id, &field.input) {
+        let shown = self.0.shown.borrow().clone();
+        for field in shown.iter().flat_map(|form| &form.fields) {
+            if let (true, Input::Text { entry, .. }) = (field.id == id, &field.input) {
                 entry.set_text(text);
             }
         }
@@ -1719,8 +1653,9 @@ impl PluginEditor {
     /// Test hook: types `number` into the integer field `id`.
     #[cfg(test)]
     pub(crate) fn set_integer(&self, id: &str, number: i64) {
-        for field in self.0.fields.borrow().iter() {
-            if let (true, Input::Integer(spin)) = (field.id == id, &field.input) {
+        let shown = self.0.shown.borrow().clone();
+        for field in shown.iter().flat_map(|form| &form.fields) {
+            if let (true, Input::Integer { spin, .. }) = (field.id == id, &field.input) {
                 spin.set_value(number as f64);
             }
         }
@@ -1728,12 +1663,12 @@ impl PluginEditor {
 
     #[cfg(test)]
     pub(crate) fn integer_range(&self, id: &str) -> Option<(f64, f64)> {
-        self.0
-            .fields
-            .borrow()
+        let shown = self.0.shown.borrow().clone();
+        shown
             .iter()
+            .flat_map(|form| &form.fields)
             .find_map(|field| match &field.input {
-                Input::Integer(spin) if field.id == id => Some(spin.range()),
+                Input::Integer { spin, .. } if field.id == id => Some(spin.range()),
                 _ => None,
             })
     }

@@ -1,4 +1,4 @@
-//! The Inspector keeps its labeled actions separate from the scrolling form.
+//! The step panel keeps its labeled actions in a footer below the scrolling steps.
 use super::ui_refresh_tests::fixture;
 use super::*;
 
@@ -14,7 +14,7 @@ fn collect<T: IsA<gtk::Widget> + glib::object::IsClass>(widget: &gtk::Widget, ou
 }
 
 #[test]
-fn inspector_actions_have_text_icons_and_explanatory_tooltips() {
+fn panel_actions_have_text_icons_and_explanatory_tooltips() {
     run_gtk_test(assert_binding_toolbar);
 }
 
@@ -28,9 +28,10 @@ fn assert_binding_toolbar() {
     };
     let widgets = &fixture.widgets;
     let theme = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(&fixture.window));
-    for icon in ["sdeck-save-symbolic", "sdeck-remove-symbolic"] {
-        assert!(theme.has_icon(icon), "bundled icon {icon} is registered");
-    }
+    assert!(
+        theme.has_icon("sdeck-remove-symbolic"),
+        "the bundled remove icon is registered"
+    );
     wait_for_frame(&fixture.window);
     if let Some(directory) = std::env::var_os("STREAMDECK_CATALOG_QA_DIR") {
         std::fs::create_dir_all(&directory).unwrap();
@@ -46,19 +47,29 @@ fn assert_binding_toolbar() {
         .into_iter()
         .find(|label| label.has_css_class("control-heading"))
         .expect("editor heading");
-    let card = settings_region(widgets);
-    assert!(heading.is_ancestor(&card));
-    let actions = card.last_child().unwrap();
-    assert!(actions.has_css_class("inspector-actions"));
+    let panel = settings_region(widgets);
+    assert!(heading.is_ancestor(&panel));
     let scroll = sidebar_settings(widgets)
         .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
         .unwrap();
-    let form = scroll.compute_bounds(&widgets.root).unwrap();
-    let mut previous = form.y() + form.height();
-    for (name, icon, hint) in [
-        ("Save binding", "sdeck-save-symbolic", "without running"),
-        ("Test action", "media-playback-start-symbolic", "Runs"),
-        ("Remove binding", "sdeck-remove-symbolic", "Deletes"),
+    let steps = scroll.compute_bounds(&widgets.root).unwrap();
+    // The footer's buttons read in order: along a row, then on the next one when they wrap.
+    let mut previous: Option<gtk::graphene::Rect> = None;
+    for (name, caption_text, icon, hint) in [
+        (
+            "Remove binding",
+            "Remove",
+            "sdeck-remove-symbolic",
+            "Deletes",
+        ),
+        ("Undo", "Undo", "edit-undo-symbolic", "Takes back"),
+        (
+            "Test action",
+            "Test action",
+            "media-playback-start-symbolic",
+            "Runs",
+        ),
     ] {
         let button = buttons
             .iter()
@@ -74,7 +85,7 @@ fn assert_binding_toolbar() {
             .and_downcast::<Label>()
             .expect("visible caption");
         assert!(caption.is_mapped());
-        assert_eq!(caption.text(), name);
+        assert_eq!(caption.text(), caption_text);
         let image = contents
             .first_child()
             .and_downcast::<gtk::Image>()
@@ -84,27 +95,31 @@ fn assert_binding_toolbar() {
         let (title, explanation) = tip.split_once('\n').expect("explanatory tooltip");
         assert_eq!(title, name);
         assert!(explanation.contains(hint), "{name}: {explanation}");
-        assert_eq!(button.parent().as_ref(), Some(&actions));
+        assert!(!button.is_ancestor(&scroll), "{name} does not scroll");
         let bounds = button.compute_bounds(&widgets.root).unwrap();
         assert!(
-            bounds.y() >= previous,
-            "{name} follows the form and preceding buttons"
+            bounds.y() >= steps.y() + steps.height() - 1.0,
+            "{name} follows the steps"
         );
+        if let Some(previous) = previous {
+            assert!(
+                bounds.x() >= previous.x() + previous.width()
+                    || bounds.y() >= previous.y() + previous.height(),
+                "{name} follows the preceding buttons: {previous:?} then {bounds:?}"
+            );
+        }
         assert!(bounds.y() + bounds.height() <= widgets.root.height() as f32);
-        assert!(bounds.width() >= 220.0);
-        previous = bounds.y() + bounds.height();
+        assert!(bounds.x() + bounds.width() <= widgets.root.width() as f32);
+        previous = Some(bounds);
     }
-    // A short form gets the whole space above the actions, including wrapped guidance.
-    let position = actions.compute_bounds(&widgets.root).unwrap().y();
+    // A form leaves the buttons where they are: a status line above them takes room from the
+    // steps.
+    let remove = buttons
+        .iter()
+        .find(|button| button_caption(button).as_deref() == Some("Remove"))
+        .expect("Remove");
+    let position = remove.compute_bounds(&widgets.root).unwrap();
     widgets.binding_ui.action_picker.set_selected(3);
     wait_for_frame(&fixture.window);
-    let adjustment = scroll
-        .downcast::<gtk::ScrolledWindow>()
-        .unwrap()
-        .vadjustment();
-    assert!(
-        adjustment.upper() <= adjustment.page_size(),
-        "the complete shortcut form fits at default height"
-    );
-    assert_eq!(position, actions.compute_bounds(&widgets.root).unwrap().y());
+    assert_eq!(remove.compute_bounds(&widgets.root).unwrap(), position);
 }

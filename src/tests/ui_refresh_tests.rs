@@ -1,4 +1,6 @@
 //! Main-window hierarchy and legibility contract (feature: UI refresh).
+use super::preview_model_tests;
+use super::tree_support;
 use super::*;
 use sdeck_plus::features::FeatureAction;
 
@@ -7,6 +9,8 @@ pub(super) struct Fixture {
     pub(super) window: ApplicationWindow,
     pub(super) widgets: MonitorWidgets,
     pub(super) layers: Rc<RefCell<LayerStore>>,
+    /// The worker's end stays open, so what a test edits saves as it does in the app.
+    _requests: mpsc::Receiver<LayerCommand>,
 }
 
 impl Drop for Fixture {
@@ -43,7 +47,7 @@ pub(super) fn fixture(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<
         text_editor: Rc::new(RefCell::new(std::rc::Weak::new())),
         info: Rc::default(),
     };
-    let (commands, _requests) = mpsc::channel();
+    let (commands, requests) = mpsc::channel();
     let window = ApplicationWindow::builder()
         .default_width(DEFAULT_WIDTH)
         .default_height(DEFAULT_HEIGHT)
@@ -61,6 +65,7 @@ pub(super) fn fixture(tag: &str, setup: impl FnOnce(&mut LayerStore)) -> Option<
         window,
         widgets,
         layers,
+        _requests: requests,
     })
 }
 
@@ -74,7 +79,7 @@ fn find_button(widgets: &MonitorWidgets, caption: &str) -> Button {
 }
 
 #[test]
-fn page_toolbar_separates_navigation_from_page_management() {
+fn page_navigation_stands_beside_the_path_and_management_in_the_tree() {
     run_gtk_test(assert_page_toolbar_hierarchy);
 }
 
@@ -83,13 +88,14 @@ fn assert_page_toolbar_hierarchy() {
         return;
     };
     let widgets = &fixture.widgets;
+    let runtime = &widgets.feature_runtime;
     let content = widgets.scroller.child().unwrap();
     let bounds = |widget: &gtk::Widget| widget.compute_bounds(&content).unwrap();
 
-    // Navigation: previous/next/parent are flat icon buttons (not linked) before the breadcrumb.
+    // Navigation: previous/next/parent are flat icon buttons (not linked) before the path.
     let navigation: Vec<Button> = ["Previous", "Next", "Parent"]
         .iter()
-        .map(|caption| find_button(widgets, caption))
+        .map(|caption| tree_support::arrow(runtime, caption))
         .collect();
     let group = navigation[0].parent().unwrap();
     assert!(
@@ -98,44 +104,33 @@ fn assert_page_toolbar_hierarchy() {
     );
     for button in &navigation {
         assert_eq!(button.parent().as_ref(), Some(&group));
+        assert!(button.has_css_class("flat"));
     }
-    let breadcrumb = bounds(widgets.feature_runtime.indicator.upcast_ref());
+    let path = group.next_sibling().expect("the path follows");
     let group_bounds = bounds(&group);
     assert!(
-        group_bounds.x() + group_bounds.width() <= breadcrumb.x(),
-        "breadcrumb follows its navigation: {group_bounds:?}, {breadcrumb:?}"
+        group_bounds.x() + group_bounds.width() <= bounds(&path).x(),
+        "the path follows its navigation"
     );
+    assert_eq!(tree_support::crumbs(runtime), ["Base", "Page 1"]);
+    assert_eq!(tree_support::page_position(runtime), "Page 1 of 1");
 
-    // Management: New page keeps its caption, on its own row under the breadcrumb, so the
-    // canvas stays narrow enough for both side panels; rename/delete are lighter icon actions.
-    let create = find_button(widgets, "New page");
-    assert!(
-        bounds(create.upcast_ref()).y() >= breadcrumb.y() + breadcrumb.height(),
-        "page management sits under the breadcrumb"
-    );
-    for (caption, destructive) in [("Rename page", false), ("Delete page", true)] {
-        let button = find_button(widgets, caption);
-        assert!(
-            button.child().unwrap().downcast::<gtk::Image>().is_ok(),
-            "{caption} is icon-only"
-        );
-        assert!(
-            button.has_css_class("flat"),
-            "{caption} is visually lighter"
-        );
-        assert!(button.has_css_class("icon-only"));
-        assert_eq!(button.tooltip_text().as_deref(), Some(caption));
-        assert_eq!(button.has_css_class("destructive-action"), destructive);
-        assert_eq!(button.width(), button.height(), "{caption} square hit area");
+    // Management is in the tree, away from the deck: the page row's menu.
+    let menu = tree_support::menu_of(runtime, "Page 1");
+    for (caption, destructive) in [("Rename page…", false), ("Delete page…", true)] {
+        let command = tree_support::command(&menu, caption);
+        assert_eq!(command.has_css_class("destructive"), destructive);
     }
+    menu.popdown();
 
-    // Profile tools beside the tabs are secondary to the tabs themselves.
-    {
-        let menu = &widgets.obs_menu;
-        assert!(!menu.has_frame(), "profile tools are frameless");
-        assert!(menu.tooltip_text().is_some());
-    }
-    eprintln!("GTK page toolbar hierarchy assertions executed");
+    // The footer's tools are quiet rows, secondary to the tree above them.
+    let obs = preview_model_tests::descendants_of::<Button>(&runtime.sidebar_root().unwrap())
+        .into_iter()
+        .find(|button| button.has_css_class("sidebar-obs"))
+        .expect("the OBS row");
+    assert!(obs.has_css_class("flat"), "footer tools are frameless");
+    assert!(obs.tooltip_text().is_some());
+    eprintln!("GTK page navigation hierarchy assertions executed");
 }
 
 #[test]
@@ -394,11 +389,11 @@ fn assert_dial_legends_and_touch_placeholder() {
 }
 
 #[test]
-fn inspector_groups_modifiers_options_status_and_appearance() {
-    run_gtk_test(assert_inspector_grouping);
+fn panel_groups_modifiers_options_status_and_appearance() {
+    run_gtk_test(assert_panel_grouping);
 }
 
-fn assert_inspector_grouping() {
+fn assert_panel_grouping() {
     let Some(fixture) = fixture("inspector", |_| {}) else {
         return;
     };
@@ -431,18 +426,38 @@ fn assert_inspector_grouping() {
         previous_end = current.x() + current.width();
     }
     ui.ctrl_mod.set_active(true);
-    assert_eq!(ui.status.text(), "Unsaved changes.");
+    let line = ui.autosave.status();
     assert!(
-        ui.status.has_css_class("feedback-warning"),
-        "unsaved edits stand out"
+        line.text().starts_with("Not saved yet: "),
+        "{}",
+        line.text()
+    );
+    assert!(
+        line.has_css_class("feedback-warning"),
+        "unfinished edits stand out"
     );
 
-    // Options: a small heading groups the page-return choice; live information
-    // moved to the sidebar's Binding tab.
-    let options = ui.return_toggle.prev_sibling().unwrap();
-    let heading = options.downcast::<Label>().expect("options heading");
-    assert_eq!(heading.text(), "Options");
-    assert!(heading.has_css_class("inspector-heading"));
+    // The page return is part of step 3 "When it runs"; live information is in step 2.
+    let step = |widget: &gtk::Widget| {
+        std::iter::successors(Some(widget.clone()), |widget| widget.parent())
+            .find(|widget| widget.has_css_class("step"))
+            .map(|step| {
+                super::preview_model_tests::descendants_of::<Label>(&step)
+                    .into_iter()
+                    .find(|label| label.has_css_class("step-title"))
+                    .expect("a step title")
+                    .text()
+                    .to_string()
+            })
+    };
+    assert_eq!(
+        step(ui.return_toggle.upcast_ref()).as_deref(),
+        Some("When it runs")
+    );
+    assert_eq!(
+        step(ui.info_toggle.upcast_ref()).as_deref(),
+        Some("How it looks")
+    );
     assert!(!ui.info_toggle.is_ancestor(&sidebar_settings(widgets)));
 
     // Status: kept as the editor's state, never shown as a line in the window; results
@@ -450,25 +465,30 @@ fn assert_inspector_grouping() {
     assert!(!ui.status.has_css_class("muted"));
     assert!(ui.status.has_css_class("binding-status"));
     assert!(ui.status.parent().is_none(), "no inline status line");
-    // Save/Test/Remove stay below the form; the plugin controls fill the toolbar.
-    let save = find_button(widgets, "Save binding");
-    assert!(save.parent().unwrap().has_css_class("inspector-actions"));
-    let mut buttons = Vec::new();
-    super::action_catalog_tests::collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let add_plugin = buttons
-        .iter()
-        .find(|button| button.tooltip_text().as_deref() == Some("Add plugin…"))
-        .expect("the Add plugin button");
-    let actions = add_plugin.parent().expect("the plugin buttons row");
-    assert_ne!(save.parent().as_ref(), Some(&actions));
-    assert!(actions.parent().unwrap().has_css_class("binding-toolbar"));
+    // Undo/Test/Remove stay in the footer below the form.
+    let save = find_button(widgets, "Undo");
+    let footer = std::iter::successors(save.parent(), |widget| widget.parent())
+        .find(|widget| widget.has_css_class("step-footer"))
+        .expect("Undo is in the panel's footer");
+    // Adding a plugin is in the sidebar's footer, apart from the form's.
+    let add_plugin = super::preview_model_tests::descendants_of::<Button>(
+        &widgets.feature_runtime.sidebar_root().expect("the sidebar"),
+    )
+    .into_iter()
+    .find(|button| button.has_css_class("sidebar-plugin-add"))
+    .expect("the sidebar footer's Add plugin button");
+    assert!(!add_plugin.is_ancestor(&footer));
 
-    // Appearance: a clearly separated section with an ink heading.
-    let appearance = widgets.artwork_section.parent().unwrap();
-    assert!(appearance.first_child().unwrap().is::<gtk::Separator>());
-    let tools = appearance.first_child().unwrap().next_sibling().unwrap();
-    let title = tools.first_child().unwrap().downcast::<Label>().unwrap();
-    assert_eq!(title.text(), "Appearance");
-    assert!(title.has_css_class("inspector-heading"));
-    eprintln!("GTK inspector grouping assertions executed");
+    // The strip's pictures are a part of step 2 with their own heading.
+    let appearance = widgets.artwork_section.clone();
+    assert_eq!(
+        step(appearance.upcast_ref()).as_deref(),
+        Some("How it looks")
+    );
+    let title = appearance
+        .first_child()
+        .and_downcast::<Label>()
+        .expect("the heading");
+    assert_eq!(title.text(), "Artwork and touch sections");
+    eprintln!("GTK panel grouping assertions executed");
 }

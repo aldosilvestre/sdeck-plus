@@ -8,7 +8,7 @@
 //! The window shows one session at a time, as the visible child of a stack;
 //! the tray, update controller, focus observer and HID hub are shared.
 use super::*;
-use crate::device_preference;
+use crate::{device_preference, studio::banners, ui::overlay::Tone};
 use sdeck_plus::{
     device_model::DeviceModel,
     device_roots,
@@ -19,6 +19,14 @@ use sdeck_plus::{
 
 mod plugin_removal;
 pub(crate) use plugin_removal::PluginSidebars;
+
+/// How a failed model's banner ends while the window can only show it.
+const READ_ONLY: &str = ". The window stays read-only.";
+
+/// How the words about `model` failing to open start.
+fn open_failure(model: &DeviceModel) -> String {
+    format!("Could not open the configuration for {}: ", model.name)
+}
 
 /// Where sessions keep their data and the last-model preference.
 #[derive(Clone, Debug)]
@@ -87,6 +95,10 @@ pub(crate) fn open_session(
             .initialize_touchscreens(organization, store)
             .map_err(OpenError::Touchscreens)?;
     }
+    // Before the editor is built and the first pictures are sent: both name pages.
+    if let Ok(organization) = &organization {
+        layers.set_page_names(organization.page_names());
+    }
     let obs = ObsConfig::load_at(&root);
     Ok(OpenedSession {
         layers,
@@ -107,14 +119,8 @@ impl FeatureRuntime {
     }
 
     /// The model whose stores this session holds.
-    #[cfg(test)]
     pub(crate) fn session_model(&self) -> &'static DeviceModel {
         self.layers.borrow().model()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn layers(&self) -> &Rc<RefCell<LayerStore>> {
-        &self.layers
     }
 
     #[cfg(test)]
@@ -209,7 +215,7 @@ pub(crate) type SessionFactory =
 pub(crate) enum SwitchReason {
     /// The connected hardware decides which model is shown.
     Device,
-    /// The user picked a model in the header's 'Current' selector.
+    /// The user picked a model in the footer's 'Current' selector.
     Selector,
 }
 
@@ -243,13 +249,11 @@ pub(crate) enum Outcome {
     Blocked,
 }
 
-/// The window's connection labels, 'Current' selector and menu: shared by
-/// every session, bound to the shown one.
+/// The window's connection labels and menu: shared by every session, bound to the shown one.
 #[derive(Clone)]
 pub(crate) struct SharedHeader {
     pub(crate) status: Label,
     pub(crate) detail: Label,
-    pub(crate) selector: crate::ModelSelector,
     pub(crate) menu: crate::configuration_menu::ConfigurationMenu,
     /// The setup help's steps that name the shown model's controls.
     pub(crate) help: crate::SetupHelp,
@@ -280,7 +284,6 @@ pub(crate) struct ModelSession {
     /// is the one the hardware wants and nothing else is running.
     failed: Cell<Option<&'static DeviceModel>>,
     last_focus: RefCell<Option<Result<Option<sdeck_plus::app_focus::FocusedApplication>, String>>>,
-    syncing: Cell<bool>,
 }
 
 impl ModelSession {
@@ -320,32 +323,9 @@ impl ModelSession {
             last_state: RefCell::new(ConnectionState::Searching),
             failed: Cell::new(None),
             last_focus: RefCell::new(None),
-            syncing: Cell::new(false),
         });
         plugins.bind(&registry);
-        let weak = Rc::downgrade(&registry);
-        registry
-            .header
-            .selector
-            .dropdown
-            .connect_selected_notify(move |dropdown| {
-                let Some(registry) = weak.upgrade() else {
-                    return;
-                };
-                if registry.syncing.get() {
-                    return;
-                }
-                let model = registry
-                    .header
-                    .selector
-                    .entries
-                    .borrow()
-                    .get(dropdown.selected() as usize)
-                    .copied();
-                if let Some(model) = model {
-                    registry.choose(model);
-                }
-            });
+        registry.adopt(&first);
         registry.sync_selector();
         registry
     }
@@ -362,9 +342,16 @@ impl ModelSession {
         self.shown.get()
     }
 
+    /// The device row of the shown session's sidebar footer.
     #[cfg(test)]
-    pub(crate) fn selector(&self) -> &crate::ModelSelector {
-        &self.header.selector
+    pub(crate) fn selector(&self) -> crate::studio::sidebar::DeviceSelector {
+        self.shown_session()
+            .runtime
+            .navigation()
+            .expect("a session has its sidebar")
+            .sidebar
+            .footer()
+            .device_selector()
     }
 
     #[cfg(test)]
@@ -623,7 +610,7 @@ impl ModelSession {
 
     /// The session of `model`, built on first use. Nothing is sent to a device
     /// while it is built: the model's device gets its picture once it connects.
-    fn ensure_session(&self, model: &'static DeviceModel) -> Result<Rc<Session>, String> {
+    fn ensure_session(self: &Rc<Self>, model: &'static DeviceModel) -> Result<Rc<Session>, String> {
         if let Some(session) = self.session(model) {
             return Ok(session);
         }
@@ -633,15 +620,21 @@ impl ModelSession {
             artwork_error,
         } = (self.factory)(model, opened, false)?;
         let session = Rc::new(session);
+        self.adopt(&session);
         self.stack.add_named(&session.root, Some(model.id));
         if let Some(focus) = self.last_focus.borrow().clone() {
             session.runtime.focus_changed(focus);
         }
         self.sessions.borrow_mut().push(session.clone());
+        // It opened: a failure told before is over.
+        if let Some(banners) = self.banners() {
+            let failed = open_failure(model);
+            banners.take_down(|words| words.starts_with(&failed));
+        }
         if let Some(error) = artwork_error {
             session.runtime.report(&error, true);
             if let Some(window) = self.window.upgrade() {
-                crate::show_artwork_error(&window, &error);
+                banners::alert(&window, Tone::Error, &error);
             }
         }
         Ok(session)
@@ -667,6 +660,11 @@ impl ModelSession {
                 return Outcome::Blocked;
             }
         };
+        // What was typed in the session being left is saved to its control first.
+        let leaving = self.shown_session();
+        leaving.runtime.flush_autosave();
+        // The footer's selector is each session's own: the keyboard follows it across.
+        let keyboard = leaving.runtime.device_picker_has_focus();
         self.stack.set_visible_child(&session.root);
         self.shown.set(model);
         self.header.menu.bind(session.runtime.clone());
@@ -685,34 +683,52 @@ impl ModelSession {
             );
         }
         self.sync_selector();
+        session.runtime.refresh_navigation();
+        if keyboard {
+            session.runtime.focus_device_picker();
+        }
         self.toast
             .show(&format!("Switched to {}.", model.name), false);
         Outcome::Switched
     }
 
     fn open_failed(&self, model: &'static DeviceModel, reason: SwitchReason, error: &str) {
-        let message = format!(
-            "Could not open the configuration for {}: {error}",
-            model.name
-        );
+        let failed = open_failure(model);
+        let mut message = format!("{failed}{error}");
         if reason == SwitchReason::Device {
             // The hardware wants a model that cannot open: the window keeps
             // what it shows, read-only, and nothing reaches the device.
             self.failed.set(Some(model));
             self.apply_read_only();
             self.shown_session().runtime.report(&message, true);
-        } else {
-            self.toast.show(&message, true);
+            if self.read_only() {
+                message = format!("{}{READ_ONLY}", message.trim_end_matches('.'));
+            }
         }
         if let Some(window) = self.window.upgrade() {
-            crate::show_artwork_error(&window, &message);
+            // Every connection event retries: the latest words replace the earlier ones.
+            banners::Banners::of(&window)
+                .take_down(|words| words.starts_with(&failed) && words != message);
+            banners::alert(&window, Tone::Error, &message);
         }
         self.sync_selector();
+    }
+
+    /// The window's banners, while there is a window.
+    fn banners(&self) -> Option<banners::Banners> {
+        self.window
+            .upgrade()
+            .map(|window| banners::Banners::of(&window))
     }
 
     /// Editing is off while the window can only show a model that failed.
     fn apply_read_only(&self) {
         let read_only = self.read_only();
+        if !read_only {
+            if let Some(banners) = self.banners() {
+                banners.withdraw(READ_ONLY);
+            }
+        }
         self.shown_session().runtime.set_editing_enabled(!read_only);
         for session in self.sessions.borrow().iter() {
             if session.model != self.shown.get() {
@@ -752,15 +768,24 @@ impl ModelSession {
         }
     }
 
-    /// List the connected models in the selector, show the shown one in it and
-    /// reveal it only when there is a choice to make.
+    /// Show the connected models and the shown one in every session's footer: a selector
+    /// only when there is a choice to make.
     pub(crate) fn sync_selector(&self) {
         let shown = self.shown.get();
-        let selector = &self.header.selector;
         let connected = self.connected_models();
-        self.syncing.set(true);
-        selector.set_entries(&connected, shown);
-        self.syncing.set(false);
+        for session in self.sessions.borrow().iter() {
+            session.runtime.show_devices(&connected, shown);
+        }
+    }
+
+    /// Lets a session's footer selector switch the model the window shows.
+    fn adopt(self: &Rc<Self>, session: &Session) {
+        let weak = Rc::downgrade(self);
+        session.runtime.set_device_chooser(Rc::new(move |model| {
+            if let Some(registry) = weak.upgrade() {
+                registry.choose(model);
+            }
+        }));
     }
 }
 

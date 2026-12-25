@@ -649,13 +649,15 @@ const INSTALL_DECLARATIONS: [(&str, &str, &str); 7] = [
 ];
 
 /// Messages of the Add plugin dialog (`src/plugin_add_ui.rs`) that the SDK page quotes.
-const DIALOG_MESSAGES: [&str; 6] = [
+const DIALOG_MESSAGES: [&str; 8] = [
     "This does not follow the plugin format. Nothing was installed.",
     "Repository addresses need git, and git could not be started.",
     "The enabled-plugins file cannot be read",
     "use an absolute path for a folder",
     "only https:// repository addresses or absolute folder paths are accepted",
     "is already installed.",
+    "It is disabled: enable it under Plugins.",
+    "disables it until you enable it again under Plugins.",
 ];
 
 #[test]
@@ -691,11 +693,16 @@ fn the_contract_states_the_clone_and_address_limits() {
 fn the_sdk_page_documents_the_add_plugin_dialog() {
     let page = read(&format!("docs/{SDK_PAGE}"));
     let ui = read("src/plugin_add_ui.rs");
-    let sidebar = read("src/plugin_ui.rs");
-    assert!(
-        sidebar.contains("\"Add plugin\""),
-        "the button's accessible name moved: update the guard"
-    );
+    // The page's button at the foot of the sidebar, and the one of the Plugins popover.
+    for file in [
+        "src/studio/sidebar/footer.rs",
+        "src/studio/manage_plugins.rs",
+    ] {
+        assert!(
+            read(file).contains("\"Add plugin\""),
+            "the button's accessible name moved from {file}: update the guard"
+        );
+    }
     assert!(
         page.contains("<strong>Add plugin</strong>"),
         "no Add plugin button"

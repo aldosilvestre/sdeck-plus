@@ -1,0 +1,27 @@
+{
+  "title": "UI refresh 2026",
+  "brief": "Three directions to modernize the sdeck-plus Studio window and make it easier to use (user request: \"3 proposals of improvements for the app's UI. I need to modernize it and make it easier to use\"). Same Stream Deck + content in all three (8 keys, touch strip with 4 sections, 4 dials, profiles Base / OBS / Studio, an OBS source volume on a dial), the shipped cyan system from design/system.md, dark by default with a preview-only light toggle, and nothing the app does today left without a visible place: profiles, folders and pages, plugins (add, update), live information, button text and artwork, Hold 2 seconds, Return to a page afterwards, OBS settings, the Current device selector and the Menu. Fixes the usability problems found in the sources: three toolbars stacked above the deck, a delete icon beside every profile, one control edited across the library tabs and the Inspector, no first-run guidance, explicit Save binding with a discard prompt, folders and pages behind small icons, and a long empty Inspector beside a scrolling library.",
+  "artboards": [
+    {
+      "file": "01-studio-refined.html",
+      "title": "Studio, refined",
+      "tradeoff": "Lowest risk, an evolution: same three columns and widths, one header row (profile dropdown with rename / duplicate / auto-switch / delete inside, page breadcrumb, connection, OBS, Menu), one searchable library with Recent on top and drag to key, an Inspector grouped Action / Appearance / Behavior with a segmented event control, and pages as a thumbnail strip. Behaviour change versus today: edits apply at once and a \"Saved · Undo\" toast replaces the explicit Save binding button (Test action stays explicit and saving never runs an action; Remove binding offers Undo). Keeps three panels, so the preview still shrinks to about 60% at 935 px and the Inspector still scrolls on short windows.",
+      "width": 1150,
+      "height": 884
+    },
+    {
+      "file": "02-click-and-choose.html",
+      "title": "Click and choose",
+      "tradeoff": "Quietest and fastest for a first binding: the deck is large and alone; clicking an empty control opens a searchable picker anchored to it (type, arrows, Enter; suggestions and recents first), choosing turns it into a compact settings card, and Ctrl+K reaches any command, page or profile. Behaviour change versus today: autosave with a \"Saved · Undo\" toast replaces Save binding (Test action explicit, Remove offers Undo). Weakest at browsing: no always-visible catalog to discover actions, folders, plugins and OBS sit behind menus, cards cover neighbouring controls, and it is the largest rewrite (new picker and card widgets, new key handling).",
+      "width": 1150,
+      "height": 884
+    },
+    {
+      "file": "03-guided-workspace.html",
+      "title": "Guided workspace",
+      "tradeoff": "Best for new users and many profiles: a left sidebar shows profiles > folders > pages as a tree with mini previews and each profile's app-focus rule, and a right panel walks the selected control through 1 What it does, 2 How it looks, 3 When it runs beside a large live preview, with first-run guidance on an empty page. Behaviour change versus today: autosave with a \"Saved · Undo\" toast replaces Save binding (Test action explicit, Remove offers Undo). Two permanent side panels shrink the deck, the steps hide fields until opened (more clicks for experts), and the tree needs a new GtkListView/TreeExpander sidebar.",
+      "width": 1150,
+      "height": 884
+    }
+  ]
+}

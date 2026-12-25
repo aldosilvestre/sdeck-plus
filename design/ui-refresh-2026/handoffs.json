@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-guided-workspace.html",
+  "handoffs": {
+    "03-guided-workspace.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-23T00:35:27.752Z",
+      "startedAt": "2026-12-23T00:35:52.258Z",
+      "implementedAt": "2026-12-24T08:19:33.765Z",
+      "note": "Implemented on feat/guided-workspace."
+    }
+  }
+}

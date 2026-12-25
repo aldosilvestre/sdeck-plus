@@ -2,6 +2,10 @@
 use gtk::{glib, prelude::*, Box as GtkBox, Button, Image, Label, Orientation, Popover};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
+/// The shared anatomy of popovers, dialogs, fields, notes and menus (design/guided-overlays).
+#[path = "ui/overlay.rs"]
+pub(crate) mod overlay;
+
 /// What a toast's action button runs; taken out when used, so it runs once.
 type ToastHandler = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
@@ -21,6 +25,8 @@ pub(crate) struct Toast {
     /// An optional action beside the message, such as Undo; hidden unless a caller asks for it.
     pub(crate) action: Button,
     handler: ToastHandler,
+    /// Counts the messages shown, so a caller can tell whether its own is still up.
+    shown: Rc<std::cell::Cell<u64>>,
     timeout: Rc<RefCell<Option<glib::SourceId>>>,
 }
 
@@ -106,6 +112,7 @@ impl Toast {
             action,
             handler,
             timeout,
+            shown: Rc::default(),
         }
     }
 
@@ -135,11 +142,60 @@ impl Toast {
         self.present(message, failed, (!failed).then_some(MESSAGE_LIFETIME));
     }
 
+    /// A result nobody just asked for, such as a write that finished in the background. An
+    /// error always shows, but a success never replaces a message that carries an action (the
+    /// "Saved" with its Undo): that message is the one the user can still act on.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn show_background(&self, message: &str, failed: bool) {
+        if !failed && self.offers_action() {
+            return;
+        }
+        self.show(message, failed);
+    }
+
+    /// [`Self::show_with_action`] for a failure whose action can still be tried: the message
+    /// stays, as every error does, and so does the action.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn show_refused(&self, message: &str, caption: &str, run: Rc<dyn Fn()>) {
+        self.present(message, true, None);
+        self.action.set_label(caption);
+        self.action
+            .update_property(&[gtk::accessible::Property::Label(caption)]);
+        self.action.set_visible(true);
+        *self.handler.borrow_mut() = Some(run);
+    }
+
+    /// Which message is shown: the count of the latest one.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn serial(&self) -> u64 {
+        self.shown.get()
+    }
+
+    /// Close a message whose action no longer applies.
+    #[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
+    pub(crate) fn dismiss_action(&self) {
+        if self.handler.borrow().is_none() {
+            return;
+        }
+        if let Some(source) = self.timeout.borrow_mut().take() {
+            source.remove();
+        }
+        drop(self.handler.take());
+        self.action.set_visible(false);
+        self.root.set_reveal_child(false);
+    }
+
+    /// Whether the message shown now carries an action that can still run.
+    pub(crate) fn offers_action(&self) -> bool {
+        self.root.reveals_child() && self.handler.borrow().is_some()
+    }
+
     /// Replace whatever the toast shows with `message`, closing it after `lifetime` if any.
     fn present(&self, message: &str, failed: bool, lifetime: Option<Duration>) {
         if let Some(source) = self.timeout.borrow_mut().take() {
             source.remove();
         }
+        self.shown.set(self.shown.get() + 1);
         // Any earlier action no longer belongs to this message.
         self.action.set_visible(false);
         drop(self.handler.take());
@@ -271,49 +327,6 @@ pub(crate) fn icon_caption(icon: &str, caption: &str) -> GtkBox {
     content.append(&image);
     content.append(&Label::new(Some(caption)));
     content
-}
-
-/// A small muted sub-heading of the profile rail ("PROFILES", "TOOLS").
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
-pub(crate) fn rail_heading(text: &str) -> Label {
-    let label = Label::new(Some(text));
-    label.add_css_class("rail-heading");
-    label.set_xalign(0.0);
-    label
-}
-
-/// A label that follows `source`: its text, tooltip and style classes. Used to show the
-/// connection badge in the profile rail while the header's label stays the one written to.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
-pub(crate) fn mirror_badge(source: &Label) -> Label {
-    let badge = Label::new(None);
-    badge.set_halign(gtk::Align::Start);
-    badge.set_valign(gtk::Align::Start);
-    badge.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    badge.set_margin_bottom(6);
-    let copy = {
-        let badge = badge.downgrade();
-        move |source: &Label| {
-            let Some(badge) = badge.upgrade() else { return };
-            badge.set_text(&source.text());
-            badge.set_tooltip_text(source.tooltip_text().as_deref());
-            let mut classes: Vec<String> = source
-                .css_classes()
-                .iter()
-                .map(ToString::to_string)
-                .collect();
-            classes.push("rail-badge".into());
-            let classes: Vec<&str> = classes.iter().map(String::as_str).collect();
-            badge.set_css_classes(&classes);
-        }
-    };
-    copy(source);
-    let update = copy.clone();
-    source.connect_label_notify(move |source| update(source));
-    let update = copy.clone();
-    source.connect_css_classes_notify(move |source| update(source));
-    source.connect_tooltip_text_notify(move |source| copy(source));
-    badge
 }
 
 /// The first descendant of `widget` carrying the CSS class `class`.
@@ -499,7 +512,6 @@ pub(crate) fn menu_button(icon: &str, caption: &str, panel: &Popover) -> gtk::Me
 }
 
 /// A frameless, left-aligned row of the compact command menu.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_row(icon: &str, caption: &str) -> Button {
     let row = button(icon, caption);
     row.add_css_class("command-row");
@@ -512,13 +524,11 @@ pub(crate) fn command_row(icon: &str, caption: &str) -> Button {
 }
 
 /// The compact Organize-style command menu: just rows, no header or forms.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_menu(rows: &[Button]) -> Popover {
     command_menu_sections(&[rows])
 }
 
 /// A command menu whose sections are divided by a hairline, as in the artboard.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
 pub(crate) fn command_menu_sections(sections: &[&[Button]]) -> Popover {
     let panel = Popover::new();
     panel.set_halign(gtk::Align::End);
@@ -538,114 +548,6 @@ pub(crate) fn command_menu_sections(sections: &[&[Button]]) -> Popover {
     }
     panel.set_child(Some(&list));
     panel
-}
-
-/// A transient modal dialog holding one profile form. Escape and the footer's dismissal
-/// close (hide) it; the form widgets are reused, never rebuilt, so state is not duplicated.
-/// The footer is the artboard's single right-aligned action row: the dismissal with its `Esc`
-/// hint, then `primary` (the form's create or save button) when there is one.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
-pub(crate) fn profile_dialog(
-    parent: &impl IsA<gtk::Window>,
-    title: &str,
-    subtitle: &str,
-    body: &impl IsA<gtk::Widget>,
-    dismiss: &str,
-    primary: Option<&Button>,
-) -> gtk::Window {
-    let dialog = form_dialog(
-        Some(parent.upcast_ref()),
-        title,
-        subtitle,
-        body,
-        dismiss,
-        primary,
-    )
-    .window;
-    dialog.add_css_class("profile-dialog");
-    dialog
-}
-
-/// The parts of a [`form_dialog`] a caller may change after building it.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
-pub(crate) struct FormDialog {
-    pub(crate) window: gtk::Window,
-    pub(crate) title: Label,
-    pub(crate) subtitle: Label,
-    pub(crate) dismiss: Button,
-}
-
-/// The shared modal dialog frame: a title, a one-line muted subtitle, `body`, then the single
-/// right-aligned action row (the dismissal with its `Esc` hint, then `primary`). Escape and the
-/// dismissal hide it; the widgets are reused, never rebuilt.
-#[allow(dead_code)] // unused by the ui_showcase example, which mounts this file
-pub(crate) fn form_dialog(
-    parent: Option<&gtk::Window>,
-    title: &str,
-    subtitle: &str,
-    body: &impl IsA<gtk::Widget>,
-    dismiss: &str,
-    primary: Option<&Button>,
-) -> FormDialog {
-    let builder = gtk::Window::builder()
-        .title(title)
-        .modal(true)
-        .destroy_with_parent(true)
-        .hide_on_close(true)
-        .resizable(false)
-        .default_width(400);
-    let dialog = match parent {
-        Some(parent) => builder.transient_for(parent).build(),
-        None => builder.build(),
-    };
-    dialog.add_css_class("popup-dialog");
-    let content = GtkBox::new(Orientation::Vertical, 10);
-    content.set_margin_top(14);
-    content.set_margin_bottom(14);
-    content.set_margin_start(14);
-    content.set_margin_end(14);
-    let heading = Label::new(Some(title));
-    heading.add_css_class("dialog-title");
-    heading.set_xalign(0.0);
-    content.append(&heading);
-    let note = helper(subtitle);
-    note.add_css_class("organize-subtitle");
-    content.append(&note);
-    content.append(body);
-    let actions = GtkBox::new(Orientation::Horizontal, 8);
-    actions.add_css_class("dialog-actions");
-    actions.set_halign(gtk::Align::End);
-    let close = Button::with_label(dismiss);
-    add_key_hint(close.upcast_ref(), "Esc");
-    let weak = dialog.downgrade();
-    close.connect_clicked(move |_| {
-        if let Some(dialog) = weak.upgrade() {
-            dialog.close();
-        }
-    });
-    actions.append(&close);
-    if let Some(primary) = primary {
-        actions.append(primary);
-    }
-    content.append(&actions);
-    dialog.set_child(Some(&content));
-    let escape = gtk::ShortcutController::new();
-    escape.add_shortcut(gtk::Shortcut::new(
-        gtk::ShortcutTrigger::parse_string("Escape"),
-        Some(gtk::CallbackAction::new(|widget, _| {
-            if let Some(window) = widget.downcast_ref::<gtk::Window>() {
-                window.close();
-            }
-            glib::Propagation::Stop
-        })),
-    ));
-    dialog.add_controller(escape);
-    FormDialog {
-        window: dialog,
-        title: heading,
-        subtitle: note,
-        dismiss: close,
-    }
 }
 
 pub(crate) fn section_heading(icon: &str, text: &str) -> GtkBox {
@@ -749,20 +651,28 @@ pub(crate) fn field_help(row: &GtkBox, title: &str, explanation: &str) {
 }
 
 pub(crate) fn track_motion(widget: &impl IsA<gtk::Widget>) {
+    let widget: &gtk::Widget = widget.as_ref();
     let settings = widget.settings();
     if settings.is_gtk_enable_animations() {
         widget.add_css_class("motion-enabled");
     }
-    let weak = widget.as_ref().downgrade();
-    settings.connect_gtk_enable_animations_notify(move |settings| {
-        if let Some(widget) = weak.upgrade() {
-            if settings.is_gtk_enable_animations() {
-                widget.add_css_class("motion-enabled");
-            } else {
-                widget.remove_css_class("motion-enabled");
+    // The settings outlive every menu and dialog: the handler is watched by the widget, so it
+    // is disconnected with it instead of staying on the settings for the rest of the run.
+    settings.connect_closure(
+        "notify::gtk-enable-animations",
+        false,
+        glib::closure_local!(
+            #[watch]
+            widget,
+            move |settings: gtk::Settings, _: glib::ParamSpec| {
+                if settings.is_gtk_enable_animations() {
+                    widget.add_css_class("motion-enabled");
+                } else {
+                    widget.remove_css_class("motion-enabled");
+                }
             }
-        }
-    });
+        ),
+    );
 }
 
 const FEEDBACK_CLASSES: [&str; 3] = ["feedback-error", "feedback-success", "feedback-warning"];
@@ -834,86 +744,4 @@ fn wrap_in_banner(label: &Label) -> Option<GtkBox> {
         .sync_create()
         .build();
     Some(banner)
-}
-
-pub(crate) fn panel_body(body: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
-    gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .propagate_natural_width(true)
-        .propagate_natural_height(true)
-        .min_content_width(300)
-        .max_content_width(560)
-        .max_content_height(288)
-        .child(body)
-        .build()
-}
-
-/// Give a titled popover an icon beside its title and a one-line subtitle under it.
-/// Only the `ui_showcase` example uses it; the form popovers pass their subtitle to
-/// [`form_popover`].
-#[allow(dead_code)]
-pub(crate) fn refine_popover_header(panel: &Popover, icon: &str, subtitle: &str) {
-    let Some(content) = panel.child().and_downcast::<GtkBox>() else {
-        return;
-    };
-    let Some(header) = content.first_child().and_downcast::<GtkBox>() else {
-        return;
-    };
-    let Some(title) = header.first_child() else {
-        return;
-    };
-    header.remove(&title);
-    let line = GtkBox::new(Orientation::Horizontal, 8);
-    let image = Image::from_icon_name(icon);
-    image.set_pixel_size(20);
-    image.add_css_class("popover-icon");
-    line.append(&image);
-    line.append(&title);
-    header.prepend(&line);
-    let note = helper(subtitle);
-    note.add_css_class("popover-subtitle");
-    header.append(&note);
-}
-
-/// A popover with a bold title line inside its body, like the help popover. It has no title bar
-/// and no Close button: Escape or a click outside dismisses it (GTK's default autohide).
-#[allow(dead_code)] // the ui_showcase example mounts this file and only uses `popover`
-pub(crate) fn form_popover(
-    title: &str,
-    subtitle: Option<&str>,
-    body: &impl IsA<gtk::Widget>,
-) -> Popover {
-    let panel = Popover::new();
-    panel.set_halign(gtk::Align::End);
-    panel.set_has_arrow(false);
-    panel.add_css_class("form-popover");
-    panel.update_property(&[gtk::accessible::Property::Label(title)]);
-    track_motion(&panel);
-    // The popover keeps its 6px padding; the form content sits 12px inside it.
-    let content = GtkBox::new(Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    let header = GtkBox::new(Orientation::Vertical, 2);
-    let heading = Label::new(Some(title));
-    heading.add_css_class("section-label");
-    heading.add_css_class("popover-title");
-    heading.set_xalign(0.0);
-    header.append(&heading);
-    if let Some(subtitle) = subtitle {
-        let note = helper(subtitle);
-        note.add_css_class("popover-subtitle");
-        header.append(&note);
-    }
-    content.append(&header);
-    content.append(body);
-    panel.set_child(Some(&content));
-    panel
-}
-
-#[allow(dead_code)] // only the ui_showcase example uses the subtitle-less form
-pub(crate) fn popover(title: &str, body: &impl IsA<gtk::Widget>) -> Popover {
-    form_popover(title, None, body)
 }

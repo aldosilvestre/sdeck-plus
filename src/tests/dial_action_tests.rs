@@ -9,15 +9,27 @@ fn media(command: MediaCommand) -> Action {
     Action::Feature(FeatureAction::Desktop(DesktopAction::Media(command)))
 }
 
-pub(super) fn catalog_row(widgets: &MonitorWidgets, caption: &str) -> Button {
-    let mut buttons = Vec::new();
-    collect_catalog_buttons(widgets.root.upcast_ref(), &mut buttons);
-    let tooltip =
-        format!("Drag {caption} onto a key or dial, or click to assign to the selected control.");
-    buttons
-        .into_iter()
-        .find(|button| button.tooltip_text().as_deref() == Some(tooltip.as_str()))
-        .expect("catalog action row")
+/// A row of the step panel's picker, clicked and dragged as a person does.
+pub(super) struct PickerRow(pub(super) gtk::ListBoxRow);
+
+impl PickerRow {
+    /// Chooses the row, as a click on it does.
+    pub(super) fn emit_clicked(&self) {
+        let list = self.0.parent().and_downcast::<gtk::ListBox>().unwrap();
+        list.emit_by_name::<()>("row-activated", &[&self.0]);
+    }
+}
+
+impl std::ops::Deref for PickerRow {
+    type Target = gtk::ListBoxRow;
+
+    fn deref(&self) -> &gtk::ListBoxRow {
+        &self.0
+    }
+}
+
+pub(super) fn catalog_row(widgets: &MonitorWidgets, caption: &str) -> PickerRow {
+    PickerRow(super::plugin_ui_tests::picker_row(widgets, caption))
 }
 
 /// Drag a catalog action onto one of the four dial previews.
@@ -150,7 +162,7 @@ fn clicking_an_action_assigns_it_to_the_selected_dial_event() {
 }
 
 #[test]
-fn key_editor_hides_event_and_action_selectors_but_dials_keep_them() {
+fn keys_and_dials_show_no_event_or_action_drop_downs() {
     run_gtk_test(|| {
         catalog_fixture("key-selectors", |widgets, _layers, _requests| {
             let ui = &widgets.binding_ui;
@@ -169,11 +181,19 @@ fn key_editor_hides_event_and_action_selectors_but_dials_keep_them() {
             assert!(ui.action_guidance.is_mapped(), "real guidance is kept");
             assert!(!ui.event_picker.is_mapped());
             assert!(!ui.action_picker.is_mapped());
-            // A dial needs its three events and keeps the action selector.
+            // A dial chooses its event with segments and its action in the same picker.
             ui.select_control(ControlKind::Encoder, Some(1), true)
                 .unwrap();
-            assert!(ui.event_picker.is_mapped(), "dials choose their event");
-            assert!(ui.action_picker.is_mapped());
+            wait_for_frame(&widgets.root);
+            assert!(!ui.event_picker.is_mapped());
+            assert!(!ui.action_picker.is_mapped());
+            let segments = super::preview_model_tests::descendants_of::<gtk::ToggleButton>(
+                widgets.root.upcast_ref(),
+            )
+            .into_iter()
+            .filter(|button| button.has_css_class("event-segment") && button.is_mapped())
+            .count();
+            assert_eq!(segments, 3, "press, turn right, turn left");
         })
     });
 }
@@ -206,16 +226,17 @@ fn key_editor_hides_category_and_action_dropdowns_but_keeps_the_description() {
                 ui.feature_editor.root.is_mapped(),
                 "the action's own fields and description stay"
             );
-            // A dial keeps choosing its action here.
+            // A dial takes its action from the same picker: no selectors there either.
             ui.select_control(ControlKind::Encoder, Some(1), true)
                 .unwrap();
             ui.action_picker.set_selected(5);
             ui.update_action_visibility();
+            wait_for_frame(&widgets.root);
             let mut found = Vec::new();
             dropdowns(ui.feature_editor.root.upcast_ref(), &mut found);
             assert!(
-                found.iter().filter(|dropdown| dropdown.is_mapped()).count() >= 2,
-                "dials show Category and Action"
+                found.iter().all(|dropdown| !dropdown.is_mapped()),
+                "a dial picks its action from the catalog too"
             );
         })
     });

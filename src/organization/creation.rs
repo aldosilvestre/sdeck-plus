@@ -1,4 +1,4 @@
-use super::{action, invalid, storage, LayerStore, Organization, View};
+use super::{action, invalid, page_name, LayerStore, Organization, View, OWNER_GONE, PAGE_GONE};
 use std::io;
 
 impl Organization {
@@ -8,14 +8,10 @@ impl Organization {
     /// Returns LayerStore's capacity errors or page-number exhaustion.
     /// Errors leave both stores and their selection unchanged.
     pub fn create_page(&mut self, layers: &mut LayerStore) -> io::Result<String> {
-        let mut view = self.active_view(layers);
-        view.page_name = None;
-        view.page = self
-            .current(layers)
-            .page_count
-            .checked_add(1)
-            .ok_or_else(|| invalid("page number limit reached"))?;
-        self.create_view(layers, view)
+        let active = layers.active().to_owned();
+        let key = self.create_page_beside(layers, &active, None)?;
+        layers.select(&key);
+        Ok(key)
     }
 
     /// Create and select a blank page after validating its display name.
@@ -23,38 +19,59 @@ impl Organization {
     /// # Errors
     /// Invalid names and page/layer limits leave both stores unchanged.
     pub fn create_named_page(&mut self, layers: &mut LayerStore, name: &str) -> io::Result<String> {
-        if !storage::valid_name(name) {
-            return Err(invalid(
-                "page name must contain 1-64 bytes and no control characters",
-            ));
-        }
-        let mut view = self.active_view(layers);
-        view.page = self
-            .current(layers)
-            .page_count
-            .checked_add(1)
-            .ok_or_else(|| invalid("page number limit reached"))?;
-        view.page_name = Some(name.trim().to_owned());
-        self.create_view(layers, view)
+        let active = layers.active().to_owned();
+        let key = self.create_page_beside(layers, &active, Some(name))?;
+        layers.select(&key);
+        Ok(key)
     }
 
-    /// Rename the selected page without changing its layer key or coordinates.
+    /// Append a blank page, named `name` if given, after the last page of the folder that holds
+    /// the page `beside` (the profile's top level for a top-level page). Returns its layer key;
+    /// the selection stays.
     ///
     /// # Errors
-    /// Rejects blank names, control characters and names longer than 64 bytes
-    /// before changing metadata. Surrounding spaces are trimmed.
-    pub fn rename_page(&mut self, layers: &LayerStore, name: &str) -> io::Result<()> {
-        if !storage::valid_name(name) {
-            return Err(invalid(
-                "page name must contain 1-64 bytes and no control characters",
-            ));
+    /// An unknown `beside`, invalid names and page/layer limits leave both stores unchanged.
+    pub fn create_page_beside(
+        &mut self,
+        layers: &mut LayerStore,
+        beside: &str,
+        name: Option<&str>,
+    ) -> io::Result<String> {
+        let name = name.map(page_name).transpose()?;
+        let view = self.page_view(layers, beside, PAGE_GONE)?;
+        let last = self.highest_page(layers, &view).unwrap_or(view.page);
+        self.append_page(layers, view, last, name)
+    }
+
+    /// [`Self::create_page_beside`] at the top level of `profile`.
+    ///
+    /// # Errors
+    /// Unknown profiles, invalid names and page/layer limits leave both stores unchanged.
+    pub fn create_page_in_profile(
+        &mut self,
+        layers: &mut LayerStore,
+        profile: &str,
+        name: Option<&str>,
+    ) -> io::Result<String> {
+        let name = name.map(page_name).transpose()?;
+        let mut views = layers
+            .layers()
+            .keys()
+            .map(|key| self.view_of(key))
+            .filter(|view| view.profile == profile)
+            .peekable();
+        if views.peek().is_none() {
+            return Err(invalid("unknown profile"));
         }
-        let view = self
-            .views
-            .entry(layers.active().to_owned())
-            .or_insert_with(|| View::root(layers.active()));
-        view.page_name = Some(name.trim().to_owned());
-        Ok(())
+        let (view, last) = match views.find(|view| view.folder.is_empty()) {
+            Some(view) => {
+                let last = self.highest_page(layers, &view).unwrap_or(view.page);
+                (view, last)
+            }
+            // Only folders that lost their page are left.
+            None => (View::root(profile), 0),
+        };
+        self.append_page(layers, view, last, name)
     }
 
     /// Create and enter a named child folder at page 1.
@@ -63,9 +80,26 @@ impl Organization {
     /// Returns invalid-name, duplicate-folder, or LayerStore capacity errors.
     /// Folder names are single printable components, not paths.
     pub fn create_folder(&mut self, layers: &mut LayerStore, name: &str) -> io::Result<String> {
+        let active = layers.active().to_owned();
+        let key = self.create_folder_on(layers, &active, name)?;
+        layers.select(&key);
+        Ok(key)
+    }
+
+    /// Create the folder `name` on the page `page`, with one blank page whose layer key is
+    /// returned; the selection stays.
+    ///
+    /// # Errors
+    /// The same as [`Self::create_folder`], and an unknown `page`; both stores stay unchanged.
+    pub fn create_folder_on(
+        &mut self,
+        layers: &mut LayerStore,
+        page: &str,
+        name: &str,
+    ) -> io::Result<String> {
         action::validate_folder(name)?;
-        let mut view = self.active_view(layers);
-        view.parent_page = Some(layers.active().to_owned());
+        let mut view = self.page_view(layers, page, OWNER_GONE)?;
+        view.parent_page = Some(page.to_owned());
         view.folder.push(name.into());
         view.page = 1;
         view.page_name = None;
@@ -74,10 +108,25 @@ impl Organization {
         }) {
             return Err(invalid("folder already exists"));
         }
-        self.create_view(layers, view)
+        self.add_view(layers, view)
     }
 
-    fn create_view(&mut self, layers: &mut LayerStore, view: View) -> io::Result<String> {
+    /// Add the page after number `last` to the folder of `view`.
+    fn append_page(
+        &mut self,
+        layers: &mut LayerStore,
+        mut view: View,
+        last: u16,
+        name: Option<String>,
+    ) -> io::Result<String> {
+        view.page = last
+            .checked_add(1)
+            .ok_or_else(|| invalid("page number limit reached"))?;
+        view.page_name = name;
+        self.add_view(layers, view)
+    }
+
+    fn add_view(&mut self, layers: &mut LayerStore, view: View) -> io::Result<String> {
         let label = view.label();
         let mut ordinal = 1u16;
         let key = loop {
@@ -102,7 +151,6 @@ impl Organization {
         layers.create(&key)?;
         self.sync(layers);
         self.views.insert(key.clone(), view);
-        layers.select(&key);
         Ok(key)
     }
 }

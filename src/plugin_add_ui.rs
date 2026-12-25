@@ -2,6 +2,7 @@
 //! worker thread (`sdeck_plus::plugins::{parse_source_in, stage}`), previewed, and only then
 //! installed (disabled) by an explicit press of Install or Replace. Nothing here runs a plugin.
 use crate::plugin_ui::{control_name, PluginHub, SlotWork};
+use crate::ui::overlay::{Dialog, Note, Tone};
 use gtk::{
     glib, prelude::*, Box as GtkBox, Button, Entry, Image, Label, Orientation, ToggleButton,
 };
@@ -23,6 +24,11 @@ pub(crate) type Notify = Rc<dyn Fn(&str, bool)>;
 
 const POLL: Duration = Duration::from_millis(40);
 const MAX_LISTED_PROBLEMS: usize = 8;
+/// Under a window this short the pinned notes take one line each, so the preview keeps room.
+const SHORT_WINDOW: i32 = 600;
+/// The natural width of the dialog's wrapping text, in characters: less than the dialog holds,
+/// so a long address or name never widens it.
+const TEXT_CHARS: i32 = 40;
 const INTRO: &str = "Add a plugin from a folder on this computer or from an HTTPS repository address. Nothing runs until you enable it.";
 const RUN_WARNING: &str = "Once enabled, this plugin runs with your user's privileges. It gets no administrator (root) rights, but it can read your files and use your network. Read its code before you enable it.";
 
@@ -69,6 +75,10 @@ struct Job {
 
 pub(crate) struct State {
     window: gtk::Window,
+    /// The shared anatomy the window is made of.
+    anatomy: Dialog,
+    /// The spinner, the progress words and Cancel, shown while any of them is.
+    working: GtkBox,
     entry: Entry,
     /// The "Folder | Repository" selector: it only changes the hints and Browse, never what is
     /// checked (that is decided by `parse_source_in` from the text).
@@ -76,9 +86,7 @@ pub(crate) struct State {
     repo_kind: ToggleButton,
     hint: Label,
     intro: Label,
-    why: Label,
     empty: GtkBox,
-    scroll: gtk::ScrolledWindow,
     browse: Button,
     check: Button,
     cancel: Button,
@@ -87,7 +95,6 @@ pub(crate) struct State {
     progress: Label,
     errors: GtkBox,
     card: GtkBox,
-    pinned: GtkBox,
     hub: PluginHub,
     notify: Notify,
     phase: Cell<Phase>,
@@ -166,6 +173,7 @@ fn alert_label(text: &str) -> Label {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
         .hexpand(true)
+        .max_width_chars(TEXT_CHARS)
         .accessible_role(gtk::AccessibleRole::Alert)
         .build()
 }
@@ -174,7 +182,7 @@ fn alert_label(text: &str) -> Label {
 fn error_row(text: &str) -> GtkBox {
     let row = GtkBox::new(Orientation::Horizontal, 8);
     row.add_css_class("plugin-error-row");
-    let icon = Image::from_icon_name("window-close-symbolic");
+    let icon = Image::from_icon_name(Tone::Error.icon());
     icon.set_valign(gtk::Align::Start);
     icon.add_css_class("plugin-error-icon");
     row.append(&icon);
@@ -190,6 +198,7 @@ fn flowing(text: &str) -> Label {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
         .hexpand(true)
+        .max_width_chars(TEXT_CHARS)
         .build()
 }
 
@@ -218,28 +227,16 @@ fn icon_chip(icon: &str, text: &str, classes: &[&str]) -> (GtkBox, Label) {
     (holder, label)
 }
 
-/// A pinned note: an icon, a short title and the sentence, with a toned left edge.
-fn callout(icon: &str, title: &str, body: &str, tone: &str) -> GtkBox {
-    let row = GtkBox::builder()
-        .orientation(Orientation::Horizontal)
-        .spacing(12)
-        .accessible_role(gtk::AccessibleRole::Note)
-        .build();
-    row.add_css_class("plugin-callout");
-    row.add_css_class(tone);
-    let image = Image::from_icon_name(icon);
-    image.set_pixel_size(22);
-    image.set_valign(gtk::Align::Start);
-    image.add_css_class("plugin-callout-icon");
-    row.append(&image);
-    let text = GtkBox::new(Orientation::Vertical, 2);
-    text.set_hexpand(true);
-    let heading = flowing(title);
-    heading.add_css_class("plugin-callout-title");
-    text.append(&heading);
-    text.append(&flowing(body));
-    row.append(&text);
-    row
+/// A note about what installing does: the shared inline note, pinned above the actions. Over a
+/// short window it keeps its title and `short` on one line.
+fn callout(tone: Tone, title: &str, body: &str, short: Option<&str>) -> GtkBox {
+    let note = Note::new(tone, Some(title), &clean(body));
+    note.root.add_css_class("plugin-callout");
+    if let Some(short) = short {
+        note.set_one_line(&clean(short));
+        note.message.set_tooltip_text(Some(&clean(body)));
+    }
+    note.root
 }
 
 /// One half of the "Folder | Repository" selector.
@@ -253,13 +250,8 @@ fn kind_button(icon: &str, caption: &str, tooltip: &str) -> ToggleButton {
 
 impl AddPluginDialog {
     fn build(parent: Option<&gtk::Window>, hub: &PluginHub, notify: Notify) -> Self {
-        let window = gtk::Window::builder()
-            .title("Add plugin")
-            .modal(true)
-            .default_width(660)
-            .default_height(760)
-            .build();
-        window.set_transient_for(parent);
+        let anatomy = Dialog::task(parent, "Add plugin");
+        let window = anatomy.window.clone();
         window.add_css_class("plugin-add-dialog");
         let entry = Entry::builder().hexpand(true).build();
         entry.update_property(&[gtk::accessible::Property::Label(
@@ -270,44 +262,24 @@ impl AddPluginDialog {
         let cancel = crate::ui::button("process-stop-symbolic", "Cancel");
         let install = crate::ui::button("list-add-symbolic", "Install");
         install.add_css_class("suggested-action");
-        let close = crate::ui::button("window-close-symbolic", "Close");
         let spinner = gtk::Spinner::new();
         let progress = Label::builder()
             .xalign(0.0)
             .hexpand(true)
             .wrap(true)
+            .max_width_chars(TEXT_CHARS)
             .accessible_role(gtk::AccessibleRole::Status)
             .build();
         let errors = GtkBox::new(Orientation::Vertical, 8);
         errors.add_css_class("plugin-callout");
         errors.add_css_class("error");
-        let card = GtkBox::new(Orientation::Vertical, 0);
-        let pinned = GtkBox::new(Orientation::Vertical, 8);
-        pinned.add_css_class("plugin-pinned");
-        pinned.set_visible(false);
         errors.set_visible(false);
+        let card = GtkBox::new(Orientation::Vertical, 12);
 
-        // The header row is the window's title bar, so the dialog keeps the native frame and
-        // can still be dragged by it, but reads as one surface with its content.
-        let title = Label::builder()
-            .label("Add plugin")
-            .xalign(0.0)
-            .hexpand(true)
-            .accessible_role(gtk::AccessibleRole::Heading)
-            .build();
-        title.add_css_class("plugin-add-title");
-        let header_close = crate::ui::icon_button("window-close-symbolic", "Close");
-        header_close.add_css_class("plugin-close");
-        let header = GtkBox::new(Orientation::Horizontal, 8);
-        header.append(&title);
-        header.append(&header_close);
-        let handle = gtk::WindowHandle::new();
-        handle.add_css_class("plugin-add-header");
-        handle.set_child(Some(&header));
-        window.set_titlebar(Some(&handle));
+        let header_close = anatomy.frame.header.close_button();
 
         let intro = crate::ui::helper(INTRO);
-        intro.set_max_width_chars(-1);
+        intro.set_max_width_chars(TEXT_CHARS);
         intro.add_css_class("plugin-add-intro");
         let source_title = Label::builder()
             .label("Plugin source")
@@ -340,7 +312,11 @@ impl AddPluginDialog {
         field.append(&entry);
         field.append(&browse);
         field.append(&check);
-        let hint = Label::builder().xalign(0.0).wrap(true).build();
+        let hint = Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .max_width_chars(TEXT_CHARS)
+            .build();
         hint.add_css_class("helper");
         let source = GtkBox::new(Orientation::Vertical, 8);
         source.append(&source_head);
@@ -350,15 +326,6 @@ impl AddPluginDialog {
         working.append(&spinner);
         working.append(&progress);
         working.append(&cancel);
-
-        let top = GtkBox::new(Orientation::Vertical, 12);
-        top.set_margin_top(16);
-        top.set_margin_bottom(12);
-        top.set_margin_start(16);
-        top.set_margin_end(16);
-        top.append(&intro);
-        top.append(&source);
-        top.append(&working);
 
         let empty = GtkBox::new(Orientation::Vertical, 6);
         empty.add_css_class("card");
@@ -379,55 +346,34 @@ impl AddPluginDialog {
         empty_hint.add_css_class("helper");
         empty.append(&empty_hint);
 
-        let content = GtkBox::new(Orientation::Vertical, 12);
-        content.set_margin_start(16);
-        content.set_margin_end(16);
-        content.set_margin_bottom(12);
-        content.append(&errors);
-        content.append(&empty);
-        content.append(&card);
-        let scroll = gtk::ScrolledWindow::builder()
-            .vexpand(true)
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .min_content_height(160)
-            .child(&content)
-            .build();
-
-        let why = Label::builder()
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
-        why.add_css_class("helper");
-        let gap = GtkBox::new(Orientation::Horizontal, 0);
-        gap.set_hexpand(true);
-        let footer = GtkBox::new(Orientation::Horizontal, 8);
-        footer.add_css_class("plugin-add-footer");
-        footer.append(&why);
-        footer.append(&gap);
-        footer.append(&close);
-        footer.append(&install);
-        pinned.set_margin_start(16);
-        pinned.set_margin_end(16);
-        pinned.set_margin_bottom(12);
-
-        let body = GtkBox::new(Orientation::Vertical, 0);
-        body.append(&top);
-        body.append(&scroll);
-        body.append(&pinned);
-        body.append(&footer);
-        window.set_child(Some(&body));
+        // Everything scrolls under the title bar; the notes and the actions stay below it.
+        let body = &anatomy.frame.body;
+        for part in [
+            intro.upcast_ref::<gtk::Widget>(),
+            source.upcast_ref(),
+            working.upcast_ref(),
+            errors.upcast_ref(),
+            empty.upcast_ref(),
+            card.upcast_ref(),
+        ] {
+            body.append(part);
+        }
+        let footer = &anatomy.frame.footer;
+        footer.root.add_css_class("plugin-add-footer");
+        let close = footer.cancel("Close");
+        footer.primary(&install);
         gtk::prelude::GtkWindowExt::set_focus(&window, Some(&entry));
 
         let state = Rc::new(State {
             window: window.clone(),
+            anatomy: anatomy.clone(),
+            working,
             entry,
             folder_kind,
             repo_kind,
             hint,
             intro,
-            why,
             empty,
-            scroll,
             browse,
             check,
             cancel,
@@ -436,7 +382,6 @@ impl AddPluginDialog {
             progress,
             errors,
             card,
-            pinned,
             hub: hub.clone(),
             notify,
             phase: Cell::new(Phase::Idle),
@@ -496,20 +441,6 @@ impl AddPluginDialog {
                 AddPluginDialog(state).apply_kind();
             }
         });
-        let escape = gtk::EventControllerKey::new();
-        escape.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let window = state.window.downgrade();
-        escape.connect_key_pressed(move |_, key, _, _| {
-            if key == gtk::gdk::Key::Escape {
-                if let Some(window) = window.upgrade() {
-                    window.close();
-                }
-                glib::Propagation::Stop
-            } else {
-                glib::Propagation::Proceed
-            }
-        });
-        state.window.add_controller(escape);
         // The window's handlers keep the state alive while the window is open (every widget
         // handler above is weak). Closing or destroying the window hands the owner back, so
         // nothing is left in a reference cycle.
@@ -588,11 +519,10 @@ impl AddPluginDialog {
         ));
         state.empty.set_visible(phase == Phase::Idle);
         // Say what is needed while Install cannot be pressed; nothing to say once it can.
-        state.why.set_visible(matches!(
-            phase,
-            Phase::Idle | Phase::Checking | Phase::Invalid
-        ));
-        state.why.set_text("Check a plugin to enable Install.");
+        state.anatomy.frame.footer.set_note(
+            matches!(phase, Phase::Idle | Phase::Checking | Phase::Invalid)
+                .then_some("Check a plugin to enable Install."),
+        );
         state.cancel.set_visible(phase == Phase::Checking);
         let working = !editable;
         state.spinner.set_visible(working);
@@ -603,6 +533,7 @@ impl AddPluginDialog {
             Phase::Installing => "Installing the plugin…",
             _ => "",
         });
+        state.working.set_visible(working);
         state
             .install
             .set_sensitive(matches!(phase, Phase::Preview | Phase::Replace));
@@ -620,6 +551,7 @@ impl AddPluginDialog {
             crate::ui::decorate_button(&state.install, icon, caption);
         }
         self.refresh_check_style();
+        state.anatomy.fit();
         if editable && was_busy {
             state.entry.grab_focus();
         }
@@ -671,12 +603,10 @@ impl AddPluginDialog {
     fn clear_results(&self) {
         let state = &self.0;
         self.clear_errors();
-        for area in [&state.card, &state.pinned] {
-            while let Some(child) = area.first_child() {
-                area.remove(&child);
-            }
+        while let Some(child) = state.card.first_child() {
+            state.card.remove(&child);
         }
-        state.pinned.set_visible(false);
+        state.anatomy.frame.clear_bottom();
         // Dropping the candidate removes its staging directory, off the GTK thread.
         let released = state.ready.borrow_mut().take();
         if let Some(candidate) = released {
@@ -884,6 +814,7 @@ impl AddPluginDialog {
         match report {
             Report::Checked(Err(CheckFailure::Cancelled)) => {
                 self.set_phase(Phase::Idle);
+                self.0.working.set_visible(true);
                 self.0.progress.set_visible(true);
                 self.0.progress.set_text("Check cancelled.");
             }
@@ -926,13 +857,25 @@ impl AddPluginDialog {
 
     fn show_candidate(&self, candidate: Candidate) {
         self.clear_results();
-        let card = preview_card(candidate.staged.preview());
-        self.0.card.append(&card);
-        for notice in pinned_notices(candidate.installed.as_ref()) {
-            self.0.pinned.append(&notice);
+        let installed = candidate.installed.as_ref();
+        let short = self
+            .0
+            .window
+            .transient_for()
+            .is_some_and(|parent| (1..=SHORT_WINDOW).contains(&parent.height()));
+        // A short window pins one line per note, so the whole text leads the preview.
+        if short {
+            for note in notices(installed, false) {
+                self.0.card.append(&note);
+            }
         }
-        self.0.pinned.set_visible(true);
-        self.0.scroll.vadjustment().set_value(0.0);
+        self.0
+            .card
+            .append(&preview_card(candidate.staged.preview()));
+        for note in notices(installed, short) {
+            self.0.anatomy.frame.pin_bottom(&note);
+        }
+        self.0.anatomy.frame.scroller.vadjustment().set_value(0.0);
         self.reveal_missing();
         let phase = if candidate.installed.is_some() {
             Phase::Replace
@@ -943,36 +886,45 @@ impl AddPluginDialog {
         self.set_phase(phase);
     }
 
-    /// Once layout has happened, scrolls the card so the first missing required command is fully
-    /// visible. Runs on the frame clock for a few frames (the expander's content is laid out a
-    /// frame late); it never blocks and stops by itself.
+    /// Scrolls the card so the first missing required command is fully visible, and keeps it so
+    /// until the layout has settled: the window grows to its new contents over several frames.
+    /// Runs on the frame clock; it never blocks and stops by itself.
     fn reveal_missing(&self) {
         const MARGIN: f64 = 8.0;
-        let scroll = self.0.scroll.clone();
+        const SETTLED: u8 = 6;
+        const MOST: u8 = 120;
+        let scroll = self.0.anatomy.frame.scroller.clone();
+        let content = self.0.anatomy.frame.body.clone();
         let card = self.0.card.clone();
         let frames = Cell::new(0u8);
+        let steady = Cell::new(0u8);
+        let geometry = Cell::new((0.0, 0.0));
         scroll.clone().add_tick_callback(move |_, _| {
             frames.set(frames.get() + 1);
             let Some(row) = with_missing_row(&card) else {
                 return glib::ControlFlow::Break;
             };
-            let Some(viewport) = scroll.child() else {
-                return glib::ControlFlow::Break;
-            };
-            if let Some(bounds) = row.compute_bounds(&viewport) {
-                let adjustment = scroll.vadjustment();
+            let adjustment = scroll.vadjustment();
+            let now = (adjustment.page_size(), adjustment.upper());
+            steady.set(if geometry.replace(now) == now {
+                steady.get() + 1
+            } else {
+                0
+            });
+            // In the content's own coordinates, which scrolling does not move.
+            if let Some(bounds) = row.compute_bounds(&content) {
                 let (top, bottom) = (
                     f64::from(bounds.y()),
                     f64::from(bounds.y() + bounds.height()),
                 );
-                if bottom > adjustment.value() + adjustment.page_size() {
+                if bottom + MARGIN > adjustment.value() + adjustment.page_size() {
                     adjustment.set_value(bottom - adjustment.page_size() + MARGIN);
                 }
                 if top < adjustment.value() {
                     adjustment.set_value((top - MARGIN).max(0.0));
                 }
             }
-            if frames.get() >= 6 {
+            if steady.get() >= SETTLED || frames.get() >= MOST {
                 glib::ControlFlow::Break
             } else {
                 glib::ControlFlow::Continue
@@ -1208,38 +1160,43 @@ fn success_message(staged: &StagedPlugin, done: &Installed) -> String {
     let (name, version) = (clean(&preview.name), clean(&done.version));
     match (done.replaced, done.disabled) {
         (true, true) => format!(
-            "Installed {name} {version}, replacing the previous version. The plugin was disabled: enable it again in the Plugins section."
+            "Installed {name} {version}, replacing the previous version. The plugin was disabled: enable it again under Plugins."
         ),
         (true, false) => format!(
-            "Installed {name} {version}, replacing the previous version. It is disabled: enable it in the Plugins section."
+            "Installed {name} {version}, replacing the previous version. It is disabled: enable it under Plugins."
         ),
         (false, _) => format!(
-            "Installed {name} {version}. It is disabled: enable it in the Plugins section."
+            "Installed {name} {version}. It is disabled: enable it under Plugins."
         ),
     }
 }
 
-/// What must stay visible under the scrolling card: the replace notice and the run warning.
-fn pinned_notices(installed: Option<&Option<String>>) -> Vec<GtkBox> {
+/// What installing does, to stay in view: the replace notice and the run warning; `short` keeps
+/// each on one line.
+fn notices(installed: Option<&Option<String>>, short: bool) -> Vec<GtkBox> {
     let mut notices = Vec::new();
     if let Some(version) = installed {
         let current = version
             .as_deref()
             .map_or_else(String::new, |version| format!(" (version {version})"));
+        let brief = version.as_deref().map_or_else(
+            || "It is already installed.".to_owned(),
+            |version| format!("Version {version} is installed."),
+        );
         notices.push(callout(
-            "dialog-information-symbolic",
+            Tone::Info,
             "Replacing disables the plugin",
             &format!(
-                "This plugin is already installed{current}. Replacing it swaps in the files above and disables it until you enable it again in the Plugins section."
+                "This plugin is already installed{current}. Replacing it swaps in the files above and disables it until you enable it again under Plugins."
             ),
-            "info",
+            short.then_some(brief.as_str()),
         ));
     }
     notices.push(callout(
-        "dialog-warning-symbolic",
+        Tone::Warning,
         "Runs as your user, not as administrator",
         RUN_WARNING,
-        "warning",
+        short.then_some("Read its code before you enable it."),
     ));
     notices
 }
@@ -1406,6 +1363,7 @@ fn preview_card(preview: &PluginPreview) -> GtkBox {
         .label(&name)
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(TEXT_CHARS / 2)
         .tooltip_text(&name)
         .accessible_role(gtk::AccessibleRole::Heading)
         .build();
@@ -1423,6 +1381,7 @@ fn preview_card(preview: &PluginPreview) -> GtkBox {
     ] {
         let label = chip(&text, &["plugin-mono"]);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_max_width_chars(TEXT_CHARS / 2);
         label.set_tooltip_text(Some(&clean(&text)));
         meta.append(&label);
     }
@@ -1581,11 +1540,11 @@ impl AddPluginDialog {
     }
 
     pub(crate) fn why(&self) -> Label {
-        self.0.why.clone()
+        self.0.anatomy.frame.footer.note.clone()
     }
 
     pub(crate) fn scroller(&self) -> gtk::ScrolledWindow {
-        self.0.scroll.clone()
+        self.0.anatomy.frame.scroller.clone()
     }
 
     pub(crate) fn empty_state(&self) -> GtkBox {
@@ -1597,7 +1556,7 @@ impl AddPluginDialog {
     }
 
     pub(crate) fn pinned(&self) -> GtkBox {
-        self.0.pinned.clone()
+        self.0.anatomy.frame.bottom.clone()
     }
 
     pub(crate) fn spinner_shown(&self) -> bool {

@@ -5,6 +5,87 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The main window is rebuilt as a guided workspace and **there is no Save button any more**: edits
+save themselves and can be taken back with **Undo**. Stored files keep their formats.
+
+### Added
+
+- **Guided workspace:** a sidebar with profiles, pages and folders as a tree, with a miniature of
+  every page and each profile's application rule; the path of the shown page above the deck; and
+  a panel that walks the selected control through **What it does**, **How it looks** and
+  **When it runs** beside a large live preview.
+- **Search the actions where you assign them:** step 1 holds one searchable list of the built-in
+  actions, plugin actions and dial presets, filtered by category, with suggested and recent ones
+  first. An action that does not fit the selected control says why.
+- **A guide on empty pages:** three short steps, worded for the connected model, with quick starts
+  (**Play / pause**, **Mute**, **Switch scene**) on the first free key.
+- **Undo history:** the last 50 changes of the session (action, options, button text, pictures and
+  **Remove**), from the **Undo** button, the *Saved* message or **Ctrl+Z** outside a text field.
+  Undo never writes over a later change.
+- **Closing asks before anything is lost:** if the disk did not take an edit, closing the window
+  or quitting asks **Close without saving?** and lists what is not in the file; **Cancel** keeps
+  the window open and **Close anyway** loses it. A window that only hides to the tray asks
+  nothing. After an import whose files cannot be read back, closing does not wait for saves that
+  will not happen.
+
+### Changed
+
+- **Autosave replaces Save binding.** Choices and switches save at once; typed text saves after a
+  short pause, on Enter and when you leave the field. An unfinished form keeps the previous
+  binding and says what is missing. Saving never runs an action; **Test action** still does.
+- **Whole-strip gestures belong to the strip:** a touch section offers **Tap** and **Hold**;
+  Flick and the swipes are set on the whole strip.
+- **Button text is in plain sight** in step 2: position, alignment, orientation, font and size,
+  beside the live preview, with no separate Save.
+- **The profile tabs, the Action library and the Inspector are gone.** Profiles, pages and folders
+  are managed from the sidebar, whose foot holds plugins, OBS Studio and the current device; a
+  folder's menu also links it to the selected key.
+- **Connection and messages:** the header shows the connection badge, and clicking it says what it
+  means with the USB ids. A line above the deck shows what an action did and the running timer;
+  problems that need no decision are banners under the header, and a configuration that cannot be
+  opened fills the window with the file to repair.
+- **One look for popovers, dialogs and messages:** only deleting, replacing or losing something,
+  and adding a plugin, open a window of their own; the rest are popovers or messages in place.
+  Forms keep what you typed when you switch to another window. Multi action steps and the shortcut
+  key reference are popovers, the reference with a search box. Notes no longer have a coloured
+  stripe on one side.
+- **Delete confirmations name what they delete and count what goes with it.**
+- **One name for each control everywhere:** **Key**, **Dial**, **Touch section** and **Touch
+  strip**, in tooltips, screen-reader names, the picture list, messages and errors; no more
+  *Button*, *Encoder*, *Touch zone* or *Touchpad section*.
+- **Pages are shown by their own name** wherever they are chosen or named (Go to profile or page,
+  return destinations, summaries and messages), as *Base / Power Menu*, with the page number,
+  *Power Menu (2)*, when pages of a profile share a name. A renamed page no longer appears there
+  under the name it was created with.
+
+### Fixed
+
+- **A save that fails part-way no longer leaves half the change in place:** an edit is now all or
+  nothing.
+- **A write the disk refuses is no longer treated as saved:** the message says so and the control
+  goes back to its previous settings, or the window shows what the file holds. While the disk
+  keeps refusing, the message names what may not be in the file.
+- **Undo of a weather location** puts the previous one back, or none, and stays on offer when it
+  cannot be written. Exports work after it: a configuration with no location set is exported
+  without one.
+- **A save made during a configuration import or a key swap** could write over what they were
+  changing; the edit now waits, and is applied only if the control did not change meanwhile.
+- **An unsaved edit is no longer dropped silently** when you change event or page: what is
+  complete is saved to the control it was typed for.
+- **Editing a dial or touch control no longer drops a setting written by a newer version** of
+  sdeck-plus for the same control on the keypad page.
+- **Two writers of one configuration folder** (another copy of sdeck-plus, or an import) wait for
+  each other instead of mixing writes, and a leftover temporary file never blocks a save.
+- **A deck that connects gets each picture once**, and nothing is sent to one that was unplugged.
+- **A control whose plugin or action is unavailable** shows **Choose a plugin** instead of
+  another plugin's name, and choosing any plugin, the first listed too, replaces it. A change of
+  the installed plugins never changes what a control is bound to. One bound to a plugin that is
+  turned off says so, for an action and for live information. Showing such a form again, by
+  switching information back on or choosing the kind again, stores no other plugin and never
+  moves its settings to one.
+- **A touchscreen page action dragged onto a key or a dial** is refused, as **Multi action** is,
+  instead of assigning another action.
+
 ## [2.1.0] - 2026-12-22
 
 Version 2.1 brings the OBS actions in step with Elgato's own OBS Studio plugin and lets plugins

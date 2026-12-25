@@ -45,7 +45,7 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
-/// Checks the S5 rules of a multi action: 1 to 16 steps, at least one
+/// Checks the rules of a multi action: 1 to 16 steps, at least one
 /// action, waits of 10 ms to 60 s, no nesting, timers or None, and a page
 /// change only as the last step. Step errors name their 1-based position.
 fn validate_multi(steps: &[MultiStep]) -> io::Result<()> {

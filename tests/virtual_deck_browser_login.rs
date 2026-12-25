@@ -1,5 +1,4 @@
-//! The real login and deck pages in a real browser against the real server
-//! (S4, S5).
+//! The real login and deck pages in a real browser against the real server.
 //!
 //! Each test starts a `VirtualDeckServer` on 127.0.0.1 and drives the pages
 //! it serves in headless Chromium (the DevTools protocol over
@@ -654,7 +653,7 @@ fn a_phone_with_the_right_password_reaches_the_deck_and_a_wrong_one_sees_the_err
 
     let opened = &report.step("opened")["state"];
     assert_eq!(opened["page"], "login", "{report}");
-    // L50: the browser shows "Virtual Deck", never "Classic".
+    // The browser shows "Virtual Deck", never "Classic".
     assert_eq!(opened["title"], "Virtual Deck · Log in", "{report}");
     assert_eq!(opened["heading"], "Virtual Deck", "{report}");
     assert_eq!(

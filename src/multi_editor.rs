@@ -1,16 +1,24 @@
-//! The numbered step list of a multi action and its Add/Edit step dialog.
+//! The numbered step list of a multi action, each step's menu and the Add/Edit step popover.
 //!
-//! Each row shows the step's number, icon and summary with Move up, Move down, Edit and Remove;
-//! Add step and Add wait follow the list. Adding, editing or moving a step never runs it: only
-//! Test action or the key does, through the multi action sequencer.
+//! Each row shows the step's number, icon and summary, which opens it, and a menu with Move up,
+//! Move down, Edit and Remove; Add step and Add wait follow the list. Adding, editing or moving
+//! a step never runs it: only Test action or the key does, through the multi action sequencer.
+use crate::stable_width::StableWidth;
+use crate::ui::overlay::{menu, ErrorLine, Field, Popover, Width};
 use crate::*;
 use action_form::ActionForm;
-use sdeck_plus::features::{FeatureAction, MultiStep, MAX_MULTI_STEPS, MULTI_WAIT_RANGE};
-use std::ops::Deref;
+use sdeck_plus::{
+    features::{FeatureAction, MultiStep, MAX_MULTI_STEPS, MULTI_WAIT_RANGE},
+    organization::PageNames,
+};
+use std::{ops::Deref, sync::Arc};
 
 type Callback = Rc<dyn Fn()>;
 
-/// What the step dialog needs to describe a step: the pages to go to and the plugins.
+/// The step popover's width less its edge and the body's padding: the forms wrap inside it.
+const FORM_WIDTH: i32 = 306;
+
+/// What the step popover needs to describe a step: the pages to go to and the plugins.
 struct Context {
     layers: Rc<RefCell<LayerStore>>,
     plugins: plugin_ui::PluginHub,
@@ -48,14 +56,23 @@ pub(crate) struct StepRow {
     pub(crate) number: Label,
     #[allow(dead_code)] // read by tests and captures
     pub(crate) summary: Label,
+    /// The step itself: pressing it edits it.
+    open: Button,
+    /// The button of the step's menu.
+    more: Button,
+    menu: Popover,
+    // The menu's rows.
+    #[allow(dead_code)] // read by tests and captures
     pub(crate) up: Button,
+    #[allow(dead_code)] // read by tests and captures
     pub(crate) down: Button,
+    #[allow(dead_code)] // read by tests and captures
     pub(crate) edit: Button,
     #[allow(dead_code)] // read by tests and captures
     pub(crate) remove: Button,
 }
 
-/// What the dialog's primary button does.
+/// What the popover's primary button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
     AddAction,
@@ -72,7 +89,7 @@ impl StepList {
         icon.set_pixel_size(16);
         icon.set_accessible_role(gtk::AccessibleRole::Presentation);
         heading_row.append(&icon);
-        heading_row.append(&inspector_heading("Steps"));
+        heading_row.append(&form_heading("Steps"));
         root.append(&heading_row);
         let list = GtkBox::builder()
             .orientation(Orientation::Vertical)
@@ -87,6 +104,9 @@ impl StepList {
         let buttons = GtkBox::new(Orientation::Horizontal, 8);
         let add_step = ui::button("list-add-symbolic", "Add step");
         let add_wait = ui::button("list-add-symbolic", "Add wait");
+        for button in [&add_step, &add_wait] {
+            button.update_property(&[gtk::accessible::Property::HasPopup(true)]);
+        }
         buttons.append(&add_step);
         buttons.append(&add_wait);
         root.append(&buttons);
@@ -107,12 +127,19 @@ impl StepList {
             (&steps.add_wait, Target::AddWait),
         ] {
             let weak = Rc::downgrade(&steps.0);
-            button.connect_clicked(move |_| {
+            button.connect_clicked(move |button| {
                 if let Some(state) = weak.upgrade() {
-                    Self(state).open(target);
+                    Self(state).open(target, button);
                 }
             });
         }
+        // A list that is hidden, or left for another control, takes its popover with it.
+        let weak = Rc::downgrade(&steps.0);
+        steps.0.root.connect_unmap(move |_| {
+            if let Some(state) = weak.upgrade() {
+                Self(state).dismiss();
+            }
+        });
         steps.rebuild(None);
         steps
     }
@@ -121,7 +148,7 @@ impl StepList {
         &self.0.root
     }
 
-    /// Lets the step dialog offer the store's pages and the installed plugins.
+    /// Lets the step popover offer the store's pages and the installed plugins.
     pub(crate) fn set_context(
         &self,
         layers: &Rc<RefCell<LayerStore>>,
@@ -144,23 +171,35 @@ impl StepList {
         self.0.rows.borrow().clone()
     }
 
-    /// The dialog, once Add step, Add wait or Edit opened it.
+    /// The step popover, once Add step, Add wait or Edit opened it.
     #[allow(dead_code)]
     pub(crate) fn dialog(&self) -> Option<StepDialog> {
         self.0.dialog.borrow().clone()
     }
 
     pub(crate) fn populate(&self, steps: &[MultiStep]) {
+        // A popover open for other steps no longer refers to anything.
+        if *self.0.steps.borrow() != steps {
+            self.dismiss();
+        }
         *self.0.steps.borrow_mut() = steps.to_vec();
         self.rebuild(None);
         self.emit();
     }
 
+    /// Empties the list: the editor shows something else now.
     pub(crate) fn clear(&self) {
-        if let Some(dialog) = self.0.dialog.borrow().as_ref() {
-            dialog.window.close();
-        }
+        self.dismiss();
         self.populate(&[]);
+    }
+
+    /// Closes the step popover, if it is open, without adding or changing a step.
+    fn dismiss(&self) {
+        let dialog = self.0.dialog.borrow().clone();
+        if let Some(dialog) = dialog {
+            dialog.target.set(None);
+            dialog.popover.close();
+        }
     }
 
     /// Raw state, to tell whether the editor differs from a saved binding.
@@ -183,6 +222,10 @@ impl StepList {
     /// Rebuild the rows; `focus` names the row and button to give the keyboard focus to.
     fn rebuild(&self, focus: Option<(usize, Focus)>) {
         let state = &self.0;
+        // Each menu goes with its row.
+        for row in state.rows.borrow().iter() {
+            row.menu.widget.unparent();
+        }
         while let Some(child) = state.list.first_child() {
             state.list.remove(&child);
         }
@@ -208,9 +251,8 @@ impl StepList {
         }
         if let Some((index, focus)) = focus {
             let target = rows.get(index).map(|row| match focus {
-                Focus::Up if row.up.is_sensitive() => &row.up,
-                Focus::Down if row.down.is_sensitive() => &row.down,
-                _ => &row.edit,
+                Focus::Menu => &row.more,
+                Focus::Step => &row.open,
             });
             match target {
                 Some(button) => button.grab_focus(),
@@ -222,88 +264,118 @@ impl StepList {
 
     fn row(&self, index: usize, step: &MultiStep, count: usize) -> StepRow {
         let position = index + 1;
-        // Two lines: the step, then its tools at the end of the line below. On one line the
-        // four tools left the summary a few letters in the Inspector, or widened it
-        // (L-inspector-width).
+        // One line: the step, which opens it, then its one menu.
         let root = GtkBox::builder()
-            .orientation(Orientation::Vertical)
-            .spacing(0)
+            .orientation(Orientation::Horizontal)
+            .spacing(8)
             .accessible_role(gtk::AccessibleRole::ListItem)
             .build();
         root.add_css_class("multi-step-row");
-        let line = GtkBox::new(Orientation::Horizontal, 8);
-        line.add_css_class("multi-step-line");
-        root.append(&line);
         let number = Label::new(Some(&position.to_string()));
         number.add_css_class("multi-step-number");
         number.set_width_chars(2);
         number.set_xalign(1.0);
-        line.append(&number);
+        root.append(&number);
         let icon = match step {
             MultiStep::Action(action) => BindingIcon::for_saved_action(action),
             MultiStep::Wait { .. } => BindingIcon::Timer,
         };
-        line.append(&binding_icon::binding_icon(icon));
-        let text = sdeck_plus::binding_editor::step_summary(step);
+        root.append(&binding_icon::binding_icon(icon));
+        let text = sdeck_plus::binding_editor::step_summary(step, &self.page_names());
         let summary = Label::new(Some(&text));
         summary.add_css_class("multi-step-summary");
         summary.set_xalign(0.0);
         summary.set_hexpand(true);
-        summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // A number that tells two pages apart ends the text: the cut then goes in the middle.
+        summary.set_ellipsize(if text.ends_with(')') {
+            gtk::pango::EllipsizeMode::Middle
+        } else {
+            gtk::pango::EllipsizeMode::End
+        });
         summary.set_width_chars(6);
-        summary.set_tooltip_text(Some(&text));
-        line.append(&summary);
+        summary.set_max_width_chars(20);
+        let open = Button::new();
+        open.set_child(Some(&summary));
+        open.add_css_class("multi-step-open");
+        open.set_has_frame(false);
+        open.set_hexpand(true);
+        open.set_tooltip_text(Some(&format!(
+            "{text}\nChanges step {position} without running it."
+        )));
+        open.update_property(&[gtk::accessible::Property::Label(&format!(
+            "Edit step {position}: {text}"
+        ))]);
+        root.append(&open);
         root.update_property(&[gtk::accessible::Property::Label(&format!(
             "Step {position}: {text}"
         ))]);
-        let actions = GtkBox::new(Orientation::Horizontal, 2);
-        actions.add_css_class("multi-step-actions");
-        actions.set_halign(gtk::Align::End);
-        let tool = |icon: &str, name: &str, explanation: String, label: String| {
-            let button = ui::icon_button(icon, &label);
-            button.add_css_class("flat");
-            button.set_tooltip_text(Some(&format!("{name}\n{explanation}")));
-            actions.append(&button);
-            button
+        let options = format!("Step {position} options");
+        let more = ui::icon_button("view-more-symbolic", &options);
+        more.add_css_class("flat");
+        more.add_css_class("multi-step-more");
+        more.set_valign(gtk::Align::Center);
+        more.update_property(&[gtk::accessible::Property::HasPopup(true)]);
+        root.append(&more);
+
+        let tool = |icon: &str, name: &str, explanation: String, unavailable: Option<&str>| {
+            let row = menu::row(&menu::Row {
+                icon,
+                caption: name,
+                hint: None,
+                unavailable,
+                destructive: name == "Remove step",
+            });
+            row.set_tooltip_text(Some(&format!("{name}\n{explanation}")));
+            row
         };
         let up = tool(
             "go-up-symbolic",
             "Move up",
             format!("Runs step {position} one place earlier."),
-            format!("Move step {position} up"),
+            (index == 0).then_some("Already the first step."),
         );
         let down = tool(
             "go-down-symbolic",
             "Move down",
             format!("Runs step {position} one place later."),
-            format!("Move step {position} down"),
+            (position == count).then_some("Already the last step."),
         );
         let edit = tool(
             "document-edit-symbolic",
             "Edit step",
             format!("Changes step {position} without running it."),
-            format!("Edit step {position}"),
+            None,
         );
         let remove = tool(
             "user-trash-symbolic",
             "Remove step",
             format!("Deletes step {position} from this multi action."),
-            format!("Remove step {position}"),
+            None,
         );
-        remove.add_css_class("destructive-action");
-        up.set_sensitive(index > 0);
-        down.set_sensitive(position < count);
-        root.append(&actions);
-        for (button, command) in [
-            (&up, Command::Up),
-            (&down, Command::Down),
-            (&edit, Command::Edit),
-            (&remove, Command::Remove),
+        // The menu closes itself on a taken row before the commands below run.
+        let menu = menu::menu(
+            &more,
+            &options,
+            Some(&format!("Step {position} \u{b7} {text}")),
+            &[
+                &[up.clone(), down.clone(), edit.clone()],
+                std::slice::from_ref(&remove),
+            ],
+        );
+        let shown = menu.clone();
+        more.connect_clicked(move |_| shown.open());
+        for (button, command, anchor) in [
+            (&up, Command::Up, &more),
+            (&down, Command::Down, &more),
+            (&edit, Command::Edit, &more),
+            (&remove, Command::Remove, &more),
+            (&open, Command::Edit, &open),
         ] {
             let weak = Rc::downgrade(&self.0);
+            let anchor = anchor.downgrade();
             button.connect_clicked(move |_| {
-                if let Some(state) = weak.upgrade() {
-                    Self(state).run(command, index);
+                if let (Some(state), Some(anchor)) = (weak.upgrade(), anchor.upgrade()) {
+                    Self(state).run(command, index, &anchor);
                 }
             });
         }
@@ -311,6 +383,9 @@ impl StepList {
             root,
             number,
             summary,
+            open,
+            more,
+            menu,
             up,
             down,
             edit,
@@ -318,7 +393,7 @@ impl StepList {
         }
     }
 
-    fn run(&self, command: Command, index: usize) {
+    fn run(&self, command: Command, index: usize, anchor: &Button) {
         let count = self.0.steps.borrow().len();
         if index >= count {
             return;
@@ -326,26 +401,47 @@ impl StepList {
         match command {
             Command::Up if index > 0 => {
                 self.0.steps.borrow_mut().swap(index - 1, index);
-                self.rebuild(Some((index - 1, Focus::Up)));
+                self.follow(|step| Some(swapped(step, index - 1, index)));
+                self.rebuild(Some((index - 1, Focus::Menu)));
                 self.emit();
             }
             Command::Down if index + 1 < count => {
                 self.0.steps.borrow_mut().swap(index, index + 1);
-                self.rebuild(Some((index + 1, Focus::Down)));
+                self.follow(|step| Some(swapped(step, index, index + 1)));
+                self.rebuild(Some((index + 1, Focus::Menu)));
                 self.emit();
             }
-            Command::Edit => self.open(Target::Edit(index)),
+            Command::Edit => self.open(Target::Edit(index), anchor),
             Command::Remove => {
                 self.0.steps.borrow_mut().remove(index);
-                self.rebuild(Some((index.min(count - 1), Focus::Edit)));
+                self.follow(|step| (step != index).then(|| step - usize::from(step > index)));
+                self.rebuild(Some((index.min(count - 1), Focus::Step)));
                 self.emit();
             }
             Command::Up | Command::Down => {}
         }
     }
 
-    /// Open the dialog for `target`; without a context (no store yet) there is nothing to open.
-    fn open(&self, target: Target) {
+    /// Keeps an open step form true to the list once its steps moved: `moved` says where the
+    /// step at a place is now, or that it is gone, which closes the form editing it.
+    fn follow(&self, moved: impl Fn(usize) -> Option<usize>) {
+        let Some(dialog) = self.0.dialog.borrow().clone() else {
+            return;
+        };
+        let target = match dialog.target.get() {
+            None => return,
+            Some(Target::Edit(index)) => match moved(index) {
+                Some(index) => Target::Edit(index),
+                None => return self.dismiss(),
+            },
+            Some(adding) => adding,
+        };
+        dialog.head(target, self.0.steps.borrow().len());
+    }
+
+    /// Open the popover for `target` beside `anchor`; without a context (no store yet) there is
+    /// nothing to open.
+    fn open(&self, target: Target, anchor: &Button) {
         let (layers, plugins) = match self.0.context.borrow().as_ref() {
             Some(context) => (context.layers.clone(), context.plugins.clone()),
             None => return,
@@ -355,12 +451,21 @@ impl StepList {
             match existing {
                 Some(dialog) => dialog,
                 None => {
-                    let dialog = StepDialog::new(&plugins, Rc::downgrade(&self.0));
+                    let dialog =
+                        StepDialog::new(&plugins, Rc::downgrade(&self.0), self.0.root.upcast_ref());
                     *self.0.dialog.borrow_mut() = Some(dialog.clone());
                     dialog
                 }
             }
         };
+        // The popover already holds this form, open or waiting for its window: it keeps what
+        // was typed and takes the focus.
+        if dialog.target.get() == Some(target)
+            && (dialog.popover.widget.is_visible() || dialog.popover.is_set_aside())
+        {
+            dialog.popover.open();
+            return;
+        }
         let step = match target {
             Target::Edit(index) => match self.0.steps.borrow().get(index) {
                 Some(step) => Some(step.clone()),
@@ -368,20 +473,16 @@ impl StepList {
             },
             Target::AddAction | Target::AddWait => None,
         };
+        // A popover left open for another step moves to this one.
+        dialog.popover.close();
         let names = layers.borrow().names();
         let count = self.0.steps.borrow().len();
-        dialog.show(target, step.as_ref(), count, &names);
-        let parent = self.0.root.root().and_downcast::<gtk::Window>();
-        dialog.window.set_transient_for(parent.as_ref());
-        dialog.window.present();
-        if dialog.wait_box.is_visible() {
-            dialog.wait_value.grab_focus();
-        } else {
-            dialog.form.picker.grab_focus();
-        }
+        dialog.show(target, step.as_ref(), count, (&names, &self.page_names()));
+        dialog.popover.set_anchor(anchor);
+        dialog.popover.open();
     }
 
-    /// Store what the dialog built: a new last step, or a replacement.
+    /// Store what the popover built: a new last step, or a replacement.
     fn apply(&self, target: Target, step: MultiStep) {
         let index = {
             let mut steps = self.0.steps.borrow_mut();
@@ -396,17 +497,33 @@ impl StepList {
                 }
             }
         };
-        self.rebuild(Some((index, Focus::Edit)));
+        self.rebuild(Some((index, Focus::Step)));
         self.emit();
     }
 
-    /// The layers the dialog builds its step against.
+    /// What the steps and their destination picker call the pages.
+    fn page_names(&self) -> Arc<PageNames> {
+        self.layers()
+            .and_then(|layers| Some(layers.try_borrow().ok()?.page_names()))
+            .unwrap_or_default()
+    }
+
+    /// The layers the popover builds its step against.
     fn layers(&self) -> Option<Rc<RefCell<LayerStore>>> {
         self.0
             .context
             .borrow()
             .as_ref()
             .map(|context| context.layers.clone())
+    }
+}
+
+/// Where the step at `place` is once the steps at `first` and `second` traded places.
+fn swapped(place: usize, first: usize, second: usize) -> usize {
+    match place {
+        _ if place == first => second,
+        _ if place == second => first,
+        _ => place,
     }
 }
 
@@ -418,31 +535,37 @@ enum Command {
     Remove,
 }
 
+/// Which button of a rebuilt row takes the focus.
 #[derive(Clone, Copy)]
 enum Focus {
-    Up,
-    Down,
-    Edit,
+    Menu,
+    Step,
 }
 
-/// The compact Add/Edit step dialog: an action form or a wait field, then Cancel and Add/Save.
+/// The Add/Edit step popover: an action form or a wait field, then Cancel and Add/Save. It does
+/// not autohide while it shows an action form, whose file choosers would dismiss it; a Wayland
+/// compositor dismisses it for them anyway, and it comes back with its window.
 #[derive(Clone)]
 pub(crate) struct StepDialog(Rc<DialogState>);
 
 pub(crate) struct DialogState {
-    pub(crate) window: gtk::Window,
+    pub(crate) popover: Popover,
+    #[allow(dead_code)] // read by tests and captures
     pub(crate) title: Label,
+    #[allow(dead_code)] // read by tests and captures
     pub(crate) subtitle: Label,
     pub(crate) form: ActionForm,
+    wait: Field,
     pub(crate) wait_box: GtkBox,
     pub(crate) wait_value: Entry,
     pub(crate) wait_unit: gtk::DropDown,
-    pub(crate) error: Label,
+    /// What is wrong with an action step, under its form.
+    form_error: ErrorLine,
     pub(crate) primary: Button,
     #[allow(dead_code)] // read by tests and captures
     pub(crate) cancel: Button,
     target: Cell<Option<Target>>,
-    /// Whether the dialog edits a wait (else an action step).
+    /// Whether the popover edits a wait (else an action step).
     waiting: Cell<bool>,
     /// The step's 1-based position, named in its errors.
     position: Cell<usize>,
@@ -458,7 +581,14 @@ impl Deref for StepDialog {
 }
 
 impl StepDialog {
-    fn new(plugins: &plugin_ui::PluginHub, list: std::rc::Weak<ListState>) -> Self {
+    fn new(
+        plugins: &plugin_ui::PluginHub,
+        list: std::rc::Weak<ListState>,
+        parent: &gtk::Widget,
+    ) -> Self {
+        let popover = Popover::new(parent, Width::Medium, "Add step");
+        popover.widget.add_css_class("step-popover");
+        popover.set_side(gtk::PositionType::Left);
         let form = ActionForm::new(plugins);
         let wait_value = Entry::builder()
             .width_chars(8)
@@ -468,52 +598,42 @@ impl StepDialog {
         let wait_unit = gtk::DropDown::from_strings(&["ms", "s"]);
         wait_unit.set_tooltip_text(Some("Milliseconds or seconds"));
         wait_unit.update_property(&[gtk::accessible::Property::Label("Unit")]);
-        let wait_fields = GtkBox::new(Orientation::Horizontal, 8);
-        wait_fields.append(&wait_value);
-        wait_fields.append(&wait_unit);
-        let wait_box = labeled("How long to wait (10 ms to 60 s)", &wait_fields);
-        if let Some(label) = wait_box.first_child().and_downcast::<Label>() {
-            label.set_mnemonic_widget(Some(&wait_value));
-            wait_value
-                .update_relation(&[gtk::accessible::Relation::LabelledBy(&[label.upcast_ref()])]);
-        }
-        wait_box.append(&ui::helper(
+        let wait = Field::with_suffix("How long to wait (10 ms to 60 s)", &wait_value, &wait_unit);
+        wait.set_help(Some(
             "The next step starts once this pause ends. Nothing else waits for it.",
         ));
-        let error = ui::helper("");
-        error.set_visible(false);
+        let form_error = ErrorLine::new();
         let body = GtkBox::new(Orientation::Vertical, 12);
         body.append(&form.root);
-        body.append(&wait_box);
-        body.append(&error);
-        let scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .vscrollbar_policy(gtk::PolicyType::Automatic)
-            .propagate_natural_height(true)
-            .min_content_width(360)
-            .max_content_height(460)
-            .child(&body)
-            .build();
+        body.append(&wait.root);
+        body.append(&form_error.root);
+        popover
+            .frame
+            .body
+            .append(&StableWidth::fixed(&body, FORM_WIDTH));
+        let cancel = popover.frame.footer.cancel("Cancel");
         let primary = Button::with_label("Add");
         primary.add_css_class("suggested-action");
-        let frame = ui::form_dialog(None, "Add step", "", &scroller, "Cancel", Some(&primary));
-        frame.window.add_css_class("step-dialog");
+        popover.frame.footer.primary(&primary);
         let dialog = Self(Rc::new(DialogState {
-            window: frame.window,
-            title: frame.title,
-            subtitle: frame.subtitle,
+            title: popover.frame.header.title.clone(),
+            subtitle: popover.frame.header.subtitle.clone(),
+            popover,
             form,
-            wait_box,
+            wait_box: wait.root.clone(),
+            wait,
             wait_value,
             wait_unit,
-            error,
+            form_error,
             primary,
-            cancel: frame.dismiss,
+            cancel,
             target: Cell::new(None),
             waiting: Cell::new(false),
             position: Cell::new(1),
             list,
         }));
+        let close = dialog.popover.closer();
+        dialog.cancel.connect_clicked(move |_| close());
         let weak = Rc::downgrade(&dialog.0);
         dialog.primary.connect_clicked(move |_| {
             if let Some(state) = weak.upgrade() {
@@ -527,7 +647,8 @@ impl StepDialog {
             }
         });
         let weak = Rc::downgrade(&dialog.0);
-        dialog.window.connect_hide(move |_| {
+        // Set aside by the compositor, it comes back with its form: only a final close ends it.
+        dialog.popover.connect_dismissed(move || {
             if let Some(state) = weak.upgrade() {
                 state.target.set(None);
                 Self(state).set_error(None);
@@ -536,42 +657,22 @@ impl StepDialog {
         dialog
     }
 
-    /// Fill the dialog for `target`: `step` is the edited step, `count` the list's length.
-    fn show(&self, target: Target, step: Option<&MultiStep>, count: usize, pages: &[String]) {
-        let position = match target {
-            Target::Edit(index) => index + 1,
-            Target::AddAction | Target::AddWait => count + 1,
-        };
-        self.target.set(Some(target));
-        self.position.set(position);
+    /// Fill the popover for `target`: `step` is the edited step, `count` the list's length.
+    fn show(
+        &self,
+        target: Target,
+        step: Option<&MultiStep>,
+        count: usize,
+        (keys, pages): (&[String], &PageNames),
+    ) {
         self.set_error(None);
-        self.form.set_destinations(pages);
+        self.form.set_destinations(keys, pages);
         let waiting = matches!(
             (target, step),
             (Target::AddWait, _) | (Target::Edit(_), Some(MultiStep::Wait { .. }))
         );
         self.waiting.set(waiting);
-        let (title, subtitle) = match (target, step) {
-            (Target::AddWait, _) => (
-                "Add wait".to_owned(),
-                format!("Step {position} pauses before the next step, from 10 ms to 60 seconds."),
-            ),
-            (Target::Edit(_), Some(MultiStep::Wait { .. })) => (
-                "Edit wait".to_owned(),
-                format!("Changes how long step {position} pauses, from 10 ms to 60 seconds."),
-            ),
-            (Target::Edit(_), _) => (
-                "Edit step".to_owned(),
-                format!("Changes step {position}. Saving it here does not run it."),
-            ),
-            (Target::AddAction, _) => (
-                "Add step".to_owned(),
-                format!("Step {position} starts after the step before it finishes. Adding it does not run it."),
-            ),
-        };
-        self.title.set_text(&title);
-        self.window.set_title(Some(&title));
-        self.subtitle.set_text(&subtitle);
+        self.head(target, count);
         self.primary.set_label(match target {
             Target::Edit(_) => "Save",
             Target::AddAction | Target::AddWait => "Add",
@@ -595,24 +696,67 @@ impl StepDialog {
         }
         self.form.root.set_visible(!waiting);
         self.wait_box.set_visible(waiting);
-    }
-
-    fn set_error(&self, message: Option<&str>) {
-        match message {
-            Some(message) => {
-                self.error.set_text(message);
-                self.error.set_visible(true);
-                ui::feedback(&self.error, true);
-            }
-            None => {
-                self.error.set_text("");
-                self.error.set_visible(false);
-                ui::clear_feedback(&self.error);
-            }
+        // Only an action form can open a file chooser, which an autohiding popover would lose to.
+        self.popover.widget.set_autohide(waiting);
+        if waiting {
+            self.popover.set_initial_focus(&self.wait_value);
+        } else {
+            self.popover.set_initial_focus(&self.form.picker);
         }
     }
 
-    /// Build the step; on success it joins the list and the dialog closes.
+    /// Names what the form does, and the step it does it to, in a list of `count` steps.
+    fn head(&self, target: Target, count: usize) {
+        let position = match target {
+            Target::Edit(index) => index + 1,
+            Target::AddAction | Target::AddWait => count + 1,
+        };
+        self.target.set(Some(target));
+        self.position.set(position);
+        let (title, subtitle) = match (target, self.waiting.get()) {
+            (Target::AddWait, _) => (
+                "Add wait",
+                format!("Step {position} pauses before the next step, from 10 ms to 60 seconds."),
+            ),
+            (Target::Edit(_), true) => (
+                "Edit wait",
+                format!("Changes how long step {position} pauses, from 10 ms to 60 seconds."),
+            ),
+            (Target::Edit(_), false) => (
+                "Edit step",
+                format!("Changes step {position}. Saving it here does not run it."),
+            ),
+            (Target::AddAction, _) => (
+                "Add step",
+                format!("Step {position} starts after the step before it finishes. Adding it does not run it."),
+            ),
+        };
+        self.popover.set_title(title);
+        self.popover.set_subtitle(&subtitle);
+    }
+
+    /// Shows `message` under the field or form it is about; `None` clears it.
+    fn set_error(&self, message: Option<&str>) {
+        let waiting = self.waiting.get();
+        self.wait.set_error(message.filter(|_| waiting));
+        self.form_error.set(message.filter(|_| !waiting));
+        if message.is_some() {
+            // Once laid out, the end of the body, where the message is, comes into view.
+            let scroller = self.popover.frame.scroller.clone();
+            let frames = Cell::new(0u8);
+            self.popover.frame.scroller.add_tick_callback(move |_, _| {
+                frames.set(frames.get() + 1);
+                if frames.get() < 2 {
+                    return glib::ControlFlow::Continue;
+                }
+                let adjustment = scroller.vadjustment();
+                adjustment.set_value(adjustment.upper() - adjustment.page_size());
+                glib::ControlFlow::Break
+            });
+        }
+    }
+
+    /// Build the step; on success it joins the list and the popover closes.
     fn commit(&self) {
         let (Some(target), Some(list)) = (self.target.get(), self.list.upgrade()) else {
             return;
@@ -635,7 +779,7 @@ impl StepDialog {
         };
         match built {
             Ok(step) => {
-                self.window.close();
+                self.popover.close();
                 list.apply(target, step);
             }
             Err(message) => {
@@ -645,7 +789,7 @@ impl StepDialog {
     }
 }
 
-/// A wait in milliseconds from the dialog's number and unit (seconds may have decimals).
+/// A wait in milliseconds from the popover's number and unit (seconds may have decimals).
 fn wait_milliseconds(value: &str, seconds: bool) -> Result<u32, String> {
     let number: f64 = value
         .trim()
@@ -662,7 +806,7 @@ fn wait_milliseconds(value: &str, seconds: bool) -> Result<u32, String> {
 }
 
 /// Check one step with the multi action's own rules (as if it were the only, last step), so the
-/// dialog refuses exactly what Save would; the caller names the step's real position.
+/// popover refuses exactly what Save would; the caller names the step's real position.
 fn check_step(action: &Action) -> Result<(), String> {
     FeatureAction::Multi {
         steps: vec![MultiStep::Action(action.clone())],

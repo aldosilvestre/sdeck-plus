@@ -1,5 +1,4 @@
-//! The sessions' side of removing a plugin (odd/tasks/plugin-remove.md S7, S8), behind
-//! `plugin_ui::remove::Remover`.
+//! The sessions' side of removing a plugin, behind `plugin_ui::remove::Remover`.
 //!
 //! Every model root counts: the Stream Deck + root and every `devices/<model>/` root of a model
 //! the app knows (`DeviceModel::connectable`), whether or not its session is open. A model with
@@ -54,6 +53,8 @@ fn read_stored(model: &'static DeviceModel, root: &Path) -> Result<LayerStore, B
 impl FeatureRuntime {
     /// Whether this session's bindings of plugin `id` can be removed now; changes nothing.
     fn check_plugin_removal(&self, id: &str) -> Result<PluginBindingCounts, String> {
+        // What was typed counts, and goes to the disk before any plugin binding is removed.
+        self.flush_autosave();
         if self.configuration_operation.get().is_some() || self.key_swap_pending.get() {
             return Err("wait for the current import, export or key swap to finish".into());
         }
@@ -65,12 +66,13 @@ impl FeatureRuntime {
     }
 
     /// Removes every binding of plugin `id` in memory, refreshes the editor, preview and device
-    /// and saves through the layer worker, which answers on the returned receiver. `None` when
-    /// the session had none.
-    fn remove_plugin_bindings(
+    /// and saves through the layer worker, which answers on the returned receiver; a save that
+    /// fails puts them back. `None` when the session had none.
+    pub(crate) fn remove_plugin_bindings(
         &self,
         id: &str,
     ) -> Result<Option<(PluginBindingCounts, Saved)>, String> {
+        self.flush_autosave();
         let mut layers = self.layers.borrow().clone();
         let counts = layers
             .remove_plugin_bindings(id)
@@ -78,6 +80,8 @@ impl FeatureRuntime {
         if counts.is_empty() {
             return Ok(None);
         }
+        // What each control held, to put it back if the save fails.
+        let removed = self.layers.borrow().changed_controls(&layers);
         self.cancel_key_holds();
         *self.layers.borrow_mut() = layers;
         self.refresh_selection();
@@ -85,28 +89,22 @@ impl FeatureRuntime {
         let (done, saved) = mpsc::channel();
         let store = self.layers.borrow().clone();
         // When the worker is gone `done` is dropped unanswered, and the removal stops there.
-        self.persist_with_feedback(store, move |store, organization| {
-            LayerCommand::PersistReported {
-                store,
-                organization,
-                done,
-            }
-        });
+        self.save_removal(store, removed, done);
         Ok(Some((counts, saved)))
     }
 }
 
-/// What every session's plugin sidebar is wired to, handed to each session as its window is built:
+/// What every session's plugins are wired to, handed to each session as its window is built:
 /// the one add/remove slot, the removal side (the registry, which does not exist yet while the
-/// first session is built) and the plugins folder. Everything is attached BEFORE the session's
-/// Action library builds its plugin items, so they come out complete (the trash button of an
-/// opened item's control row exists only with a removal host) and are built once; a host attached later
-/// still rebuilds them (`PluginHub::set_removal_host`), so the order never matters.
+/// first session is built) and the plugins folder. Everything is attached before the session's
+/// first views of the plugins are built (Remove is offered only with a removal host); a host
+/// attached later still announces the plugins again (`PluginHub::set_removal_host`), so the
+/// order never matters.
 #[derive(Clone)]
 pub(crate) struct PluginSidebars {
     /// The plugins folder every session reads: `<data dir>/plugins`.
     root: PathBuf,
-    /// The one plugin add/remove slot every session's plugin sidebar takes.
+    /// The one plugin add/remove slot every session takes.
     slot: PluginSlot,
     /// The registry, once it exists; its sessions' removal hosts reach it through here.
     registry: Rc<RefCell<Weak<ModelSession>>>,
@@ -121,7 +119,7 @@ impl PluginSidebars {
         }
     }
 
-    /// Lets `hub`'s plugin sidebar remove plugins from every model, makes its installs, replaces
+    /// Lets `hub`'s session remove plugins from every model, makes its installs, replaces
     /// and removals take the shared slot, and reads the plugins folder into it. A test window
     /// reads only a plugins folder its test put in its scratch roots; the app always reads it,
     /// there or not (the empty hint names it).

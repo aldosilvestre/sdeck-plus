@@ -76,20 +76,15 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .emit_clicked()
         };
         assert!(ui.hold_toggle.is_visible());
-        assert!(!ui
-            .event_picker
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .is_visible());
+        assert!(!ui.event_picker.is_mapped(), "Hold is a segment for keys");
         assert!(fixture
             .layers
             .borrow()
             .binding("Base", &Trigger::KeyHold(1))
             .is_none());
 
-        ui.populate_action(&Action::Feature(FeatureAction::Timer { seconds: 45 }));
+        dial_action_tests::catalog_row(widgets, "Start timer").emit_clicked();
+        ui.feature_editor.set_step("45");
         ui.info_toggle.set_active(true);
         ui.info_source.set_selected(
             InfoSource::ALL
@@ -97,11 +92,8 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .position(|s| *s == InfoSource::Volume)
                 .unwrap() as u32,
         );
-        click("Save binding");
-        assert!(matches!(
-            fixture.requests.try_recv().unwrap(),
-            LayerCommand::SaveBinding(..)
-        ));
+        commit_edits(ui);
+        assert!(last_save(&fixture.requests).is_some());
         assert!(!fixture.runtime.timer_active());
         ui.hold_toggle.set_active(true);
         assert!(!ui.info_toggle.is_visible());
@@ -111,7 +103,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             fixture.requests.try_recv().is_err(),
             "toggling never saves or executes"
         );
-        ui.populate_action(&Action::Feature(FeatureAction::CancelTimer));
+        dial_action_tests::catalog_row(widgets, "Cancel timer").emit_clicked();
         ui.return_toggle.set_active(true);
         ui.return_seconds.set_text("90");
         assert_eq!(
@@ -122,7 +114,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             ui.binding_from_widgets(&fixture.layers).unwrap().2,
             Action::Feature(FeatureAction::CancelTimer)
         );
-        click("Save binding");
+        commit_edits(ui);
         assert_eq!(
             fixture
                 .layers
@@ -130,9 +122,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
                 .binding("Base", &Trigger::KeyHold(1)),
             Some(Action::Feature(FeatureAction::CancelTimer))
         );
-        let LayerCommand::SaveBinding(snapshot, _) = fixture.requests.try_recv().unwrap() else {
-            panic!("expected save")
-        };
+        let snapshot = last_save(&fixture.requests).expect("expected save");
         snapshot.persist().unwrap();
         let loaded = LayerStore::open_at(snapshot.root()).unwrap();
         assert_eq!(
@@ -165,7 +155,7 @@ fn hold_editor_saves_reloads_removes_and_undoes_independently() {
             Action::Feature(FeatureAction::CancelTimer)
         );
         assert_eq!(ui.return_seconds.text(), "90");
-        click("Remove binding");
+        click("Remove");
         assert!(fixture
             .layers
             .borrow()

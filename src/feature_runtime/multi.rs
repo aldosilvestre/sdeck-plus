@@ -1,8 +1,8 @@
-//! Multi action runs (feature task T3). A binding runs its steps strictly in
-//! order: a step starts only after the one before it finished, wherever it ran
-//! (GTK thread, layer worker, plugin worker or a wait). The first failure ends
-//! the run. A binding has at most one run at a time; pressing it again while it
-//! runs is ignored. Waits are GLib timeouts, so nothing ever sleeps.
+//! Multi action runs. A binding runs its steps strictly in order: a step starts
+//! only after the one before it finished, wherever it ran (GTK thread, layer
+//! worker, plugin worker or a wait). The first failure ends the run. A binding
+//! has at most one run at a time; pressing it again while it runs is ignored.
+//! Waits are GLib timeouts, so nothing ever sleeps.
 use super::*;
 use crate::plugin_runtime::Rejected;
 use sdeck_plus::features::MultiStep;

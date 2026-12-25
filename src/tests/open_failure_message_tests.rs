@@ -1,6 +1,6 @@
-//! The startup dialog says which file could not be used: `touchscreen.json` for a touchscreen
+//! The start-up state says which file could not be used: `touchscreen.json` for a touchscreen
 //! failure (a damaged file, or one written by a newer sdeck-plus), `layers.conf` for a layer
-//! failure. No GTK: the dialog text is a pure function of what `open_session` reports.
+//! failure. No GTK: its title and detail are a pure function of what `open_session` reports.
 use super::*;
 use feature_runtime::{open_session, OpenError, SessionRoots};
 use sdeck_plus::device_model::PLUS;
@@ -72,7 +72,7 @@ fn a_damaged_touchscreen_file_is_named_not_layers_conf() {
         detail.starts_with("Invalid touchscreen configuration: missing field `selected`"),
         "{detail}"
     );
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, TOUCHSCREEN_LABEL);
     assert_eq!(
         message,
@@ -85,8 +85,8 @@ fn a_damaged_touchscreen_file_is_named_not_layers_conf() {
 }
 
 #[test]
-fn a_file_from_a_newer_build_gets_a_clear_dialog_not_a_serde_error() {
-    // A newer format this build cannot even deserialize strictly: the dialog says what to do
+fn a_file_from_a_newer_build_gets_a_clear_detail_not_a_serde_error() {
+    // A newer format this build cannot even deserialize strictly: the detail says what to do
     // instead of quoting a serde error about a field.
     let scratch = Scratch::new("newer");
     let text = r#"{"version":5,"profiles":[{"name":"Base","selected":0,"pages":[{"owner":"@touchscreen:1","bindings":[{"trigger":"ztap:1","gesture":"swipe"}]}]}]}"#;
@@ -98,7 +98,7 @@ fn a_file_from_a_newer_build_gets_a_clear_dialog_not_a_serde_error() {
         detail,
         "touchscreen.json was written by a newer sdeck-plus (format version 5, this build reads up to 4); update sdeck-plus to open it. The file is left untouched and saving is disabled"
     );
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, TOUCHSCREEN_LABEL);
     assert_eq!(
         message,
@@ -117,7 +117,7 @@ fn a_damaged_layers_file_keeps_the_layers_conf_wording() {
     let error = failure(&scratch);
     assert!(matches!(error, OpenError::Layers(_)), "{error:?}");
     let detail = error.to_string();
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, LAYERS_LABEL);
     assert_eq!(
         message,
@@ -131,7 +131,7 @@ fn a_damaged_layers_file_keeps_the_layers_conf_wording() {
 }
 
 #[test]
-fn when_both_files_fail_the_dialog_names_both() {
+fn when_both_files_fail_the_detail_names_both() {
     let scratch = Scratch::new("both");
     scratch.write("layers.conf", "invalid original configuration");
     scratch.write("touchscreen.json", r#"{"version":9,"profiles":[]}"#);
@@ -142,7 +142,7 @@ fn when_both_files_fail_the_dialog_names_both() {
             && detail.contains("touchscreen.json was written by a newer sdeck-plus"),
         "{detail}"
     );
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, LAYERS_LABEL);
     assert_eq!(
         message,
@@ -153,7 +153,7 @@ fn when_both_files_fail_the_dialog_names_both() {
 #[test]
 fn a_touchscreen_page_initialization_failure_keeps_its_own_message() {
     let error = OpenError::Touchscreens(std::io::Error::other("disk full"));
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, TOUCHSCREEN_LABEL);
     assert_eq!(
         message,
@@ -164,12 +164,43 @@ fn a_touchscreen_page_initialization_failure_keeps_its_own_message() {
 #[test]
 fn an_unreadable_data_directory_is_still_reported_as_the_layer_configuration() {
     let error = OpenError::Layers(std::io::Error::other("no data directory"));
-    let (label, message) = open_failure_dialog(&error);
+    let (label, message) = open_failure_state(&error);
     assert_eq!(label, LAYERS_LABEL);
     assert_eq!(
         message,
         "Could not open layer configuration: no data directory. Check permissions and repair layers.conf in the app data directory, then restart. No fallback will be saved."
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_store_another_process_is_saving_is_said_to_be_saving_not_broken() {
+    use std::os::fd::AsRawFd;
+    let scratch = Scratch::new("saving");
+    drop(open_session(&PLUS, &scratch.roots()).expect("a first start"));
+    // Another writer holds the root, as a save of another copy of the app does.
+    let held = std::fs::File::open(scratch.root()).unwrap();
+    // SAFETY: `held` owns an open descriptor for the whole call; closing it releases the lock.
+    assert_eq!(
+        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let error = failure(&scratch);
+    assert!(matches!(error, OpenError::Layers(_)), "{error:?}");
+    let detail = error.to_string();
+    let (label, message) = open_failure_state(&error);
+    assert_eq!(label, LAYERS_LABEL);
+    assert_eq!(
+        message,
+        format!("Another process is saving the configuration, so it could not be opened: {detail}. Nothing needs repair: wait for it to finish or close the other copy of sdeck-plus, then restart. No fallback will be saved.")
+    );
+    assert!(!message.contains("layers.conf"), "{message}");
+    // The same while the touch pages are being initialized.
+    let error = OpenError::Touchscreens(std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        detail.clone(),
+    ));
+    assert_eq!(open_failure_state(&error), (LAYERS_LABEL, message));
 }
 
 #[test]

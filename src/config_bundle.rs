@@ -19,7 +19,11 @@ use crate::{
     device_model::{DeviceModel, PLUS},
     device_roots::{self, DEVICES_DIR},
     features::FeatureAction,
-    layers::{Action, LayerStore},
+    layers::{
+        committed_layers,
+        root_lock::{self, RootLock},
+        Action, LayerStore,
+    },
     local_artwork::{ArtworkStore, KEYPAD_BACKGROUND_FILE},
     obs::ObsConfig,
     organization::Organization,
@@ -249,20 +253,27 @@ fn validate(stage: &Path, model: &'static DeviceModel) -> io::Result<LayerStore>
     layers.initialize_touchscreens(&organization, &mut artwork)?;
     ObsConfig::load_at(stage)?;
     if stage.join("info.json").exists() {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Info {
-            location: String,
-        }
-        let info: Info =
-            serde_json::from_slice(&read_regular(&stage.join("info.json"), MAX_CONFIG)?)
-                .map_err(|_| invalid("invalid information settings"))?;
-        let location = info.location.trim();
-        if location.is_empty() || location.len() > 100 || location.chars().any(char::is_control) {
-            return Err(invalid("invalid weather location"));
+        if let Some(location) =
+            weather_location(&read_regular(&stage.join("info.json"), MAX_CONFIG)?)?
+        {
+            crate::info::check_location(&location)
+                .map_err(|_| invalid("invalid weather location"))?;
         }
     }
     Ok(layers)
+}
+
+/// The weather location `info.json` holds. `None` when it says that none is set, which an
+/// earlier build wrote as an empty object.
+fn weather_location(bytes: &[u8]) -> io::Result<Option<String>> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Info {
+        location: Option<String>,
+    }
+    let info: Info =
+        serde_json::from_slice(bytes).map_err(|_| invalid("invalid information settings"))?;
+    Ok(info.location)
 }
 
 /// Every binding of every configuration, with the name of its owner.
@@ -499,18 +510,7 @@ pub fn export_for(root: &Path, destination: &Path, model: &'static DeviceModel) 
     }
     let stage = stage_for(&destination)?;
     let result = (|| {
-        let mut files = BTreeMap::new();
-        for name in CONFIGS {
-            match fs::symlink_metadata(root.join(name)) {
-                Ok(_) => add(
-                    &mut files,
-                    name.into(),
-                    read_regular(&root.join(name), limit(name))?,
-                )?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
+        let mut files = snapshot(&root)?;
         for name in ["artwork.conf", KEYPAD_BACKGROUND_FILE] {
             if let Some(manifest) = files.get_mut(name) {
                 *manifest = portable_artwork(manifest)?;
@@ -518,6 +518,12 @@ pub fn export_for(root: &Path, destination: &Path, model: &'static DeviceModel) 
         }
         materialize(&stage, &files)?;
         let mut layers = validate(&stage, model)?;
+        // Nothing set is left out: earlier versions refuse the file that says so.
+        if let Some(bytes) = files.get("info.json") {
+            if weather_location(bytes)?.is_none() {
+                files.remove("info.json");
+            }
+        }
         transform_files(&mut layers, &root, Some(&destination))?;
         persist_layers(&layers)?;
         // Strict artwork loading may migrate a legacy manifest in the snapshot.
@@ -555,6 +561,59 @@ pub fn export_for(root: &Path, destination: &Path, model: &'static DeviceModel) 
     })();
     let bytes = cleanup(&stage, result)?;
     atomic_export(&destination, &bytes)
+}
+
+/// The configuration files of `root` as of one moment: no save is half done while they are
+/// read, and an interrupted one is read as it was before. Nothing in the root changes.
+fn snapshot(root: &Path) -> io::Result<BTreeMap<String, Vec<u8>>> {
+    let _lock = root_lock::acquire(root)?;
+    let layers = committed_layers(root)?;
+    let mut files = BTreeMap::new();
+    for name in CONFIGS {
+        let path = match name {
+            "layers.conf" => match &layers {
+                Some(path) => path.clone(),
+                None => continue,
+            },
+            _ => root.join(name),
+        };
+        match fs::symlink_metadata(&path) {
+            Ok(_) => add(&mut files, name.into(), read_regular(&path, limit(name))?)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(files)
+}
+
+/// Hold what an import replaces or moves: `root` and, for the Stream Deck + root, the other
+/// models' roots it carries over. No save is half done in a folder while it moves.
+fn hold_roots(root: &Path, model: &DeviceModel) -> io::Result<Vec<RootLock>> {
+    let is_folder = |path: &Path| {
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    let mut held = Vec::new();
+    if !is_folder(root) {
+        return Ok(held);
+    }
+    held.push(root_lock::acquire(root)?);
+    let devices = root.join(DEVICES_DIR);
+    // Anything else than a folder here is for `carry_devices` to refuse.
+    if model.id == DeviceModel::default_model().id && is_folder(&devices) {
+        for entry in fs::read_dir(devices)? {
+            let entry = entry?;
+            // Model roots only: backups and stages left beside them have no writer.
+            let is_model = entry
+                .file_name()
+                .to_str()
+                .and_then(DeviceModel::by_id)
+                .is_some();
+            if is_model && entry.file_type()?.is_dir() {
+                held.push(root_lock::acquire(&entry.path())?);
+            }
+        }
+    }
+    Ok(held)
 }
 
 fn atomic_export(destination: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -706,6 +765,7 @@ pub fn import_for(
         return import_references(&root, &files, model, |from, to| fs::rename(from, to));
     }
     let stage = stage_for(&root)?;
+    let mut held = Vec::new();
     let mut devices_moved = false;
     let result = (|| {
         materialize(&stage, &files)?;
@@ -718,6 +778,8 @@ pub fn import_for(
                 fs::set_permissions(stage.join(name), fs::Permissions::from_mode(0o600))?;
             }
         }
+        // Kept until a failed install has put the other roots back.
+        held = hold_roots(&root, model)?;
         devices_moved = carry_devices(&root, &stage, model)?;
         install(&stage, &root, |from, to| fs::rename(from, to))
     })();
@@ -771,12 +833,15 @@ fn import_references(
     rename: impl FnMut(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<Option<PathBuf>> {
     let stage = stage_for(root)?;
+    let mut held = Vec::new();
     let mut moved = Vec::new();
     let result = (|| {
         materialize(&stage, files)?;
         let mut layers = validate(&stage, model)?;
         transform_files(&mut layers, root, None)?;
         persist_layers(&layers)?;
+        // Nothing moves under a running save; kept until a failed install has put it back.
+        held = hold_roots(root, model)?;
         for name in [
             "assets", "media", "links", "imagenes", "sonidos", "archivos",
         ] {

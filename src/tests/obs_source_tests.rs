@@ -74,8 +74,7 @@ impl Window {
         wanted: impl Fn(&InfoValue) -> bool,
     ) -> InfoValue {
         let started = std::time::Instant::now();
-        let wake =
-            glib::timeout_add_local(Duration::from_millis(20), || glib::ControlFlow::Continue);
+        let _wake = super::harness::Wake::new();
         while !self.latest(target).is_some_and(|value| wanted(&value)) {
             assert!(
                 started.elapsed() < Duration::from_secs(20),
@@ -84,7 +83,6 @@ impl Window {
             );
             glib::MainContext::default().iteration(true);
         }
-        wake.remove();
         self.latest(target).unwrap()
     }
 
@@ -92,28 +90,17 @@ impl Window {
         self.await_picture(target, headline, |value| value.headline == headline)
     }
 
-    /// The side panel's tabs: Actions (open at first), Dials, Binding.
-    fn tabs(&self) -> gtk::Stack {
-        fn find(widget: &gtk::Widget, found: &mut Option<gtk::Stack>) {
-            if let Some(stack) = widget.downcast_ref::<gtk::Stack>() {
-                if stack.child_by_name("binding").is_some() {
-                    *found = Some(stack.clone());
-                }
-            }
-            let mut child = widget.first_child();
-            while let Some(next) = child {
-                find(&next, found);
-                child = next.next_sibling();
-            }
-        }
-        let mut found = None;
-        find(self.widgets.root.upcast_ref(), &mut found);
-        found.expect("the side panel's tabs")
+    /// Opens the step titled `title` of the selected control.
+    pub(super) fn open_step(&self, title: &str) {
+        assert!(
+            super::studio_sidebar_tests::open_step_in(self.widgets.root.upcast_ref(), title),
+            "the control shows no step {title}"
+        );
     }
 
-    /// Opens the Binding tab, where the information form lives.
+    /// Opens step 2 "How it looks", where the information form lives.
     pub(super) fn open_binding_tab(&self) {
-        self.tabs().set_visible_child_name("binding");
+        self.open_step("How it looks");
     }
 
     /// Edits the selected key like the user: pick the information type and the source.
@@ -122,16 +109,6 @@ impl Window {
             .select_control(ControlKind::Button, Some(key), true)
             .unwrap();
         self.ui().load_selected_binding(&self.layers);
-    }
-
-    pub(super) fn click(&self, caption: &str) {
-        let mut buttons = Vec::new();
-        collect_layout_buttons(self.widgets.root.upcast_ref(), &mut buttons);
-        buttons
-            .iter()
-            .find(|button| button_caption(button).as_deref() == Some(caption))
-            .unwrap_or_else(|| panic!("no {caption} button"))
-            .emit_clicked();
     }
 
     /// Runs the main loop until the picker lists exactly `labels`.
@@ -184,6 +161,10 @@ pub(super) fn with_obs_window(
         info: Rc::default(),
     };
     let (commands, requests) = mpsc::channel();
+    // A step closes at once, so no test passes because a closing form is still on screen.
+    gtk::Settings::default()
+        .unwrap()
+        .set_gtk_enable_animations(false);
     let window = ApplicationWindow::builder()
         .default_width(1100)
         .default_height(900)
@@ -278,7 +259,7 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                 );
                 ui.info_kind.set_selected(2);
                 assert!(ui.info_obs.row().is_visible());
-                // The form is on the Binding tab: with the Actions tab open nobody looks at it,
+                // The form is in step 2: while that step is closed nobody looks at it,
                 // and OBS is not asked.
                 assert!(!ui.info_obs.row().is_mapped());
                 assert_eq!(obs.connections(), 0);
@@ -298,12 +279,9 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                     "nothing is chosen yet"
                 );
 
-                // Choosing one makes it the meter's source, and saving writes that name.
-                ui.mark_clean();
+                // Choosing one makes it the meter's source, and saves that name at once.
                 ui.info_obs.dropdown().set_selected(2);
                 assert_eq!(ui.info_obs.chosen(), "Mic/Aux");
-                assert!(ui.is_dirty(), "choosing a source is an edit");
-                window.click("Save binding");
                 assert_eq!(
                     window
                         .layers
@@ -340,7 +318,7 @@ fn both_obs_information_types_choose_the_source_from_the_audio_inputs_obs_lists(
                         input: "Mic/Aux".into()
                     })
                 );
-                window.click("Save binding");
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -450,6 +428,8 @@ fn offline_the_dropdown_is_disabled_with_a_helper_and_a_saved_source_is_kept() {
                 window.open_binding_tab();
                 // Nothing saved: only the placeholder, disabled, with the helper line.
                 window.select_key(3);
+                // An empty key opens at step 1: go back to step 2, where the form is.
+                window.open_binding_tab();
                 ui.info_toggle.set_active(true);
                 ui.info_kind.set_selected(2);
                 window.await_reports(1);
@@ -472,7 +452,17 @@ fn offline_the_dropdown_is_disabled_with_a_helper_and_a_saved_source_is_kept() {
                         input: "Mic/Aux".into()
                     })
                 );
-                window.click("Save binding");
+                // Another kind and back: both are saved, with the name OBS does not list.
+                ui.info_kind.set_selected(3);
+                assert_eq!(
+                    window
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(volume("Mic/Aux"))
+                );
+                ui.info_kind.set_selected(2);
+                commit_edits(window.ui());
                 assert_eq!(
                     window
                         .layers
@@ -535,10 +525,25 @@ fn the_list_arriving_or_changing_leaves_an_idle_editor_clean_and_follows_obs() {
                 ]);
                 assert_eq!(ui.info_obs.chosen(), "Music");
                 assert!(!ui.is_dirty());
-                // Only the user's own choice makes the editor dirty.
+                let saves = || {
+                    window
+                        .requests
+                        .try_iter()
+                        .filter(|command| matches!(command, LayerCommand::SaveBinding(..)))
+                        .count()
+                };
+                assert_eq!(saves(), 0, "the list changing saves nothing");
+                // Only the user's own choice is an edit, and it is saved at once.
                 ui.info_obs.dropdown().set_selected(2);
-                assert!(ui.is_dirty());
                 assert_eq!(ui.info_obs.chosen(), "Tunes");
+                assert_eq!(saves(), 1);
+                assert_eq!(
+                    window
+                        .layers
+                        .borrow()
+                        .information("Base", &Trigger::KeyPress(1)),
+                    Some(meter("Tunes"))
+                );
             },
         );
     });
@@ -560,16 +565,16 @@ fn the_dropdown_asks_obs_only_while_an_obs_information_type_is_on_screen() {
                 assert_eq!(obs.connections(), 0, "no OBS information type is shown");
                 ui.info_kind.set_selected(0);
                 assert_eq!(obs.connections(), 0, "built-in information never asks OBS");
-                // With an OBS type chosen but another tab open, nobody looks at the dropdown.
-                window.tabs().set_visible_child_name("actions");
+                // With an OBS type chosen but another step open, nobody looks at the dropdown.
+                window.open_step("What it does");
                 ui.info_kind.set_selected(3);
                 assert_eq!(obs.connections(), 0);
                 window.open_binding_tab();
                 window.await_labels(&[CHOOSE, "Desktop Audio", "Mic/Aux", "Music"]);
                 let first = obs.connections();
                 assert!(first >= 2, "the events connection and the listing");
-                // Leaving the tab and coming back asks again, and shows what OBS has by then.
-                window.tabs().set_visible_child_name("actions");
+                // Leaving the step and coming back asks again, and shows what OBS has by then.
+                window.open_step("What it does");
                 obs.add_input("Aux 2", true);
                 window.open_binding_tab();
                 window.await_labels(&[CHOOSE, "Desktop Audio", "Mic/Aux", "Music", "Aux 2"]);

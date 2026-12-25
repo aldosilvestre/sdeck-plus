@@ -145,23 +145,22 @@ fn entries(pair: &Pair) -> Vec<String> {
 }
 
 fn detail(pair: &Pair) -> String {
-    header_label(&pair.window, "muted").text().to_string()
+    header_label(&pair.window, "connection-detail")
+        .text()
+        .to_string()
 }
 
-/// The side panel's tab captions of the shown session that the user can see.
-fn shown_tabs(pair: &Pair) -> Vec<String> {
-    let switcher = super::preview_model_tests::class_of(pair.window.upcast_ref(), "sidebar-tabs");
-    let mut tabs = Vec::new();
-    let mut child = switcher.first_child();
-    while let Some(button) = child {
-        if button.is_visible() {
-            if let Some(label) = descendant_label(&button) {
-                tabs.push(label.text().to_string());
-            }
-        }
-        child = button.next_sibling();
-    }
-    tabs
+/// Whether the shown session has dials: its preview draws them, and its picker offers the dial
+/// presets while one is selected.
+fn offers_dials(pair: &Pair) -> bool {
+    let page = super::preview_model_tests::descendants_of::<gtk::Stack>(pair.window.upcast_ref())
+        .into_iter()
+        .find(|stack| stack.child_by_name(PLUS.id).is_some())
+        .and_then(|stack| stack.visible_child())
+        .expect("the shown session's page");
+    super::preview_model_tests::descendants_of::<Button>(&page)
+        .iter()
+        .any(|button| button.has_css_class("encoder"))
 }
 
 /// Every picture sent to `device` so far is a key picture of `model`'s size
@@ -210,7 +209,7 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
             );
         }
         // The selector lists every connected model in the registry's order.
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             entries(&pair),
             ["Stream Deck +", "Stream Deck Classic", "Stream Deck XL"]
@@ -271,8 +270,8 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
             }
             reset(&runtimes[at]);
         }
-        // Picking the Classic shows its session: keys only, no Dials tab.
-        assert_eq!(shown_tabs(&pair), ["Actions", "Dials", "Binding"]);
+        // Picking the Classic shows its session: keys only, no dials.
+        assert!(offers_dials(&pair));
         let index = entries(&pair)
             .iter()
             .position(|name| name == "Stream Deck Classic")
@@ -282,7 +281,7 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
         wait_until("the Classic to be shown", move || {
             registry.model() == &CLASSIC
         });
-        assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);
+        assert!(!offers_dials(&pair));
         assert_eq!(
             header_label(&pair.window, "hardware-brand").text(),
             "STREAM DECK CLASSIC"
@@ -291,16 +290,16 @@ fn a_plus_a_classic_and_an_xl_each_run_their_own_configuration() {
         let help = || help_texts(&pair.registry.menu().help_for_test());
         assert!(help()
             .iter()
-            .any(|text| text == "Click a key or the background on the preview."));
+            .any(|text| text == "Click a key or the background on the deck."));
         assert!(!help().iter().any(|text| text == "Touch strip pages"));
         pair.registry.show(&XL, SwitchReason::Selector);
-        assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);
+        assert!(!offers_dials(&pair));
         pair.registry.show(&PLUS, SwitchReason::Selector);
-        assert_eq!(shown_tabs(&pair), ["Actions", "Dials", "Binding"]);
+        assert!(offers_dials(&pair));
         assert!(help().iter().any(|text| text == "Touch strip pages"));
         assert!(help()
             .iter()
-            .any(|text| text.starts_with("Click a key, dial or the touch strip")));
+            .any(|text| text.starts_with("Click a key, dial or touch section")));
     });
 }
 
@@ -321,7 +320,7 @@ fn unplugging_the_classic_keeps_the_plus_and_the_xl_running() {
         assert_eq!(pair.registry.live_devices(&CLASSIC), 0);
         assert_eq!(pair.registry.session_count(), 3, "its session is kept");
         assert_eq!(entries(&pair), ["Stream Deck +", "Stream Deck XL"]);
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             detail(&pair),
             "Stream Deck + and Stream Deck XL connected — keys, dials and touch strip are live"
@@ -352,7 +351,7 @@ fn unplugging_the_classic_keeps_the_plus_and_the_xl_running() {
         pair.bus.unplug(XL_PATH);
         pair.wait_devices(1);
         assert_eq!(pair.registry.model().id, "plus");
-        assert!(!pair.registry.selector().root.is_visible());
+        assert!(!pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             detail(&pair),
             "Stream Deck + connected — keys, dials and touch strip are live"
@@ -382,10 +381,10 @@ fn a_lone_classic_or_xl_is_shown_with_its_own_status() {
             });
             pair.settle();
             only_key_pictures(&device, model);
-            assert!(!pair.registry.selector().root.is_visible());
+            assert!(!pair.registry.selector().dropdown.is_visible());
             assert_eq!(detail(&pair), format!("{name} connected — keys are live"));
             assert_eq!(header_label(&pair.window, "status").text(), "Connected");
-            assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);
+            assert!(!offers_dials(&pair));
             tap_key(&device, model, usize::from(model.keys()) - 1);
             wait_layer(
                 name,
@@ -507,7 +506,7 @@ fn a_plus_a_neo_and_a_mini_each_run_their_own_configuration() {
             );
         }
         // The selector lists every connected model in the registry's order.
-        assert!(pair.registry.selector().root.is_visible());
+        assert!(pair.registry.selector().dropdown.is_visible());
         assert_eq!(
             entries(&pair),
             ["Stream Deck +", "Stream Deck Neo", "Stream Deck Mini"]
@@ -572,17 +571,17 @@ fn a_plus_a_neo_and_a_mini_each_run_their_own_configuration() {
             }
             reset(&runtimes[at]);
         }
-        // Picking the Neo or the Mini shows its own session: no Dials tab, no
+        // Picking the Neo or the Mini shows its own session: no dials, no
         // touch strip pages, and the setup help names its own controls.
-        assert_eq!(shown_tabs(&pair), ["Actions", "Dials", "Binding"]);
+        assert!(offers_dials(&pair));
         let help = || help_texts(&pair.registry.menu().help_for_test());
         for (model, brand, select) in [
             (
                 &NEO,
                 "STREAM DECK NEO",
-                "Click a key, the info window or a touch button on the preview.",
+                "Click a key, the info window or a touch button on the deck.",
             ),
-            (&MINI, "STREAM DECK MINI", "Click a key on the preview."),
+            (&MINI, "STREAM DECK MINI", "Click a key on the deck."),
         ] {
             let index = entries(&pair)
                 .iter()
@@ -591,7 +590,7 @@ fn a_plus_a_neo_and_a_mini_each_run_their_own_configuration() {
             pair.registry.selector().dropdown.set_selected(index as u32);
             let registry = pair.registry.clone();
             wait_until(model.name, move || registry.model() == model);
-            assert_eq!(shown_tabs(&pair), ["Actions", "Binding"], "{}", model.id);
+            assert!(!offers_dials(&pair), "{}", model.id);
             assert_eq!(header_label(&pair.window, "hardware-brand").text(), brand);
             assert!(help().iter().any(|text| text == select), "{}", model.id);
             assert!(
@@ -630,10 +629,10 @@ fn a_lone_neo_or_mini_is_shown_with_its_own_status() {
                 device.last_key_jpeg(model.keys() - 1).is_some()
             });
             pair.settle();
-            assert!(!pair.registry.selector().root.is_visible());
+            assert!(!pair.registry.selector().dropdown.is_visible());
             assert_eq!(detail(&pair), status);
             assert_eq!(header_label(&pair.window, "status").text(), "Connected");
-            assert_eq!(shown_tabs(&pair), ["Actions", "Binding"]);
+            assert!(!offers_dials(&pair));
             tap_key(&device, model, 0);
             wait_layer(model.name, &pair.runtime(model), "B");
         }

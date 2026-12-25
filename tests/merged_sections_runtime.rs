@@ -1,7 +1,6 @@
-//! Merged touch sections at run time and on the device
-//! (odd/tasks/plugin-presets.md S4, S6, S12), through the public library API:
-//! which binding a touch runs, what a merged section shows, where the page
-//! indicators go, and the pictures sent for it.
+//! Merged touch sections at run time and on the device, through the public
+//! library API: which binding a touch runs, what a merged section shows, where
+//! the page indicators go, and the pictures sent for it.
 
 use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use sdeck_plus::{
@@ -118,7 +117,7 @@ fn near(image: &Pixbuf, (x, y): (i32, i32), rgb: u32) -> bool {
     r.abs_diff(red) < 40 && g.abs_diff(green) < 40 && b.abs_diff(blue) < 40
 }
 
-// --- T2: input and live data -------------------------------------------------
+// --- Input and live data -----------------------------------------------------
 
 #[test]
 fn a_tap_or_press_anywhere_in_a_merge_runs_the_merged_sections_binding() {
@@ -343,7 +342,7 @@ fn page_indicators_move_to_the_edges_of_a_merge() {
     );
 }
 
-// --- T3: pictures --------------------------------------------------------------
+// --- Pictures ------------------------------------------------------------------
 
 #[test]
 fn span_sizes_cover_the_merged_sections() {
@@ -652,7 +651,7 @@ fn a_one_section_span_is_exactly_the_plain_section_picture() {
     }
 }
 
-// --- T3: on a simulated device ----------------------------------------------
+// --- On a simulated device --------------------------------------------------
 
 #[test]
 fn the_hub_sends_a_merged_section_to_each_section_window() {
