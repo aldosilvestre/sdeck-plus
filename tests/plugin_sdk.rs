@@ -143,9 +143,16 @@ fn the_template_answers_a_real_standalone_query() {
     let _ = std::fs::remove_dir_all(&plugins);
     let installed = plugins.join("hello");
     std::fs::create_dir_all(&installed).unwrap();
-    for file in ["manifest.json", "run"] {
-        std::fs::copy(template().join(file), installed.join(file)).unwrap();
-    }
+    // `cp` writes the files, not this process: `run` is executed right away, and a child that
+    // another test starts while it is open for writing here holds it open until its own `exec`,
+    // so the kernel would refuse to run it ("Text file busy").
+    let copied = Command::new("cp")
+        .arg("-p")
+        .args(["manifest.json", "run"].map(|file| template().join(file)))
+        .arg(&installed)
+        .status()
+        .unwrap();
+    assert!(copied.success(), "cp of the template failed: {copied}");
     let mut registry = PluginRegistry::open(&plugins);
     registry.set_enabled("hello", true).unwrap();
     let options = InvokeOptions::new("q-1").timeout(Duration::from_secs(10));
