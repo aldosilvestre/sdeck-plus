@@ -642,6 +642,33 @@ mod tests {
     }
 
     #[test]
+    fn stamps_are_not_clipped_where_the_ink_cannot_be_placed() {
+        // (device scale, shift between popping the shape and stamping it)
+        for (scale, shift) in [(2.0, 0.0), (1.0, 40.0)] {
+            let shot = || {
+                let mut target =
+                    cairo::ImageSurface::create(cairo::Format::Rgb24, 200, 200).unwrap();
+                target.set_device_scale(scale, scale);
+                {
+                    let cairo = Context::new(&target).unwrap();
+                    cairo.set_source_rgb(0.5, 0.5, 0.5);
+                    cairo.paint().unwrap();
+                    cairo.push_group();
+                    cairo.set_source_rgb(0.0, 1.0, 0.0);
+                    cairo.arc(30.3, 40.7, 6.5, 0.0, 2.0 * PI);
+                    cairo.fill().unwrap();
+                    let shape = cairo.pop_group().unwrap();
+                    cairo.translate(shift, 0.0);
+                    stamp_under(&cairo, &shape, &[((2.0, 2.0), (0.0, 0.0, 0.0), 0.5)]).unwrap();
+                }
+                let data = target.data().unwrap().to_vec();
+                data
+            };
+            assert!(shot() == over_the_whole_canvas(shot), "{scale} {shift}");
+        }
+    }
+
+    #[test]
     fn a_shape_with_nothing_in_it_leaves_the_canvas_alone() {
         let red: Stamp = ((1.0, 0.0), (1.0, 0.0, 0.0), 1.0);
         assert_eq!(stamped(|_| {}, false, &[red], |_| {}), [0; 32]);
