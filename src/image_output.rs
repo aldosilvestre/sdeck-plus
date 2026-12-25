@@ -7,6 +7,7 @@ use crate::button_text::{ButtonText, HorizontalAlignment, TextOrientation, Verti
 use crate::device_model::{DeviceModel, ImageFormat, Rotation, PLUS};
 use crate::layers::SectionSpan;
 use crate::local_artwork::ArtworkTarget;
+use crate::pixels::{composite_over, flattened_on_black, rgb_pixbuf};
 use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
 use gtk::pango::prelude::*;
 use std::{
@@ -144,19 +145,7 @@ fn over_strip(
         strip,
     )?;
     let section = span_section(model, &strip, span);
-    overlay.composite(
-        &section,
-        0,
-        0,
-        section.width(),
-        section.height(),
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
+    composite_over(overlay, &section);
     Ok(section)
 }
 
@@ -196,26 +185,8 @@ pub fn prepare_span_jpegs_for(
 
 pub(crate) fn prepare_background(size: ImageDimensions, source: &Path) -> Result<Pixbuf, String> {
     let scaled = resize_background(size, source)?;
-    let target_w = scaled.width();
-    let target_h = scaled.height();
     // JPEG has no alpha channel; flatten only for device output.
-    let rgb = Pixbuf::new(Colorspace::Rgb, false, 8, target_w, target_h)
-        .ok_or_else(|| "could not allocate JPEG image".to_string())?;
-    rgb.fill(0x000000ff);
-    scaled.composite(
-        &rgb,
-        0,
-        0,
-        target_w,
-        target_h,
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
-    Ok(rgb)
+    flattened_on_black(&scaled).ok_or_else(|| "could not allocate JPEG image".to_string())
 }
 
 /// A source file at one target size; a changed file no longer matches.
@@ -573,22 +544,8 @@ fn encode_image(model: &DeviceModel, part: Part, image: &Pixbuf) -> Result<Vec<u
     // onto its existing artwork.
     let flattened;
     let image = if image.has_alpha() {
-        flattened = Pixbuf::new(Colorspace::Rgb, false, 8, image.width(), image.height())
+        flattened = flattened_on_black(image)
             .ok_or_else(|| format!("could not allocate {} image", model.image_format.name()))?;
-        flattened.fill(0x000000ff);
-        image.composite(
-            &flattened,
-            0,
-            0,
-            image.width(),
-            image.height(),
-            0.0,
-            0.0,
-            1.0,
-            1.0,
-            InterpType::Nearest,
-            255,
-        );
         &flattened
     } else {
         image
@@ -719,22 +676,7 @@ pub fn compose_button_text_over(background: Pixbuf, text: &ButtonText) -> Result
     cairo.set_source_rgb(1.0, 1.0, 1.0);
     cairo.fill().map_err(|error| error.to_string())?;
     drop(cairo);
-    let data = surface.data().map_err(|error| error.to_string())?;
-    let mut rgb = Vec::with_capacity((side * side * 3) as usize);
-    for pixel in data.as_chunks::<4>().0 {
-        let value = u32::from_ne_bytes(*pixel);
-        let channels = value.to_be_bytes();
-        rgb.extend_from_slice(&channels[1..]);
-    }
-    Ok(Pixbuf::from_bytes(
-        &gtk::glib::Bytes::from_owned(rgb),
-        Colorspace::Rgb,
-        false,
-        8,
-        side,
-        side,
-        side * 3,
-    ))
+    rgb_pixbuf(&mut surface)
 }
 
 /// Encode the same composed pixels used by GTK preview as a device-ready JPEG.
@@ -839,19 +781,7 @@ pub fn compose_touchscreen_span_for(
     let middle = height / 2;
     let result = span_canvas(model, span, true, "touchscreen indicators")?;
     result.fill(0);
-    image.composite(
-        &result,
-        0,
-        0,
-        width,
-        height,
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
+    composite_over(&image, &result);
     let overlay = span_canvas(model, span, true, "touchscreen indicator overlay")?;
     overlay.fill(0);
     for (show, center, left) in [(previous, 16i32, true), (next, width - 16, false)] {
@@ -876,19 +806,7 @@ pub fn compose_touchscreen_span_for(
             }
         }
     }
-    overlay.composite(
-        &result,
-        0,
-        0,
-        width,
-        height,
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
+    composite_over(&overlay, &result);
     Ok(result)
 }
 
@@ -1101,25 +1019,11 @@ fn icon_picture(
     strip_background: Option<&Path>,
     (previous, next): (bool, bool),
 ) -> Result<Pixbuf, String> {
-    let size = span_size(model, span)?;
-    let (width, height) = (size.width as i32, size.height as i32);
     let overlay =
         crate::binding_icons::compose_span_image_for(model, span, icon, caption, previous, next)?;
     let indicators =
         compose_touchscreen_span_for(model, span, None, None, (previous, next), Duration::ZERO)?;
-    indicators.composite(
-        &overlay,
-        0,
-        0,
-        width,
-        height,
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
+    composite_over(&indicators, &overlay);
     let section = match strip_background {
         Some(strip) => {
             let strip = prepare_background(
@@ -1134,19 +1038,7 @@ fn icon_picture(
             black
         }
     };
-    overlay.composite(
-        &section,
-        0,
-        0,
-        width,
-        height,
-        0.0,
-        0.0,
-        1.0,
-        1.0,
-        InterpType::Nearest,
-        255,
-    );
+    composite_over(&overlay, &section);
     Ok(section)
 }
 

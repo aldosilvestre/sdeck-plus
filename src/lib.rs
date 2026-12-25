@@ -22,6 +22,7 @@ pub mod layers;
 pub mod local_artwork;
 pub mod obs;
 pub mod organization;
+mod pixels;
 pub mod plugins;
 pub mod preview_layout;
 pub mod protocol;

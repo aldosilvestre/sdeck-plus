@@ -2,23 +2,9 @@
 //! helpers they are built from.
 
 use super::{BindingIcon, EMPHASIS, SOFT_ALPHA, STROKE};
+use crate::pixels::rounded;
 use gtk::cairo::{self, Context};
 use std::f64::consts::{PI, TAU};
-
-pub(super) fn rounded(cairo: &Context, x: f64, y: f64, width: f64, height: f64, radius: f64) {
-    cairo.new_sub_path();
-    cairo.arc(x + width - radius, y + radius, radius, -PI / 2.0, 0.0);
-    cairo.arc(
-        x + width - radius,
-        y + height - radius,
-        radius,
-        0.0,
-        PI / 2.0,
-    );
-    cairo.arc(x + radius, y + height - radius, radius, PI / 2.0, PI);
-    cairo.arc(x + radius, y + radius, radius, PI, 3.0 * PI / 2.0);
-    cairo.close_path();
-}
 
 fn polyline(cairo: &Context, points: &[(f64, f64)]) {
     if let Some((&(x, y), rest)) = points.split_first() {

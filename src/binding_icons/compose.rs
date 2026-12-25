@@ -4,9 +4,10 @@
 use super::{paint, paint_outlined, with_soft_shadow, BindingIcon, INK, KEY};
 use crate::button_text::{ButtonText, TextOrientation, VerticalAlignment};
 use crate::device_model::{DeviceModel, PLUS};
+use crate::pixels::{rgb_pixbuf, rgba_pixbuf};
 use gtk::{
     cairo::{self, Context},
-    gdk_pixbuf::{Colorspace, Pixbuf},
+    gdk_pixbuf::Pixbuf,
     pango::{self, prelude::FontMapExt},
 };
 
@@ -241,20 +242,7 @@ pub fn compose_key_image_over_for(
         cairo.scale(scale, scale);
         draw_key_picture(&cairo, icon, chip, caption).map_err(|error| error.to_string())?;
     }
-    let data = surface.data().map_err(|error| error.to_string())?;
-    let mut rgb = Vec::with_capacity((side * side * 3) as usize);
-    for pixel in data.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&u32::from_ne_bytes(*pixel).to_be_bytes()[1..]);
-    }
-    Ok(Some(Pixbuf::from_bytes(
-        &gtk::glib::Bytes::from_owned(rgb),
-        Colorspace::Rgb,
-        false,
-        8,
-        side,
-        side,
-        side * 3,
-    )))
+    rgb_pixbuf(&mut surface).map(Some)
 }
 
 /// A key whose sound or file is gone: a large red cross as the background,
@@ -280,20 +268,7 @@ fn compose_missing_key_image(
         };
         result.map_err(|error| error.to_string())?;
     }
-    let data = surface.data().map_err(|error| error.to_string())?;
-    let mut rgb = Vec::with_capacity((side * side * 3) as usize);
-    for pixel in data.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&u32::from_ne_bytes(*pixel).to_be_bytes()[1..]);
-    }
-    let picture = Pixbuf::from_bytes(
-        &gtk::glib::Bytes::from_owned(rgb),
-        Colorspace::Rgb,
-        false,
-        8,
-        side,
-        side,
-        side * 3,
-    );
+    let picture = rgb_pixbuf(&mut surface)?;
     match text {
         Some(text) => crate::image_output::compose_button_text_over(picture, text),
         None => Ok(picture),
@@ -382,29 +357,7 @@ pub fn compose_span_image_for(
                 .map_err(|error| error.to_string())?;
         }
     }
-    let data = surface.data().map_err(|error| error.to_string())?;
-    let mut rgba = Vec::with_capacity(data.len());
-    for pixel in data.as_chunks::<4>().0 {
-        let [alpha, red, green, blue] = u32::from_ne_bytes(*pixel).to_be_bytes();
-        // Cairo stores premultiplied channels; Pixbuf expects straight RGBA.
-        for channel in [red, green, blue] {
-            rgba.push(if alpha == 0 {
-                0
-            } else {
-                (u16::from(channel) * 255 / u16::from(alpha)).min(255) as u8
-            });
-        }
-        rgba.push(alpha);
-    }
-    Ok(Pixbuf::from_bytes(
-        &gtk::glib::Bytes::from_owned(rgba),
-        Colorspace::Rgb,
-        true,
-        8,
-        zone_width,
-        zone_height,
-        zone_width * 4,
-    ))
+    rgba_pixbuf(&mut surface)
 }
 
 /// An opaque RGB pixbuf as an RGB24 cairo surface.
