@@ -3,10 +3,7 @@
 
 #[cfg(test)]
 use crate::remove_selected_layer;
-use crate::{
-    autosave, button_text_editor, desired_artwork_commands_for_owners, feature_runtime, preview,
-    timer_artwork,
-};
+use crate::{autosave, button_text_editor, feature_runtime, preview, timer_artwork};
 use gtk::{glib, prelude::*, Picture};
 use sdeck_plus::{
     binding_icons::BindingIcon,
@@ -19,6 +16,13 @@ use std::{
     rc::Rc,
     sync::mpsc,
 };
+
+mod commands;
+mod paint;
+
+use commands::desired_artwork_commands_for_owners;
+#[cfg(test)]
+pub(crate) use commands::{desired_artwork_commands, touch_strip_commands};
 
 pub(crate) struct ChooserOwner {
     pub(crate) target: ArtworkTarget,
@@ -55,7 +59,7 @@ pub(crate) struct InfoState {
     pub(crate) plugin: feature_runtime::plugin_values::PluginValues,
     /// Whether the last picture snapshot sent a keypad background (the Stream
     /// Deck Classic's), which the next page without one must clear.
-    pub(crate) keypad_background_sent: bool,
+    keypad_background_sent: bool,
     /// Told when the pictures are repainted: the tree's miniatures follow the artwork.
     pub(crate) repainted: Option<Rc<dyn Fn()>>,
 }
@@ -84,12 +88,12 @@ pub(crate) struct PreviewMarquee {
 }
 
 pub(crate) struct PreviewTitle {
-    pub(crate) value: sdeck_plus::info::InfoValue,
+    value: sdeck_plus::info::InfoValue,
     /// Title and column widths from `info_render::marquee_extent`.
-    pub(crate) extent: (f64, f64),
-    pub(crate) started: std::time::Instant,
+    extent: (f64, f64),
+    started: std::time::Instant,
     /// Whole-pixel offset last drawn.
-    pub(crate) offset: f64,
+    offset: f64,
 }
 
 impl ArtworkUi {
@@ -161,11 +165,7 @@ impl ArtworkUi {
     /// What `target` draws over: its own artwork, else a key's share of the
     /// page's keypad background, else the default image of the enabled
     /// plugin action it stands for (never stored).
-    pub(crate) fn drawn_background(
-        &self,
-        layer: &str,
-        target: ArtworkTarget,
-    ) -> Option<std::path::PathBuf> {
+    fn drawn_background(&self, layer: &str, target: ArtworkTarget) -> Option<std::path::PathBuf> {
         self.info_background(layer, target)
             .or_else(|| self.key_backdrop(layer, target))
             .or_else(|| self.plugin_image(layer, target))
@@ -525,14 +525,14 @@ pub(crate) struct ControlIcon {
     /// The merge a touch section `target` is the first of: its picture is
     /// drawn at the merged width.
     span: Option<SectionSpan>,
-    pub(crate) icon: BindingIcon,
+    icon: BindingIcon,
     pub(crate) caption: String,
     /// A page indicator paints at this section's outer left/right edge.
-    pub(crate) previous: bool,
-    pub(crate) next: bool,
+    previous: bool,
+    next: bool,
     /// The key's own artwork (or its share of the page's keypad background),
     /// drawn under the icon instead of black.
-    pub(crate) background: Option<std::path::PathBuf>,
+    background: Option<std::path::PathBuf>,
 }
 
 impl ControlIcon {
@@ -572,7 +572,7 @@ impl ControlIcon {
 
 /// Composite a touch section's foreground (transparent apart from its page
 /// indicators) over that section's binding icon.
-pub(crate) fn with_icon_under(
+fn with_icon_under(
     icon: &ControlIcon,
     foreground: &gtk::gdk_pixbuf::Pixbuf,
 ) -> Result<gtk::gdk_pixbuf::Pixbuf, String> {
