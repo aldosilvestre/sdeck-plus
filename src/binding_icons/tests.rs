@@ -1172,7 +1172,7 @@ fn clipped_soft_shadow_matches_the_whole_canvas_shadow() {
                     context.rectangle(30.5, 10.0, 120.0, 70.0);
                     context.clip();
                 }
-                // A transformed context takes the whole-canvas fallback.
+                // A transformed context, scaled unevenly and between pixels.
                 2 => {
                     context.translate(12.3, -4.7);
                     context.scale(1.4, 0.9);
@@ -4139,4 +4139,58 @@ fn composed_pictures_still_reuse_their_icons() {
     };
     composed();
     assert_eq!(stamping(composed).1, 0);
+}
+
+#[test]
+fn captions_and_icons_on_scaled_keys_paint_as_over_the_whole_canvas() {
+    let over_art = std::env::temp_dir().join(format!("sdeck-shadow-{}", std::process::id()));
+    std::fs::create_dir_all(&over_art).unwrap();
+    let art = over_art.join("art.png");
+    let picture = Pixbuf::new(Colorspace::Rgb, false, 8, 64, 64).unwrap();
+    picture.fill(0xd0702cff);
+    picture.savev(&art, "png", &[]).unwrap();
+    let captions = [
+        "Run",
+        "OBS scene: Camera with a long caption that wraps",
+        "gjpqy Ǻ",
+    ];
+    // Every icon object on the scales of the models' keys and sections.
+    let mut compared = 0;
+    for model in crate::device_model::DeviceModel::connectable() {
+        for (index, icon) in BindingIcon::ALL.into_iter().enumerate() {
+            let caption = captions[index % captions.len()];
+            let background = (index % 2 == 0).then_some(art.as_path());
+            let composed = || {
+                cache::bypassed(|| {
+                    compose_key_image_over_for(model, icon, caption, None, background)
+                        .unwrap()
+                        .map(|image| image.read_pixel_bytes().to_vec())
+                })
+            };
+            let whole = crate::pixels::over_the_whole_canvas(composed);
+            assert!(composed() == whole, "{} {}", model.id, icon.id());
+            compared += 1;
+        }
+        for (first, last) in [(1, 1), (1, model.zones())] {
+            if model.zones() == 0 {
+                continue;
+            }
+            for caption in captions {
+                let span = SectionSpan { first, last };
+                let composed = || {
+                    cache::bypassed(|| {
+                        compose_span_image_for(model, span, BindingIcon::Mute, caption, true, true)
+                            .unwrap()
+                            .read_pixel_bytes()
+                            .to_vec()
+                    })
+                };
+                let whole = crate::pixels::over_the_whole_canvas(composed);
+                assert!(composed() == whole, "{} {first}-{last}", model.id);
+                compared += 1;
+            }
+        }
+    }
+    std::fs::remove_dir_all(&over_art).unwrap();
+    assert!(compared > 400, "{compared} pictures compared");
 }

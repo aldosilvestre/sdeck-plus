@@ -146,11 +146,23 @@ pub(crate) fn stamp_under(
         let (x, y) = cairo.user_to_device_distance(*x, *y)?;
         margin = (margin.0.max(x.abs()), margin.1.max(y.abs()));
     }
-    let shown = match ink_extents(shape) {
+    let shown = match ink_extents(shape, cairo.matrix()) {
         Some(Some((x, y, width, height))) => {
             // Filtering a fractional offset reads one pixel past the shape.
             let (grow_x, grow_y) = (margin.0.ceil() + 2.0, margin.1.ceil() + 2.0);
-            let matrix = cairo.matrix();
+            // A scaled context stamps as over the whole canvas, whatever path
+            // the caller left on it (drawing text leaves one): set it aside, or
+            // it would join the clip. (An unscaled one takes it in.)
+            let left = (cairo.matrix() != cairo::Matrix::identity())
+                .then(|| cairo.copy_path())
+                .transpose()?;
+            if left.is_some() {
+                cairo.new_path();
+            }
+            // The box is in device space. The path stays there when `restore`
+            // brings the transform back together with the very inverse the
+            // stamps are drawn with, which setting it again would compute anew.
+            cairo.save()?;
             cairo.identity_matrix();
             cairo.rectangle(
                 x - grow_x,
@@ -158,8 +170,11 @@ pub(crate) fn stamp_under(
                 width + 2.0 * grow_x,
                 height + 2.0 * grow_y,
             );
+            cairo.restore()?;
             cairo.clip();
-            cairo.set_matrix(matrix);
+            if let Some(left) = &left {
+                cairo.append_path(left);
+            }
             true
         }
         // Nothing was drawn, so there is nothing to shadow.
@@ -167,6 +182,10 @@ pub(crate) fn stamp_under(
         // Not a readable image group: shadow the whole canvas as before.
         None => true,
     };
+    #[cfg(test)]
+    if shown {
+        STAMPED.with(|area| area.set(device_size(cairo)));
+    }
     let result = (|| {
         if !shown {
             return Ok(());
@@ -186,12 +205,54 @@ pub(crate) fn stamp_under(
     result
 }
 
-/// The device-space box of a group's visible pixels: `None` when the group
-/// is not an image surface, `Some(None)` when nothing in it is visible.
-fn ink_extents(picture: &cairo::Pattern) -> Option<Option<(f64, f64, f64, f64)>> {
+#[cfg(test)]
+thread_local! {
+    /// The size, in device pixels, of the area the last stamps of this thread
+    /// were composited over.
+    static STAMPED: std::cell::Cell<(f64, f64)> = const { std::cell::Cell::new((0.0, 0.0)) };
+    /// Set while this thread stamps every shape over the whole canvas.
+    static WHOLE_CANVAS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The width and height of `cairo`'s clip in device units.
+#[cfg(test)]
+fn device_size(cairo: &Context) -> (f64, f64) {
+    cairo.save().unwrap();
+    cairo.identity_matrix();
+    let (left, top, right, bottom) = cairo.clip_extents().unwrap();
+    cairo.restore().unwrap();
+    (right - left, bottom - top)
+}
+
+/// Run `run` with every shape stamped on this thread over the whole canvas,
+/// never clipped to its ink, so a test can compare the two.
+#[cfg(test)]
+pub(crate) fn over_the_whole_canvas<T>(run: impl FnOnce() -> T) -> T {
+    WHOLE_CANVAS.with(|whole| whole.set(true));
+    let result = run();
+    WHOLE_CANVAS.with(|whole| whole.set(false));
+    result
+}
+
+/// The device-space box of the visible pixels of a group that is drawn back
+/// under `transform`: `None` when it cannot be told (not an image group, or
+/// popped under another transform), `Some(None)` when nothing in it is visible.
+fn ink_extents(
+    picture: &cairo::Pattern,
+    transform: cairo::Matrix,
+) -> Option<Option<(f64, f64, f64, f64)>> {
+    #[cfg(test)]
+    if WHOLE_CANVAS.with(std::cell::Cell::get) {
+        return None;
+    }
     let pattern = cairo::SurfacePattern::try_from(picture.clone()).ok()?;
     let surface = cairo::ImageSurface::try_from(pattern.surface().ok()?).ok()?;
-    if surface.format() != cairo::Format::ARgb32 || pattern.matrix() != cairo::Matrix::identity() {
+    // A group's pattern keeps the transform it was popped under. Drawn back
+    // under the same one, on a surface with no device scale, pattern space is
+    // device space: a stamp moves what it masks by its own offset and no more,
+    // whatever the transform does to the drawing.
+    let in_device_space = pattern.matrix() == transform && surface.device_scale() == (1.0, 1.0);
+    if surface.format() != cairo::Format::ARgb32 || !in_device_space {
         return None;
     }
     let (width, height) = (surface.width(), surface.height());
@@ -488,6 +549,96 @@ mod tests {
         let canvas = stamped(|_| {}, true, &[red], |_| {});
         let row = [0, GREEN, GREEN, RED, 0, 0, 0, 0];
         assert_eq!(canvas, [[0; 8], row, row, [0; 8]].concat());
+    }
+
+    /// What a case does to a context.
+    type Setup<'a> = &'a dyn Fn(&Context);
+
+    /// A small shape stamped on a 100 px canvas with a gradient, under
+    /// `transform`, after `left` had its turn with the context (a path there
+    /// stays, as drawing text does not consume it): the pixels, and the size of
+    /// the area stamped over.
+    fn shadowed(transform: Setup, left: Setup) -> (Vec<u32>, (f64, f64)) {
+        let mut target = cairo::ImageSurface::create(cairo::Format::Rgb24, 100, 100).unwrap();
+        {
+            let cairo = Context::new(&target).unwrap();
+            let gradient = cairo::LinearGradient::new(0.0, 0.0, 100.0, 70.0);
+            gradient.add_color_stop_rgb(0.0, 0.9, 0.3, 0.1);
+            gradient.add_color_stop_rgb(1.0, 0.1, 0.5, 0.9);
+            cairo.set_source(&gradient).unwrap();
+            cairo.paint().unwrap();
+            transform(&cairo);
+            cairo.push_group();
+            cairo.set_source_rgb(0.0, 1.0, 0.0);
+            cairo.arc(30.3, 40.7, 6.5, 0.0, 2.0 * PI);
+            cairo.fill().unwrap();
+            let shape = cairo.pop_group().unwrap();
+            left(&cairo);
+            let stamps: Vec<Stamp> = (0..12)
+                .map(|step| {
+                    let angle = f64::from(step) * PI / 6.0;
+                    (
+                        (angle.cos() * 2.3, angle.sin() * 2.3 + 0.6),
+                        (0.0, 0.0, 0.0),
+                        0.3,
+                    )
+                })
+                .collect();
+            stamp_under(&cairo, &shape, &stamps).unwrap();
+        }
+        let data = target.data().unwrap().to_vec();
+        (argb(&data), STAMPED.with(std::cell::Cell::get))
+    }
+
+    #[test]
+    fn stamps_cover_only_what_the_shape_reaches_under_any_transform() {
+        let transforms: [(&str, Setup); 8] = [
+            ("none", &|_| {}),
+            ("a Classic key", &|cairo| cairo.scale(0.6, 0.6)),
+            ("a Mini key", &|cairo| {
+                cairo.scale(80.0 / 120.0, 80.0 / 120.0)
+            }),
+            ("an XL key", &|cairo| cairo.scale(0.8, 0.8)),
+            ("a + XL key", &|cairo| {
+                cairo.scale(112.0 / 120.0, 112.0 / 120.0)
+            }),
+            ("uneven and between pixels", &|cairo| {
+                cairo.translate(12.3, -4.7);
+                cairo.scale(1.4, 0.9);
+            }),
+            ("turned", &|cairo| cairo.rotate(0.3)),
+            ("mirrored", &|cairo| {
+                cairo.translate(100.0, 0.0);
+                cairo.scale(-1.0, 1.0);
+            }),
+        ];
+        for (name, transform) in transforms {
+            let (whole, _) = over_the_whole_canvas(|| shadowed(transform, &|_| {}));
+            let (clipped, (width, height)) = shadowed(transform, &|_| {});
+            assert!(clipped == whole, "{name}: the pixels differ");
+            // The 13 px disc, its stamps and a margin: far from the canvas.
+            assert!(
+                width <= 36.0 && height <= 36.0,
+                "{name}: stamped over {width}x{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_left_on_a_scaled_canvas_leaves_the_stamps_alone() {
+        let scaled: Setup = &|cairo| cairo.scale(0.8, 0.8);
+        // Wound against the area stamped, over the shape and its shadow.
+        let holed: Setup = &|cairo| {
+            cairo.move_to(20.0, 35.0);
+            cairo.line_to(20.0, 60.0);
+            cairo.line_to(45.0, 60.0);
+            cairo.line_to(45.0, 35.0);
+            cairo.close_path();
+        };
+        let (whole, _) = over_the_whole_canvas(|| shadowed(scaled, holed));
+        let (clipped, (width, height)) = shadowed(scaled, holed);
+        assert!(clipped == whole, "the pixels differ");
+        assert!(width <= 36.0 && height <= 36.0, "{width}x{height}");
     }
 
     #[test]
