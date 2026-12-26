@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Develop · sdeck-plus documentation</title>
+<meta name="description" content="Run the checks and tests of sdeck-plus, find your way in its code and data files, and start a plugin.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/development.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/development.html">
+<meta property="og:title" content="Develop · sdeck-plus">
+<meta property="og:description" content="Run the checks and tests of sdeck-plus, find your way in its code and data files, and start a plugin.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Develop · sdeck-plus">
+<meta name="twitter:description" content="Run the checks and tests of sdeck-plus, find your way in its code and data files, and start a plugin.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Develop</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html" aria-current="page">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#dev-checks">Checks and tests</a></li>
+          <li><a href="#dev-screenshots">Screenshots</a></li>
+          <li><a href="#dev-simulated">Simulated devices</a></li>
+          <li><a href="#dev-virtual-deck">Virtual Deck checks</a></li>
+          <li><a href="#dev-device-checks">Real device checks</a></li>
+          <li><a href="#dev-code">Code and new models</a></li>
+          <li><a href="#data-files">Data files and formats</a></li>
+          <li><a href="#dev-plugins">Writing a plugin</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1 id="development">Develop</h1>
+      <p class="lead">Check, test and change sdeck-plus from a checkout.</p>
+      <p>Build requirements are in <a href="install.html#requirements">Install and upkeep</a>.</p>
+
+      <section class="topic" id="dev-checks" aria-labelledby="dev-checks-q">
+        <h2 id="dev-checks-q">Which checks do I run?</h2>
+        <p class="answer"><strong>Format, Clippy and the tests.</strong> Window tests need a private off-screen display.</p>
+        <div class="code-block">
+<pre><code>cargo fmt --all -- --check
+cargo clippy --offline --all-targets \
+  --all-features -- -D warnings
+env -u DISPLAY -u WAYLAND_DISPLAY \
+  GDK_BACKEND=x11 cargo test --offline</code></pre>
+        </div>
+        <ul class="points">
+          <li>The last command uses no display. It runs the Rust suites; the window tests pass there without running.</li>
+          <li>Window tests refuse to start on a desktop. <a href="#checks-display">Run them on a private display</a>.</li>
+          <li>Run the checks after you change code or tests.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="checks-display">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I run the window tests?</span><span class="more-hint">a private off-screen display</span></summary>
+            <div class="more-body">
+              <p>Use <code>xvfb-run</code> with a display number nothing else uses. This runs all tests of the <code>sdeck-plus</code> binary, window tests included:</p>
+              <div class="code-block">
+<pre><code>env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus</code></pre>
+              </div>
+              <p>To run one test:</p>
+              <div class="code-block">
+<pre><code>env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
+  tests::button_text_popup_tests::button_text_position_grid_maps_every_alignment \
+  -- --exact --nocapture --test-threads=1</code></pre>
+              </div>
+              <ul>
+                <li><code>env -u WAYLAND_DISPLAY</code> keeps the run away from your compositor.</li>
+                <li><code>XDG_RUNTIME_DIR</code> gives the run its own runtime folder.</li>
+                <li>The window-size tests need a screen of 1920 × 1080. <code>xvfb-run</code> alone gives 640 × 480.</li>
+                <li>Take one display number for each run (<code>-n 99</code>).</li>
+                <li>Never use <code>-a</code> or <code>-d</code>: they can take the desktop's <code>:0</code>.</li>
+                <li>The tests stop if <code>WAYLAND_DISPLAY</code> is set or <code>DISPLAY</code> is <code>:0</code> or <code>:1</code>.</li>
+                <li>They also stop if <code>XDG_RUNTIME_DIR</code> is your desktop's <code>/run/user/&lt;uid&gt;</code>.</li>
+                <li>To run them on your own desktop anyway, set <code>SDECK_TESTS_ON_MY_DESKTOP=1</code>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="checks-targets">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I run one group of tests?</span><span class="more-hint">named targets, by area</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code># Model registry, per-model data folders, preview layout of every model
+cargo test --offline --test device_roots --test device_registry \
+  --test device_model --test preview_layout
+
+# Mini protocol, Neo touch buttons and info window,
+# Classic background (no hardware)
+cargo test --offline --test mini_protocol --test touch_button \
+  --test neo_window --test classic_background \
+  --test classic_background_crop
+
+# Virtual Deck: server, settings file, device on the hub
+cargo test --offline --test virtual_deck_server \
+  --test virtual_deck_settings --test virtual_device
+
+# Virtual Deck pages: in Node.js, then in headless Chromium
+cargo test --offline --test virtual_deck_page_crypto
+cargo test --offline --test virtual_deck_browser_login
+cargo test --offline --test virtual_deck_page_behaviour
+
+# Sidebar tree, renaming and deleting pages and folders, Undo's
+# compare-and-restore, two writers of one configuration folder
+cargo test --offline --test organization_tree --test organization_by_key \
+  --test control_edit --test artwork_edit --test store_concurrency</code></pre>
+              </div>
+              <p>Undo's compare-and-restore covers bindings, text and pictures. The page tests are explained under <a href="#dev-virtual-deck">Virtual Deck checks</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="checks-layout">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the layout tests check?</span><span class="more-hint">window sizes, side columns, scrollbar</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The serialized layout test checks the thirteen artwork paths and every action at 1150 × 884.</li>
+                <li>It also checks the fit at 1840 × 980, 1280 × 720, 960 × 640 and the smallest window.</li>
+                <li><code>studio_sidebar_tests</code> check every model at four sizes: the default, 1024 × 640, the smallest window and 1920 × 1080.</li>
+                <li>Neither side column is cut there, and both keep their width whatever is selected.</li>
+                <li><code>library_gutter_tests</code> check that the step panel's scrollbar, at its widest, covers no control.</li>
+                <li>These checks do not replace real file-chooser, accessibility or device verification.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="checks-captures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can the window tests save pictures?</span><span class="more-hint">optional PNG captures for review</span></summary>
+            <div class="more-body">
+              <p>Yes. The window's parts have GTK tests of their own. Set a test's variable to a folder, and it writes PNG captures there.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><code>studio_sidebar_tree_tests</code></th><td><code>STREAMDECK_SIDEBAR_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>studio_center_tests</code> (page path and empty-page guide)</th><td><code>STREAMDECK_STUDIO_CENTER_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>studio_steps_tests</code>, <code>studio_step_panel_tests</code>, <code>studio_panel_parts_tests</code></th><td><code>STREAMDECK_STEPS_QA_DIR</code>, <code>STREAMDECK_STEP_PANEL_QA_DIR</code>, <code>STREAMDECK_PANEL_PARTS_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>studio_footer_popovers_tests</code>, <code>studio_finish_tests</code></th><td><code>STREAMDECK_FOOTER_POPOVER_QA_DIR</code>, <code>STREAMDECK_FINISH_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>window_banner_tests</code> (banners and start-up state)</th><td><code>STREAMDECK_BANNER_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>studio_text_options_tests</code></th><td><code>STREAMDECK_GUIDED_TEXT_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>overlay_tests</code> (popovers, dialogs, notes)</th><td><code>STREAMDECK_OVERLAY_QA_DIR</code></td></tr>
+                  <tr><th scope="row"><code>autosave_tests</code></th><td><code>STREAMDECK_AUTOSAVE_QA_DIR</code></td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="checks-performance">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I measure performance?</span><span class="more-hint">the optional performance probe</span></summary>
+            <div class="more-body">
+              <p>Run the probe before and after a change, on the same machine. Then compare its <code>PERF</code> lines.</p>
+              <div class="code-block">
+<pre><code># SDECK_PERF_MODEL is the id of any supported model (plus when unset)
+d=$(mktemp -d /var/tmp/sdeck-perf.XXXXXX)
+env -u WAYLAND_DISPLAY TMPDIR="$d" XDG_RUNTIME_DIR="$d" GDK_BACKEND=x11 \
+  SDECK_PERF_MODEL=plus \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --release --offline --bin sdeck-plus \
+  tests::performance_probe::performance_probe \
+  -- --exact --ignored --nocapture</code></pre>
+              </div>
+              <ul>
+                <li>It runs the real window and hub over a simulated device, on scratch data.</li>
+                <li>It prints one <code>PERF</code> line per metric, with the median and the spread.</li>
+                <li>Ordinary test runs ignore it.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-screenshots" aria-labelledby="dev-screenshots-q">
+        <h2 id="dev-screenshots-q">How do I regenerate the screenshots?</h2>
+        <p class="answer"><strong>Run the screenshot test on a private display.</strong> It writes the pictures into <code>docs/screenshots</code>.</p>
+        <div class="code-block">
+<pre><code>STREAMDECK_DOC_SCREENSHOTS_DIR="$PWD/docs/screenshots" \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
+  tests::documentation_screenshots::regenerate_documentation_screenshots_when_explicitly_requested \
+  -- --exact --nocapture --test-threads=1</code></pre>
+        </div>
+        <ul class="points">
+          <li>The captures come from the production widgets, with demonstration profiles and two demonstration plugins.</li>
+          <li>They do not operate a device, change audio output or connect to OBS.</li>
+          <li>The header says <em>Connected</em> without a device.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="screenshots-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does one run write?</span><span class="more-hint">sizes, model previews, two devices</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Whole-window captures are 1150 × 950.</li>
+                <li><code>profile-rail.png</code> is the sidebar alone.</li>
+                <li><code>button-text-editor.png</code> and <code>multi-action-editor.png</code> are the step panel alone.</li>
+                <li><code>page-folders.png</code> is a folder's menu over the window.</li>
+                <li>The rest are single popovers, menus and dialogs, each at its own size.</li>
+              </ul>
+              <h4>Model previews</h4>
+              <p>The same run draws every supported model with no device, as <code>preview-&lt;model id&gt;.png</code>. They appear under <a href="models.html#devices">Your model</a>:</p>
+              <ul>
+                <li><code>preview-plus.png</code>, <code>preview-plus-xl.png</code>, <code>preview-classic.png</code></li>
+                <li><code>preview-xl.png</code>, <code>preview-mini.png</code>, <code>preview-neo.png</code></li>
+              </ul>
+              <h4>Two more windows</h4>
+              <ul>
+                <li><code>main-window-xl.png</code> and <code>main-window-two-devices.png</code> show the default 1150 × 884 window.</li>
+                <li>The second runs a simulated + and + XL through the real hub.</li>
+                <li>So its sidebar shows the <strong>Current</strong> list.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="screenshots-previews">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I write only the model previews?</span><span class="more-hint">one variable, one test</span></summary>
+            <div class="more-body">
+              <p>Yes. Set <code>STREAMDECK_PREVIEW_PNG_DIR</code> and run the preview test:</p>
+              <div class="code-block">
+<pre><code>STREAMDECK_PREVIEW_PNG_DIR=&lt;dir&gt; \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
+  tests::preview_model_tests::previews_render_to_images_for_every_supported_model_without_a_device \
+  -- --exact --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>The list of models comes from the registry. A newly supported model gets its picture automatically.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-simulated" aria-labelledby="dev-simulated-q">
+        <h2 id="dev-simulated-q">Can I try it without the hardware?</h2>
+        <p class="answer"><strong>Yes: a manual launcher opens the real window with simulated Stream Decks.</strong></p>
+        <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus,plus-xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+        </div>
+        <ul class="points">
+          <li>No hardware, real data or network is involved. It runs over scratch folders.</li>
+          <li>The test suite ignores it. It runs until you close the window.</li>
+          <li>GTK tests refuse to start on a desktop. <code>SDECK_TESTS_ON_MY_DESKTOP=1</code> asks for this window on yours.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="simulated-models">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which models can I simulate?</span><span class="more-hint">one or several at once</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><code>SDECK_SIMULATE_MODEL</code> is a comma-separated list of model ids.</li>
+                <li>The ids are <code>plus</code>, <code>plus-xl</code>, <code>classic</code>, <code>xl</code>, <code>mini</code> and <code>neo</code>.</li>
+                <li>The default is <code>plus-xl</code>.</li>
+                <li><code>plus,plus-xl</code> connects both and shows the <strong>Current</strong> selector.</li>
+                <li>Each model has its own command under <a href="models.html#devices">Your model</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="simulated-window">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in the simulated window?</span><span class="more-hint">real hub, demo keys</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The simulated devices are plugged into the real hub.</li>
+                <li>The window uses the app's own icons.</li>
+                <li>The keys carry a few demo bindings instead of your configuration.</li>
+                <li>A simulated device has no physical keys to press.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-virtual-deck" aria-labelledby="dev-virtual-deck-q">
+        <h2 id="dev-virtual-deck-q">How do I check the Virtual Deck?</h2>
+        <p class="answer"><strong>Run its unit tests, menu tests and six test targets.</strong> The menu tests need a <a href="#checks-display">private display</a>.</p>
+        <div class="code-block">
+<pre><code>cargo test --offline --lib virtual
+env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus virtual_deck</code></pre>
+        </div>
+        <ul class="points">
+          <li>The six targets are among <a href="#checks-targets">the test groups</a>.</li>
+          <li>Every test server listens on <code>127.0.0.1</code> only, on a free port.</li>
+          <li>The test binary records the page address instead of opening a browser.</li>
+          <li>Nothing has been tried on a real phone.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="dev-vd-targets">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does each test target cover?</span><span class="more-hint">six targets in <code>tests/</code></span></summary>
+            <div class="more-body">
+              <p>See the <a href="virtual-deck.html#virtual-deck">Virtual Deck</a> for what the feature does.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><code>virtual_deck_server</code></th><td>The server</td></tr>
+                  <tr><th scope="row"><code>virtual_deck_settings</code></th><td>Its settings file</td></tr>
+                  <tr><th scope="row"><code>virtual_device</code></th><td>Its device on the hub</td></tr>
+                  <tr><th scope="row"><code>virtual_deck_page_crypto</code></th><td>The login page's JavaScript, run with Node.js</td></tr>
+                  <tr><th scope="row"><code>virtual_deck_browser_login</code></th><td>Logging in from the login page to the deck page, in headless Chromium</td></tr>
+                  <tr><th scope="row"><code>virtual_deck_page_behaviour</code></th><td>Using the pages in headless Chromium: pictures, presses, holding, the menu, reconnecting, leaving</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="dev-vd-crypto">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the crypto test run?</span><span class="more-hint">Node.js, test vectors, a real server</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It runs the login page's own scripts under Node.js, with a stand-in page, not in a browser.</li>
+                <li>It checks their SHA-256, HMAC-SHA-256 and PBKDF2-HMAC-SHA-256 against published test vectors and against <code>ring</code>.</li>
+                <li>It also does a whole login to a real server on <code>127.0.0.1</code>.</li>
+                <li>Without <code>node</code>, it is skipped with a note.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="dev-vd-browser">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do the browser tests work?</span><span class="more-hint">headless Chromium as a phone</span></summary>
+            <div class="more-body">
+              <p><code>virtual_deck_browser_login</code> opens the pages of <code>src/virtual_deck/page/</code> in headless Chromium against a real server.
+                 <code>virtual_deck_page_behaviour</code> works the same way, with the deck's pictures from the real HID hub.</p>
+              <ul>
+                <li>A Node.js script drives Chromium over the DevTools protocol.</li>
+                <li>It acts as an Android phone with a touch screen, held sideways.</li>
+                <li>It opens <code>http://deck.test:&lt;port&gt;/</code>, a name Chromium maps to <code>127.0.0.1</code>.</li>
+                <li>So the page is not a secure context, as on a phone at a LAN address.</li>
+              </ul>
+              <h4>What must happen</h4>
+              <ul>
+                <li>A wrong password shows its message.</li>
+                <li>The right one reaches the deck, with a live connection that carries a tap to the server.</li>
+                <li>It does so also when the browser still holds the <code>Secure</code> cookie of an earlier HTTPS build.</li>
+                <li>A browser that refuses the session cookie is told so.</li>
+              </ul>
+              <h4>Running it</h4>
+              <ul>
+                <li>Chromium runs with no display, a throwaway profile and no network beyond loopback.</li>
+                <li><code>SDECK_CHROMIUM</code> names another Chromium.</li>
+                <li><code>SDECK_BROWSER_REPORT=1</code> prints every request and cookie decision the login test saw.</li>
+                <li>Without Chromium or <code>node</code>, both browser targets are skipped with a note.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="dev-vd-captures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I capture the Virtual Deck menu?</span><span class="more-hint">off, first time, running</span></summary>
+            <div class="more-body">
+              <p>Yes, into a folder you choose. It captures the menu off, first time and running with two viewers, in both themes. It also captures the window header while on.</p>
+              <div class="code-block">
+<pre><code>STREAMDECK_VIRTUAL_QA_DIR=&lt;dir&gt; \
+  env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \
+  xvfb-run -n 99 -s "-screen 0 1920x1080x24" \
+  cargo test --offline --bin sdeck-plus \
+  tests::virtual_deck_ui_tests::virtual_deck_menu_capture \
+  -- --exact --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>The files have names such as <code>virtual-deck-menu-off-dark.png</code>, <code>virtual-deck-menu-first-time-light.png</code> and <code>virtual-deck-window-dark.png</code>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-device-checks" aria-labelledby="dev-device-checks-q">
+        <h2 id="dev-device-checks-q">How do I check on a real device?</h2>
+        <p class="answer"><strong>Run the opt-in <code>verify_</code> examples.</strong> They act on your real hardware and running programs.</p>
+        <div class="code-block">
+<pre><code>cargo run --offline --example verify_streamdeck -- --device-controls
+cargo run --offline --example verify_streamdeck -- --input
+cargo run --offline --example verify_streamdeck -- --button-text</code></pre>
+        </div>
+        <ul class="points">
+          <li>Close other instances first, so one HID worker owns the device.</li>
+          <li><code>verify_streamdeck</code> is written for the Stream Deck +: <code>--input</code> waits for dial and touch input.</li>
+          <li>The device checks have run on a single Stream Deck + only. Nothing ran on another model or with two devices.</li>
+          <li>To check a plugin project, see <a href="#dev-plugins">writing a plugin</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="verify-deck">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the three options do?</span><span class="more-hint">brightness, input, button text</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><code>--device-controls</code></th><td>Sends real brightness (50%, relative), sleep and wake reports.</td></tr>
+                  <tr><th scope="row"><code>--input</code></th><td>Waits up to 60 seconds for a key press, a dial rotation and a touch gesture.</td></tr>
+                  <tr><th scope="row"><code>--button-text</code></th><td>Uploads horizontal and vertical text to key 1.</td></tr>
+                </table>
+              </div>
+              <p>At the end the tool closes the device. The display goes off, and the keys and strip are cleared.</p>
+            </div>
+          </details>
+          <details class="more" id="verify-programs">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I check OBS, text and media?</span><span class="more-hint">OBS, a Wayland session, mpv</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>cargo run --offline --example verify_obs -- "$HOME/.local/share/sdeck-plus"
+cargo run --offline --example verify_desktop
+dbus-run-session -- cargo run --offline --example verify_multimedia -- /path/to/silent.wav</code></pre>
+              </div>
+              <h4>OBS</h4>
+              <ul>
+                <li>Set up <code>obs.json</code> through the app first.</li>
+                <li>The check authenticates, asks for scenes and output state, and selects the current scene again.</li>
+                <li>It does not record or stream.</li>
+              </ul>
+              <h4>Text</h4>
+              <ul>
+                <li>It sends exact Unicode text into its own window.</li>
+                <li>It needs a real Wayland session.</li>
+              </ul>
+              <h4>Media</h4>
+              <ul>
+                <li>It runs mpv on an isolated D-Bus session.</li>
+                <li>It needs a local silent audio file and the <code>mpv-mpris</code> plugin.</li>
+              </ul>
+              <p class="status-note">Keep <code>dbus-run-session</code> in front of the media check. Without it, the check controls your real media players.</p>
+            </div>
+          </details>
+          <details class="more" id="verify-widgets">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I capture the widgets without a device?</span><span class="more-hint">the UI showcase</span></summary>
+            <div class="more-body">
+              <p>Yes. This captures the primitive UI widgets. It uses no device and runs no actions.</p>
+              <div class="code-block">
+<pre><code>cargo run --offline --example ui_showcase -- &lt;capture-dir&gt;</code></pre>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-code" aria-labelledby="dev-code-q">
+        <h2 id="dev-code-q">How is the code organized?</h2>
+        <p class="answer"><strong>A core library (<code>src/lib.rs</code>) and the GTK app on top of it (<code>src/main.rs</code>).</strong></p>
+        <ul class="points">
+          <li>Keep device work off the GTK thread.</li>
+          <li>Closing the window must not stop bindings, polling or timers. Shutdown owns cleanup.</li>
+          <li>GTK checks keep a single owning test thread.</li>
+          <li>Run <a href="#dev-checks">the checks</a> after you change code or tests.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="code-map">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which file does what?</span><span class="more-hint">the code map</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table wrap-keys">
+                  <tr><th scope="row"><code>src/main.rs</code></th><td>Startup and command line</td></tr>
+                  <tr><th scope="row"><code>src/window.rs</code>, <code>src/window/session.rs</code></th><td>The configuration window: opening and closing, worker lifecycle, one session per model</td></tr>
+                  <tr><th scope="row"><code>src/tests.rs</code>, <code>src/tests/</code></th><td>The GTK binary's test fixtures and window tests</td></tr>
+                  <tr><th scope="row"><code>src/binding_ui.rs</code>, <code>src/binding_ui/</code>, <code>src/form_widgets.rs</code></th><td>One model's binding editor: the form and its live information fields, the control and event it is on, and the form's building blocks</td></tr>
+                  <tr><th scope="row"><code>src/artwork_ui.rs</code>, <code>src/artwork_ui/</code>, <code>src/event_surface.rs</code></th><td>The preview's pictures and live readings, the pictures the device is to draw, and what events change in the window, live input included</td></tr>
+                  <tr><th scope="row"><code>src/feature_runtime.rs</code>, <code>src/feature_runtime/worker.rs</code>, <code>src/layer_commands.rs</code></th><td>Serialized action work and store writes, profiles, page returns, feedback</td></tr>
+                  <tr><th scope="row"><code>src/features.rs</code>, <code>src/feature_runtime/multi.rs</code>, <code>src/multi_editor.rs</code>, <code>src/action_form.rs</code></th><td>Multi action: model and validation, the step sequencer, the step list and popover, and the action form shared by the editor and the step popover</td></tr>
+                  <tr><th scope="row"><code>src/event_api.rs</code>, <code>src/event_api/hub.rs</code>, <code>src/event_api/device_worker.rs</code></th><td>The HID hub: its events, one thread that lists devices, and one worker thread per device</td></tr>
+                  <tr><th scope="row"><code>src/device_model.rs</code>, <code>src/device_roots.rs</code></th><td>Model registry and each model's data folder</td></tr>
+                  <tr><th scope="row"><code>src/preview_layout.rs</code></th><td>Preview geometry for any registry model</td></tr>
+                  <tr><th scope="row"><code>src/studio.rs</code>, <code>src/studio/</code></th><td>The window's parts. Header, banners, start-up state, sidebar tree, page path and empty-page guide. Also step panel, action picker, button text options, strip pictures, plugin and OBS popovers.</td></tr>
+                  <tr><th scope="row"><code>src/autosave.rs</code>, <code>src/feature_runtime/binding_save.rs</code></th><td>Autosave, the session's Undo history, one tracked write per edit and what happens when a write fails</td></tr>
+                  <tr><th scope="row"><code>src/close_guard.rs</code></th><td>The question before closing or quitting loses an edit the disk did not take</td></tr>
+                  <tr><th scope="row"><code>src/layers/control_edit.rs</code>, <code>src/local_artwork/edit.rs</code>, <code>src/layers/root_lock.rs</code></th><td>Compare-and-restore of one control's bindings and artwork, and the lock a save or import holds on its configuration folder</td></tr>
+                  <tr><th scope="row"><code>src/protocol.rs</code>, <code>src/protocol/legacy_mini.rs</code>, <code>src/image_output.rs</code>, <code>src/image_output/bmp.rs</code></th><td>Protocol families (Expanded and Legacy Mini): input decoding, feature reports, picture encoding (JPEG, or BMP for the Mini) and output reports</td></tr>
+                  <tr><th scope="row"><code>src/config_bundle.rs</code></th><td>Configuration export, image references, validation, backup and restore</td></tr>
+                  <tr><th scope="row"><code>src/info.rs</code>, <code>src/info_render.rs</code></th><td>Live readings and the key and section compositor</td></tr>
+                  <tr><th scope="row"><code>src/desktop_actions/audio_output.rs</code></th><td>Fixed and rotating PipeWire output selection</td></tr>
+                  <tr><th scope="row"><code>src/tray.rs</code>, <code>src/autostart.rs</code></th><td>Tray menu, About dialog, login startup entry</td></tr>
+                  <tr><th scope="row"><code>src/virtual_deck.rs</code>, <code>src/virtual_deck/</code></th><td>The Virtual Deck's plain HTTP and WebSocket server. Challenge-response login, sessions, the port's settings file, the deck and login pages. The password verifier is held in memory.</td></tr>
+                  <tr><th scope="row"><code>src/virtual_deck_ui.rs</code>, <code>src/virtual_deck_ui/</code>, <code>src/event_api/virtual_device.rs</code></th><td>The Virtual Deck's header menu section with its glue thread, and the virtual device the hub serves</td></tr>
+                  <tr><th scope="row"><code>src/ui.rs</code>, <code>src/ui/overlay.rs</code>, <code>DESIGN.md</code></th><td>Shared controls, popovers, dialogs and notes; layout and accessibility contract</td></tr>
+                  <tr><th scope="row"><code>src/ui/scaled_bin.rs</code>, <code>src/ui/stable_width.rs</code></th><td>Layout containers: the preview's 0.6×–1.35× scale and the side columns' widths</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="dev-event-api">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do HID events reach the app?</span><span class="more-hint">the in-process event API, its threads</span></summary>
+            <div class="more-body">
+              <p><code>src/event_api.rs</code> defines <code>MonitorEvent</code>, the typed boundary between the HID side and the app.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><code>Connection(ConnectionState)</code></th><td>Devices found, lost or unusable</td></tr>
+                  <tr><th scope="row"><code>Input</code></th><td>Decoded HID input, with the device and model it came from</td></tr>
+                  <tr><th scope="row"><code>ArtworkResult</code></th><td>How a picture upload ended</td></tr>
+                  <tr><th scope="row"><code>AppEvent</code></th><td>Internal events of the app</td></tr>
+                  <tr><th scope="row"><code>Heartbeat</code></th><td>A probe that consumers ignore</td></tr>
+                </table>
+              </div>
+              <h4>Threads and ownership</h4>
+              <ul>
+                <li><code>start_hid_monitor</code> returns an owned <code>HidController</code>, with an artwork sender.</li>
+                <li>It can be cancelled explicitly. Its cleanup joins the threads and is safe to run twice.</li>
+                <li>One hub thread lists the devices, and keeps looking for new ones.</li>
+                <li>Each device has its own worker thread. It restores brightness, reads with a timeout and writes pictures one at a time.</li>
+                <li>Only the newest pending artwork snapshot is applied.</li>
+                <li>GTK polls results with a short GLib timer.</li>
+              </ul>
+              <h4>Input and network</h4>
+              <ul>
+                <li>The decoder checks the report ID before it decodes input.</li>
+                <li>On all models but the Mini, it also checks the declared little-endian payload length.</li>
+                <li>The Mini's reports carry no length.</li>
+                <li>The event API opens no TCP, HTTP or WebSocket listener.</li>
+                <li>The app's only listener is the Virtual Deck's plain HTTP and WebSocket server, and only while it is on.</li>
+                <li>The Virtual Deck is internally a model with the Classic's geometry, id <code>virtual-classic</code>.</li>
+                <li>It reaches the hub through <code>HidController::attach_virtual</code> and <code>detach_virtual</code>. See <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DEVICES.md">DEVICES.md</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="device-registry">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I add a Stream Deck model?</span><span class="more-hint">one registry entry, then DEVICES.md</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Every supported model is one entry in a registry, <code>src/device_model.rs</code>.</li>
+                <li>The editor, stores, previews and screenshot generator read it instead of fixed numbers.</li>
+                <li>All six entries are supported. Each is described from Elgato's HID page for the model.</li>
+                <li>The original Stream Deck (<code>0x0060</code>), the Pedal, the Studio and the Mobile have no entry.</li>
+              </ul>
+              <p>To add a model, follow the steps in <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DEVICES.md">DEVICES.md</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <span class="anchor" id="data-tray-lifecycle"></span>
+      <section class="topic" id="data-files" aria-labelledby="data-files-q">
+        <h2 id="data-files-q">Which data files are there?</h2>
+        <p class="answer"><strong>Each model keeps its configuration in one folder, in these files.</strong></p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row"><code>layers.conf</code></th><td>Keypad layers and bindings</td></tr>
+            <tr><th scope="row"><code>touchscreen.json</code></th><td>Touchscreen pages and their dials</td></tr>
+            <tr><th scope="row"><code>organization.json</code></th><td>Profiles, folders and pages</td></tr>
+            <tr><th scope="row"><code>info.json</code></th><td>Live information</td></tr>
+            <tr><th scope="row"><code>obs.json</code></th><td>OBS settings</td></tr>
+            <tr><th scope="row"><code>artwork.conf</code>, <code>assets/</code></th><td>The artwork manifest and the copied pictures</td></tr>
+            <tr><th scope="row"><code>links/</code></th><td>Links to the <a href="controls.html#sound-files">sounds and files</a> that bindings use</td></tr>
+            <tr><th scope="row"><code>button-errors.log</code></th><td>Removed or unknown records, with their reasons</td></tr>
+            <tr><th scope="row"><code>keypad-background.conf</code></th><td>Background pictures, on the Classic and Virtual Deck only</td></tr>
+          </table>
+        </div>
+        <ul class="points">
+          <li>The Stream Deck + uses the folder itself. Every other model has <a href="models.html#device-data">its own set</a> under <code>devices/&lt;id&gt;/</code>.</li>
+          <li><a href="install.html#backup">Where the folder is, and how to back it up</a>.</li>
+          <li><a href="troubleshooting.html#config-broken">What happens with a damaged, newer or unknown record</a>.</li>
+          <li><a href="models.html#shared-files">Settings shared by all models</a> are in the config folder.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="data-lock">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can two copies of the app write at once?</span><span class="more-hint">the folder lock</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A save or an import holds its configuration folder while it writes.</li>
+                <li>Another copy of sdeck-plus waits for it instead of mixing writes.</li>
+                <li>After 2 seconds it gives up: <em>… is still being saved by another task or copy of sdeck-plus; try again</em>.</li>
+                <li>A leftover temporary file never blocks a save.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="data-organization">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in organization.json?</span><span class="more-hint">version 2, older data</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It stores profiles, folders and pages.</li>
+                <li>It is version 2, with stable page-owner keys.</li>
+                <li>Version-1 folders attach to their former parent's first surviving page.</li>
+                <li>Flat layers load as independent profiles.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="data-layers">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are layers.conf rows written?</span><span class="more-hint">tab-separated, Neo rows</span></summary>
+            <div class="more-body">
+              <p>Rows are tab-separated, with hex-encoded page names. On the Stream Deck Neo they look like this, with tabs between the fields:</p>
+              <div class="code-block">
+<pre><code>binding &lt;page&gt; tb:1 &lt;action&gt;
+binding &lt;page&gt; window none
+info &lt;page&gt; window &lt;source&gt;</code></pre>
+              </div>
+              <ul>
+                <li>Each touch button is bound like a key, as <code>tb:1</code> or <code>tb:2</code>.</li>
+                <li>The info window's live information is a <code>window</code> binding, whose action is always <code>none</code>, with its <code>info</code> row.</li>
+                <li>Legacy <code>brightness-v1</code> and <code>scroll-v1</code> records load as typed actions.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="data-background">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How is a background picture stored?</span><span class="more-hint">keypad-background.conf</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Only <code>devices/classic/</code> and <code>devices/virtual-classic/</code> can hold <code>keypad-background.conf</code>.</li>
+                <li>It sits beside the artwork manifest.</li>
+                <li>After a version line, each row holds the page, <code>touch-strip-background</code> and the copied image.</li>
+                <li>The file exists only while a page has a background.</li>
+                <li>It travels in configuration bundles.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="touchscreen-data">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in touchscreen.json?</span><span class="more-hint">format versions, upgrades, safe saving</span></summary>
+            <div class="more-body">
+              <h4>Format versions</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Version 2</th><td>The base format, and what an upgraded setup is written as. Older app versions cannot read it.</td></tr>
+                  <tr><th scope="row">Version 3</th><td>While a touch page has <a href="controls.html#merged-sections">merged sections</a>.</td></tr>
+                  <tr><th scope="row">Version 4</th><td>While a dial or touch section is information only. It also covers merged sections.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li><em>Information only</em> means live information or a delayed return, with no action of its own.</li>
+                <li>A file without such a control keeps version 2 or 3, byte for byte, so earlier versions go on reading it.</li>
+                <li>An existing version 2 or 3 file that already has such controls is read as it is.</li>
+                <li>Opening never rewrites it. The next save writes version 4.</li>
+                <li>A higher version means a newer sdeck-plus wrote it. It is refused by name, left untouched, and saving stays off.</li>
+                <li>Update sdeck-plus, then start it again. <a href="troubleshooting.html#config-broken">Fix a problem</a> quotes the message.</li>
+              </ul>
+              <h4>Upgrading an old setup</h4>
+              <ul>
+                <li>Existing configurations migrate automatically.</li>
+                <li>Each distinct touch and dial configuration in a profile becomes a touchscreen page. Equal ones share a page.</li>
+                <li>Actions, None bindings, delayed returns, information and image references are preserved.</li>
+                <li>Upgraded version-1 touch pages keep their edits.</li>
+                <li>They receive a copy of the dials from their profile's main keypad page.</li>
+                <li>Legacy records are retained, and the migration is not repeated.</li>
+              </ul>
+              <h4>Safe saving</h4>
+              <ul>
+                <li>Invalid touchscreen configuration blocks saving instead of replacing the file.</li>
+                <li><code>layers.conf</code> and <code>touchscreen.json</code> are staged together.</li>
+                <li>If the final replacement fails, the previous layer file is restored.</li>
+                <li>A synced recovery journal lets startup restore or keep the pair after an interrupted save.</li>
+                <li>Unreadable recovery state is reported, never silently replaced.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dev-plugins" aria-labelledby="dev-plugins-q">
+        <h2 id="dev-plugins-q">How do I write a plugin?</h2>
+        <p class="answer"><strong>Read the <a href="plugin-sdk.html">plugin SDK guide</a> and copy <a href="https://github.com/aldosilvestre/sdeck-plus/tree/main/examples/plugin-template"><code>examples/plugin-template</code></a>.</strong></p>
+        <div class="code-block">
+<pre><code>cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt;
+cargo test --offline --test plugin_sdk</code></pre>
+        </div>
+        <ul class="points">
+          <li>Plugins are separate projects, one repository each. Adding one never touches this repository.</li>
+          <li>The template is a Python 3 project with its own unit tests.</li>
+          <li>The guide is for authors. <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/docs/plugins.md"><code>docs/plugins.md</code></a> is the host contract.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="plugin-checks">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the two commands check?</span><span class="more-hint">and when a plugin really runs</span></summary>
+            <div class="more-body">
+              <h4><code>plugin_validate</code></h4>
+              <ul>
+                <li>It only reads a plugin project. It copies it into a temporary root and runs nothing.</li>
+                <li>Add <code>--invoke &lt;action&gt;</code> to run that plugin once, on purpose, with your privileges.</li>
+                <li><code>--query &lt;action&gt;</code> runs it too, and asks for the value it shows.</li>
+              </ul>
+              <h4><code>plugin_sdk</code></h4>
+              <ul>
+                <li>This test keeps the guide honest.</li>
+                <li>It runs the template through the validator and compares the guide's limits with the code.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>
