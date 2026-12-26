@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Deck · sdeck-plus documentation</title>
+<meta name="description" content="Use a phone or browser on your network as a 15-key deck: turn it on, open it, manage viewers and know what plain HTTP exposes.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/virtual-deck.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/virtual-deck.html">
+<meta property="og:title" content="Virtual Deck · sdeck-plus">
+<meta property="og:description" content="Use a phone or browser on your network as a 15-key deck: turn it on, open it, manage viewers and know what plain HTTP exposes.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Virtual Deck · sdeck-plus">
+<meta name="twitter:description" content="Use a phone or browser on your network as a 15-key deck: turn it on, open it, manage viewers and know what plain HTTP exposes.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Virtual Deck</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html" aria-current="page">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#virtual-deck">Phone as a deck</a></li>
+          <li><a href="#vd-turn-on">Turn it on</a></li>
+          <li><a href="#vd-phone">Open on a phone</a></li>
+          <li><a href="#vd-use">Use the page</a></li>
+          <li><a href="#vd-viewers">Viewers, password, port</a></li>
+          <li><a href="#vd-profiles">Profiles and files</a></li>
+          <li><a href="#vd-security">Security</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>Virtual Deck</h1>
+      <p class="lead">Use a phone or a browser on your network as a 15-key deck.</p>
+
+      <section class="topic" id="virtual-deck" aria-labelledby="virtual-deck-q">
+        <h2 id="virtual-deck-q">Can I use a phone as a Stream Deck?</h2>
+        <p class="answer"><strong>Yes. Turn on Menu &gt; Virtual Deck.</strong> Phones, tablets and browsers on your local network can then open a 15-key deck with your password.</p>
+        <ul class="points">
+          <li>It is a web page, so there is nothing to install on the phone.</li>
+          <li>A key you press there runs its action on this computer.</li>
+          <li>You need no Stream Deck. It can also run next to a plugged-in one.</li>
+          <li>Automated tests and headless browsers check it, <a href="#vd-tested">not yet real phones</a>.</li>
+        </ul>
+        <p class="status-note"><strong>Read <a href="#vd-security">Is it safe?</a> before you turn it on.</strong> The page is not encrypted, and its keys can run commands on this computer.</p>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-deck">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is on the deck?</span><span class="more-hint">keys, pictures, no dials</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>15 keys</strong> in five columns and three rows, laid out like a <a href="models.html#device-classic">Stream Deck Classic</a>.</li>
+                <li>A key has a press action and an optional hold action. It shows pictures, text and live information.</li>
+                <li>Each keypad page can have a background picture, set as on the Classic.</li>
+                <li>There are no dials and no touch strip.</li>
+                <li>It is not a USB device, so it has no USB ids and is never detected. You turn it on from the Menu.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-actions">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What can its keys do?</span><span class="more-hint">what a plugged-in deck's keys do</span></summary>
+            <div class="more-body">
+              <p>A press goes through the same hub and action worker as on a plugged-in Stream Deck, with the same two-second key hold.</p>
+              <ul>
+                <li>Start apps and commands, and control media and volume.</li>
+                <li>Switch OBS scenes, start timers and chain multi actions.</li>
+                <li>Run plugin actions and show live information on the keys.</li>
+              </ul>
+              <p>See <a href="controls.html#actions">the actions you can use</a> and <a href="obs-plugins.html#obs-actions">what a key can do in OBS</a>.</p>
+              <p>You can use it to try a deck before you buy one, or as one more deck to carry around the room.</p>
+            </div>
+          </details>
+          <details class="more" id="vd-tested">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How was it tested?</span><span class="more-hint">automated tests and headless browsers only</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Server:</strong> it runs as a real plain HTTP server on <code>127.0.0.1</code>. A WebSocket client logs in to it with the challenge-response.</li>
+                <li><strong>Login page:</strong> its JavaScript runs under Node.js, against published test vectors and a real server on <code>127.0.0.1</code>.</li>
+                <li><strong>Settings file and device:</strong> the file and the virtual device on the hub have tests of their own.</li>
+                <li><strong>Menu:</strong> GTK tests on an off-screen display.</li>
+                <li><strong>Pages:</strong> automated tests run them against a real server in headless Chromium, at 844 × 390 and 390 × 844. Earlier checks also used 915 × 412 and 1280 × 720.</li>
+              </ul>
+              <p class="status-note"><strong>It has not yet been tried on real phones.</strong> So it is unconfirmed how a phone shows the <em>Not secure</em> notice, how long login takes and how full screen behaves.</p>
+              <p>The commands are in <a href="development.html#dev-virtual-deck">Virtual Deck checks</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-turn-on" aria-labelledby="vd-turn-on-q">
+        <h2 id="vd-turn-on-q">How do I turn it on?</h2>
+        <p class="answer"><strong>Open Menu and turn on Virtual Deck.</strong> The first time, you set a password.</p>
+        <ol class="guide-steps">
+          <li>Open <strong>Menu</strong>, at the top right of the window.</li>
+          <li>Turn on the <strong>Virtual Deck</strong> switch, below <strong>Export configuration…</strong>.</li>
+          <li>Type a password of 8 to 128 characters in <strong>New password</strong> and in <strong>Repeat it</strong>.</li>
+          <li>Press <strong>Save and turn on</strong>.</li>
+        </ol>
+        <ul class="points">
+          <li>The deck is off every time sdeck-plus starts.</li>
+          <li>The password is never saved. sdeck-plus forgets it when you quit.</li>
+          <li>Closing the window to the <a href="install.html#tray">tray</a> does not turn the deck off.</li>
+          <li>To stop it, turn the switch off or quit sdeck-plus.</li>
+        </ul>
+        <figure>
+          <a class="zoom" href="screenshots/configuration-menu.png" data-caption="The Menu, with the Virtual Deck switch below Import configuration and Export configuration">
+            <img width="468" height="309" src="screenshots/configuration-menu.png" loading="lazy" decoding="async" alt="The Menu, with Help, Updates, Import configuration, Export configuration and the Virtual Deck switch, which is off">
+          </a>
+          <figcaption>The switch is at the bottom of the Menu.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-password">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How does the password work?</span><span class="more-hint">the form, its rules, how long it lasts</span></summary>
+            <div class="more-body">
+              <p>After sdeck-plus starts, there is no password yet. So the first time, the switch stays on and a form opens below it.</p>
+              <p>The form says <em>Set a password for this session. It is forgotten when sdeck-plus closes.</em></p>
+              <ul>
+                <li><strong>Cancel</strong> turns the switch back off. So does turning the switch off while the form is open.</li>
+                <li>Nothing runs until <strong>Save and turn on</strong>: no server, no device, no header badge.</li>
+                <li>The server never starts without a password.</li>
+                <li>A password that is too short or too long is refused: <em>At least 8 characters.</em> or <em>At most 128 characters.</em></li>
+                <li>Both fields must match, or the form says <em>The passwords do not match.</em></li>
+                <li>What you type shows as small dots. The eye icon in each field shows it.</li>
+              </ul>
+              <h4>How long it lasts</h4>
+              <ul>
+                <li>It is never saved, not even as a hash. sdeck-plus holds only a verifier made from it, in memory, once the deck is on.</li>
+                <li>Turning the deck off and on again, while sdeck-plus runs, uses it again without asking.</li>
+                <li>Once sdeck-plus closes, it is forgotten. The form asks again the next time.</li>
+                <li>Type the same password or a new one. Pages then log in with it.</li>
+                <li>The port and the deck's profiles, pages, actions and pictures are remembered. See <a href="#vd-files">what it saves</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-started">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens once it is on?</span><span class="more-hint">address, header badge, connection line</span></summary>
+            <div class="more-body">
+              <p>After the first time, the switch alone does this until you quit sdeck-plus.</p>
+              <ul>
+                <li>The server starts, the Virtual Deck joins the connected devices and the menu shows the page address.</li>
+                <li>No browser window opens by itself. Use <strong>Open</strong> in the menu, or the QR code on a phone.</li>
+                <li>The header shows a violet <strong>Virtual Deck on · 0 viewers</strong> badge. Hover it for the address.</li>
+                <li>With no other device, the <a href="troubleshooting.html#connection-status">connection line</a> reads <em>Virtual Deck — served at http://…/</em>, not USB ids.</li>
+                <li>With other devices connected, the address is in the connection details.</li>
+                <li>Turning it off, or quitting, stops the server, disconnects every page and removes the device, like unplugging it.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-start-fails">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if it does not turn on?</span><span class="more-hint">busy port, unusable settings file</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>After Save and turn on:</strong> the switch stays on. The form says why and keeps what you typed.</li>
+                <li>A busy port reads <em>Port 8765 is already in use.</em> Free the port and press <strong>Save and turn on</strong> again, or press <strong>Cancel</strong>.</li>
+                <li><strong>Later, with the session's password:</strong> the switch goes back off and the menu says why.</li>
+                <li><strong>Settings file that cannot be used:</strong> the switch stays off and the menu says why. See <a href="#vd-files">what it saves</a>.</li>
+                <li>The <strong>Port</strong> field shows only while the deck is on. To start on another port, write it in <a href="#vd-files"><code>virtual-deck.json</code></a>.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-phone" aria-labelledby="vd-phone-q">
+        <h2 id="vd-phone-q">How do I open it on my phone?</h2>
+        <p class="answer"><strong>Scan the QR code in the menu.</strong> The phone must be on the same network as the computer.</p>
+        <ol class="guide-steps">
+          <li>With the deck on, open <strong>Menu</strong> on the computer.</li>
+          <li>Scan the QR code with the phone, or type the address shown beside it.</li>
+          <li>Type the password on the page and press <strong>Connect</strong>.</li>
+        </ol>
+        <ul class="points">
+          <li>Type <code>http://</code>. The server does not speak HTTPS, so an <code>https://</code> address does not open the page.</li>
+          <li>The browser marks the page <em>Not secure</em>. That is <a href="#vd-security">expected</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-address">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What address does the menu show?</span><span class="more-hint">QR code, Copy and Open</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The address is <code>http://&lt;lan-ip&gt;:8765/</code>, unless you <a href="#vd-port">changed the port</a>.</li>
+                <li><code>&lt;lan-ip&gt;</code> is the computer's local network address. Private addresses come first; hover the address for the others.</li>
+                <li>Beside it are its QR code, <strong>Copy</strong> and <strong>Open</strong>.</li>
+                <li>The QR code holds the address only, never the password.</li>
+                <li>If it shows <code>127.0.0.1</code>, no network address was found, and a phone cannot open it.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-login-page">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the login page say?</span><span class="more-hint">tries left, JavaScript, old browsers</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It says <em>Ask the person running sdeck-plus for the password.</em></li>
+                <li>An eye button shows or hides what you typed.</li>
+                <li>After a wrong password, it says how many tries are left.</li>
+                <li>It needs JavaScript. Without it, the page reads <em>This page needs JavaScript to log in.</em></li>
+                <li>A browser too old for the login reads <em>This browser cannot log in here. Try a newer browser.</em></li>
+                <li>While the button reads <em>Checking…</em>, the phone works out a proof from the password. This can take a moment.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-browser">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if the browser warns me or the page does not open?</span><span class="more-hint">Not secure, HTTPS only, firewall</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>No certificate warning appears.</li>
+                <li>Because the page is plain HTTP, the browser says <em>Not secure</em> in the address bar. It may add a note at the password field.</li>
+                <li>A browser set to use HTTPS only shows its own notice before any plain HTTP page. Choose to continue to the site.</li>
+                <li>sdeck-plus never changes firewall rules. If a firewall blocks the port, phones cannot reach the page until you allow it.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-use" aria-labelledby="vd-use-q">
+        <h2 id="vd-use-q">How do I use the page?</h2>
+        <p class="answer"><strong>Hold the phone sideways and tap a key.</strong> Hold a key for two seconds to run its hold action, if it has one.</p>
+        <ul class="points">
+          <li>Several fingers can hold several keys at once.</li>
+          <li>The menu button, on the right, has <strong>Leave</strong> and, where the browser allows it, <strong>Full screen</strong>.</li>
+          <li>The page cannot keep the screen on, so the phone dims and locks as usual.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-gestures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do pressing and holding work?</span><span class="more-hint">fingers, mouse, keyboard, hold bar</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>In landscape, the keys fill the screen, inside its safe areas, with no zoom and no page scroll.</li>
+                <li>Held upright, the page says <em>Turn your phone sideways for bigger keys. The deck still works here.</em></li>
+                <li>Each finger holds its own key. Sliding off a key lets it go.</li>
+                <li>A long press never opens a context menu.</li>
+                <li>With a mouse, the left button presses. A focused key also presses with <kbd>Enter</kbd> or <kbd>Space</kbd>.</li>
+                <li>A bar appears on a held key after 0.3 s. It is full at 2 s, when the hold action runs, as on the device.</li>
+                <li>The device's brightness dims the page's keys.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-menu">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in the page's menu?</span><span class="more-hint">status, full screen, leave</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The menu button is at the right edge, or at the top right when you hold the phone upright.</li>
+                <li>The menu shows the status and the address.</li>
+                <li><strong>Full screen</strong> shows only where the browser supports it. On Android it also asks to stay in landscape.</li>
+                <li><strong>Leave</strong> logs the page out.</li>
+                <li>A dot at the top right of the screen is green while connected.</li>
+              </ul>
+              <p>The screen is not kept on because browsers offer that (Screen Wake Lock) only to HTTPS pages. Lengthen the phone's screen timeout if it gets in the way.</p>
+            </div>
+          </details>
+          <details class="more" id="vd-connection">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if the page loses the connection?</span><span class="more-hint">what the page says, what to do</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><em>Connection lost. Reconnecting…</em></th><td>The keys pause and the page retries on its own. <strong>Try now</strong> retries at once.</td></tr>
+                  <tr><th scope="row"><em>The Virtual Deck was turned off in sdeck-plus.</em></th><td>The page waits. When the deck is back on, it shows the login page, because turning off ends every login.</td></tr>
+                  <tr><th scope="row"><em>This device was disconnected from sdeck-plus.</em></th><td>Press <strong>Log in again</strong>.</td></tr>
+                  <tr><th scope="row"><em>The password changed. Log in again.</em></th><td>Press <strong>Log in again</strong>.</td></tr>
+                </table>
+              </div>
+              <p>Hiding the page lets go of every key.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-viewers" aria-labelledby="vd-viewers-q">
+        <h2 id="vd-viewers-q">Who is connected, and how do I change the password or port?</h2>
+        <p class="answer"><strong>Open Menu while the deck is on.</strong> It lists each connected page, with a <strong>Disconnect</strong> button.</p>
+        <ul class="points">
+          <li><strong>Change…</strong>, beside <strong>Password</strong>, sets a new password and disconnects every page.</li>
+          <li><strong>Port</strong> is 8765 until you change it.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-list">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the viewer list show?</span><span class="more-hint">browser, address, Disconnect</span></summary>
+            <div class="more-body">
+              <p><strong>Viewers (n)</strong> lists each connected page:</p>
+              <ul>
+                <li>its browser and system, for example <em>Android · Chrome 131</em>;</li>
+                <li>its address and since when, for example <em>192.168.1.73 · since 21:04</em>;</li>
+                <li>a <strong>Disconnect</strong> button.</li>
+              </ul>
+              <p><strong>Disconnect</strong> ends that page's login and closes every page of that login. It has to log in again.</p>
+              <p>With nobody connected, the list reads <em>No one is viewing the deck yet.</em> The header badge counts the viewers.</p>
+            </div>
+          </details>
+          <details class="more" id="vd-shared">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can several phones use it at once?</span><span class="more-hint">yes, their presses combine</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Yes. Up to 8 pages can show the deck at the same time.</li>
+                <li>A key goes down with the first page that presses it, and up when the last one lets go.</li>
+                <li>When a page's connection ends, the keys it held are let go.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-change-password">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I change the password?</span><span class="more-hint">Change…, every page logs in again</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Change…</strong> opens the same two fields and a <strong>Change password</strong> button.</li>
+                <li>The form warns: <em>Changing the password disconnects every viewer.</em></li>
+                <li>Then every page is disconnected and must log in with the new password.</li>
+                <li>The new password replaces the old one in memory until you quit. Nothing is saved.</li>
+                <li>You are not asked for the old password.</li>
+                <li>While the server restarts after a port change, the change waits. You read <em>The server is restarting. Change the password once it is on.</em></li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-port">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I change the port?</span><span class="more-hint">1024 to 65535, restarts the server</span></summary>
+            <div class="more-body">
+              <ol>
+                <li>Type a port from 1024 to 65535 in <strong>Port</strong>. The menu says <em>Press Enter to restart the server on it.</em></li>
+                <li>Press <kbd>Enter</kbd>. Another number reads <em>Use a port from 1024 to 65535.</em></li>
+              </ol>
+              <ul>
+                <li>The server starts on the new port first. If it cannot (<em>Port 8765 is already in use.</em>), the old one keeps running.</li>
+                <li>The new port is remembered for next time.</li>
+                <li>If it cannot be saved, the menu says <em>The server now runs on port N, but the port could not be remembered: …</em></li>
+                <li>Pages at the old address read that the deck was turned off. Open the new address on them and log in.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-profiles" aria-labelledby="vd-profiles-q">
+        <h2 id="vd-profiles-q">Does it have its own profiles?</h2>
+        <p class="answer"><strong>Yes. It is a model of its own.</strong> Its setup is independent of any plugged-in Stream Deck's.</p>
+        <ul class="points">
+          <li>It has its own profiles, pages, folders, actions and pictures.</li>
+          <li>Turn it on to set it up in the window.</li>
+          <li>It can run at the same time as a plugged-in deck.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-configure">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I set up its keys?</span><span class="more-hint">in the window, while it is on</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>With no other device, the window shows it. Its preview is titled <em>VIRTUAL DECK</em>.</li>
+                <li>With other devices connected, it is the last entry of the <a href="models.html#current-device"><strong>Current</strong> list</a>.</li>
+                <li>It is never remembered as the last model shown, because it is off at the next start.</li>
+                <li>Then set up each key <a href="controls.html#configure">as on any deck</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-export">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I import its configuration into a real deck?</span><span class="more-hint">no, each model keeps its own</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>No. Its exports name the model <code>virtual-classic</code>, and every other model refuses them.</li>
+                <li>The message is <em>This configuration is for Virtual Deck; connect that model to import it.</em></li>
+                <li>The Virtual Deck refuses the other models' files in the same way.</li>
+              </ul>
+              <p>See <a href="install.html#backup-models">which files you can import</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="vd-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does it save, and where?</span><span class="more-hint">the port and its profiles, never the password</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Profiles and artwork</th><td><code>~/.local/share/sdeck-plus/devices/virtual-classic/</code>. With <code>XDG_DATA_HOME</code> set, it is under that folder instead of <code>~/.local/share</code>. It also holds background pictures, live information and OBS settings.</td></tr>
+                  <tr><th scope="row">The port</th><td><code>virtual-deck.json</code> in <code>$XDG_CONFIG_HOME/sdeck-plus</code>, or <code>~/.config/sdeck-plus</code>.</td></tr>
+                </table>
+              </div>
+              <p>See also <a href="models.html#device-data">the folder of each model</a>.</p>
+              <h4>virtual-deck.json</h4>
+              <ul>
+                <li>It holds the port only, for example <code>{"port":8765}</code>.</li>
+                <li>It is written atomically, and only your user can read it (0600).</li>
+                <li>Nothing about the password is ever written to it or anywhere else. It lives in memory for the session.</li>
+                <li>A file that cannot be read or validated is kept as it is. Nothing is saved, and the switch stays off with the reason.</li>
+                <li>Repair or remove that file. Removing it forgets the port.</li>
+              </ul>
+              <h4>Left by an earlier version</h4>
+              <ul>
+                <li>An older file may also hold a password: an Argon2id <code>password_hash</code>, or <code>salt</code>, <code>iterations</code>, <code>stored_key</code> and <code>server_key</code>.</li>
+                <li>The file is still valid and its port is kept. Those fields are ignored.</li>
+                <li>They are dropped at the next save: <strong>Save and turn on</strong>, or a port change.</li>
+                <li>The <code>virtual/</code> certificate folder of an older version is no longer used. It is left as it is, and you can remove it.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="vd-security" aria-labelledby="vd-security-q">
+        <h2 id="vd-security-q">Is it safe?</h2>
+        <p class="answer"><strong>Use it only on a network you trust.</strong> The page uses plain HTTP, so nothing on it is encrypted.</p>
+        <ul class="points">
+          <li>Anyone with the password can press the keys. Their actions run on this computer: <strong>Run command</strong> (shell commands), shortcuts and typed text too.</li>
+          <li>Anyone watching the network sees the key pictures and your presses. They could copy your login and use the deck.</li>
+          <li>The real page never sends your password. A watcher can still try to guess a weak one.</li>
+          <li>Someone who can change the traffic could alter the page and read the password as you type it.</li>
+        </ul>
+        <p class="status-note"><strong>Use a long passphrase that nobody else knows.</strong> Keep the deck off when you do not use it, and on networks you do not trust.</p>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="vd-network">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Who can reach it, and what can they see?</span><span class="more-hint">plain HTTP on your local network</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The server listens on every IPv4 network interface of the computer, on the chosen port.</li>
+                <li>Anyone who can reach that port sees the login page.</li>
+                <li>The page and its connection have no certificate and no TLS. So no certificate warning appears, and browsers say <em>Not secure</em>.</li>
+                <li>Whoever watches the traffic sees the key pictures, which keys are pressed and the session cookie.</li>
+                <li>With that cookie they could use the deck until that login ends.</li>
+                <li>Whoever can alter the traffic could change the page on its way to a phone. A changed page could read the password as you type it.</li>
+                <li>The login protects the password only from people who listen.</li>
+                <li>The pages load nothing from the internet.</li>
+                <li>The server never touches the device itself: presses and pictures go through the app.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-login">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How does the login work without sending the password?</span><span class="more-hint">challenge-response, SCRAM-SHA-256 style</span></summary>
+            <div class="more-body">
+              <p>The login is a challenge-response in the style of SCRAM-SHA-256. The password never crosses the network and is never stored.</p>
+              <ol>
+                <li>The page asks <code>POST /login/start</code> for the salt, the iteration count and a random server nonce.</li>
+                <li>The nonce works once, for that address, within 30 seconds.</li>
+                <li>The page derives a key from the password with PBKDF2-HMAC-SHA-256, 200,000 iterations.</li>
+                <li>It sends only a proof to <code>POST /login/finish</code>.</li>
+                <li>The server answers with a proof of its own, which the page checks before going on.</li>
+                <li>If that check fails, the page says <em>This server could not prove it knows the password. Check the address.</em></li>
+              </ol>
+              <ul>
+                <li>The page does this in its own JavaScript, because browsers offer their built-in cryptography only to HTTPS pages.</li>
+                <li>For the session, the app holds only a verifier in memory: the salt, the iteration count and two keys derived from the password.</li>
+                <li>Nothing about the password is written to disk, and quitting sdeck-plus forgets it.</li>
+                <li>Someone who records a login can still test password guesses against it offline. Each guess costs those 200,000 iterations.</li>
+                <li>So use a long passphrase rather than a short word.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="vd-sessions">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How long does a login last?</span><span class="more-hint">the cookie and what ends it</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A login is a random cookie, <code>sdeck_http_session</code>. sdeck-plus keeps its logins in memory only.</li>
+                <li>The cookie is <code>HttpOnly</code> and <code>SameSite=Strict</code>. It is not <code>Secure</code>, which needs HTTPS.</li>
+                <li>The page's connection needs that cookie and must come from the page's own address.</li>
+                <li>The login page opens the deck only once the browser shows that it kept the cookie.</li>
+                <li>Otherwise it does not ask for the password again. It says <em>Could not log in. This browser did not keep the login cookie. Allow cookies for this address, then try again.</em></li>
+              </ul>
+              <h4>What ends a login</h4>
+              <ul>
+                <li>Turning the deck off, or quitting sdeck-plus.</li>
+                <li>Changing the password or the port.</li>
+                <li><strong>Leave</strong> on the page, or <strong>Disconnect</strong> in the app.</li>
+              </ul>
+              <p>There is no idle timeout.</p>
+            </div>
+          </details>
+          <details class="more" id="vd-limits">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which limits protect it?</span><span class="more-hint">viewers, tries, presses, connections</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Pages watching at once</th><td>8. A ninth is refused and keeps retrying.</td></tr>
+                  <tr><th scope="row">Connections not yet watching</th><td>8 from one address.</td></tr>
+                  <tr><th scope="row">Connections in all</th><td>32.</td></tr>
+                  <tr><th scope="row">Key presses</th><td>50 a second for each page. Later presses in that second are ignored; releases never are.</td></tr>
+                  <tr><th scope="row">Wrong passwords</th><td>After five from one address, that address waits 30 seconds. The login page counts down.</td></tr>
+                  <tr><th scope="row">Login from another site</th><td>Refused, and not counted as a try.</td></tr>
+                  <tr><th scope="row">Requests and messages</th><td>Limited in size, and each must arrive within a deadline.</td></tr>
+                  <tr><th scope="row">A silent page</th><td>Dropped after 45 seconds.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <p class="next-page"><a class="btn" href="obs-plugins.html">Next: OBS and plugins <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>
