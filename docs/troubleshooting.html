@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fix a problem · sdeck-plus documentation</title>
+<meta name="description" content="Fix a Stream Deck that is not detected, shortcuts that do nothing, a red cross, unsaved changes and error messages.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/troubleshooting.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/troubleshooting.html">
+<meta property="og:title" content="Fix a problem · sdeck-plus">
+<meta property="og:description" content="Fix a Stream Deck that is not detected, shortcuts that do nothing, a red cross, unsaved changes and error messages.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Fix a problem · sdeck-plus">
+<meta name="twitter:description" content="Fix a Stream Deck that is not detected, shortcuts that do nothing, a red cross, unsaved changes and error messages.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Fix a problem</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, red cross, not saved…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html" aria-current="page">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#not-detected">Device not detected</a></li>
+          <li><a href="#shortcuts-fail">Shortcuts and wheel</a></li>
+          <li><a href="#missing-file">Red cross, missing file</a></li>
+          <li><a href="#not-saved">Change not saved</a></li>
+          <li><a href="#config-broken">Configuration unavailable</a></li>
+          <li><a href="#banners">Banners</a></li>
+          <li><a href="#action-fails">Action errors</a></li>
+          <li><a href="#other-failures">Other errors</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>Fix a problem</h1>
+      <p class="lead">Find what you see on screen, and what to do about it.</p>
+
+      <section class="topic" id="not-detected" aria-labelledby="not-detected-q">
+        <h2 id="not-detected-q">My Stream Deck is not detected. What do I do?</h2>
+        <p class="answer"><strong>Click the badge in the header: it says what is wrong.</strong> Then follow these steps.</p>
+        <ol class="guide-steps">
+          <li>Check that your model is in the <a href="models.html#device-models">models table</a>.</li>
+          <li>Plug the Stream Deck in, or unplug it and plug it in again. The app keeps looking by itself.</li>
+          <li>If the badge reads <strong>Unavailable</strong> and the reason starts with <em>Device found but could not open</em>, let your user open the device. Run this once, as an administrator:
+            <div class="code-block">
+<pre><code>curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/udev/70-sdeck.rules | sudo tee /etc/udev/rules.d/70-sdeck.rules >/dev/null
+sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
+            </div>
+          </li>
+          <li>Then unplug the Stream Deck and plug it in again. (<a href="install.html#udev-rule">What does the rule do?</a>)</li>
+        </ol>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="connection-status">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the badge in the header say?</span><span class="more-hint">four words, and the reason behind them</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Not connected</th><td><em>No Stream Deck connected — plug one in</em>. No supported device is found.</td></tr>
+                  <tr><th scope="row">Unavailable</th><td><em>Stream Deck found but unavailable — hover for details</em>. The app cannot use the device, or cannot look for one. The line names the model if one was connected before.</td></tr>
+                  <tr><th scope="row">Disconnected</th><td><em>… disconnected — plug it back in</em>. The device just went away. A moment later the badge reads <strong>Not connected</strong> while the app looks again.</td></tr>
+                  <tr><th scope="row">Connected</th><td>For example <em>Stream Deck + XL connected — keys, dials and touch strip are live</em>.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>Click the badge for what it means in plain words.</li>
+                <li>Below are the USB ids (VID <code>0x0FD9</code> and the product ids) or the technical reason, which you can copy.</li>
+                <li>Hovering over the badge shows the same ids or reason.</li>
+                <li>The <a href="virtual-deck.html#virtual-deck">Virtual Deck</a> names its address instead of USB ids: <em>Virtual Deck — served at http://…/</em>.</li>
+                <li>A Virtual Deck that was turned off reads <em>Virtual Deck turned off — turn it on from the Menu</em>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="detection-retry">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Do I need to restart the app?</span><span class="more-hint">no, it looks again by itself</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>If the device is absent, cannot be opened or disconnects, the window stays open and says so.</li>
+                <li>The app looks again on its own, about every two seconds.</li>
+                <li>With several Stream Decks, unplugging one leaves the others running. See <a href="models.html#unplugging">unplugging one</a>.</li>
+                <li>While one Stream Deck is connected, the badge stays <strong>Connected</strong>. It does not report another one that cannot be opened.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="shortcuts-fail" aria-labelledby="shortcuts-fail-q">
+        <h2 id="shortcuts-fail-q">My shortcuts or mouse wheel do nothing. Why?</h2>
+        <p class="answer"><strong>They need access to <code>/dev/uinput</code>.</strong> Without it, the app reports an error and sends nothing.</p>
+        <ol class="guide-steps">
+          <li>Select the control and press <strong>Test action</strong>. It runs the saved action for real.</li>
+          <li>Read the line above the deck. Look for <code>/dev/uinput</code> in the message.</li>
+          <li>Ask an administrator to give your user access to it, as narrowly as possible.</li>
+          <li>If there is no error but the wrong key arrives, see <a href="controls.html#key-names">key names and keyboard layouts</a>.</li>
+        </ol>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="uinput-messages">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which message will I see?</span><span class="more-hint">keyboard and mouse wheel</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Shortcut</th><td><em>Cannot open /dev/uinput: …; Linux uinput access must be granted by the host administrator</em></td></tr>
+                  <tr><th scope="row">Mouse wheel</th><td><em>Cannot open mouse /dev/uinput: …</em></td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="uinput-access">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What exactly does the app need?</span><span class="more-hint">kernel support, one virtual keyboard</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It needs uinput support in the kernel and effective access to <code>/dev/uinput</code>.</li>
+                <li>Shortcuts and mouse-wheel actions need the same access.</li>
+                <li><strong>Type text</strong> needs it too when it falls back to the clipboard, which presses Shift+Insert. See <a href="controls.html#type-fallback">when <code>wtype</code> cannot type</a>.</li>
+                <li>One virtual keyboard is opened on first use, after a 200 ms discovery grace period. It stays open.</li>
+                <li>A failure is only reported. There is no fallback, no privilege escalation, no module loading and no permission change.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="missing-file" aria-labelledby="missing-file-q">
+        <h2 id="missing-file-q">Why does a key show a red cross?</h2>
+        <p class="answer"><strong>The sound or file it uses is gone.</strong> Put it back, or choose a new one.</p>
+        <ol class="guide-steps">
+          <li>Select the control. Step 1 reads <strong>Unavailable</strong>: <em>The file it uses is missing.</em></li>
+          <li>Press <strong>Choose file...</strong> under it and pick the file.</li>
+        </ol>
+        <p class="status-note">A red cross on a grey speaker or microphone means <strong>muted</strong>, not a missing file.</p>
+        <figure>
+          <a class="zoom" href="screenshots/missing-file.png" data-caption="Key 8 shows a missing sound as a red cross behind its text, and step 1 says why">
+            <img width="1150" height="950" src="screenshots/missing-file.png" loading="lazy" decoding="async" alt="Key 8 shows a missing sound as a red cross behind its text, and step 1 says why">
+          </a>
+          <figcaption>Key 8 shows a missing sound as a red cross behind its text.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="missing-which">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which actions can show it?</span><span class="more-hint">sounds, files and folders</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Play audio file</strong> and <strong>Open file or folder</strong>, when the file was moved or deleted.</li>
+                <li>A <strong>Multi action</strong> with such a step. Edit that step.</li>
+                <li>A relative path that points nowhere, such as <code>dry-fart.mp3</code>.</li>
+                <li>A path such as <code>~/Music/dry-fart.mp3</code>: playback does not expand <code>~</code>.</li>
+                <li>Pictures are different. They are <a href="controls.html#pictures">copied into the app</a> when you choose them.</li>
+              </ul>
+              <p>After an import, see <a href="install.html#backup-import">where to put your files</a>. For how the app keeps track of them, see <a href="controls.html#sound-files">what happens to the file you chose</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="missing-look">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the key or touch section look like?</span><span class="more-hint">picture, text and live information</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>While the file is missing, the cross replaces the control's own picture.</li>
+                <li>Button text stays on top of the cross, centered or vertical text too.</li>
+                <li>Without button text, it is labeled <strong>Missing file</strong>.</li>
+                <li>Live information still takes priority over the warning.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="missing-refresh">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">When does the cross appear or go away?</span><span class="more-hint">when the control is drawn again</span></summary>
+            <div class="more-body">
+              <p>The warning updates when the control is redrawn, for example after saving or changing pages. It does not appear the moment a file disappears.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="not-saved" aria-labelledby="not-saved-q">
+        <h2 id="not-saved-q">Why is my change not saved?</h2>
+        <p class="answer"><strong>Read the status line at the foot of the panel: it says why.</strong> <em>Autosaved</em> means the file holds your change.</p>
+        <ul class="points">
+          <li><em>Not saved yet: …</em> names something missing: fill it in.</li>
+          <li><em>Not saved yet: an import is running</em> (or <em>a key swap is running</em>): wait. It saves when that ends.</li>
+          <li><em>Could not save binding: …</em> means the change was refused or not written. Fix the cause it names, then press Enter.</li>
+          <li>If the disk did not take a change, closing asks <strong>Close without saving?</strong>. See <a href="controls.html#autosave-close">closing with unsaved changes</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="not-saved-unfinished">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens to an unfinished form?</span><span class="more-hint">the previous binding stays</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>An unfinished form is not saved. The previous binding stays active.</li>
+                <li>The panel says what is missing, for example <em>Not saved yet: Enter the weather location (a city or latitude,longitude)</em>.</li>
+                <li>If you move to another control, the draft is dropped. The panel says so: <em>Not saved: …. Key 1 keeps its previous binding.</em></li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="not-saved-busy">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Is my edit kept during an import or a key swap?</span><span class="more-hint">it waits, then saves</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The edit waits: <em>Not saved yet: an import is running. Your edit saves when it ends.</em></li>
+                <li>If the control changed meanwhile, your edit is not applied. You are told: <em>Not saved: Key 1 changed after that edit, so it was not applied.</em></li>
+                <li>If an import cannot be read back, nothing more is saved. Restart the app: <em>Configuration imported, but reload failed: …. Restart the application before editing.</em></li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="not-saved-disk">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if the disk refuses the write?</span><span class="more-hint">never shown as saved</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A failed write is never shown as saved: <em>Could not save binding: …. Key 1 keeps its previous settings.</em></li>
+                <li>The disk may keep refusing while the window holds something the file may lack. Then the message names it.</li>
+                <li>For example: <em>… The disk still refuses writes, so these may not be in the file: the removal of page “Base / Power Menu”.</em></li>
+                <li>The edit waits in its form. Enter, leaving the field or the control, or <strong>Test action</strong> saves it again. Waiting does not.</li>
+                <li><strong>Undo</strong> gives the edit up instead.</li>
+                <li>Unsaved button text stays in its field: <em>Text not saved: …</em>. Showing another control drops it: <em>Not saved: …. Key 1 keeps its previous text.</em></li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="config-broken" aria-labelledby="config-broken-q">
+        <h2 id="config-broken-q">The window says “Configuration unavailable”. What now?</h2>
+        <p class="answer"><strong>Repair the file the window names, then restart.</strong> The window shows this instead of the editor, and nothing is written.</p>
+        <ol class="guide-steps">
+          <li>Read the text. It names the file to repair and, when known, its folder.</li>
+          <li>Check the file's permissions and repair it. If a newer sdeck-plus wrote it, update sdeck-plus.</li>
+          <li>Start sdeck-plus again.</li>
+        </ol>
+        <p class="status-note">If it says <em>Another process is saving the configuration</em>, nothing needs repair. Wait, or close the other copy, then restart.</p>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="config-file">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which file does the message mean?</span><span class="more-hint">layers.conf or touchscreen.json</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><em>Configuration unavailable. Writes are disabled.</em></th><td><code>layers.conf</code>. When <code>touchscreen.json</code> cannot be used either, the text names both.</td></tr>
+                  <tr><th scope="row"><em>Touchscreen configuration unavailable. Writes are disabled.</em></th><td><code>touchscreen.json</code>, when it is damaged or written by a newer sdeck-plus. The text may ask you to repair the app data folder.</td></tr>
+                </table>
+              </div>
+              <p>The Stream Deck + keeps its files in <code>~/.local/share/sdeck-plus</code>. Each other model <a href="models.html#device-data">has its own folder</a>. See also <a href="development.html#data-files">the data files</a>.</p>
+              <p>An unreadable or unsupported <code>layers.conf</code> disables writes until you repair it and restart. The app never saves a fallback over your file.</p>
+            </div>
+          </details>
+          <details class="more" id="config-newer">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if a newer sdeck-plus wrote the file?</span><span class="more-hint">update, then start again</span></summary>
+            <div class="more-body">
+              <p>The message reads <em>touchscreen.json was written by a newer sdeck-plus (format version N, this build reads up to 4); update sdeck-plus to open it</em>.</p>
+              <ul>
+                <li>The file is left untouched and saving stays disabled.</li>
+                <li>Update sdeck-plus, then start it again.</li>
+                <li>A <code>touchscreen.json</code> with an unknown action or control kind is also left untouched. Saving stays disabled until it is readable.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="config-records">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">A banner says control settings were removed or kept</span><span class="more-hint">button-errors.log</span></summary>
+            <div class="more-body">
+              <p><em>Configuration conflicts: N control setting(s) were removed.</em> Invalid, conflicting or duplicate records of a readable <code>layers.conf</code> are removed.</p>
+              <ul>
+                <li>Their reasons are logged in <code>button-errors.log</code>. It is in the model's data folder, under <code>~/.local/share/sdeck-plus</code>.</li>
+                <li>Removing a page also removes the references to it.</li>
+              </ul>
+              <p><em>N control setting(s) were written by a newer version and are kept unchanged.</em> Nothing is lost here.</p>
+              <ul>
+                <li>An unknown action, or a row for an unknown kind of control, is not run and not shown.</li>
+                <li>It is written back on every save, and logged once as <code>kept=</code>.</li>
+                <li>An unknown action is dropped only when you set that control again or delete its page.</li>
+                <li>A row for an unknown kind of control goes only with its page.</li>
+                <li>sdeck-plus 1.0.0 and older remove rows of control kinds they do not know. They do not drive a Neo, so they never open its folder.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="config-organization">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">The window says “Organization unavailable”</span><span class="more-hint">organization.json</span></summary>
+            <div class="more-body">
+              <p>The message reads <em>Organization writes disabled: …. Repair organization.json; original retained.</em></p>
+              <ul>
+                <li>A page list takes the place of the profiles tree. You can still edit page bindings.</li>
+                <li>The invalid file is kept untouched.</li>
+                <li>Changes to profiles, folders and pages are disabled. Repair the file, then restart.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="config-other-model">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Only one of my Stream Decks cannot open its configuration</span><span class="more-hint">the window stays read-only</span></summary>
+            <div class="more-body">
+              <p>A banner reads <em>Could not open the configuration for &lt;model&gt;: … The window stays read-only.</em></p>
+              <ul>
+                <li>This happens when a connected device's own files cannot be opened.</li>
+                <li>The window keeps showing the other model, without editing. Nothing is sent to the failed device.</li>
+                <li>Repair that model's folder. Then reconnect the device or restart.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="config-interrupted">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if a save was interrupted?</span><span class="more-hint">the recovery journal</span></summary>
+            <div class="more-body">
+              <p><code>layers.conf</code> and <code>touchscreen.json</code> are saved together. After an interrupted save, the next start restores or keeps the pair.</p>
+              <p>Recovery state that cannot be read is reported, never replaced. See <a href="development.html#touchscreen-data">how touchscreen data is saved</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="banners" aria-labelledby="banners-q">
+        <h2 id="banners-q">A banner or an error message appeared. What do I do?</h2>
+        <p class="answer"><strong>A banner tells you a problem that needs no decision.</strong> Read it, then press <strong>Dismiss</strong>.</p>
+        <ul class="points">
+          <li>Banners appear under the header.</li>
+          <li>An error message at the top of the window also stays until you dismiss it.</li>
+          <li>The line above the deck shows what an action or a picture upload did.</li>
+          <li>More: <a href="controls.html#themes">where messages appear</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="banner-list">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does this banner mean?</span><span class="more-hint">the message, and what to do</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><em>System tray unavailable: …</em></th><td>Enable a StatusNotifier tray in your desktop and restart. Until then, closing the window quits. See <a href="install.html#no-tray">no tray</a>.</td></tr>
+                  <tr><th scope="row"><em>Could not read the last-used device model: …</em></th><td>The window shows the Stream Deck + instead. Repair or remove <code>device.json</code> in <code>~/.config/sdeck-plus</code>. The app did not change it.</td></tr>
+                  <tr><th scope="row"><em>Could not open or migrate artwork: …</em></th><td>Picture changes and page removal are disabled. Check permissions, repair the artwork files in the app data folder, then restart. Originals were not replaced.</td></tr>
+                  <tr><th scope="row"><em>Could not assign image: …</em></th><td>The current picture stays. Try another file.</td></tr>
+                  <tr><th scope="row"><em>Could not clear artwork: …</em></th><td>The current picture stays.</td></tr>
+                  <tr><th scope="row"><em>Could not save tray preference: …</em></th><td>The choice you tried to change stays as it was.</td></tr>
+                  <tr><th scope="row"><em>Could not open the configuration for …</em></th><td>See <a href="#config-other-model">one device cannot open its configuration</a>.</td></tr>
+                  <tr><th scope="row"><em>… control setting(s) …</em></th><td>See <a href="#config-records">settings removed or kept</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="banner-pictures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">A picture does not show on the device</span><span class="more-hint">upload and storage failures</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A failed upload reads <em>Artwork update failed for … (local assignment retained): …</em> on the line above the deck.</li>
+                <li>The picture is still assigned. The app sends the pictures again after the device reconnects.</li>
+                <li>A storage failure disables picture changes. The app does not save an empty fallback.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="action-fails" aria-labelledby="action-fails-q">
+        <h2 id="action-fails-q">An action reports an error. What now?</h2>
+        <p class="answer"><strong>Read the line above the deck: it names what failed.</strong> Actions run in the background, one at a time, so a failure never blocks the window.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row"><em>Could not execute layer action: …</em>, <em>Desktop action failed: …</em> or <em>Device: … failed: …</em></th><td>The rest of the message says why. A missing program is one cause: see <a href="install.html#optional-tools">optional tools</a>.</td></tr>
+            <tr><th scope="row">Typed text does not arrive</th><td><a href="controls.html#type-fallback">When <code>wtype</code> cannot type</a></td></tr>
+            <tr><th scope="row">A command or an application fails</th><td><a href="controls.html#commands">Commands and applications</a></td></tr>
+            <tr><th scope="row"><strong>Close application</strong> closes nothing</th><td><a href="controls.html#text-actions">Which name it needs</a></td></tr>
+            <tr><th scope="row">A saved audio device is disconnected</th><td><a href="controls.html#audio-output">Audio output</a> or <a href="controls.html#microphone">microphone</a></td></tr>
+            <tr><th scope="row">A shortcut names an unsupported key</th><td><a href="controls.html#key-names">Key names</a></td></tr>
+          </table>
+        </div>
+      </section>
+
+      <section class="topic" id="other-failures" aria-labelledby="other-failures-q">
+        <h2 id="other-failures-q">Something else fails. Where is it explained?</h2>
+        <p class="answer"><strong>Each feature explains its own errors.</strong> Pick what you see.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">A plugin action fails, or is <strong>Unavailable</strong></th><td><a href="obs-plugins.html#plugin-run">Running and missing plugins</a></td></tr>
+            <tr><th scope="row">An OBS action fails</th><td><a href="obs-plugins.html#obs-studio">Connect OBS Studio</a></td></tr>
+            <tr><th scope="row">The Virtual Deck does not turn on</th><td><a href="virtual-deck.html#vd-start-fails">If the Virtual Deck does not turn on</a></td></tr>
+            <tr><th scope="row"><em>Update failed</em></th><td><a href="install.html#update-failed">What if the update fails?</a></td></tr>
+            <tr><th scope="row"><em>Could not check for updates</em></th><td><a href="install.html#update-check">When the app checks</a></td></tr>
+            <tr><th scope="row"><em>Multi action stopped at step …</em></th><td><a href="controls.html#multi-action">Multi action</a></td></tr>
+            <tr><th scope="row">An import is refused</th><td><a href="install.html#backup-models">Which files you can import</a></td></tr>
+            <tr><th scope="row"><strong>Undo</strong> says it cannot undo</th><td><a href="controls.html#autosave-undo">What Undo can take back</a></td></tr>
+          </table>
+        </div>
+      </section>
+
+      <p class="next-page"><a class="btn" href="development.html">Next: Develop <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>
