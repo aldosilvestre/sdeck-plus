@@ -604,6 +604,9 @@ const OLD_PAGE_FURNITURE: [&str; 5] = [
     "no-results",
 ];
 
+/// Old ids the home still has for its own frame: their address just stays there.
+const STILL_ON_THE_HOME: [&str; 4] = ["site-nav", "main", "doc-title", "live-status"];
+
 /// The `"old-id": "page.html#id"` rows of the forwarding table in a script or a page.
 fn forwarding_table(file: &str) -> Vec<(String, String)> {
     let text = read(file);
@@ -652,10 +655,28 @@ fn check_targets(
     }
 }
 
+/// The doors of the home: the page each one's title leads to, and the ids inside it.
+fn doors(home: &[Tag]) -> Vec<(&str, Vec<&str>)> {
+    (0..home.len())
+        .filter(|&at| home[at].opens("li") && home[at].has_class("door"))
+        .map(|at| {
+            let door = inside(&home[at..], |tag| tag.has_class("door"));
+            let title = door
+                .iter()
+                .skip_while(|tag| !tag.opens("h2"))
+                .find(|tag| tag.opens("a"))
+                .and_then(|tag| tag.get("href"))
+                .unwrap_or_default();
+            (title, ids(door).collect())
+        })
+        .collect()
+}
+
 #[test]
 fn the_forwarding_table_leads_to_real_sections() {
     let pages = pages();
-    let home: BTreeSet<&str> = ids(&pages["docs.html"]).collect();
+    let home = &pages["docs.html"];
+    let doors = doors(home);
     let mut problems = Vec::new();
     if !pages["docs.html"]
         .iter()
@@ -665,9 +686,18 @@ fn the_forwarding_table_leads_to_real_sections() {
     }
     let table = forwarding_table("assets/site.js");
     check_targets(&table, &pages, &mut problems);
-    for (old, _) in &table {
-        if home.contains(old.as_str()) {
-            problems.push(format!("`{old}` is still an id of docs.html"));
+    for (old, new) in &table {
+        // Without JavaScript the old address opens the home: the id is its target there,
+        // beside the link to the page that now has the content.
+        let file = new.split('#').next().unwrap_or_default();
+        let stands = ids(home).filter(|id| id == old).count();
+        let beside = doors
+            .iter()
+            .any(|(title, held)| *title == file && held.contains(&old.as_str()));
+        if stands != 1 || !beside {
+            problems.push(format!(
+                "`{old}`: docs.html must hold this id once, in the door to {file} (found {stands}, in that door: {beside})"
+            ));
         }
         if !OLD_IDS.contains(&old.as_str()) {
             problems.push(format!("`{old}` was never an id of docs.html"));
@@ -688,9 +718,105 @@ fn every_id_of_the_old_documentation_page_still_leads_somewhere() {
         "the old page had 64 ids"
     );
     for old in OLD_IDS {
-        if !home.contains(old) && !table.contains_key(old) {
+        // The home holds a target for every forwarded id too, so being there is not enough.
+        if STILL_ON_THE_HOME.contains(&old) {
+            if !home.contains(old) {
+                problems.push(format!("`{old}` is not on the home"));
+            }
+        } else if !table.contains_key(old) {
+            problems.push(format!("`{old}` is not in the forwarding table"));
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn an_old_id_keeps_its_name_on_its_new_page() {
+    const ALIASES: [(&str, &str); 5] = [
+        ("install-title", "install"),
+        ("install-details", "install"),
+        ("devices-title", "devices"),
+        ("configuration-title", "configuration"),
+        ("development-title", "development"),
+    ];
+    let mut problems = Vec::new();
+    for (old, new) in forwarding_table("assets/site.js") {
+        let wanted = ALIASES
+            .iter()
+            .find(|(alias, _)| *alias == old)
+            .map_or(old.as_str(), |(_, id)| id);
+        if new.split_once('#').map(|(_, id)| id) != Some(wanted) {
+            problems.push(format!("`{old}` leads to {new}, not to `#{wanted}`"));
+        }
+    }
+    report(problems);
+}
+
+/// The lines of code that follow a forwarding table, without comments.
+fn code_after_table(file: &str) -> Vec<String> {
+    let text = read(file);
+    let (_, mut rest) = text
+        .split_once("/* forward:end */")
+        .unwrap_or_else(|| panic!("{file} keeps its forwarding table between two markers"));
+    let mut code = String::new();
+    while let Some((before, comment)) = rest.split_once("/*") {
+        code.push_str(before);
+        rest = comment.split_once("*/").map_or("", |(_, after)| after);
+    }
+    code.push_str(rest);
+    code.lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with("//"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_forwarding_tables_are_still_used() {
+    let script = code_after_table("assets/site.js");
+    let landing = code_after_table("index.html");
+    let mut problems = Vec::new();
+    for (file, code, wanted) in [
+        (
+            "assets/site.js",
+            &script,
+            "if (forwardOldAddress()) return;",
+        ),
+        (
+            "assets/site.js",
+            &script,
+            "window.addEventListener(\"hashchange\", forwardOldAddress);",
+        ),
+        ("assets/site.js", &script, "location.replace("),
+        ("index.html", &landing, "location.replace("),
+    ] {
+        if !code.iter().any(|line| line.starts_with(wanted)) {
+            problems.push(format!("{file}: `{wanted}` is gone"));
+        }
+    }
+    let loaded = tags(&read("docs.html"))
+        .iter()
+        .any(|tag| tag.opens("script") && tag.get("src") == Some("assets/site.js"));
+    if !loaded {
+        problems.push("docs.html does not load assets/site.js, which forwards".into());
+    }
+    report(problems);
+}
+
+/// The old "Data, tray and lifecycle" group now opens the data files, which lead to the rest.
+#[test]
+fn the_data_files_lead_to_what_their_old_group_covered() {
+    let page = tags(&read("development.html"));
+    let section = inside(&page, |tag| tag.get("id") == Some("data-files"));
+    let mut problems = Vec::new();
+    for address in [
+        "install.html#tray",
+        "install.html#updates",
+        "install.html#backup",
+    ] {
+        if !section.iter().any(|tag| tag.get("href") == Some(address)) {
             problems.push(format!(
-                "`{old}` is neither on the home nor in the forwarding table"
+                "development.html#data-files does not link to {address}"
             ));
         }
     }
@@ -732,6 +858,78 @@ fn the_landing_page_forwards_its_old_anchors_in_one_step() {
         }
     }
     report(problems);
+}
+
+// ---- what others read ------------------------------------------------------------------------
+
+#[test]
+fn the_links_the_documents_publish_reach_the_site() {
+    let pages = pages();
+    let mut problems = Vec::new();
+    for name in ["README.md", "DEVICES.md", "docs/plugins.md"] {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name);
+        let text = std::fs::read_to_string(path).unwrap();
+        let published = text.split(SITE).skip(1).map(|rest| (rest, "index.html"));
+        let relative = text
+            .split("](")
+            .skip(1)
+            .filter(|rest| name == "docs/plugins.md" && !rest.starts_with("http"))
+            .map(|rest| (rest, "plugins.md"));
+        for (rest, from) in published.chain(relative) {
+            let end = rest
+                .find(|c: char| c.is_whitespace() || matches!(c, ')' | '>' | '`' | '"'))
+                .unwrap_or(rest.len());
+            let address = rest[..end].trim_end_matches(['.', ',']);
+            let Some((file, fragment)) = local_target(from, address) else {
+                continue;
+            };
+            if !file.ends_with(".html") {
+                continue;
+            }
+            let found = pages
+                .get(&file)
+                .is_some_and(|target| fragment.is_empty() || ids(target).any(|id| id == fragment));
+            if !found {
+                problems.push(format!("{name}: `{address}` leads nowhere"));
+            }
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn every_page_names_its_own_address_as_canonical() {
+    let mut problems = Vec::new();
+    for (name, page) in pages() {
+        // The "not found" page has no address of its own.
+        if name == "404.html" {
+            continue;
+        }
+        let address = match name.as_str() {
+            "index.html" => SITE.to_owned(),
+            name => format!("{SITE}{name}"),
+        };
+        let stated: Vec<&str> = page
+            .iter()
+            .filter(|tag| tag.opens("link") && tag.get("rel") == Some("canonical"))
+            .filter_map(|tag| tag.get("href"))
+            .collect();
+        if stated != [address.as_str()] {
+            problems.push(format!(
+                "{name}: the canonical link must be {address}, not {stated:?}"
+            ));
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn the_landing_page_states_the_version_of_this_release() {
+    let wanted = format!("\"softwareVersion\": \"{}\"", env!("CARGO_PKG_VERSION"));
+    assert!(
+        read("index.html").contains(&wanted),
+        "index.html must say {wanted}, as Cargo.toml does"
+    );
 }
 
 // ---- shared text -----------------------------------------------------------------------------

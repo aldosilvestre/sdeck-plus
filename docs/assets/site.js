@@ -987,14 +987,20 @@
         var query = value.trim().toLowerCase();
         return query.length < 2 ? [] : query.split(/\s+/);
       }
-      /* A match in the closest title first, then in any title, then in the text. */
+      /* The words side by side, as typed, come before the same words apart. Within
+         each, a match in the closest title first, then in any title, then in the text. */
       function rank(found, words) {
         function holds(text) {
           var lower = text.toLowerCase();
           return words.every(function (word) { return lower.indexOf(word) >= 0; });
         }
-        if (holds(found.names[found.names.length - 1] + " " + found.alias)) return 0;
-        return holds(found.names.join(" ")) ? 1 : 2;
+        var phrase = words.join(" ");
+        var exact = found.names.concat(found.alias, found.text).some(function (text) {
+          return text.toLowerCase().indexOf(phrase) >= 0;
+        });
+        var where = holds(found.names[found.names.length - 1] + " " + found.alias) ? 0
+          : holds(found.names.join(" ")) ? 1 : 2;
+        return (exact ? 0 : 3) + where;
       }
       function snippet(text, words) {
         var lower = text.toLowerCase();

@@ -503,6 +503,7 @@ cargo run --offline --example verify_streamdeck -- --button-text</code></pre>
           <details class="more" id="verify-programs">
             <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I check OBS, text and media?</span><span class="more-hint">OBS, a Wayland session, mpv</span></summary>
             <div class="more-body">
+              <p class="status-note">Keep <code>dbus-run-session</code> in front of the media check. Without it, the check controls your real media players.</p>
               <div class="code-block">
 <pre><code>cargo run --offline --example verify_obs -- "$HOME/.local/share/sdeck-plus"
 cargo run --offline --example verify_desktop
@@ -524,7 +525,6 @@ dbus-run-session -- cargo run --offline --example verify_multimedia -- /path/to/
                 <li>It runs mpv on an isolated D-Bus session.</li>
                 <li>It needs a local silent audio file and the <code>mpv-mpris</code> plugin.</li>
               </ul>
-              <p class="status-note">Keep <code>dbus-run-session</code> in front of the media check. Without it, the check controls your real media players.</p>
             </div>
           </details>
           <details class="more" id="verify-widgets">
@@ -650,7 +650,7 @@ dbus-run-session -- cargo run --offline --example verify_multimedia -- /path/to/
         </div>
         <ul class="points">
           <li>The Stream Deck + uses the folder itself. Every other model has <a href="models.html#device-data">its own set</a> under <code>devices/&lt;id&gt;/</code>.</li>
-          <li><a href="install.html#backup">Where the folder is, and how to back it up</a>.</li>
+          <li>See <a href="install.html#backup">the folder and its backup</a>, <a href="install.html#updates">updates</a> and <a href="install.html#tray">tray, start at login and quitting</a>.</li>
           <li><a href="troubleshooting.html#config-broken">What happens with a damaged, newer or unknown record</a>.</li>
           <li><a href="models.html#shared-files">Settings shared by all models</a> are in the config folder.</li>
         </ul>

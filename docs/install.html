@@ -454,8 +454,8 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
         <h2 id="backup-q">How do I back up or move my setup?</h2>
         <p class="answer"><strong>Use Menu &gt; Export configuration….</strong> Read the file back with <strong>Import configuration…</strong>.</p>
         <ul class="points">
-          <li>One export is one <code>.sdeck-plus.json</code> file, for the model shown in the window.</li>
-          <li>It holds your settings, not your pictures, sounds or other files.</li>
+          <li>One export is one <code>.sdeck-plus.json</code> file for the model shown: your settings, not your pictures, sounds or files.</li>
+          <li>Importing replaces your current configuration. The app asks first and keeps a backup.</li>
           <li>Your configuration itself is in <code>~/.local/share/sdeck-plus</code>, or <code>$XDG_DATA_HOME/sdeck-plus</code> if you set it. See <a href="development.html#data-files">the data files</a>.</li>
         </ul>
         <p class="status-note"><strong>Read the file before you share it.</strong> OBS credentials, URLs, command text, application arguments and button text are in it as written.</p>
@@ -506,11 +506,12 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
             <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when I import?</span><span class="more-hint">checks, confirmation, where to put files</span></summary>
             <div class="more-body">
               <ol>
-                <li>The file is checked first.</li>
                 <li>The app asks you to confirm which configuration it replaces.</li>
-                <li>It keeps the previous configuration in a backup folder beside it.</li>
+                <li>The file is checked before anything is replaced.</li>
+                <li>The app keeps the previous configuration in a backup folder beside it.</li>
                 <li>It refreshes the device without running any saved action.</li>
               </ol>
+              <p>If you press <strong>Cancel</strong>, or the file is not valid, your current configuration stays as it is.</p>
               <p>While an export or import runs, a banner says so and the editor waits.</p>
               <h4>Where the files go</h4>
               <ul>

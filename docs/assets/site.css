@@ -1028,6 +1028,11 @@ mark { background: color-mix(in srgb, var(--fam-system) 35%, transparent); color
   /* Without the script the lists stay open: keep them short. */
   html:not(.js) .guide-page .guide-nav ul { display: flex; flex-wrap: wrap; }
 }
+@media (max-width: 820px) {
+  /* Without the script the header holds the whole navigation: stuck to the top,
+     it would cover the place a link leads to. */
+  html:not(.js) .guide-page .site-header { position: static; }
+}
 @media (max-width: 720px) {
   .guide-page .key-table th { width: auto; }
   .guide-page .more-body { padding-left: 0.25rem; }
