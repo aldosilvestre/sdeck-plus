@@ -100,7 +100,7 @@ A value can be kept up to date on its own and can be chosen without any action:
 | Key | Rule |
 |---|---|
 | `refresh_seconds` | optional integer 1-3600 (`MIN_REFRESH_SECONDS`-`MAX_REFRESH_SECONDS`): how often the app asks again while a control that shows the value is visible. Another number, a fraction, text or a negative number rejects the manifest. Absent: exactly the behaviour described above (asked when the page is shown and after one of the plugin's actions finishes). |
-| `settings` | optional list of fields, with the field rules and limits of an action's `settings` (at most 16, unique ids, `PluginAction::validate_settings` rules via `PluginValue::validate_settings`). Present, even as `[]`: the value is **standalone**, selectable under Information in the Binding editor with no action. Absent: it is reached only through an action's `display`. |
+| `settings` | optional list of fields, with the field rules and limits of an action's `settings` (at most 16, unique ids, `PluginAction::validate_settings` rules via `PluginValue::validate_settings`). Present, even as `[]`: the value is **standalone**, selectable in step 2, **How it looks**, as **Plugin display value**, with no action. Absent: it is reached only through an action's `display`. |
 
 - **Standalone values.** A standalone value is stored per control as `PluginValueBinding
   { plugin_id, value_id, settings }` (an `info2` row of kind `plugin_value`; the binding of an
@@ -612,7 +612,7 @@ repository only; no network) run generated `/bin/sh`
 fixtures only; `--test plugin_sdk` runs the harmless `examples/plugin-template` through the
 validator (and its Python tests when `python3` exists) and checks that this page and the SDK guide
 state the host's real limits. None needs a display, hardware or network. The worker and sidebar tests live in
-the binary; its GTK tests need a private display (the rule is under [Checks](docs.html#dev-checks)):
+the binary; its GTK tests need a private display (the rule is under [Checks](development.html#dev-checks)):
 
 ```bash
 env -u WAYLAND_DISPLAY XDG_RUNTIME_DIR="$(mktemp -d)" GDK_BACKEND=x11 \

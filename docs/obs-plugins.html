@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBS and plugins · sdeck-plus documentation</title>
+<meta name="description" content="Connect sdeck-plus to OBS Studio, use its actions, dials and levels, and add, turn on and remove plugins.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/obs-plugins.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/obs-plugins.html">
+<meta property="og:title" content="OBS and plugins · sdeck-plus">
+<meta property="og:description" content="Connect sdeck-plus to OBS Studio, use its actions, dials and levels, and add, turn on and remove plugins.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OBS and plugins · sdeck-plus">
+<meta name="twitter:description" content="Connect sdeck-plus to OBS Studio, use its actions, dials and levels, and add, turn on and remove plugins.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">OBS and plugins</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html" aria-current="page">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#obs-studio">Connect OBS</a></li>
+          <li><a href="#obs-actions">OBS actions</a></li>
+          <li><a href="#obs-dial">OBS volume dial</a></li>
+          <li><a href="#obs-meters">OBS levels and meters</a></li>
+          <li><a href="#plugins">Turn a plugin on</a></li>
+          <li><a href="#plugin-run">Plugin safety</a></li>
+          <li><a href="#add-plugin">Add a plugin</a></li>
+          <li><a href="#plugin-remove">Remove a plugin</a></li>
+          <li><a href="#plugin-values">Plugin live values</a></li>
+          <li><a href="#plugin-presets">Presets</a></li>
+          <li><a href="#plugin-images">Plugin pictures</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>OBS and plugins</h1>
+      <p class="lead">Control OBS Studio from your deck, and add new actions with plugins.</p>
+
+      <section class="topic" id="obs-studio" aria-labelledby="obs-studio-q">
+        <h2 id="obs-studio-q">How do I connect OBS Studio?</h2>
+        <p class="answer"><strong>Turn on OBS's WebSocket server, then give sdeck-plus its address and password.</strong></p>
+        <ol class="guide-steps">
+          <li>In OBS, open <strong>Tools &gt; WebSocket Server Settings</strong> and enable the built-in server.</li>
+          <li>In sdeck-plus, click <strong>OBS Studio</strong> at the foot of the sidebar.</li>
+          <li>Enter the <strong>Local WebSocket endpoint</strong> (normally <code>ws://127.0.0.1:4455</code>) and the <strong>Password</strong>.</li>
+          <li>Press <strong>Save settings</strong>, then <strong>Test connection</strong>.</li>
+        </ol>
+        <figure>
+          <a class="zoom" href="screenshots/obs-settings.png" data-caption="The OBS Studio form: endpoint, masked password and Test connection">
+            <img width="408" height="412" src="screenshots/obs-settings.png" loading="lazy" decoding="async" alt="The OBS Studio form: endpoint, masked password and Test connection">
+          </a>
+          <figcaption>The <strong>OBS Studio</strong> form.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="obs-test">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Test connection do?</span><span class="more-hint">it only asks OBS questions</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It asks OBS for its scenes and its recording and streaming state. It never starts an output.</li>
+                <li>A success reads, for example, <em>OBS connected · Scene: Camera · Recording: off · Streaming: off</em>.</li>
+                <li>The sidebar row reads <em>Not checked</em> until the saved settings have been tested. Then it reads <em>Connected</em> or <em>Not connected</em>.</li>
+                <li>The form stays open while you switch to OBS to copy the password.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-connection">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which address works, and where is the password kept?</span><span class="more-hint">this computer only, obs.json</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Only loopback <code>ws://</code> addresses are accepted: OBS must run on this computer.</li>
+                <li>The address and password are saved in <code>obs.json</code>, which only your user can read.</li>
+                <li>They are not stored in bindings. The password is masked in the editor and in diagnostics.</li>
+                <li>An exported configuration contains them. See <a href="install.html#backup-contents">what is in an exported file</a>.</li>
+                <li>The app does not enable the OBS server or change its configuration.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-errors">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if OBS does not connect?</span><span class="more-hint">where errors appear</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Authentication, connection and request errors appear in the window.</li>
+                <li>A failed test starts with <em>OBS connection failed:</em> and then gives the reason.</li>
+                <li>Requests run in the background, so the window keeps working. A request gives up after three seconds.</li>
+                <li>If <code>obs.json</code> cannot be read, the form is disabled. It reads <em>OBS settings unavailable: … Repair obs.json; original retained.</em></li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="obs-actions" aria-labelledby="obs-actions-q">
+        <h2 id="obs-actions-q">What can a key do in OBS?</h2>
+        <p class="answer"><strong>Switch scenes, record, stream, mute a source and more.</strong> Pick the action in step 1, in the <strong>OBS</strong> category.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">Scenes and sources</th><td><strong>Switch scene</strong>, <strong>Set source visibility</strong></td></tr>
+            <tr><th scope="row">Recording</th><td><strong>Toggle recording</strong>, <strong>Start recording</strong>, <strong>Stop recording</strong>, <strong>Pause recording</strong>, <strong>Resume recording</strong></td></tr>
+            <tr><th scope="row">Streaming</th><td><strong>Toggle streaming</strong>, <strong>Start streaming</strong>, <strong>Stop streaming</strong></td></tr>
+            <tr><th scope="row">Audio</th><td><strong>Toggle input mute</strong>, <strong>OBS input volume up</strong>, <strong>OBS input volume down</strong></td></tr>
+          </table>
+        </div>
+        <ul class="points">
+          <li>Scene, source and input names must match OBS.</li>
+          <li>Use a <strong>Start</strong> or <strong>Stop</strong> action when a key should never flip the current state.</li>
+          <li>Replay buffer, Studio Mode, filters and more are below.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="obs-sources-actions">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the mute, volume and visibility actions ask for?</span><span class="more-hint">sources, steps in dB, limits</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Toggle input mute</strong>: an audio source, chosen from the <strong>OBS audio source</strong> dropdown.</li>
+                <li><strong>OBS input volume up</strong> and <strong>down</strong>: a source from the same dropdown, and <strong>Step (dB, 1–20)</strong>. The default step is 2.</li>
+                <li>A volume action reads the source's current level and sets the new one. It stays between -100 dB and +26 dB, the limits OBS accepts.</li>
+                <li><strong>Set source visibility</strong>: a scene name and a source name. Clear <strong>Visible</strong> to hide the source.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-replay">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I use the replay buffer?</span><span class="more-hint">enable it in OBS first</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The actions are <strong>Toggle replay buffer</strong>, <strong>Start replay buffer</strong>, <strong>Stop replay buffer</strong> and <strong>Save replay</strong>.</li>
+                <li>The replay buffer must be enabled in OBS under <strong>Settings &gt; Output</strong>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-studio-mode">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which actions work with Studio Mode?</span><span class="more-hint">preview, then program</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Toggle studio mode</strong> turns Studio Mode on or off.</li>
+                <li><strong>Set preview scene</strong> (a scene name) puts a scene in the Studio Mode preview.</li>
+                <li><strong>Transition to program</strong> pushes that preview live with the current transition.</li>
+                <li>The last two need Studio Mode to be on.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-more">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What else can a key do?</span><span class="more-hint">filters, media, collections, screenshots</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Switch scene collection</th><td>Switches to an existing scene collection, by name.</td></tr>
+                  <tr><th scope="row">Control media source</th><td>A media source name and a <strong>Playback</strong> command: <strong>Play / pause</strong>, <strong>Restart</strong>, <strong>Stop</strong>, <strong>Next</strong> or <strong>Previous</strong>. <strong>Play / pause</strong> pauses a source that is playing and plays it in any other state.</td></tr>
+                  <tr><th scope="row">Toggle source filter</th><td>A source or scene name and a filter name. Shows or hides that one filter.</td></tr>
+                  <tr><th scope="row">Take screenshot</th><td>Asks OBS for a screenshot of its output. It is saved where OBS saves its screenshots.</td></tr>
+                  <tr><th scope="row">Set scene transition</th><td>Makes an existing transition, by name, the current one.</td></tr>
+                  <tr><th scope="row">Add chapter marker</th><td>Inserts a chapter marker in the active recording. Needs OBS 30.2 or later and a recording format that supports chapters, such as Hybrid MP4.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="obs-dial" aria-labelledby="obs-dial-q">
+        <h2 id="obs-dial-q">How do I change an OBS volume with a dial?</h2>
+        <p class="answer"><strong>Bind volume up, volume down and mute to one dial.</strong> Dials are on the Stream Deck + and + XL.</p>
+        <ol class="guide-steps">
+          <li>Select the dial and choose <strong>Turn right</strong> under the preview. In step 1, pick <strong>OBS input volume up</strong>.</li>
+          <li>Choose <strong>Turn left</strong> and pick <strong>OBS input volume down</strong>, with the same source and step.</li>
+          <li>Choose <strong>Press</strong> and pick <strong>Toggle input mute</strong>, with the same source.</li>
+        </ol>
+        <ul class="points">
+          <li>The volume step is made once for every tick of the turn, so turning faster moves the fader further.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="obs-dial-ticks">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How far does one turn move the fader?</span><span class="more-hint">step times ticks</span></summary>
+            <div class="more-body">
+              <p>With the default step of 2 dB, three ticks are 6 dB. The system volume actions differ: they make one step per event.</p>
+            </div>
+          </details>
+          <details class="more" id="obs-dial-spin">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does OBS receive when I spin the dial fast?</span><span class="more-hint">one change, one connection</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The ticks of a fast spin are added up and sent to OBS as one change over one kept connection.</li>
+                <li>There is never one request, or one connection, per tick. The connection closes after ten idle seconds.</li>
+                <li>A spin that comes back to where it started asks OBS nothing.</li>
+                <li>A fader already at the end you turn towards is not written.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-dial-setup">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Does setting up the dial change my volume?</span><span class="more-hint">only using it does</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>No. Choosing and saving these bindings never changes OBS.</li>
+                <li>Only turning or pressing the dial, or <strong>Test action</strong>, does.</li>
+                <li>A touch section above the same dial can show the source with <a href="#obs-meters">OBS source volume</a>. It follows every change.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="obs-meters" aria-labelledby="obs-meters-q">
+        <h2 id="obs-meters-q">Can a key show OBS levels?</h2>
+        <p class="answer"><strong>Yes, in two different ways: the live signal of a source, or the position of its fader.</strong></p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">OBS audio signal meter</th><td>The sound right now: the source's signal peak in dB, with a level bar. It is not the fader position.</td></tr>
+            <tr><th scope="row">OBS source volume</th><td>The fader: the level of the source's mixer slider, as a percentage. It does not follow the sound.</td></tr>
+          </table>
+        </div>
+        <ul class="points">
+          <li>In step 2, turn on <strong>Show live information on the key</strong>. Open <strong>Information type</strong>, then choose a type and an <strong>OBS audio source</strong>.</li>
+          <li>A key bound to <strong>Toggle input mute</strong> or an OBS volume action shows the signal meter by itself.</li>
+          <li>The OBS state (recording, streaming and scene) is one of the <a href="controls.html#info-sources">built-in kinds of information</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="obs-mixer">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I make a mixer that also mutes?</span><span class="more-hint">one action and one source per key</span></summary>
+            <div class="more-body">
+              <p>Bind <strong>Toggle input mute</strong> (or an OBS input volume action) to each key. Choose a different source for each, for example Desktop Audio, Music and Mic.</p>
+              <ul>
+                <li>Each key shows its own signal peak in dB and a level bar, not the fader position.</li>
+                <li><em>Muted</em> is different from <em>Silent</em>. <em>--</em> means unavailable.</li>
+                <li>Pressing the key still runs its action.</li>
+                <li>Live information you choose for the same key takes priority.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-read-only">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I show levels without changing anything?</span><span class="more-hint">information with no action</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Choose <strong>OBS audio signal meter</strong> or <strong>OBS source volume</strong> as live information, with no action. Use one source per key.</li>
+                <li>Pressing that key does not mute or change the volume.</li>
+                <li>Saving or pressing an information-only binding runs no plugin action and changes no OBS mute or volume.</li>
+                <li>Both types can show the same source on different keys. Each shows its own reading.</li>
+                <li>Other controls with a display can show them too. On a Neo's info window the option reads <strong>Show live information on the window</strong>.</li>
+                <li>See <a href="controls.html#info-only">information without an action</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-volume-look">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does OBS source volume look like?</span><span class="more-hint">speaker, percentage, bar and name</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A speaker, the volume as a percentage, a bar of that level and the source's name below.</li>
+                <li>It looks like the built-in <strong>Volume and mute</strong>.</li>
+                <li>The percentage is OBS's volume multiplier times 100, so 100% is 0 dB.</li>
+                <li>A boosted fader shows more than 100%. The bar stops at full.</li>
+                <li>When the source is muted in OBS, the speaker turns grey with a red cross.</li>
+                <li>It reads the level when you choose it. Then it follows every move of the fader and the mute switch in OBS.</li>
+                <li>It shows <em>--</em> when OBS is not reporting the source: OBS is not running, or has no such source.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="obs-source-list">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Why is the source list disabled or missing a source?</span><span class="more-hint">what the OBS audio source dropdown lists</span></summary>
+            <div class="more-body">
+              <p>Both information types share the <strong>OBS audio source</strong> dropdown, so you choose a source instead of typing its name.</p>
+              <ul>
+                <li>It lists the audio inputs OBS reports. Inputs without audio, such as a camera, are left out.</li>
+                <li>It follows OBS while you look at it, as inputs are added, renamed and removed.</li>
+                <li>Until OBS is connected it is disabled and reads <em>Connect OBS to list its audio sources</em>. Set the address and password under <a href="#obs-studio">OBS Studio</a>.</li>
+                <li>The app asks OBS only while the dropdown is on screen.</li>
+                <li>A source a binding already names stays selected and saved. It is marked <em>(not in OBS now)</em> while OBS does not list it.</li>
+                <li>A source is stored by its OBS name and matched exactly: up to 512 bytes, without control characters.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugins" aria-labelledby="plugins-q">
+        <h2 id="plugins-q">How do I turn a plugin on?</h2>
+        <p class="answer"><strong>Click Plugins at the foot of the sidebar and use the plugin's switch.</strong> A plugin is a separate program that adds actions.</p>
+        <ul class="points">
+          <li>No plugin is ever turned on by itself. Only turn on <a href="#plugin-run">plugins you trust</a>.</li>
+          <li>Its actions are in step 1 under <strong>Plugins</strong>, grouped by plugin. Assign them like any other action.</li>
+          <li>The sidebar row says how many are on, such as <em>1 on</em>, or <em>None</em> while none is installed.</li>
+          <li>Beside it, <strong>+</strong> adds a plugin. The refresh button (<strong>Update plugins</strong>) reads the plugins folder again.</li>
+        </ul>
+        <figure>
+          <a class="zoom" href="screenshots/plugins-popover.png" data-caption="The Plugins popover: one plugin on with a preset and an Apply button, one off, then Add plugin and Update plugins">
+            <img width="468" height="452" src="screenshots/plugins-popover.png" loading="lazy" decoding="async" alt="The Plugins popover: one plugin on with a preset and an Apply button, one off, then Add plugin and Update plugins">
+          </a>
+          <figcaption>Plugins, opened from the foot of the sidebar.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="plugin-details">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does a plugin's Details page show?</span><span class="more-hint">safety, version, folder, requirements</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The safety warning, the name, version, ID and folder, and the config folder when there is one.</li>
+                <li>Each requirement, marked <em>Found</em>, <em>Missing</em>, <em>Optional, not found</em> or <em>Not checked</em>. Only commands are looked up.</li>
+                <li>A warning mark shows while a required command is missing. Install it, then press <strong>Update plugins</strong>.</li>
+                <li>The same popover has <a href="#plugin-presets">presets</a>, <a href="#plugin-remove">removal</a>, <strong>Add plugin…</strong> and <strong>Update plugins</strong>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="plugin-folder">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Where do plugins live, and why is one skipped?</span><span class="more-hint">one folder each, bad manifests</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Each lives in <code>$XDG_DATA_HOME/sdeck-plus/plugins/&lt;id&gt;/</code>, or <code>$HOME/.local/share/sdeck-plus/plugins/&lt;id&gt;/</code>.</li>
+                <li>Every device model shares them.</li>
+                <li>While you browse, the app only reads each <code>manifest.json</code>.</li>
+                <li>A folder with a bad manifest is listed as skipped, with its reason. Fix it, then press <strong>Update plugins</strong>.</li>
+                <li>A skipped folder does not affect other plugins or the built-in actions.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="plugin-authors">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I write my own plugin?</span><span class="more-hint">the SDK guide and a starter project</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The <a href="plugin-sdk.html">plugin SDK guide</a> covers the project layout, manifest, protocol, limits, security and testing.</li>
+                <li><a href="https://github.com/aldosilvestre/sdeck-plus/tree/main/examples/plugin-template"><code>examples/plugin-template</code></a> is a starter project you can copy.</li>
+                <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/docs/plugins.md"><code>docs/plugins.md</code></a> is the host contract.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugin-run" aria-labelledby="plugin-run-q">
+        <h2 id="plugin-run-q">What can a plugin do on my computer?</h2>
+        <p class="answer"><strong>Anything you can do. A plugin that is on is a program that runs as your user.</strong></p>
+        <p class="status-note"><strong>It can read your files and use your network.</strong> It never gets administrator (root) rights. Running in a separate process is not a sandbox. Turn on only plugins you trust, and read their code first.</p>
+        <ul class="points">
+          <li>A plugin that is off does not run. Its actions are listed but cannot be assigned or run.</li>
+          <li>A plugin that is on runs when you use its control or <strong>Test action</strong>.</li>
+          <li>It also runs when the app asks it for a <a href="#plugin-values">value to show on a control</a>.</li>
+          <li>Adding a plugin and browsing the list run nothing.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="plugin-actions">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How does a plugin action run?</span><span class="more-hint">its form, time limit, errors</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Assign it like any other action and fill in its form: text, bounded number or check box fields.</li>
+                <li>It saves itself. Saving never runs the action; only <strong>Test action</strong> or the control does.</li>
+                <li>A control that shows the plugin's value does ask for that value after a save.</li>
+                <li>Each press runs the plugin once, on its own worker, with a 5 second deadline. A slow plugin cannot delay built-in actions.</li>
+                <li>Errors appear in the status line.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="plugin-kept">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens to my bindings if a plugin is off or gone?</span><span class="more-hint">they are kept as saved</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A binding keeps the plugin and action ids and your field values.</li>
+                <li>Turning a plugin off, removing its folder by hand, updating it or <strong>Update plugins</strong> never changes what a control is bound to.</li>
+                <li>A control bound to a plugin that is off, for its action or its live information, says so. Turn it on under <strong>Plugins</strong>.</li>
+                <li>If the plugin is missing or no longer offers the action, the editor says why. The plugin list reads <em>Choose a plugin</em>.</li>
+                <li>It reads that until the plugin offers the action again, or you choose another one.</li>
+                <li>If you had turned the information off or changed its type, the form says so when you show it again. Nothing is saved until you choose a plugin.</li>
+                <li>Settings typed for one plugin are never used for another.</li>
+                <li>Exports carry the bindings only. See <a href="install.html#backup-contents">what is in an exported file</a>.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="add-plugin" aria-labelledby="add-plugin-q">
+        <h2 id="add-plugin-q">How do I add a plugin?</h2>
+        <p class="answer"><strong>Press + beside Plugins, then give it a folder or a repository address.</strong></p>
+        <ol class="guide-steps">
+          <li>Press <strong>Add plugin</strong> (<strong>+</strong>) at the foot of the sidebar.</li>
+          <li>Enter a folder path, or the <code>https://</code> address of a public repository.</li>
+          <li>Press <strong>Check plugin</strong> and read the preview. Nothing is installed or run yet.</li>
+          <li>Press <strong>Install</strong>. The plugin is added turned off; <a href="#plugins">turn it on</a> under <strong>Plugins</strong>.</li>
+        </ol>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="add-source">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which folders and repositories work?</span><span class="more-hint">paths, HTTPS, git, limits</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A folder: an absolute path, <code>~/...</code>, or pick it with <strong>Browse…</strong>.</li>
+                <li>A repository: a public one, whose root holds the plugin.</li>
+                <li>It is fetched with the system <code>git</code>: HTTPS only, shallow, no submodules or hooks, within 60 s and 32 MiB.</li>
+                <li>SSH, private repositories and choosing a branch or tag are not supported yet.</li>
+                <li>Copying a plugin folder into <a href="#plugin-folder">the plugins folder</a> by hand still works.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="add-preview">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Check plugin show?</span><span class="more-hint">the same checks as the validator</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It checks the plugin with the same rules as the plugin validator.</li>
+                <li>The preview shows the id, version, source and downloaded commit, files, actions and requirements.</li>
+                <li>Authors: see <a href="plugin-sdk.html#installing">installing and updating</a> in the plugin SDK guide.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="plugin-replace">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I update or replace a plugin?</span><span class="more-hint">add it again, then Replace</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Plugins do not update themselves. Add the new version the same way.</li>
+                <li>A plugin whose id is already installed needs an explicit <strong>Replace</strong>.</li>
+                <li><strong>Replace</strong> turns the plugin off until you turn its switch on again.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugin-remove" aria-labelledby="plugin-remove-q">
+        <h2 id="plugin-remove-q">How do I remove a plugin?</h2>
+        <p class="answer"><strong>Click Plugins and press the plugin's red trash button</strong> (<em>Remove plugin…</em>).</p>
+        <ul class="points">
+          <li>It asks first, and <strong>Cancel</strong> is the default.</li>
+          <li><strong>Remove</strong> deletes the plugin, its config folder and the bindings that use it, on every model.</li>
+          <li>Your artwork and button text stay.</li>
+          <li>There is no undo. Installing the plugin again starts it turned off.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="remove-confirmation">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the confirmation tell me?</span><span class="more-hint">folders and number of bindings</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The plugin and its folder.</li>
+                <li>Its config folder, when there is one. Plugins keep settings and tokens there.</li>
+                <li>That is <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/</code>, or the same path under <code>$HOME/.config</code>.</li>
+                <li>How many bindings will be deleted, and on how many pages.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="remove-order">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What exactly is deleted, and in which order?</span><span class="more-hint">bindings, folder, config folder</span></summary>
+            <div class="more-body">
+              <ol>
+                <li>Every binding that uses the plugin, on every Stream Deck model.</li>
+                <li>The plugin's folder. A plugin that is on is turned off first.</li>
+                <li>Its config folder.</li>
+              </ol>
+              <ul>
+                <li>Bindings go from keys, key holds, dials, touch sections and touch pages.</li>
+                <li>Pages that are not selected and models that are not connected are included.</li>
+                <li>A multi action loses only that plugin's steps. It is deleted when no action step is left.</li>
+                <li>A plugin value you chose as live information, without its action, stays saved.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="remove-fails">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if the plugin cannot be removed?</span><span class="more-hint">checks first, clear messages</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Every model's configuration is checked before anything is deleted.</li>
+                <li>If one cannot be saved, nothing is removed and the message names that model. An invalid <code>touchscreen.json</code> is an example.</li>
+                <li>A failure after that stops and says exactly what was already removed.</li>
+                <li>While a plugin is being added, removal is refused and asks you to wait. Installing is refused the same way during a removal.</li>
+              </ul>
+              <p>Afterwards the plugin list is read again. A message says what was removed, for example <em>Removed “Demo”: its folder, its config folder and 3 bindings.</em></p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugin-values" aria-labelledby="plugin-values-q">
+        <h2 id="plugin-values-q">Can a plugin show a value on a key?</h2>
+        <p class="answer"><strong>Yes, if the plugin offers one, such as a brightness level or the selected scene.</strong> It works on keys, dials and touch sections.</p>
+        <ul class="points">
+          <li>Bind an action that has a display, and the control shows its value, with an optional detail line and level bar.</li>
+          <li>Or show the value alone: turn on live information and choose <strong>Plugin display value</strong>.</li>
+          <li>It reads <em>...</em> until the first answer, and <em>--</em> if the plugin cannot answer.</li>
+          <li>Live information you choose for the same control takes priority.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="value-info">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I show a value without assigning its action?</span><span class="more-hint">Plugin display value in step 2</span></summary>
+            <div class="more-body">
+              <p>In step 2, turn on live information. Set <strong>Information type</strong> to <strong>Plugin display value</strong>. Then choose the <strong>Plugin</strong> and the <strong>Plugin value and settings</strong>.</p>
+              <ul>
+                <li>Only plugins that are on are offered. The settings are checked against the plugin's manifest.</li>
+                <li>Each control keeps its own settings.</li>
+                <li>If the plugin is missing or off, the choice stays saved. It is not asked until the plugin is on again.</li>
+                <li>Showing the value only asks for it. Saving or pressing an information-only key runs no action.</li>
+                <li>A separate action you assign behaves as usual.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="value-alone">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Are there values that need no action at all?</span><span class="more-hint">values with their own settings</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Yes. A plugin can declare a value with its own settings.</li>
+                <li>It is listed under <strong>Plugin display value</strong>, after the displays of the plugin's actions.</li>
+                <li>Two keys can show it with different settings, for example local time on one and UTC on another.</li>
+                <li>If the plugin stops offering the value, your choice is kept as saved and the editor says so.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="value-refresh">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">When is a value updated?</span><span class="more-hint">events, and refresh intervals</span></summary>
+            <div class="more-body">
+              <p>The app asks when you change page, when you connect the device and after one of that plugin's actions runs.</p>
+              <p>It refreshes on a timer only when the plugin asks for it, every 1 to 3600 seconds.</p>
+              <ul>
+                <li>That happens while a control showing the value is on the active page and your Stream Deck is connected.</li>
+                <li>Each refresh starts the plugin once. It never runs an action or delays a key press.</li>
+                <li>The app does not ask again while the previous answer is outstanding. It skips a refresh when many questions are waiting.</li>
+                <li>A failed refresh shows <em>--</em> and is tried again at the next interval.</li>
+                <li>Changing page, removing the binding, turning off or removing the plugin, or disconnecting stops it.</li>
+                <li>Coming back to the page asks at once.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugin-presets" aria-labelledby="plugin-presets-q">
+        <h2 id="plugin-presets-q">What is a plugin preset?</h2>
+        <p class="answer"><strong>A ready-made layout of a plugin's own actions on keys, dials and touch sections.</strong> It goes on a new page.</p>
+        <ol class="guide-steps">
+          <li>Click <strong>Plugins</strong> and turn the plugin on.</li>
+          <li>Under its <strong>Bindings</strong>, press <strong>Apply…</strong> (or the preset's name) to open its page.</li>
+          <li>Read what will be created and what it binds.</li>
+          <li>Press <strong>Apply</strong>.</li>
+        </ol>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="preset-creates">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Apply create?</span><span class="more-hint">new pages only</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The preset's page lists every merge and binding, such as <em>Touch sections 1-2 become one section</em>, <em>Key 1: Mute</em> or <em>Dial 1 turn: Volume</em>.</li>
+                <li><strong>Apply</strong> is your confirmation. There is no second question.</li>
+                <li>It creates a keypad page named after the preset, in the current profile and folder. If that name is taken, it reads like <em>Streaming 2</em>.</li>
+                <li>When the preset has dial or touch content, it also creates a new touch page with its merged sections.</li>
+                <li>The new pages are saved together and shown.</li>
+                <li>Existing pages are never changed. Installing, turning on or browsing a plugin never applies anything.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="preset-blocked">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Why can I not apply a preset?</span><span class="more-hint">plugin off, or missing controls</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The plugin is off: the app says <em>Enable the plugin to apply.</em></li>
+                <li>The preset uses a key, dial or touch section your Stream Deck lacks. The app says which.</li>
+                <li>For example: <em>Needs controls the Stream Deck Classic lacks: dial 1 and a touch strip.</em></li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="preset-dials">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How does a preset use a dial?</span><span class="more-hint">both directions</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A dial's turn action goes on both turning directions.</li>
+                <li>The plugin is told which way the dial turned and by how many ticks.</li>
+                <li>Authors: see <a href="plugin-sdk.html#manifest-presets">presets</a> and <a href="plugin-sdk.html#protocol-dial">a dial turn</a> in the plugin SDK guide.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="plugin-images" aria-labelledby="plugin-images-q">
+        <h2 id="plugin-images-q">Why does a plugin action have a picture?</h2>
+        <p class="answer"><strong>The plugin ships it.</strong> It shows where you chose no picture of your own.</p>
+        <ul class="points">
+          <li>A key or touch section bound to an action of a plugin that is on shows it, in the window and on the device.</li>
+          <li>Your own artwork always wins. So does a key's share of a page background.</li>
+          <li>Button text and a plugin value are drawn over the picture. The action's icon is not.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="image-which">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which picture is used?</span><span class="more-hint">per action, tap or hold</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A plugin can ship one picture for every action, or one for a single action, which wins.</li>
+                <li>A touch section uses its <strong>Tap</strong> action's picture, or its <strong>Hold</strong> action's when it has no tap.</li>
+                <li>Page backgrounds exist on the Stream Deck Classic and the Virtual Deck.</li>
+                <li>Authors set <code>image</code> in <code>manifest.json</code>. See <a href="plugin-sdk.html#manifest-images">default images</a> in the plugin SDK guide.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="image-formats">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are these pictures sized and stored?</span><span class="more-hint">PNG, JPEG, SVG, exports</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>PNG and JPEG pictures are cropped and scaled like artwork.</li>
+                <li>SVG pictures, a plugin's or your own artwork, are rasterised at the key's or section's size.</li>
+                <li>The picture is never copied into your configuration or exports.</li>
+                <li>A plugin that is off or missing shows none: the control shows its usual icon.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <p class="next-page"><a class="btn" href="troubleshooting.html">Next: Fix a problem <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>

@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install and upkeep · sdeck-plus documentation</title>
+<meta name="description" content="Install, update, back up and uninstall sdeck-plus on Linux, and let your user open your Stream Deck.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/install.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/install.html">
+<meta property="og:title" content="Install and upkeep · sdeck-plus">
+<meta property="og:description" content="Install, update, back up and uninstall sdeck-plus on Linux, and let your user open your Stream Deck.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Install and upkeep · sdeck-plus">
+<meta name="twitter:description" content="Install, update, back up and uninstall sdeck-plus on Linux, and let your user open your Stream Deck.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Install and upkeep</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html" aria-current="page">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#requirements">Requirements</a></li>
+          <li><a href="#device-access">Device access</a></li>
+          <li><a href="#updates">Updates</a></li>
+          <li><a href="#backup">Backup and restore</a></li>
+          <li><a href="#tray">Tray and startup</a></li>
+          <li><a href="#uninstall">Uninstall</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>Install and upkeep</h1>
+      <p class="lead">Install sdeck-plus, keep it up to date, back it up and remove it.</p>
+
+      <section class="topic" id="install" aria-labelledby="install-q">
+        <h2 id="install-q">How do I install sdeck-plus?</h2>
+        <p class="answer"><strong>Run two commands on Arch Linux.</strong> They build sdeck-plus and install it for your user only.</p>
+        <div class="code-block">
+<pre><code>sudo pacman -S gtk4 base-devel
+curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/install.sh | bash</code></pre>
+        </div>
+        <ul class="points">
+          <li>You also need Rust. See <a href="#requirements">what your computer needs</a>.</li>
+          <li>The installer builds from source with Cargo.</li>
+          <li>It never installs system packages or changes device permissions.</li>
+          <li>If the app cannot open your Stream Deck, <a href="#device-access">let your user open it</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="install-release">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the installer download?</span><span class="more-hint">release tags, curl and tar, temporary files</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It needs a published GitHub release tagged <code>vX.Y.Z</code>.</li>
+                <li>The <code>version</code> in that release's <code>Cargo.toml</code> must equal <code>X.Y.Z</code>. Otherwise the installer stops before building.</li>
+                <li>It needs <code>curl</code> and GNU <code>tar</code>. It downloads the latest published release and builds it on your computer.</li>
+                <li>Downloaded sources, build output and a temporary <code>CARGO_HOME</code> share one temporary directory that the installer owns.</li>
+                <li>That directory is removed on success, failure or interruption.</li>
+                <li>Only the program, launcher, icon and license are installed.</li>
+                <li>Your existing Cargo caches and checkouts are never removed.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="install-tag">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I install a specific version?</span><span class="more-hint">the --tag option</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/install.sh | bash -s -- --tag vX.Y.Z</code></pre>
+              </div>
+              <ul>
+                <li><code>--tag=vX.Y.Z</code> works too.</li>
+                <li>It skips the latest-release lookup and downloads exactly that tag's archive, with the same safety limits and cleanup.</li>
+                <li>A tag that is invalid, missing or repeated stops with a usage error. Nothing is downloaded or created.</li>
+                <li>The option is rejected when you run the installer from a checkout.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="install-prebuilt">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Is there a prebuilt binary?</span><span class="more-hint">tarball and Arch package, x86_64 only</span></summary>
+            <div class="more-body">
+              <p>Yes. From v1.0.0, each GitHub release also carries <code>sdeck-plus-X.Y.Z-x86_64-linux.tar.gz</code> and its <code>.sha256</code> file.</p>
+              <ul>
+                <li>The tarball holds the <code>sdeck-plus</code> program, the launcher, the icon, the udev rule, the license and the README.</li>
+                <li>It also holds an <code>INSTALL.md</code> with the install steps.</li>
+                <li>Check it with <code>sha256sum -c</code>. Then copy the program to a directory on your <code>PATH</code>.</li>
+                <li>The release also carries an Arch package, <code>sdeck-plus-X.Y.Z-1-x86_64.pkg.tar.zst</code>. Install it with <code>sudo pacman -U</code>.</li>
+                <li>The tarball is not a pacman package.</li>
+              </ul>
+              <p class="status-note">The program is built on Arch Linux and links GTK 4 dynamically. It runs only on x86_64 with glibc 2.39 or newer and GTK 4.8 or newer. On other systems, use the installer, which builds from source.</p>
+            </div>
+          </details>
+          <details class="more" id="install-switch">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I switch between the installer and the package?</span><span class="more-hint">remove one copy before adding the other</span></summary>
+            <div class="more-body">
+              <p>Yes. Remove the other copy first, so only one <code>sdeck-plus</code> remains.</p>
+              <ul>
+                <li>Moving to the package: run <code>./install.sh --uninstall</code> before <code>sudo pacman -U</code>.</li>
+                <li>Moving to the installer: run <code>sudo pacman -R sdeck-plus</code> before <code>./install.sh</code>.</li>
+              </ul>
+              <p><strong>Start at login</strong> keeps working. <code>install.sh</code> points an existing entry at its own program.</p>
+              <p>The package's program does the same on its next start, if the entry's program no longer exists.</p>
+            </div>
+          </details>
+          <details class="more" id="install-checkout">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I build from a checkout, or try it first?</span><span class="more-hint">no published release needed</span></summary>
+            <div class="more-body">
+              <p>Clone the repository, then install that checkout. It does not need a published release.</p>
+              <div class="code-block">
+<pre><code>./install.sh</code></pre>
+              </div>
+              <p>Or try it without installing:</p>
+              <div class="code-block">
+<pre><code>cargo run</code></pre>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="install-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Where do the files go?</span><span class="more-hint">paths, PREFIX, running as root</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Program</th><td><code>~/.local/bin/sdeck-plus</code></td></tr>
+                  <tr><th scope="row">Launcher</th><td><code>~/.local/share/applications/dev.streamdeck.EventMonitor.desktop</code></td></tr>
+                  <tr><th scope="row">Icon</th><td><code>~/.local/share/icons/hicolor/scalable/apps/sdeck-plus.svg</code></td></tr>
+                  <tr><th scope="row">License</th><td><code>~/.local/share/doc/sdeck-plus/</code></td></tr>
+                  <tr><th scope="row"><code>PREFIX</code></th><td>Changes where the program goes.</td></tr>
+                  <tr><th scope="row"><code>XDG_DATA_HOME</code></th><td>An absolute path changes the data directory.</td></tr>
+                  <tr><th scope="row"><code>CARGO_TARGET_DIR</code></th><td>Changes the build output, in a checkout only. A release install ignores it and builds in temporary space.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>The build uses the repository's <code>Cargo.lock</code>.</li>
+                <li>The installer runs from any directory and refuses to run as root.</li>
+                <li>It does not turn on autostart or launch the app.</li>
+                <li>Running it again updates the files.</li>
+                <li><code>./install.sh --help</code> shows the usage.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="install-after">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the installer report at the end?</span><span class="more-hint">PATH, missing tools, device, login entry</span></summary>
+            <div class="more-body">
+              <p>It tells you about:</p>
+              <ul>
+                <li>a <code>PATH</code> without the install directory;</li>
+                <li>a running sdeck-plus that still uses the old program;</li>
+                <li>missing optional tools;</li>
+                <li>a connected device that your user cannot open. It prints the udev commands for an administrator and does not run them.</li>
+              </ul>
+              <h4>An existing Start at login entry</h4>
+              <ul>
+                <li>An entry that points at another program (for example <code>/usr/bin/sdeck-plus</code> from the pacman package) is pointed at the installed one.</li>
+                <li>No entry is created when there is none.</li>
+                <li>A symlinked entry is left as it is.</li>
+                <li>If its <code>Exec</code> line is not in the <code>[Desktop Entry]</code> group, you get a note instead. Turn <strong>Start at login</strong> off and on again in the installed app.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="requirements" aria-labelledby="requirements-q">
+        <h2 id="requirements-q">What does my computer need?</h2>
+        <p class="answer"><strong>Linux, GTK 4.8 or newer, a system tray and a supported Stream Deck.</strong> Building it also needs Rust.</p>
+        <ul class="req-list">
+          <li>Rust stable toolchain and Cargo</li>
+          <li>A C toolchain, <code>pkg-config</code> and <code>glib-compile-resources</code></li>
+          <li>GTK 4.8 or newer and the libudev development files</li>
+          <li>A StatusNotifierItem tray (for example, Omarchy's)</li>
+          <li>A Stream Deck +, + XL, Classic, XL, Mini or Neo over USB (see <a href="models.html#devices">your model</a>)</li>
+          <li>Permission to open its HID node (see <a href="#device-access">device access</a>)</li>
+          <li>For keyboard and mouse-wheel actions, access to <code>/dev/uinput</code> (see <a href="troubleshooting.html#shortcuts-fail">shortcuts that do nothing</a>)</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="optional-tools">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which optional tools do some actions use?</span><span class="more-hint">install only what you use</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><code>xdg-utils</code></th><td>Opening files and websites</td></tr>
+                  <tr><th scope="row"><code>wireplumber</code></th><td>Audio actions (<code>wpctl</code>)</td></tr>
+                  <tr><th scope="row"><code>pipewire</code></th><td>Listing audio devices (<code>pw-dump</code>)</td></tr>
+                  <tr><th scope="row"><code>curl</code></th><td>Weather</td></tr>
+                  <tr><th scope="row"><code>wtype</code></th><td>Typing text. <code>wl-clipboard</code> is the fallback.</td></tr>
+                  <tr><th scope="row"><code>procps-ng</code></th><td>Closing processes</td></tr>
+                  <tr><th scope="row"><code>mpv</code></th><td>Playing sounds</td></tr>
+                  <tr><th scope="row"><code>canberra-gtk-play</code></th><td>Timer chime</td></tr>
+                  <tr><th scope="row">An MPRIS player</th><td>Media playback controls</td></tr>
+                  <tr><th scope="row"><code>git</code></th><td>Adding a plugin from a repository</td></tr>
+                </table>
+              </div>
+              <p>A missing tool is reported. The app never installs packages or changes permissions.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-access" aria-labelledby="device-access-q">
+        <h2 id="device-access-q">How do I let my user open the Stream Deck?</h2>
+        <p class="answer"><strong>Install the udev rule once, as an administrator.</strong> You need it when opening the device is denied.</p>
+        <div class="code-block">
+<pre><code>curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/udev/70-sdeck.rules | sudo tee /etc/udev/rules.d/70-sdeck.rules >/dev/null
+sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
+        </div>
+        <ul class="points">
+          <li>Then unplug the Stream Deck and plug it in again.</li>
+          <li>Still not working? See <a href="troubleshooting.html#not-detected">device not detected</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="udev-rule">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the rule do?</span><span class="more-hint">what it grants, who installs it</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The file is <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/udev/70-sdeck.rules"><code>udev/70-sdeck.rules</code></a>. Read it before you install it.</li>
+                <li>It gives your user access to the product ids of every supported model, with <code>TAG+="uaccess"</code>.</li>
+                <li>It has one line for each id. The ids are in the <a href="models.html#device-models">models table</a>.</li>
+                <li>The installer prints these commands when they are needed.</li>
+                <li>The AUR packages already include the rule.</li>
+                <li>The app itself never changes permissions.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="updates" aria-labelledby="updates-q">
+        <h2 id="updates-q">How do I update sdeck-plus?</h2>
+        <p class="answer"><strong>Open Menu &gt; Updates.</strong> A copy from the installer can update itself. A package is updated by your package manager.</p>
+        <ol class="guide-steps">
+          <li>Choose <strong>Menu &gt; Updates</strong>, then <strong>Check for updates</strong>.</li>
+          <li>If a newer release exists, press <strong>Update</strong>.</li>
+          <li>Press <strong>Restart now</strong> when the page reads <em>Updated to vX.Y.Z. Restart to use it.</em></li>
+        </ol>
+        <ul class="points">
+          <li>A newer release also shows <strong>Update available: vX.Y.Z</strong> in the header. Click it to open the Updates page.</li>
+          <li>Checking never installs anything.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="update-check">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">When does the app check for updates?</span><span class="more-hint">automatic checks and what they contact</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Check for updates automatically</strong> is on by default.</li>
+                <li>It checks when the app opens, also when you reopen an existing window.</li>
+                <li>A running app checks at most once every six hours.</li>
+                <li>Turn it off to stop automatic network checks. Manual checks still work.</li>
+                <li>Only a newer stable release counts. Versions are compared as numbers; drafts and prereleases are ignored.</li>
+                <li>The check contacts <code>api.github.com</code> for release data only, without telemetry.</li>
+                <li>It uses <code>curl</code>, with an eight-second deadline and a 256 KiB limit on the answer.</li>
+                <li>If you are offline or the request fails, the Updates page shows <em>Could not check for updates</em>. Your work is not interrupted.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="update-button">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Why is there no Update button?</span><span class="more-hint">packages, checkouts, custom paths</span></summary>
+            <div class="more-body">
+              <p><strong>Update</strong> appears only after a newer release is found. The running program must also be <code>$HOME/.local/bin/sdeck-plus</code>, where the installer puts it.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Under <code>/usr</code> (pacman, AUR)</th><td>The page says <em>Installed by your package manager. Update it with your package manager.</em></td></tr>
+                  <tr><th scope="row">Checkout, custom prefix, link to another place, unknown origin</th><td>The page tells you to run the documented <a href="#install">install command</a> again.</td></tr>
+                </table>
+              </div>
+              <p>An update never starts on its own: not at startup, not when you look at settings, not when you save a binding.</p>
+            </div>
+          </details>
+          <details class="more" id="update-run">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when I press Update?</span><span class="more-hint">download, build, limits, quitting</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The app downloads that release's installer from <code>https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/vX.Y.Z/install.sh</code>.</li>
+                <li>It uses the system <code>curl</code>: HTTPS only, a 30-second deadline and at most 512 KiB.</li>
+                <li>It runs the file with the system <code>bash</code> and <code>--tag vX.Y.Z</code>, never as a shell command string or a pipe.</li>
+                <li>The installer builds exactly that version on your computer, with the usual requirements and archive safety checks.</li>
+                <li>The script sits in a private temporary directory. It is removed on success, failure or cancellation.</li>
+                <li>One update runs at a time. <strong>Update</strong> and both check controls are disabled meanwhile.</li>
+                <li>The whole update has a 30-minute deadline.</li>
+                <li>Closing the window to the tray keeps it running.</li>
+              </ul>
+              <h4>For the curious</h4>
+              <ul>
+                <li>The installer runs on its own worker, not the interface thread, with no input.</li>
+                <li>It inherits only <code>PATH</code>, <code>HOME</code>, <code>RUSTUP_HOME</code> and selected XDG and locale variables.</li>
+                <li>Display, Cargo, shell startup and installer test or URL override variables are not passed on. No telemetry is added.</li>
+                <li>Quitting sends TERM to the installer's process group and waits up to 10 seconds. Then it kills what is left and waits for its own worker to end.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="update-failed">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if the update fails?</span><span class="more-hint">what the Updates page shows</span></summary>
+            <div class="more-body">
+              <p>The page shows <em>Update failed</em>, with the last 4 KiB of the installer's output.</p>
+              <ul>
+                <li>It includes the installer's exit code when there is one.</li>
+                <li>Download, launch and timeout errors are reported too.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="update-restart">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Restart now do?</span><span class="more-hint">it never restarts by itself</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The old app quits normally. It releases the device and its name on the session bus.</li>
+                <li>Only then does it start the same program again, as a normal launch, without <code>--background</code>.</li>
+                <li>If the new start fails, the error is printed to standard error.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="update-setting">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Where is the update setting kept?</span><span class="more-hint">updates.json</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The file is <code>$XDG_CONFIG_HOME/sdeck-plus/updates.json</code>, or <code>~/.config/sdeck-plus/updates.json</code>.</li>
+                <li>No release data is saved.</li>
+                <li>An invalid file is kept as it is. Automatic checking is off and the Updates page shows the error.</li>
+                <li>Repair the file and restart before you change the setting.</li>
+                <li>If a save fails, the previous setting stays active.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="upgrade-name">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">I used the app under its old name. What do I move?</span><span class="more-hint">files are not migrated for you</span></summary>
+            <div class="more-body">
+              <p>The app, package and program are now called <strong>sdeck-plus</strong>. So are the data directory and the login entry, <code>sdeck-plus.desktop</code>.</p>
+              <ol>
+                <li>Quit the old app.</li>
+                <li>Move its data directory to the new <code>sdeck-plus</code> path. This keeps profiles, artwork and OBS settings.</li>
+                <li>Turn off the old login entry, then turn on <strong>Start at login</strong> again.</li>
+              </ol>
+              <p>The application ID did not change, so every launch still reuses one running app.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="backup" aria-labelledby="backup-q">
+        <h2 id="backup-q">How do I back up or move my setup?</h2>
+        <p class="answer"><strong>Use Menu &gt; Export configuration….</strong> Read the file back with <strong>Import configuration…</strong>.</p>
+        <ul class="points">
+          <li>One export is one <code>.sdeck-plus.json</code> file for the model shown: your settings, not your pictures, sounds or files.</li>
+          <li>Importing replaces your current configuration. The app asks first and keeps a backup.</li>
+          <li>Your configuration itself is in <code>~/.local/share/sdeck-plus</code>, or <code>$XDG_DATA_HOME/sdeck-plus</code> if you set it. See <a href="development.html#data-files">the data files</a>.</li>
+        </ul>
+        <p class="status-note"><strong>Read the file before you share it.</strong> OBS credentials, URLs, command text, application arguments and button text are in it as written.</p>
+        <figure>
+          <a class="zoom" href="screenshots/configuration-menu.png" data-caption="The Menu, with Help, Updates, Import configuration, Export configuration and the Virtual Deck switch">
+            <img width="468" height="309" src="screenshots/configuration-menu.png" loading="lazy" decoding="async" alt="The Menu, with Help, Updates, Import configuration, Export configuration and the Virtual Deck switch">
+          </a>
+          <figcaption>Import and export are in the Menu.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="backup-contents">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in the exported file?</span><span class="more-hint">settings and names, no file contents</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Profiles, folders, pages and bindings.</li>
+                <li>Picture references, button text, live information and page returns.</li>
+                <li>OBS settings, including credentials.</li>
+              </ul>
+              <ul>
+                <li>Only your user can read the file.</li>
+                <li>Format version 5 records the device model.</li>
+                <li>The settings are readable UTF-8 text inside JSON, without base64.</li>
+                <li>No picture, sound or other file contents are included.</li>
+                <li>Plugin bindings are included; plugin programs and the list of enabled plugins are not.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="backup-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are pictures, sounds and files written?</span><span class="more-hint">a type folder and the file name</span></summary>
+            <div class="more-body">
+              <p>Only a type folder and the file name are kept. <code>/home/you/Music/song.mp3</code> becomes <code>./sonidos/song.mp3</code>.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Background pictures (keys, touch strip, sections)</th><td><code>./imagenes/filename.png</code></td></tr>
+                  <tr><th scope="row">Sounds</th><td><code>./sonidos/name.mp3</code></td></tr>
+                  <tr><th scope="row">Open file or folder targets, programs given by path</th><td><code>./archivos/filename</code></td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>Pictures the app already copied keep the file name it gave them.</li>
+                <li>Original directories and link destinations stay on the first computer.</li>
+                <li>Two different files with the same exported name stop the export with a message. Rename one and try again.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="backup-import">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when I import?</span><span class="more-hint">checks, confirmation, where to put files</span></summary>
+            <div class="more-body">
+              <ol>
+                <li>The app asks you to confirm which configuration it replaces.</li>
+                <li>The file is checked before anything is replaced.</li>
+                <li>The app keeps the previous configuration in a backup folder beside it.</li>
+                <li>It refreshes the device without running any saved action.</li>
+              </ol>
+              <p>If you press <strong>Cancel</strong>, or the file is not valid, your current configuration stays as it is.</p>
+              <p>While an export or import runs, a banner says so and the editor waits.</p>
+              <h4>Where the files go</h4>
+              <ul>
+                <li>The type folders are inside the app's data directory on this computer. They are not beside the export file or in the folder you work in.</li>
+                <li>Files and links already there are kept.</li>
+                <li>A missing file does not stop the import.</li>
+                <li>Put your files (or links to them) in those folders, or choose new files in the editor.</li>
+                <li>Pictures already in <code>assets</code> are reused by file name.</li>
+                <li>An existing picture that cannot be read or is invalid cancels the import, so no assignment is lost.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="backup-models">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which files can I import?</span><span class="more-hint">model and version</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A file for another model is refused, for example: <em>This configuration is for Stream Deck Classic; connect that model to import it.</em></li>
+                <li>Importing into the Stream Deck + keeps the other models' <code>devices/</code> folder.</li>
+                <li>Exports of formats 1 to 4 are Stream Deck + files. They still import, with their original encoding and file rules.</li>
+                <li>Older versions of sdeck-plus cannot import format 5.</li>
+                <li>A Classic file with a background picture needs a version that knows backgrounds. See <a href="models.html#device-classic">Stream Deck Classic</a>.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="tray" aria-labelledby="tray-q">
+        <h2 id="tray-q">What happens when I close the window?</h2>
+        <p class="answer"><strong>It hides in the tray and your deck keeps working.</strong> Choose <strong>Quit</strong> in the tray menu to stop it.</p>
+        <ul class="points">
+          <li>Bindings, artwork, timers and sounds the app plays stay active.</li>
+          <li>A click on the tray icon opens its menu. <strong>Open configuration</strong> brings the window back.</li>
+          <li>By default the app starts hidden in the tray. Launch it again to open the window.</li>
+          <li>Without a tray, closing the window quits.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="tray-menu">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in the tray menu?</span><span class="more-hint">startup and closing choices</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Open configuration</th><td>Shows the window.</td></tr>
+                  <tr><th scope="row">Start at login</th><td>Starts the app with your session.</td></tr>
+                  <tr><th scope="row">Keep running when window closes</th><td>On by default. Off, closing the window quits.</td></tr>
+                  <tr><th scope="row">Start in tray</th><td>On by default. A launch starts hidden.</td></tr>
+                  <tr><th scope="row">About</th><td>Version information.</td></tr>
+                  <tr><th scope="row">Quit</th><td>Stops the app.</td></tr>
+                </table>
+              </div>
+              <p>Either mouse button on the icon opens this menu. The two on-by-default choices are saved in <code>tray.json</code>.</p>
+            </div>
+          </details>
+          <details class="more" id="start-at-login">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How does Start at login work?</span><span class="more-hint">the autostart entry</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It writes <code>$XDG_CONFIG_HOME/autostart/sdeck-plus.desktop</code>, or the same file under <code>~/.config/autostart/</code>.</li>
+                <li>The entry starts the current program with <code>--background</code>.</li>
+                <li>If that program is gone, the next start points the entry at the running one. This happens after switching between installer and package.</li>
+                <li>A symlinked entry is left alone, and Cargo builds under <code>target/</code> never take it over.</li>
+                <li>For a quiet manual start from a checkout, run <code>cargo run -- --background</code>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="no-tray">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if there is no tray?</span><span class="more-hint">the window opens and explains</span></summary>
+            <div class="more-body">
+              <p>Keeping the app running with the window hidden needs a StatusNotifierItem tray.</p>
+              <ul>
+                <li>At startup the app waits up to 10 seconds for a tray. Configuration and device setup do not wait.</li>
+                <li>With no usable tray (or no reachable session bus), the window opens and says why. Closing it quits.</li>
+                <li>Launching again reuses the running app and opens the window, even while it still waits.</li>
+                <li>A tray that appears late never hides that window.</li>
+                <li>Waiting and falling back do not change your saved choices.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="quit">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Quit do?</span><span class="more-hint">screen off, timers cancelled, reconnecting</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It drops pictures still waiting to be sent and turns the display brightness off.</li>
+                <li>It clears the keys, the touch strip and a Neo's info window to black.</li>
+                <li>A Classic's background picture is not cleared. Brightness 0 hides it.</li>
+                <li>It stops running actions and the app's own sounds, cancels timers and releases the device.</li>
+                <li>A driver call that hangs can delay the exit.</li>
+                <li>Applications you opened separately stay open.</li>
+              </ul>
+              <p>On the next launch, brightness returns to 100% and your artwork comes back.</p>
+              <p>While the app runs, unplugging and reconnecting a device is retried automatically.</p>
+              <p>Quitting also saves what you were editing. See <a href="controls.html#autosave-close">closing with unsaved changes</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="hyprland-window">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Why does the window float on Hyprland?</span><span class="more-hint">size, and your own window rule</span></summary>
+            <div class="more-body">
+              <p>It opens floating at 1150 × 884, centred, so it never needs a horizontal scroll. On a smaller screen it is smaller.</p>
+              <ul>
+                <li>The app asks Hyprland through its command socket each time the window is shown, also from the tray.</li>
+                <li>It asks only while the window is tiled. A floating window is not touched, and your later resizing is left alone.</li>
+                <li>Outside Hyprland nothing happens. No Hyprland configuration is edited.</li>
+              </ul>
+              <p>To choose otherwise, add a window rule for the class <code>dev.streamdeck.EventMonitor</code>:</p>
+              <div class="code-block">
+<pre><code>windowrulev2 = float, class:^(dev\.streamdeck\.EventMonitor)$</code></pre>
+              </div>
+              <p>Add your own <code>size</code> and <code>center</code>, or <code>tile</code> to keep it tiled.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="uninstall" aria-labelledby="uninstall-q">
+        <h2 id="uninstall-q">How do I uninstall it?</h2>
+        <p class="answer"><strong>Run the installer with <code>--uninstall</code>.</strong> Your configuration stays.</p>
+        <div class="code-block">
+<pre><code>curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/install.sh | bash -s -- --uninstall</code></pre>
+        </div>
+        <ul class="points">
+          <li>From a checkout, run <code>./install.sh --uninstall</code> instead.</li>
+          <li>Use the same <code>PREFIX</code> and <code>XDG_DATA_HOME</code> as for installing.</li>
+          <li>Nothing is downloaded or built.</li>
+          <li>Configuration, profiles, artwork and any <strong>Start at login</strong> entry are kept. A running app is not stopped.</li>
+        </ul>
+      </section>
+
+      <p class="next-page"><a class="btn" href="controls.html">Next: Keys and dials <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>

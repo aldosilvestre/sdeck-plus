@@ -65,6 +65,8 @@ save themselves and can be taken back with **Undo**. Stored files keep their for
   a quarter (+) to over a third (+ XL) less processor time. Times are approximate, measured with
   release builds and simulated devices on the developer's computer; real devices and other
   computers will differ.
+- **Documentation site reorganized** into seven topic pages with one search over all of them;
+  old `docs.html` addresses still lead to their content.
 
 ### Fixed
 

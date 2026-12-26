@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-topic-pages.html",
+  "handoffs": {
+    "02-topic-pages.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-26T02:36:18.367Z",
+      "startedAt": "2026-12-26T02:36:40.945Z",
+      "implementedAt": "2026-12-26T04:55:41.773Z",
+      "feature": "odd/tasks/website-readability.md",
+      "note": "Seven pages by group, with sections written as in 01; the landing page follows 04."
+    }
+  }
+}
