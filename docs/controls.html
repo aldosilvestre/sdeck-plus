@@ -1,0 +1,1521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keys and dials · sdeck-plus documentation</title>
+<meta name="description" content="Set up keys, dials and the touch strip: actions, autosave, profiles, pictures and live information.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/controls.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/controls.html">
+<meta property="og:title" content="Keys and dials · sdeck-plus">
+<meta property="og:description" content="Set up keys, dials and the touch strip: actions, autosave, profiles, pictures and live information.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Keys and dials · sdeck-plus">
+<meta name="twitter:description" content="Set up keys, dials and the touch strip: actions, autosave, profiles, pictures and live information.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Keys and dials</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html" aria-current="page">Keys and dials</a></li>
+          <li><a href="models.html">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#configure">Set up a control</a></li>
+          <li><a href="#autosave">Autosave and Undo</a></li>
+          <li><a href="#actions">Actions</a></li>
+          <li><a href="#studio-editor">The window</a></li>
+          <li><a href="#dials">Dials and brightness</a></li>
+          <li><a href="#sounds">Sounds and microphone</a></li>
+          <li><a href="#text-actions">Text, files and commands</a></li>
+          <li><a href="#shortcuts">Keyboard shortcuts</a></li>
+          <li><a href="#key-hold">Key hold</a></li>
+          <li><a href="#timers">Timers and page return</a></li>
+          <li><a href="#multi-action">Multi action</a></li>
+          <li><a href="#live-information">Live information</a></li>
+          <li><a href="#touch-strip">Touch strip</a></li>
+          <li><a href="#sidebar">Profiles and pages</a></li>
+          <li><a href="#automatic-switching">Automatic switching</a></li>
+          <li><a href="#button-text">Button text</a></li>
+          <li><a href="#pictures">Pictures and icons</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>Keys and dials</h1>
+      <p class="lead">Set up keys, dials and the touch strip, and choose what each one does and shows.</p>
+
+      <span class="anchor" id="configuration"></span>
+      <span class="anchor" id="getting-around"></span>
+      <section class="topic" id="configure" aria-labelledby="configure-q">
+        <h2 id="configure-q">How do I set up a key or dial?</h2>
+        <p class="answer"><strong>Click it on the preview, then choose what it does.</strong> It saves itself.</p>
+        <ol class="guide-steps">
+          <li><strong>Pick it.</strong> Click a key, dial, touch section or touch button on the preview.</li>
+          <li><strong>Pick the event</strong> under the large preview, if the control has more than one.</li>
+          <li>In <strong>What it does</strong>, search or pick an action and fill in its fields.</li>
+          <li>If you like, set <strong>How it looks</strong> and <strong>When it runs</strong>.</li>
+        </ol>
+        <ul class="points">
+          <li>Saving or inspecting a binding never runs it. Only <strong>Test action</strong> or the device does.</li>
+          <li>The app never installs packages, changes permissions or edits OBS configuration.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="events">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which controls and events are there?</span><span class="more-hint">keys, dials, strip, buttons</span></summary>
+            <div class="more-body">
+              <p>A model shows only the controls it has.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Key</th><td><strong>Press</strong> or <strong>Hold 2 seconds</strong></td></tr>
+                  <tr><th scope="row">Dial</th><td><strong>Press</strong>, <strong>Turn right</strong> or <strong>Turn left</strong></td></tr>
+                  <tr><th scope="row">Touch section</th><td><strong>Tap</strong> or <strong>Hold</strong></td></tr>
+                  <tr><th scope="row">Whole strip</th><td><strong>Tap</strong>, <strong>Hold</strong>, <strong>Flick</strong> and the four swipes, in a list</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>The line above the strip picks the whole strip.</li>
+                <li>The Neo's info window and the Classic's <strong>Background</strong> bar are controls too.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="three-steps">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in each of the three steps?</span><span class="more-hint">fields, drag and drop, the panel's foot</span></summary>
+            <div class="more-body">
+              <h4>1. What it does</h4>
+              <ul>
+                <li>Choosing an action shows its fields under it. <strong>Change</strong> picks another.</li>
+                <li>You can also drag an action onto a key or dial.</li>
+                <li>A drop on a dial asks <strong>Turn clockwise</strong>, <strong>Turn counterclockwise</strong> or <strong>Press</strong>.</li>
+                <li>An action that cannot run now says why here: a plugin that is off or gone, or a missing file.</li>
+              </ul>
+              <h4>2. How it looks</h4>
+              <p><a href="#button-text">Button text</a>, <a href="#pictures">picture</a> and <a href="#live-information">live information</a>. The touch strip also has its <a href="#touch-pages">touch page</a> and <a href="#merged-sections">merged sections</a> here.</p>
+              <h4>3. When it runs</h4>
+              <ul>
+                <li>Whether to <a href="#page-return">return to a page afterwards</a>.</li>
+                <li>The profile's <a href="#automatic-switching">automatic switching</a> rule, with <strong>Change rule…</strong>.</li>
+                <li>On a dial with older exact-tick rotation actions, a read-only note lists them.</li>
+              </ul>
+              <h4>The panel</h4>
+              <ul>
+                <li>One step is open at a time. Each closed step says in one line what it holds.</li>
+                <li>A step the control does not support is not shown, as on the Neo's info window or the Classic's background.</li>
+                <li>At its foot: the save status, <strong>Remove</strong>, <strong>Undo</strong> and <strong>Test action</strong>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="remove">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do Remove and Test action do?</span><span class="more-hint">what is cleared, what runs</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Remove</strong> clears the whole control, whichever event is shown.</li>
+                <li>That is every event of the key, dial or touch area, with its page returns and live information.</li>
+                <li>A key's button text and picture stay.</li>
+                <li>It does not ask first. <a href="#autosave-undo">Undo</a> brings everything back.</li>
+                <li><strong>Test action</strong> runs the saved action once, at once.</li>
+                <li>It can affect the desktop, the device or OBS. Test only what you intend to do.</li>
+                <li>Selecting a configured event shows its saved action.</li>
+                <li>Bindings do not inherit or fall through between pages.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="first-run">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does an empty page show?</span><span class="more-hint">a short guide and quick starts</span></summary>
+            <div class="more-body">
+              <p>A page with nothing on it shows a short guide above the deck, <em>This page is empty</em>.</p>
+              <ul>
+                <li>It says to click a control, choose an action in <strong>What it does</strong> and use it on your Stream Deck.</li>
+                <li>It names the controls your model has.</li>
+                <li>Its quick starts, <strong>Play / pause</strong>, <strong>Mute</strong> and <strong>Switch scene</strong>, go to the first free key.</li>
+                <li>Its <strong>×</strong> hides it until you quit sdeck-plus.</li>
+                <li>It never covers the deck. In a short window it shrinks to its title and a <strong>Quick start</strong> menu.</li>
+              </ul>
+              <p>Until you click a control on an empty page you have opened, the step panel says <em>Select a control</em> and lists the three steps.</p>
+            </div>
+          </details>
+          <details class="more" id="menu-help">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Where is the guide in the app?</span><span class="more-hint">Menu &gt; Help</span></summary>
+            <div class="more-body">
+              <p>Choose <strong>Menu &gt; Help</strong>. The <em>Setup help</em> page explains:</p>
+              <ul>
+                <li>selecting a control, choosing what it does, how it looks and when it runs;</li>
+                <li><strong>Undo</strong>, <strong>Remove</strong> and <strong>Test action</strong>;</li>
+                <li>profiles and pages, and touch pages on a model with a touch strip.</li>
+              </ul>
+              <p>It names the controls of the model in the window.</p>
+              <figure>
+                <a class="zoom" href="screenshots/setup-help.png" data-caption="Menu &gt; Help: the Setup help page">
+                  <img width="468" height="744" src="screenshots/setup-help.png" loading="lazy" decoding="async" alt="The Setup help page: select a control, choose what it does, how it looks and when it runs, profiles and pages, touch strip pages">
+                </a>
+                <figcaption>Setup help, in the Menu.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="summaries">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I see what a control does?</span><span class="more-hint">hover over it</span></summary>
+            <div class="more-body">
+              <p>Hover over a control. It lists its assignments on the selected keypad page or touch page.</p>
+              <ul>
+                <li><strong>Unassigned</strong> events are listed too.</li>
+                <li>Dials list <strong>Press</strong>, <strong>CW</strong> and <strong>CCW</strong>. The strip lists tap, hold, flick and directional swipes.</li>
+                <li>Older exact-tick rotation overrides appear separately.</li>
+                <li>Long text is shortened. Select the event to see every saved field.</li>
+                <li>Summaries refresh after a change, after changing pages and after <strong>Go to profile or page</strong> actions.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="live-input">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the rings and flashes on the preview mean?</span><span class="more-hint">editing, pressed, turned, touched</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Thick cyan ring</th><td>The control you are editing. On an empty page you have opened, nothing has one until you click.</td></tr>
+                  <tr><th scope="row">Green outline, brighter</th><td>A key or dial while it is held down.</td></tr>
+                  <tr><th scope="row">Amber flash</th><td>A dial turn.</td></tr>
+                  <tr><th scope="row">Section lit in cyan</th><td>A touch tap, hold or flick, drawn over any artwork.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="swap-keys">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I swap two keys?</span><span class="more-hint">drag one onto the other</span></summary>
+            <div class="more-body">
+              <p>Yes. Drag a key onto another key in the preview.</p>
+              <ul>
+                <li>They exchange their action, background image and text styling, on the current page.</li>
+                <li>An empty key exchanges its empty configuration too.</li>
+                <li>What you typed is saved first. The exchange saves itself and runs neither action.</li>
+                <li>Other pages, dials and touch sections do not change.</li>
+                <li>Dropping on the same key, or cancelling, changes nothing.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="autosave" aria-labelledby="autosave-q">
+        <h2 id="autosave-q">Are my changes saved? Can I undo them?</h2>
+        <p class="answer"><strong>Yes, both. There is no Save button.</strong> Changes save as you make them, to the control you made them on.</p>
+        <ul class="points">
+          <li><strong>Undo</strong> takes back the last change. So does <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</li>
+          <li>The last 50 changes are kept until you quit.</li>
+          <li>Closing the window or quitting asks before anything is lost.</li>
+          <li>An unfinished form is not saved. See <a href="troubleshooting.html#not-saved">a change is not saved</a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="autosave-when">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is saved, and when?</span><span class="more-hint">choices at once, typing after a pause</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">At once</th><td>Switches, modifiers, lists, the events and text options, choosing or dropping an action, pictures and dial presets.</td></tr>
+                  <tr><th scope="row">After a short pause, on Enter, or when you leave the field</th><td>Command, shortcut, application and arguments, button text, delay, weather location and an action's own fields. Never on each keystroke.</td></tr>
+                </table>
+              </div>
+              <p>Button text uses <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. In a multi-line box, plain <kbd>Enter</kbd> is a new line.</p>
+              <h4>Looking elsewhere does not lose a finished edit</h4>
+              <p>What you typed is saved before you change control, event, page, profile or device.</p>
+              <p>The same happens before you test an action, export, import, swap keys, hide the window or quit.</p>
+            </div>
+          </details>
+          <details class="more" id="autosave-undo">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What can Undo take back?</span><span class="more-hint">what it covers, when it refuses</span></summary>
+            <div class="more-body">
+              <p>Use the <strong>Undo</strong> button, <kbd>Ctrl</kbd>+<kbd>Z</kbd>, or <strong>Undo</strong> on the <em>Saved</em> message, which stays for ten seconds.</p>
+              <ul>
+                <li>Inside a text field, <kbd>Ctrl</kbd>+<kbd>Z</kbd> keeps the field's own undo.</li>
+                <li>It keeps the last 50 changes until you quit. Typing a word counts as one.</li>
+                <li>It covers the action and its options, a weather location included.</li>
+                <li>It also covers the whole strip's gestures, button text, pictures and <strong>Remove</strong>.</li>
+                <li>It never overwrites a later change. It leaves the control alone and says <em>Cannot undo: this control was changed after that edit.</em></li>
+                <li>Deleting a page or profile drops its Undo steps. An import drops them all.</li>
+              </ul>
+              <h4>A weather location</h4>
+              <p>Undo puts the previous location back, or none if there was none.</p>
+              <ul>
+                <li>If the location changed since, it says <em>Cannot undo: the weather location was changed after that edit.</em></li>
+                <li>If it cannot be written, the change stays on offer. It says <em>Could not undo: the weather location was not put back: …</em></li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/autosave-undo.png" data-caption="A change saves itself and offers Undo">
+                  <img width="1150" height="950" src="screenshots/autosave-undo.png" loading="lazy" decoding="async" alt="A typed shortcut has just saved itself: a Saved message with an Undo button at the top of the window, and Autosaved at the foot of the step panel">
+                </a>
+                <figcaption>A change saves itself and offers <strong>Undo</strong>.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="autosave-close">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if I close with unsaved changes?</span><span class="more-hint">it asks before anything is lost</span></summary>
+            <div class="more-body">
+              <p>Closing the window or quitting saves what is pending and waits for the writes under way. This includes the tray's <strong>Quit</strong> and the restart after an update.</p>
+              <p>If the disk did not take something, the app asks <em>Close without saving?</em></p>
+              <ul>
+                <li>It says <em>These are not in the file, so closing loses them:</em> and lists them, such as <em>• your change of Key 3</em>.</li>
+                <li>Then it says <em>Cancel keeps the window open; close it again once the disk takes writes.</em></li>
+                <li><strong>Cancel</strong> is the default. <strong>Close anyway</strong> loses what is listed.</li>
+                <li>Once more than one model has been shown, each line names its model: <em>Stream Deck +: your change of Key 3</em>.</li>
+                <li>A window that only hides to the tray asks nothing. Quitting it does.</li>
+              </ul>
+              <h4>After an import that could not be read back</h4>
+              <p>The app then says <em>Restart the application before editing</em>, and nothing more is saved.</p>
+              <p>Closing does not wait, and asks only if something is unwritten. The question then ends: <em>Cancel keeps the window open. Nothing more is saved until you restart the application.</em></p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <span class="anchor" id="controls-and-actions"></span>
+      <section class="topic" id="actions" aria-labelledby="actions-q">
+        <h2 id="actions-q">Which actions can I use?</h2>
+        <p class="answer"><strong>Step 1 has one searchable list.</strong> Type to search every category, or filter with the chips.</p>
+        <ul class="points">
+          <li>Chips: <strong>All</strong>, <strong>Basic</strong>, <strong>System</strong>, <strong>Multimedia</strong>, <strong>Organization</strong>, <strong>Device</strong> and <strong>OBS</strong>.</li>
+          <li><strong>Plugins</strong> joins them when you have some, and <strong>Dial presets</strong> on a dial.</li>
+          <li>A key can run several actions in order with a <a href="#multi-action">Multi action</a>.</li>
+          <li>A control you have not set up does nothing.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="action-list">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in each category?</span><span class="more-hint">every built-in action</span></summary>
+            <div class="more-body">
+              <p>This page writes an action as <em>category &gt; action</em>, for example <strong>OBS &gt; Switch scene</strong>.</p>
+              <h4>Basic</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Go to profile or page</th><td>Switches to another profile or page.</td></tr>
+                  <tr><th scope="row">Run command</th><td>Runs a <a href="#commands">shell command</a>.</td></tr>
+                  <tr><th scope="row">Open application</th><td>Starts a <a href="#commands">program</a> with its arguments.</td></tr>
+                  <tr><th scope="row">Shortcut</th><td>Sends a <a href="#shortcuts">key or chord</a>.</td></tr>
+                  <tr><th scope="row">Send named event</th><td>Sends a named internal event. Mainly used by older bindings.</td></tr>
+                  <tr><th scope="row">None</th><td><a href="#none-action">Does nothing</a>. For dials, touch gestures and the Neo's touch buttons.</td></tr>
+                </table>
+              </div>
+              <h4>System</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Alternate shortcuts</th><td>Alternates between two shortcuts on successive presses.</td></tr>
+                  <tr><th scope="row">Type text</th><td><a href="#text-actions">Types</a> into the focused application.</td></tr>
+                  <tr><th scope="row">Open file or folder</th><td>Opens it with its default application.</td></tr>
+                  <tr><th scope="row">Open website</th><td>Opens the address in your default browser.</td></tr>
+                  <tr><th scope="row">Close application</th><td>Closes processes with an exact executable name.</td></tr>
+                  <tr><th scope="row">Scroll mouse</th><td>Scrolls vertically or horizontally, by a number of ticks.</td></tr>
+                  <tr><th scope="row">Multi action</th><td>Runs <a href="#multi-action">several actions</a> from one key.</td></tr>
+                </table>
+              </div>
+              <h4>Multimedia</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Media</th><td>Play / pause, Stop playback, Next track, Previous track</td></tr>
+                  <tr><th scope="row">Output (speakers, headphones)</th><td>Volume up, Volume down, Mute, <a href="#audio-output">Change audio output</a></td></tr>
+                  <tr><th scope="row">Input (microphone)</th><td>Input volume up, Input volume down, Mute microphone, Change audio input (see the <a href="#microphone">microphone</a>)</td></tr>
+                  <tr><th scope="row">Files</th><td><a href="#sounds">Play audio file, Stop audio file</a></td></tr>
+                </table>
+              </div>
+              <h4>Organization</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Next page, Previous page</th><td>Move through the pages of the current folder.</td></tr>
+                  <tr><th scope="row">Go to page</th><td>Shows a page of the current folder by number. The first page is 1.</td></tr>
+                  <tr><th scope="row">Open folder, Parent folder</th><td>Go into and out of <a href="#folders">folders</a>.</td></tr>
+                  <tr><th scope="row">Next touchscreen page, Previous touchscreen page</th><td>Change the <a href="#touch-pages">touch page</a>. For touch controls only.</td></tr>
+                </table>
+              </div>
+              <h4>Device</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Start timer, Cancel timer</th><td>A <a href="#timers">countdown</a>.</td></tr>
+                  <tr><th scope="row">Set brightness</th><td>From 0% to 100%.</td></tr>
+                  <tr><th scope="row">Adjust brightness</th><td>By a signed percentage, from -100 to 100.</td></tr>
+                  <tr><th scope="row">Sleep device, Wake device</th><td>Turn the <a href="#device-brightness">deck's display</a> off and on.</td></tr>
+                </table>
+              </div>
+              <h4>OBS and Plugins</h4>
+              <ul>
+                <li>OBS actions are listed in <a href="obs-plugins.html#obs-actions">what a key can do in OBS</a>.</li>
+                <li>Installed plugins add theirs under <strong>Plugins</strong>. See <a href="obs-plugins.html#plugins">how to turn a plugin on</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="action-search">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do search and suggestions work?</span><span class="more-hint">recent, keyboard, dimmed entries</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>With nothing typed, <strong>Suggested</strong> and <strong>Recent</strong> come first. On a dial, the presets lead.</li>
+                <li>From the search box, the arrow keys move, <kbd>Enter</kbd> chooses and <kbd>Escape</kbd> clears.</li>
+                <li>An action that cannot go on the selected control stays in the list, dimmed, with the reason.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="none-action">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if a control should do nothing?</span><span class="more-hint">None, Remove, artwork only</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A control you have not set up does nothing. New profiles and pages start that way.</li>
+                <li>Dials, touch gestures and the Neo's touch buttons also list <strong>None</strong>, which stores "do nothing".</li>
+                <li>A swipe set to <strong>None</strong> no longer changes page.</li>
+                <li>Clear a key with <strong>Remove</strong>.</li>
+                <li>A control that only shows artwork, text or live information runs nothing and never schedules a page return.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="studio-editor" aria-labelledby="studio-editor-q">
+        <h2 id="studio-editor-q">What is in the window?</h2>
+        <p class="answer"><strong>Three columns, left to right.</strong> Choose where, choose which control, then set it up.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">Sidebar</th><td><a href="#sidebar">Profiles, pages and folders</a>. At its foot: <strong>Plugins</strong>, <strong>OBS Studio</strong> and the <strong>Current</strong> device.</td></tr>
+            <tr><th scope="row">Deck</th><td>The page's path and the preview of your Stream Deck.</td></tr>
+            <tr><th scope="row">Step panel</th><td>A live preview of the selected control and <a href="#configure">three steps</a>.</td></tr>
+            <tr><th scope="row">Header</th><td>The <a href="troubleshooting.html#connection-status">connection badge</a>, the Virtual Deck and update badges, and <strong>Menu</strong>.</td></tr>
+          </table>
+        </div>
+        <figure>
+          <a class="zoom" href="screenshots/main-window.png" data-caption="Sidebar, deck and step panel">
+            <img width="1150" height="950" src="screenshots/main-window.png" loading="lazy" decoding="async" alt="The sdeck-plus window: the sidebar tree of profiles and pages, the Stream Deck + preview under its page path, and the step panel with key 1 open at step 1">
+          </a>
+          <figcaption>Sidebar, deck and step panel.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="deck-column">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the middle column show?</span><span class="more-hint">path, arrows, status line</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The path of the page on screen, such as <em>Base / Everyday</em>.</li>
+                <li>Arrows for the previous page, next page and parent folder, and <em>Page 1 of 2</em>.</li>
+                <li>A status line when there is something to say: what an action did, a running timer, or an error until you dismiss it.</li>
+                <li>The preview of your Stream Deck.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="window-size">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How big is the window?</span><span class="more-hint">window and column sizes, scaling</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It opens at 1150 × 884.</li>
+                <li>It cannot be made smaller than its three columns need, about 935 px wide.</li>
+                <li>The side columns keep their width: the sidebar 252 px, the step panel 318 to 340 px.</li>
+                <li>The preview takes the rest and scales from 0.6× to 1.35× its drawing size.</li>
+                <li>The Stream Deck Classic and the Virtual Deck never grow past 1×, so their background keeps its proportions.</li>
+                <li>Selecting a control or editing never changes its size.</li>
+                <li>No column scrolls sideways, except a tree with folders nested deeper than the sidebar is wide.</li>
+                <li>The workspace uses the window's width up to 1272 px and centres beyond that.</li>
+                <li>In a window 640 px tall or more, the large preview stays in view while the steps scroll.</li>
+              </ul>
+              <p>On Hyprland the window floats: see <a href="install.html#hyprland-window">why</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="themes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can I change the theme? Where do messages appear?</span><span class="more-hint">GTK theme, popovers, messages</span></summary>
+            <div class="more-body">
+              <p>Dark and light follow the desktop GTK theme.</p>
+              <ul>
+                <li>Menus, forms and lists open as popovers beside what you clicked. <kbd>Escape</kbd> or a click outside closes them.</li>
+                <li>A form (OBS settings, a new profile, a name) stays open when you switch to another window, for example to copy a password.</li>
+                <li>A separate window asks only about deleting, replacing or losing something, and for <a href="obs-plugins.html#add-plugin">adding a plugin</a>.</li>
+                <li><strong>Cancel</strong> is the default there.</li>
+                <li>Results appear as a short message at the top of the window. A success goes away by itself; an error stays until you dismiss it.</li>
+                <li>The line above the deck shows what an action did and the running timer.</li>
+                <li>Conditions that last are <a href="troubleshooting.html#banners">banners</a>.</li>
+                <li>The full layout contract is in <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DESIGN.md">DESIGN.md</a>.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/field-help.png" data-caption="Help on the information icon of a field">
+                  <img width="397" height="228" src="screenshots/field-help.png" loading="lazy" decoding="async" alt="Automatic switching help shown by hovering its information icon">
+                </a>
+                <figcaption>Help on the information icon of a field.</figcaption>
+              </figure>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="dials" aria-labelledby="dials-q">
+        <h2 id="dials-q">What can a dial do?</h2>
+        <p class="answer"><strong>Three things, each with its own action.</strong> <strong>Press</strong>, <strong>Turn right</strong> (clockwise) and <strong>Turn left</strong> (counterclockwise).</p>
+        <ul class="points">
+          <li>The Stream Deck + has four dials, the + XL six.</li>
+          <li>For example: turn for volume up and down, press to mute.</li>
+          <li><a href="#dial-presets">Dial presets</a> set up a whole dial in one go.</li>
+          <li>Each dial in the preview shows its assigned action.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="dial-presets">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I set up a whole dial with a preset?</span><span class="more-hint">volume, microphone, tracks and more</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Volume</th><td>Turn: volume. Press: mute.</td></tr>
+                  <tr><th scope="row">Microphone</th><td>Turn: input volume. Press: mute the microphone.</td></tr>
+                  <tr><th scope="row">Brightness</th><td>Turn: dim or brighten the device.</td></tr>
+                  <tr><th scope="row">Tracks</th><td>Turn: next or previous track. Press: play / pause.</td></tr>
+                  <tr><th scope="row">Scroll</th><td>Turn: scroll the page down or up.</td></tr>
+                  <tr><th scope="row">Pages</th><td>Turn: next or previous keypad page.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>With a dial selected, choose a preset in step 1, or drag it onto a dial.</li>
+                <li>It saves the events it lists at once, keeps the others and runs nothing.</li>
+                <li><strong>Undo</strong> takes it back.</li>
+                <li>To change an OBS volume with a dial, see <a href="obs-plugins.html#obs-dial">OBS on a dial</a>.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/dials-tab.png" data-caption="Dial presets in step 1">
+                  <img width="1150" height="950" src="screenshots/dials-tab.png" loading="lazy" decoding="async" alt="Step 1 with a dial selected, listing the dial presets">
+                </a>
+                <figcaption>Dial presets in step 1.</figcaption>
+              </figure>
+              <figure>
+                <a class="zoom" href="screenshots/dial-event-choice.png" data-caption="Dropping an action on a dial asks which event to bind">
+                  <img width="262" height="196" src="screenshots/dial-event-choice.png" loading="lazy" decoding="async" alt="Dropping an action on a dial asks which event to bind">
+                </a>
+                <figcaption>Dropping an action on a dial asks which event.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="device-brightness">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What do the brightness actions change?</span><span class="more-hint">the deck's display, older dial bindings</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Device brightness is the Stream Deck's display, not the monitor backlight.</li>
+                <li>Sleep sets brightness to zero. Wake restores the remembered level.</li>
+                <li>The device cannot report its brightness.</li>
+                <li>Until an absolute level is set, relative and wake actions assume 100%.</li>
+              </ul>
+              <h4>Older exact-tick rotation bindings</h4>
+              <p>They remain supported and take priority over <strong>Turn right</strong> and <strong>Turn left</strong>. Step 3 lists them in a read-only note.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="sounds" aria-labelledby="sounds-q">
+        <h2 id="sounds-q">How do I play sounds and control the volume?</h2>
+        <p class="answer"><strong>Use the Multimedia actions.</strong> For a sound, choose <strong>Play audio file</strong>, then <strong>Choose file...</strong> or enter a path.</p>
+        <ul class="points">
+          <li>WAV, MP3, FLAC, OGG, M4A/AAC, Opus and other formats that <code>mpv</code> decodes work.</li>
+          <li>A new sound replaces the one the app was playing.</li>
+          <li><strong>Stop audio file</strong> stops only the app's sound, not other media players.</li>
+          <li><strong>Volume up</strong>, <strong>Volume down</strong> and <strong>Mute</strong> act on the default output.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="sound-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens to the file I choose?</span><span class="more-hint">links, moved files, exports</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>With an absolute path, saving makes a symbolic link to the file in the app's data directory (<code>links/</code>). The binding stores that link.</li>
+                <li>This applies to <strong>Play audio file</strong> and <strong>Open file or folder</strong>.</li>
+                <li>Relative paths are kept unchanged.</li>
+                <li>The editor still shows the real file. The same file reuses one link.</li>
+                <li>If the file goes missing, the control shows a red cross. See <a href="troubleshooting.html#missing-file">a key shows a red cross</a>.</li>
+                <li>Pictures are different: the app <a href="#picture-rules">copies them</a> when you choose them.</li>
+                <li>Exports carry file names, not files. See <a href="install.html#backup-files">how files are written</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="audio-output">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I change the audio output?</span><span class="more-hint">fixed or rotating, volume steps, media keys</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Change audio output</strong> switches the default PipeWire output with <code>wpctl</code>.</li>
+                <li><strong>Refresh</strong>, under the output picker, discovers new outputs with <code>pw-dump</code>.</li>
+                <li>Bindings store the stable device name, so reconnecting does not select a different device.</li>
+                <li>A saved device that is disconnected reports an error when used.</li>
+                <li><strong>Rotate</strong> moves from the system's current output to the next connected one on each press. It wraps after the last.</li>
+                <li>The step of <strong>Volume up</strong> and <strong>Volume down</strong> is 1 to 100 percent (default 5%). Raising stops at 100%.</li>
+                <li>A dial turn applies one step per event.</li>
+                <li>Media transport actions use the session's MPRIS player.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="microphone">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I control the microphone?</span><span class="more-hint">input volume, mute, input choice</span></summary>
+            <div class="more-body">
+              <p>The same controls exist for the default input, under <strong>Multimedia</strong>.</p>
+              <ul>
+                <li><strong>Input volume up</strong> and <strong>Input volume down</strong> take a step of 1 to 100 percent (default 5%). Raising stops at 100%.</li>
+                <li>The step is always saved with the action.</li>
+                <li><strong>Mute microphone</strong> toggles the default input.</li>
+                <li><strong>Change audio input</strong> picks a fixed microphone by its stable PipeWire name, or <strong>Rotate</strong>.</li>
+                <li><strong>Rotate</strong> moves from the current input to the next connected one on each press, wrapping after the last.</li>
+                <li><strong>Refresh</strong> discovers new inputs.</li>
+                <li>Inputs are the devices PipeWire lists as audio sources. A disconnected saved device reports an error when used.</li>
+                <li>Output and input actions are independent: changing the output never touches the microphone.</li>
+                <li>Dial turns apply one step per event. The <strong>Microphone</strong> <a href="#dial-presets">dial preset</a> binds them in one go.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="text-actions" aria-labelledby="text-actions-q">
+        <h2 id="text-actions-q">How do I type text or open things?</h2>
+        <p class="answer"><strong>Use the System actions.</strong> <strong>Type text</strong>, <strong>Open file or folder</strong>, <strong>Open website</strong> and <strong>Close application</strong>.</p>
+        <ul class="points">
+          <li>Text goes to any focused window, terminals included, whatever its paste shortcuts are.</li>
+          <li>It is typed with <code>wtype</code>, which leaves the clipboard alone. A line break is typed as Return.</li>
+          <li>Files, folders and HTTP(S) websites open with <code>xdg-open</code>.</li>
+          <li><strong>Close application</strong> takes an exact Linux process name (1–15 ASCII bytes), not a window title or a shell pattern.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="type-keys">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I press keys inside the text?</span><span class="more-hint">{Enter}, {Tab} and the Insert key buttons</span></summary>
+            <div class="more-body">
+              <p>Write the key's name in braces. <code>user{Tab}password{Enter}</code> fills a login form and sends it.</p>
+              <ul>
+                <li>The names are <code>{Enter}</code>, <code>{Tab}</code>, <code>{Esc}</code>, <code>{Up}</code>, <code>{Down}</code>, <code>{Left}</code> and <code>{Right}</code>, in any letter case.</li>
+                <li>The <strong>Insert key</strong> buttons under the text put Enter, Tab, Esc or an arrow at the cursor.</li>
+                <li>The line below them shows what is typed: <code>Types: user ⇥ password ⏎</code>.</li>
+                <li><strong>Press Enter after text</strong> still adds a final Enter.</li>
+                <li><code>{{</code> types a literal <code>{</code>. Any other brace, such as <code>{Foo}</code>, is typed as written.</li>
+                <li>To type a key name itself, double its opening brace: <code>{{Enter}</code> types <code>{Enter}</code>.</li>
+                <li>A text saved by an older version that holds a key name or <code>{{</code> now presses that key or types a single brace.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="type-fallback">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if wtype cannot type?</span><span class="more-hint">clipboard and Shift+Insert</span></summary>
+            <div class="more-body">
+              <p>Each part of the text is one <code>wtype</code> run with the keys after it, one run after another.</p>
+              <ul>
+                <li>If <code>wtype</code> disappears partway, the action stops with an error. Nothing is typed twice.</li>
+                <li>Without <code>wtype</code>, or without the virtual-keyboard protocol it needs, the app uses the Wayland clipboard (<code>wl-copy</code>).</li>
+                <li>That is checked before anything is typed.</li>
+                <li>For each part it replaces the clipboard and the primary selection, then sends a physical <kbd>Shift</kbd>+<kbd>Insert</kbd>.</li>
+                <li>This only works where <kbd>Shift</kbd>+<kbd>Insert</kbd> pastes. Each key is pressed as a physical key.</li>
+              </ul>
+              <p>See the <a href="install.html#optional-tools">optional tools</a> to install.</p>
+            </div>
+          </details>
+          <details class="more" id="commands">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I run a command or an application?</span><span class="more-hint">Run command, Open application, arguments</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Basic &gt; Open application</strong> starts a program with distinct process arguments. No shell evaluates them.</li>
+                <li>Only <strong>Basic &gt; Run command</strong> runs <code>/bin/sh -c</code> with your string.</li>
+                <li>External actions run one at a time on a background worker.</li>
+                <li>Failures appear in the window without blocking it. See <a href="troubleshooting.html#action-fails">an action reports an error</a>.</li>
+              </ul>
+              <h4>The argument box</h4>
+              <p>Write one argument per line. Leading and trailing spaces are preserved.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Empty box</th><td>No arguments.</td></tr>
+                  <tr><th scope="row"><code>\empty</code> on its own line</th><td>One empty argument.</td></tr>
+                  <tr><th scope="row"><code>\\</code></th><td>A backslash.</td></tr>
+                  <tr><th scope="row"><code>\n</code> and <code>\r</code></th><td>A newline and a carriage return.</td></tr>
+                  <tr><th scope="row"><code>\t</code></th><td>A tab.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="shortcuts" aria-labelledby="shortcuts-q">
+        <h2 id="shortcuts-q">How do I send a keyboard shortcut?</h2>
+        <p class="answer"><strong>Choose Basic &gt; Shortcut and enter a key or chord.</strong> For example <code>CTRL + D</code> or <code>SUPER + RETURN</code>.</p>
+        <ul class="points">
+          <li>The modifier buttons add CTRL, SHIFT, ALT or SUPER.</li>
+          <li>It presses physical keys through a Linux uinput virtual keyboard, not through the compositor or a shell.</li>
+          <li><strong>Key names and aliases</strong>, beside the field, lists every accepted name.</li>
+          <li>Nothing happens? <a href="troubleshooting.html#shortcuts-fail">Check access to <code>/dev/uinput</code></a>.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="key-names">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which key names can I use?</span><span class="more-hint">keys, rules, aliases, media keys</span></summary>
+            <div class="more-body">
+              <p><strong>Key names and aliases</strong> opens a popover with the aliases as a table (key and its other names) and a search box. Opening it changes and runs nothing.</p>
+              <h4>Keys</h4>
+              <p>ASCII letters and digits, F1–F24, Enter, Tab, Escape, Space, navigation keys, named punctuation, keypad keys and media keys.</p>
+              <h4>Rules</h4>
+              <ul>
+                <li>The typed text and the modifier buttons are merged, in CTRL, SHIFT, ALT, SUPER order.</li>
+                <li>Names ignore letter case. Uppercase letters do not add Shift.</li>
+                <li>Names are physical key positions. Your keyboard layout decides the symbols.</li>
+                <li>Rejected: unknown names, empty parts, several main keys, and modifiers alone.</li>
+              </ul>
+              <h4>Aliases</h4>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">CTRL</th><td><code>Control</code></td></tr>
+                  <tr><th scope="row">SUPER</th><td><code>Win</code>, <code>Windows</code>, <code>Meta</code></td></tr>
+                  <tr><th scope="row">Enter</th><td><code>Return</code></td></tr>
+                </table>
+              </div>
+              <h4>Media keys</h4>
+              <p>The short name in parentheses works too.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Volume</th><td><code>XF86AudioLowerVolume</code>, <code>XF86AudioRaiseVolume</code>, <code>XF86AudioMute</code>, <code>XF86AudioMicMute</code> (<code>mute_mic</code>)</td></tr>
+                  <tr><th scope="row">Playback</th><td><code>XF86AudioPlay</code> (<code>play</code>), <code>XF86AudioPause</code> (<code>media_pause</code>), <code>play_pause</code>, <code>XF86AudioNext</code> (<code>next_track</code>), <code>XF86AudioPrev</code> (<code>previous</code>)</td></tr>
+                  <tr><th scope="row">More</th><td><code>XF86AudioStop</code>, <code>XF86AudioRecord</code>, <code>XF86AudioRewind</code>, <code>XF86AudioForward</code>, <code>XF86Eject</code></td></tr>
+                  <tr><th scope="row">Brightness</th><td><code>XF86MonBrightnessUp</code>/<code>Down</code>, <code>XF86KbdBrightnessUp</code>/<code>Down</code>, <code>XF86KbdLightOnOff</code></td></tr>
+                </table>
+              </div>
+              <ul>
+                <li><code>PAUSE</code>, <code>NEXT</code> and <code>STOP</code> keep their keyboard meanings.</li>
+                <li>For media, use <code>media_pause</code>, <code>next_track</code> and <code>media_stop</code>.</li>
+                <li>Your desktop's bindings decide what media keys do.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/shortcut-reference.png" data-caption="Shortcut reference with key names and their accepted aliases">
+                  <img width="468" height="692" src="screenshots/shortcut-reference.png" loading="lazy" decoding="async" alt="Shortcut reference with aligned key names and their accepted aliases">
+                </a>
+                <figcaption>The key reference in the app.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="shortcut-send">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What exactly is sent?</span><span class="more-hint">press order, release, older Press key</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>It is not compositor dispatch, a shell command or text typing.</li>
+                <li>Without modifiers it sends one key down and up.</li>
+                <li>With modifiers it holds them around the main key and releases them in reverse order.</li>
+                <li>Modifiers are never kept held between actions. A failed send attempts to release them.</li>
+                <li>Saved <strong>Press key</strong> actions from older versions keep working, and show as a Shortcut without modifiers.</li>
+                <li>They are rewritten only when you save them again.</li>
+                <li>Old key names that are no longer supported stay visible and report an error when run.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="key-hold" aria-labelledby="key-hold-q">
+        <h2 id="key-hold-q">Can a key do a second thing when held?</h2>
+        <p class="answer"><strong>Yes, after two seconds.</strong> Give the key a hold action.</p>
+        <ol class="guide-steps">
+          <li>Set up the short action.</li>
+          <li>Under the large preview, choose <strong>Hold 2 seconds</strong>.</li>
+          <li>Choose its action in step 1 and fill in any fields. It saves itself.</li>
+        </ol>
+        <ul class="points">
+          <li>Release before two seconds to run only the short action.</li>
+          <li>Hold for two seconds to run only the second one. Releasing afterwards does nothing.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="key-hold-rules">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What changes when a key has a hold action?</span><span class="more-hint">timing, Remove, artwork</span></summary>
+            <div class="more-body">
+              <p>For example: <strong>Start timer</strong> on press and <strong>Cancel timer</strong> on hold.</p>
+              <ul>
+                <li>The large preview marks the key with a <em>hold</em> badge.</li>
+                <li>Without a hold action, keys run immediately on key-down.</li>
+                <li>Hold actions keep their own page returns.</li>
+                <li>They do not replace the key's main artwork or live information.</li>
+                <li><strong>Remove</strong> clears the short and the hold action together. <strong>Undo</strong> restores both.</li>
+                <li>Dial presses and touch-strip gestures are unchanged.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/key-hold-action.png" data-caption="Hold 2 seconds with its own action">
+                  <img width="1150" height="950" src="screenshots/key-hold-action.png" loading="lazy" decoding="async" alt="Hold 2 seconds selected for key 8 with Cancel timer as its secondary action">
+                </a>
+                <figcaption>Key 8 with <strong>Cancel timer</strong> on hold.</figcaption>
+              </figure>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="timers" aria-labelledby="timers-q">
+        <h2 id="timers-q">How do I start a countdown?</h2>
+        <p class="answer"><strong>Choose Device &gt; Start timer.</strong> Set from 1 to 86400 seconds.</p>
+        <ul class="points">
+          <li>Start it with a physical key, and that key shows the time left.</li>
+          <li>Only one timer runs at a time. Another <strong>Start timer</strong> is ignored.</li>
+          <li><strong>Device &gt; Cancel timer</strong> cancels it. So does <strong>Quit</strong>.</li>
+          <li>When it ends, you get a notification and an alarm sound.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="timer-look">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does the key show while it counts?</span><span class="more-hint">hh:mm or mm:ss</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Five characters, on the key and on its preview in the app.</li>
+                <li>From one hour up, <code>hh:mm</code>: 7200 seconds shows <code>02:00</code>.</li>
+                <li>Below one hour, <code>mm:ss</code>: 3599 seconds shows <code>59:59</code>, and 45 seconds shows <code>00:45</code>.</li>
+                <li>A <code>hh:mm</code> or <code>mm:ss</code> label sits above the large digits and follows the units shown.</li>
+                <li>Its font is about 60% of the digits' size, so the format stays readable without extra words.</li>
+                <li>The countdown stays on its original page and survives reconnects.</li>
+                <li>When it ends or is cancelled, the key gets back its artwork, text or live information.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/timer-countdown.png" data-caption="A two-hour timer on a key">
+                  <img width="1150" height="950" src="screenshots/timer-countdown.png" loading="lazy" decoding="async" alt="A two-hour timer shown on key 8 as 02:00 with the hh:mm units above the digits">
+                </a>
+                <figcaption>A two-hour timer on key 8.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="timer-rules">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when it ends, or is started twice?</span><span class="more-hint">notification, chime, cancelling</span></summary>
+            <div class="more-body">
+              <h4>When it ends</h4>
+              <ul>
+                <li>One system notification says how long the timer was, even with the window hidden.</li>
+                <li>Desktop notification settings, Do Not Disturb included, control how it appears.</li>
+                <li>The completion status in the app is there either way.</li>
+                <li>The theme's <code>alarm-clock-elapsed</code> sound plays through <code>canberra-gtk-play</code> (optional), whatever the notification settings.</li>
+                <li>It does not stop a <strong>Play audio file</strong> sound.</li>
+                <li>Output, volume and the theme's sounds still decide whether you hear it.</li>
+                <li>If that helper is missing or fails, the GTK bell is tried. It may be silent. The notification is still sent.</li>
+              </ul>
+              <h4>While one runs</h4>
+              <ul>
+                <li>Another <strong>Start timer</strong> is ignored. The deadline, time left and key picture stay.</li>
+                <li>That includes <strong>Test action</strong>, dials and touch input, which claim no keypad key.</li>
+                <li>An ignored start adds no notification or chime.</li>
+                <li>Cancel the timer or wait before you start another.</li>
+              </ul>
+              <h4>Cancelling</h4>
+              <ul>
+                <li><strong>Cancel timer</strong> gives no completion notification or chime.</li>
+                <li><strong>Quit</strong> cancels pending timers.</li>
+                <li>Saving a binding does not start a timer.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="page-return">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can a key return to a page afterwards?</span><span class="more-hint">after a delay you set</span></summary>
+            <div class="more-body">
+              <p>Yes. Any binding except <strong>None</strong> can.</p>
+              <ol>
+                <li>Open step 3, <strong>When it runs</strong>.</li>
+                <li>Tick <strong>Return to a page afterwards</strong>.</li>
+                <li>Pick the destination and a delay of 1 to 86400 seconds.</li>
+              </ol>
+              <ul>
+                <li>Destinations are listed by profile, folder and <a href="#page-names">page name</a>, such as <code>Base / Power Menu</code>.</li>
+                <li>Pressing the key again restarts the wait.</li>
+                <li><strong>Device &gt; Cancel timer</strong> cancels it.</li>
+                <li>Saving never starts the wait.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="multi-action" aria-labelledby="multi-action-q">
+        <h2 id="multi-action-q">How do I run several actions from one key?</h2>
+        <p class="answer"><strong>Choose System &gt; Multi action.</strong> Its steps run in a fixed order.</p>
+        <ul class="points">
+          <li>For example: a shortcut, a short wait, a command, then a page change.</li>
+          <li>Only a key press and a key's <strong>Hold 2 seconds</strong> can use it.</li>
+          <li>It holds 1 to 16 steps, with waits of 10 ms to 60 s.</li>
+          <li>The first step that fails stops the rest.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="multi-steps">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I add and order the steps?</span><span class="more-hint">Add step, Add wait, the step menu</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Choosing it replaces the action's fields with a numbered <strong>Steps</strong> list, empty for a new one.</li>
+                <li><strong>Add step</strong> opens a popover with the editor's Action menu and fields. <strong>None</strong> is not offered.</li>
+                <li><strong>Add wait</strong> asks how long to pause, in milliseconds or seconds. Seconds may have decimals.</li>
+                <li>Press a step to edit it.</li>
+                <li>Its <strong>⋮</strong> menu has <strong>Move up</strong>, <strong>Move down</strong>, <strong>Edit step</strong> and <strong>Remove step</strong>.</li>
+                <li><strong>Add step</strong> and <strong>Add wait</strong> are disabled at 16 steps.</li>
+                <li>The list saves itself like any other field. Editing it never runs a step.</li>
+                <li><strong>Test action</strong> runs the whole sequence.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/multi-action-editor.png" data-caption="A four-step multi action: a shortcut, a 500 ms wait, a command and, as the last step, Go to profile or page">
+                  <img width="340" height="912" src="screenshots/multi-action-editor.png" loading="lazy" decoding="async" alt="Key 8 with a four-step multi action: Shortcut CTRL+S, Wait 500 ms, Run notify-send Saved and Go to Studio / Editing, then Add step and Add wait">
+                </a>
+                <figcaption>A four-step multi action.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="multi-rules">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What can a step be, and in what order do they run?</span><span class="more-hint">rules, order, size limit</span></summary>
+            <div class="more-body">
+              <h4>What a step can be</h4>
+              <ul>
+                <li>Any action except <strong>None</strong>, another Multi action, <strong>Start timer</strong>, <strong>Cancel timer</strong> and the touchscreen page actions.</li>
+                <li><strong>Go to profile or page</strong> and the Organization page and folder actions may only be the last step.</li>
+                <li>At least one step must be an action.</li>
+                <li>A list that breaks a rule is not saved. The panel says why, and the last valid list stays active.</li>
+                <li>For example: <em>Step 1: Go to profile or page can only be the last step</em>, or <em>A multi action needs at least one action step</em>.</li>
+                <li>All steps together must fit the 4096-byte limit of one action. A longer one is refused: <em>Multi action is too large to store</em>.</li>
+              </ul>
+              <h4>Order</h4>
+              <p>Each step starts only after the one before it finished.</p>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">A command</th><td>Finished when its process exits.</td></tr>
+                  <tr><th scope="row">An application</th><td>Finished as soon as it is launched, not when it closes.</td></tr>
+                  <tr><th scope="row">A plugin action</th><td>Finished when the plugin answers.</td></tr>
+                  <tr><th scope="row">Shortcuts, desktop and OBS actions</th><td>Finished once they are done.</td></tr>
+                  <tr><th scope="row">Brightness and sleep</th><td>Finished once queued for the Stream Deck.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>A wait pauses only its own sequence. The window and the other keys keep working.</li>
+                <li>The status line reads <em>Multi action started.</em> and, after the last step, <em>Multi action finished.</em></li>
+                <li>A <strong>Return to a page afterwards</strong> set on the binding starts only then.</li>
+                <li>Pressing the key again while it runs is ignored: no restart, no second run.</li>
+              </ul>
+              <h4>On a dial or the strip</h4>
+              <ul>
+                <li>The list dims it: <em>Multi action runs only from a key press or a key hold.</em></li>
+                <li>Dropping it on a dial is refused, for example <em>Multi action cannot be assigned to a dial press.</em></li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="multi-failures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if a step fails or never ends?</span><span class="more-hint">errors, waiting, deleting, old versions</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The first failing step stops the sequence. The remaining steps do not run.</li>
+                <li>An error message names it: <em>Multi action stopped at step 2: process exited with exit status: 1</em>.</li>
+                <li>A command fails when it exits with an error.</li>
+                <li>An error after a step already counted as finished does not stop it, such as an application that fails after launch.</li>
+                <li>A step has no time limit. A command that never ends keeps the sequence waiting, and further presses ignored.</li>
+                <li>It also holds the action worker, as a single <strong>Run command</strong> does.</li>
+                <li>So commands, shortcuts, desktop and OBS actions of other keys wait behind it.</li>
+                <li>Importing a configuration ends running sequences without running their remaining steps.</li>
+              </ul>
+              <h4>Files, deleting and older versions</h4>
+              <ul>
+                <li>Sounds, files and applications in steps are handled like a single action's: app-owned links, export references and the missing-file cross.</li>
+                <li>Deleting a profile, page or folder removes only the steps that go to it. With no action step left, the whole binding goes.</li>
+                <li>Renaming a folder updates its steps.</li>
+                <li>Older versions of sdeck-plus keep a saved multi action unchanged but neither show nor run it.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="live-information" aria-labelledby="live-information-q">
+        <h2 id="live-information-q">Can a key show live information?</h2>
+        <p class="answer"><strong>Yes.</strong> In step 2, turn on <strong>Show live information on the key</strong>. A dial shows it on its touch section.</p>
+        <ul class="points">
+          <li>It can show the volume, time, weather, CPU use and <a href="#info-sources">more</a>.</li>
+          <li>Touch sections and the Neo's info window can show it too.</li>
+          <li>An assigned action still runs as before.</li>
+          <li>The preview in the window matches the device.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="info-sources">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which information can it show?</span><span class="more-hint">readings and where they come from</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Volume and mute</th><td>Crossed out while muted. Read with <code>wpctl</code>.</td></tr>
+                  <tr><th scope="row">Audio output device</th><td>Its name, read with <code>wpctl</code>.</td></tr>
+                  <tr><th scope="row">Microphone volume and mute</th><td>A microphone icon, crossed out while muted.</td></tr>
+                  <tr><th scope="row">Audio input device</th><td>Its name with a microphone icon, crossed out while muted.</td></tr>
+                  <tr><th scope="row">Stream Deck brightness</th><td>The deck's display level.</td></tr>
+                  <tr><th scope="row">Time and date</th><td>The clock.</td></tr>
+                  <tr><th scope="row">Weather</th><td>From Open-Meteo.</td></tr>
+                  <tr><th scope="row">CPU usage, Memory usage, System temperature</th><td>Bars turn amber and red under load.</td></tr>
+                  <tr><th scope="row">OBS status</th><td>Recording, streaming and scene.</td></tr>
+                  <tr><th scope="row">Now playing</th><td>Title and artist with a play icon.</td></tr>
+                </table>
+              </div>
+              <h4>Weather</h4>
+              <ul>
+                <li>Enter a city or <code>latitude,longitude</code>.</li>
+                <li>It uses <code>curl</code> and needs internet access.</li>
+                <li>It shows <code>--</code> when the lookup fails.</li>
+              </ul>
+              <h4>Now playing</h4>
+              <ul>
+                <li>It reads MPRIS players on the session bus every second, without controlling them.</li>
+                <li>A playing player wins, then the paused one that played last.</li>
+                <li>Paused, it is greyed with a pause icon. With no media, it says <em>Nothing playing</em>.</li>
+                <li>It shows <code>--</code> when the session bus is unavailable.</li>
+                <li>If the player's app icon is in your icon themes, it replaces the play or pause icon, with a small badge in its corner.</li>
+                <li>A title too long scrolls slowly at a readable size while playing, after a short pause, then loops.</li>
+                <li>A paused title stays still and ends in an ellipsis.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/binding-tab.png" data-caption="Live information in step 2">
+                  <img width="1150" height="950" src="screenshots/binding-tab.png" loading="lazy" decoding="async" alt="Step 2, How it looks, with live information turned on for the selected control">
+                </a>
+                <figcaption>Live information in step 2.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="info-look">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How is it drawn, and for which event?</span><span class="more-hint">keys, touch sections, gestures</span></summary>
+            <div class="more-body">
+              <h4>On a key</h4>
+              <ul>
+                <li>The icon is the same realistic object as a binding's, with no plate behind it.</li>
+                <li>Value, bar and caption sit under it, where a binding's caption starts.</li>
+                <li>It is drawn over the key's own image and always fits.</li>
+              </ul>
+              <h4>On a touch section</h4>
+              <ul>
+                <li>The object sits at the left, with nothing drawn behind it.</li>
+                <li>Value, bar and caption sit beside it, centred on the object, leaving the page-indicator edge free.</li>
+                <li>Each section can show information for its Tap or Hold binding.</li>
+                <li>A dial's section shows its press binding first, then its turns, then a tap or hold on that section.</li>
+                <li>Flick, swipes and whole-strip gestures cannot show information.</li>
+              </ul>
+              <h4>Everywhere</h4>
+              <ul>
+                <li>A muted speaker or microphone is a grey object with its red cross or slash.</li>
+                <li>Only the control showing a value is redrawn.</li>
+                <li>On a Neo, the option is <strong>Show live information on the window</strong>. See <a href="models.html#device-neo">Stream Deck Neo</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="info-only">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can a control show information without an action?</span><span class="more-hint">information types, plugins, OBS</span></summary>
+            <div class="more-body">
+              <p>Yes. A key or another control with a display can.</p>
+              <ol>
+                <li>In step 2, turn on <strong>Show live information on the key</strong> (<strong>on the window</strong> on a Neo's info window).</li>
+                <li>Open <strong>Information type</strong>.</li>
+              </ol>
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Built-in information</th><td>The <a href="#info-sources">readings above</a>.</td></tr>
+                  <tr><th scope="row">Plugin display value</th><td>A value from an enabled plugin. See <a href="obs-plugins.html#plugin-values">plugin values</a>.</td></tr>
+                  <tr><th scope="row">OBS audio signal meter</th><td>The live signal of an OBS audio source. See <a href="obs-plugins.html#obs-meters">OBS levels</a>.</td></tr>
+                  <tr><th scope="row">OBS source volume</th><td>The fader level of that source. See <a href="obs-plugins.html#obs-meters">OBS levels</a>.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>Saving or pressing such a binding invokes no plugin action and changes no OBS mute or volume.</li>
+                <li>Assigning a separate action remains optional.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="touch-strip" aria-labelledby="touch-strip-q">
+        <h2 id="touch-strip-q">What can the touch strip do?</h2>
+        <p class="answer"><strong>Each section above a dial has its own Tap and Hold.</strong> The whole strip adds <strong>Flick</strong> and swipes.</p>
+        <ul class="points">
+          <li>The Stream Deck + has four sections, the + XL six.</li>
+          <li>The line above the strip selects the whole strip.</li>
+          <li>Strip and dial settings belong to the profile's touch page, not to the keypad page or folder.</li>
+          <li>Swiping left or right changes the touch page, unless you bind that swipe.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="touch-gestures">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which binding runs where?</span><span class="more-hint">sections, whole strip, other models</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Click a section on the preview and give it its own <strong>Tap</strong> and <strong>Hold</strong>.</li>
+                <li>The whole strip's <strong>Tap</strong> and <strong>Hold</strong> run where no section has its own action.</li>
+                <li><strong>Flick</strong> and the swipes always apply to the whole strip.</li>
+                <li>A section offers only <strong>Tap</strong> and <strong>Hold</strong>. Choosing one while a flick or swipe is shown goes to <strong>Tap</strong>.</li>
+                <li>All of them save and undo like any other binding.</li>
+                <li>The Classic, XL, Mini and Neo have no touch strip and no dials, so the window shows none of this.</li>
+                <li>The Neo's info window takes no touch. See <a href="models.html#device-neo">Stream Deck Neo</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="touch-pages">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do touch pages and swipes work?</span><span class="more-hint">up to 64 pages per profile</span></summary>
+            <div class="more-body">
+              <h4>What a touch page holds</h4>
+              <ul>
+                <li>Touch bindings, section information, strip and section images, and every dial binding.</li>
+                <li>Changing a keypad page or opening a folder keeps the touch page.</li>
+              </ul>
+              <h4>Managing touch pages</h4>
+              <ul>
+                <li>Select a dial, the strip or a section, and open step 2 for the <strong>Touch page</strong> controls.</li>
+                <li>Browse with the selector and arrows.</li>
+                <li>Add a blank page with <strong>+</strong>. Delete the selected one with the trash button, after confirming.</li>
+                <li>Deleting a touch page leaves keypad pages unchanged. A profile keeps at least one touch page.</li>
+                <li>Each profile remembers its selection across restarts and holds up to 64 touch pages.</li>
+              </ul>
+              <h4>Swipes</h4>
+              <ul>
+                <li>Swiping left shows the next touch page, right the previous one, while those gestures have no binding of their own.</li>
+                <li>A <strong>Flick</strong> binding also takes precedence.</li>
+                <li>Swipe up and down have no default.</li>
+                <li><strong>Organization &gt; Next touchscreen page</strong> and <strong>Previous touchscreen page</strong> are offered only for touch controls. They do not wrap.</li>
+                <li>Edge chevrons on the device and preview show the available directions.</li>
+                <li>Delayed returns still target keypad pages.</li>
+              </ul>
+              <p>For the file behind touch pages, see <a href="development.html#touchscreen-data">touchscreen data</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="merged-sections">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Can two sections become one?</span><span class="more-hint">+ and + XL: Merge with next, Split</span></summary>
+            <div class="more-body">
+              <p>Yes, on the Stream Deck + and + XL. Neighbouring sections of a touch page become one wider section, with one <strong>Tap</strong>, one <strong>Hold</strong> and one picture.</p>
+              <ol>
+                <li>Select a touch section on the preview.</li>
+                <li>In step 2, under the <strong>Touch page</strong> controls, a row names it: <em>Touch section 2</em>, or <em>Touch sections 2–3</em> once merged.</li>
+                <li>Press <strong>Merge with next</strong> to join that section and the next one. Merge again to take in more.</li>
+                <li><strong>Merge with next</strong> is unavailable on the last section.</li>
+              </ol>
+              <h4>What a merge keeps</h4>
+              <ul>
+                <li>A merged section is its first section: it keeps that one's tap, hold, live information and picture.</li>
+                <li>The sections it takes in lose theirs.</li>
+                <li>If they have a tap, a hold or a picture, the app first lists exactly what will be removed.</li>
+                <li>It merges only after you choose <strong>Merge</strong>. <strong>Cancel</strong> changes nothing.</li>
+                <li>That question warns: <em>This cannot be undone.</em></li>
+                <li><strong>Split</strong> keeps everything on the first section. The others start empty.</li>
+              </ul>
+              <h4>How it behaves</h4>
+              <ul>
+                <li>Each touch page has its own merges.</li>
+                <li>A tap or hold anywhere on the merged section runs its binding, and its picture spans the whole width.</li>
+                <li>The list of picture targets shows it once, as <em>Touch sections 2–3</em>.</li>
+                <li>The dials under it keep their own turn and press bindings. Their live information is not drawn on it.</li>
+                <li>Exports carry the merges unchanged. Importing them needs this version or later.</li>
+                <li>Earlier versions cannot read the file with merges: see <a href="development.html#touchscreen-data">touchscreen data</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="touch-pixels">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are touches reported?</span><span class="more-hint">strip pixels, after the gesture</span></summary>
+            <div class="more-body">
+              <p>Gestures use Elgato's logical-pixel space of the strip: 800 × 100 on the Stream Deck +, 1200 × 100 on the + XL.</p>
+              <p>They are reported after the interaction completes, not as separate contact start and release events.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <span class="anchor" id="profiles-pages-folders"></span>
+      <section class="topic" id="sidebar" aria-labelledby="sidebar-q">
+        <h2 id="sidebar-q">How do I use profiles, pages and folders?</h2>
+        <p class="answer"><strong>Use the tree in the sidebar.</strong> Each profile lists its pages, and a folder sits under its page.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">Show a page</th><td>Click it.</td></tr>
+            <tr><th scope="row">Add</th><td><strong>+</strong> at the top, or <strong>New page</strong> at the end of a profile.</td></tr>
+            <tr><th scope="row">Rename or delete</th><td>A row's <strong>⋮</strong> button, or a right click.</td></tr>
+            <tr><th scope="row">Keyboard</th><td>Arrows move, open and close. <kbd>Enter</kbd> selects.</td></tr>
+          </table>
+        </div>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="sidebar-menus">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What is in each menu, and how do I move around?</span><span class="more-hint">menus, keys, the path above the deck</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row"><strong>+</strong> at the top (<strong>New…</strong>)</th><td><strong>New profile…</strong>, <strong>New folder…</strong> on the page shown, <strong>New page in</strong> the current profile.</td></tr>
+                  <tr><th scope="row">Profile menu</th><td><strong>Automatic switching…</strong>, <strong>Delete profile…</strong> (neither for Base).</td></tr>
+                  <tr><th scope="row">Page menu</th><td><strong>Rename page…</strong> (<kbd>F2</kbd>), <strong>New folder on this page…</strong>, <strong>Delete page…</strong> (<kbd>Del</kbd>; not the Base page).</td></tr>
+                  <tr><th scope="row">Folder menu</th><td><strong>Open folder</strong>, <strong>Link to Key 1</strong>, <strong>Rename folder…</strong> (<kbd>F2</kbd>), <strong>New page in folder</strong>, <strong>Delete folder…</strong> (<kbd>Del</kbd>).</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li><strong>Link to Key 1</strong> names the selected control, while the folder's page is shown. It saves <strong>Open folder</strong> on it without opening it.</li>
+                <li><kbd>F2</kbd> renames, <kbd>Del</kbd> deletes, and the Menu key or <kbd>Shift</kbd>+<kbd>F10</kbd> opens the row's menu.</li>
+                <li>A page shows a miniature of its keys and how many are used.</li>
+                <li>Under a profile's name: <em>Manual</em>, or <em>Auto · application</em>.</li>
+              </ul>
+              <h4>Moving around</h4>
+              <ul>
+                <li>Clicking another profile switches to it, on the page it last showed.</li>
+                <li><kbd>Ctrl</kbd>+<kbd>Page Up</kbd> and <kbd>Ctrl</kbd>+<kbd>Page Down</kbd> go to the previous and next profile.</li>
+                <li>The path above the deck (<em>Base / Everyday / Audio mix / Mixer</em>) goes back up.</li>
+                <li>Its arrows go to the previous page, next page and parent folder.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/profile-rail.png" data-caption="Profiles, pages and folders in the sidebar">
+                  <img width="252" height="895" src="screenshots/profile-rail.png" loading="lazy" decoding="async" alt="The sidebar tree: Base with its pages, two folders under the Everyday page and one open, an application profile, the New page rows, and the Plugins, OBS Studio and Current rows at the foot">
+                </a>
+                <figcaption>The sidebar.</figcaption>
+              </figure>
+            </div>
+          </details>
+          <details class="more" id="page-names">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are pages named?</span><span class="more-hint">and which names are allowed</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A page is shown by its own name, or <em>Page 1</em>, <em>Page 2</em>… without one.</li>
+                <li>Where it is chosen or named, it reads with its profile and folders, such as <em>Base / Power Menu</em>.</li>
+                <li>That covers <strong>Go to profile or page</strong>, the return destination, summaries and messages.</li>
+                <li>Pages of one profile that share a name carry their page number, such as <em>Power Menu (2)</em>.</li>
+              </ul>
+              <p>Names are typed in a small popover. They must be non-blank, without control characters and at most 64 UTF-8 bytes. Surrounding spaces are trimmed.</p>
+            </div>
+          </details>
+          <details class="more" id="folders">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do folders work?</span><span class="more-hint">opening, going back, renaming</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>A folder belongs to one page.</li>
+                <li>To open it from the deck, give a key or dial <strong>Organization &gt; Open folder</strong> with the folder's name.</li>
+                <li>Or select the control and choose <strong>Link to …</strong> in the folder's menu.</li>
+                <li><strong>Parent folder</strong> returns to the exact owning page.</li>
+                <li>Renaming a folder updates the controls that point to it.</li>
+                <li>Navigation stays within the current profile and folder.</li>
+                <li>Returning to a profile restores its last page for the session.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="deleting">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when I delete something?</span><span class="more-hint">it asks first, and cannot be undone</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Deleting a profile, page or folder asks first.</li>
+                <li>The question names what you are deleting, such as <em>Delete page “Production”?</em>, and counts what goes with it.</li>
+                <li><strong>Cancel</strong> is the default. Deleting cannot be undone.</li>
+                <li>Other pages' folders are kept.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="automatic-switching" aria-labelledby="automatic-switching-q">
+        <h2 id="automatic-switching-q">Can a profile follow the application in front?</h2>
+        <p class="answer"><strong>Yes, on Hyprland.</strong> A profile with an application is selected when that application has focus.</p>
+        <ol class="guide-steps">
+          <li>Create a profile with <strong>+ &gt; New profile…</strong>.</li>
+          <li>Choose <strong>Automatic switching…</strong> in its row menu, or <strong>Change rule…</strong> in step 3.</li>
+          <li>Enter a window class or executable name, such as <code>kitty</code>, <code>firefox</code> or <code>obs</code>.</li>
+          <li>Press <strong>Save changes</strong>.</li>
+        </ol>
+        <ul class="points">
+          <li><strong>Base</strong> is always there. It cannot be deleted or have a rule.</li>
+          <li>Selecting a profile never launches its application.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="switching-rules">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when the focus changes?</span><span class="more-hint">back to Base or the previous profile</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Detection uses Hyprland IPC focus events, not process polling.</li>
+                <li>A matching application selects its profile.</li>
+                <li>Unmatched or unavailable focus returns to Base.</li>
+                <li>Focusing the configuration window keeps the last external context.</li>
+                <li>A profile you choose yourself lasts until the next external focus change.</li>
+                <li>Every start opens on Base's first page.</li>
+              </ul>
+              <h4>Return to the previous profile</h4>
+              <p><strong>Return to the previous profile when focus leaves</strong> is off by default. It is available once an application is entered.</p>
+              <p>With it on, the profile that was replaced comes back instead of Base. It must still exist and not need another application.</p>
+              <figure>
+                <a class="zoom" href="screenshots/organize-profiles-pages.png" data-caption="A profile's automatic switching">
+                  <img width="408" height="356" src="screenshots/organize-profiles-pages.png" loading="lazy" decoding="async" alt="The automatic switching popover of a profile, with the application field and the return check">
+                </a>
+                <figcaption>A profile's automatic switching.</figcaption>
+              </figure>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <span class="anchor" id="appearance"></span>
+      <section class="topic" id="button-text" aria-labelledby="button-text-q">
+        <h2 id="button-text-q">How do I put text on a key?</h2>
+        <p class="answer"><strong>Select the key and open How it looks.</strong> Type in <strong>Button text</strong>.</p>
+        <ul class="points">
+          <li>Or right-click the key and choose <strong>Add text and image…</strong>.</li>
+          <li>Once it has text, that entry reads <strong>Edit text and image…</strong>.</li>
+          <li>Several lines are fine.</li>
+          <li>The deck follows each change.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="text-options">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which text options are there?</span><span class="more-hint">position, font, size, saving</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">Button text</th><td><strong>Remove text</strong> clears it and keeps the picture.</td></tr>
+                  <tr><th scope="row">Position</th><td>Top, Middle or Bottom.</td></tr>
+                  <tr><th scope="row">Alignment</th><td>Left, center or right.</td></tr>
+                  <tr><th scope="row">Orientation</th><td>Horizontal, or vertical (rotated 90° clockwise).</td></tr>
+                  <tr><th scope="row">Font</th><td>Any installed family, from a searchable list.</td></tr>
+                  <tr><th scope="row">Size (px)</th><td>6 to 120. Type it or use − and +.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>Position, alignment and style become available once there is some text.</li>
+                <li>A warning appears when the text does not fit. The device clips it.</li>
+                <li>Typed text saves after a short pause, on <kbd>Ctrl</kbd>+<kbd>Enter</kbd> and when you leave the field.</li>
+                <li>Plain <kbd>Enter</kbd> starts a new line.</li>
+                <li>The other options save at once. <a href="#autosave-undo">Undo</a> takes a change back.</li>
+              </ul>
+              <figure>
+                <a class="zoom" href="screenshots/key-context-menu.png" data-caption="Right-click a decorated key to edit its text and image">
+                  <img width="276" height="120" src="screenshots/key-context-menu.png" loading="lazy" decoding="async" alt="Right-click a decorated key to edit its text and image">
+                </a>
+                <figcaption>The menu of a key with text.</figcaption>
+              </figure>
+              <figure>
+                <a class="zoom" href="screenshots/button-text-editor.png" data-caption="Button text options in step 2">
+                  <img width="340" height="895" src="screenshots/button-text-editor.png" loading="lazy" decoding="async" alt="Step 2 for a key: button text with its position, alignment, orientation, font and size, under the live preview">
+                </a>
+                <figcaption>Button text options in step 2.</figcaption>
+              </figure>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="pictures" aria-labelledby="pictures-q">
+        <h2 id="pictures-q">How do I change a picture?</h2>
+        <p class="answer"><strong>Open How it looks and press Image….</strong> <strong>Clear image</strong> or <strong>Clear</strong> removes it.</p>
+        <ul class="points">
+          <li>PNG, GIF and other formats your GdkPixbuf loaders read all work.</li>
+          <li>The app keeps its own copy, so you can move or delete the original.</li>
+          <li>Each page has its own pictures.</li>
+          <li><strong>Undo</strong> brings a cleared or replaced picture back.</li>
+        </ul>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="picture-targets">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which controls can have a picture?</span><span class="more-hint">keys, strip, sections, window, background</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">A key</th><td><strong>Image…</strong> or <strong>Clear image</strong>.</td></tr>
+                  <tr><th scope="row">Touch strip and sections</th><td>Select one, pick it in <strong>Artwork target (active page)</strong>, then <strong>Image…</strong> or <strong>Clear</strong>.</td></tr>
+                  <tr><th scope="row">Neo's info window</th><td><strong>Image…</strong> and <strong>Clear</strong> set that page's picture.</td></tr>
+                  <tr><th scope="row">Classic's and Virtual Deck's <strong>Background</strong> bar</th><td><strong>Image…</strong> and <strong>Clear</strong> set that page's picture.</td></tr>
+                </table>
+              </div>
+              <ul>
+                <li>The target list holds the touch strip background and each section: five targets on the Stream Deck + and seven on the + XL.</li>
+                <li>The XL and Mini take key pictures only.</li>
+                <li>Clicking a section selects its picture. Clicking a dial selects only its binding.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="picture-rules">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How are pictures cropped and stored?</span><span class="more-hint">sizes, GIFs, page changes</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Pictures are center-cropped to the shown model's sizes.</li>
+                <li>On the Stream Deck +: 120 × 120 for keys, 800 × 100 for the strip and 200 × 100 for a section, as JPEGs.</li>
+                <li>Every model's sizes are under <a href="models.html#devices">supported devices</a>.</li>
+                <li>A GIF is sent as a still image, because the devices take still pictures (JPEG, or BMP on the Mini).</li>
+                <li>The strip background and the sections are layered.</li>
+                <li>Pictures are copied into the data directory.</li>
+                <li>Switching pages replaces the device's whole image state. Unassigned keys turn black.</li>
+                <li>The same state is replayed after reconnecting.</li>
+                <li>Clearing a key sends a black image. Clearing strip artwork rebuilds the strip from what remains.</li>
+                <li>A file chooser saves to the control and page it was opened for.</li>
+              </ul>
+              <p>If a picture cannot be assigned or stored, see <a href="troubleshooting.html#banners">banners and error messages</a>.</p>
+            </div>
+          </details>
+          <details class="more" id="binding-icons">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which icon does a key show?</span><span class="more-hint">automatic pictures and colors</span></summary>
+            <div class="more-body">
+              <p>Every action has an icon. It appears in the step 1 list, in menus and on the preview dials.</p>
+              <p>Keys and touch sections without their own artwork show it too, in the preview and on the device.</p>
+              <h4>How it looks</h4>
+              <ul>
+                <li>Each family has its own color: media violet, audio cyan, OBS red, apps and system amber, websites blue, pages and folders white.</li>
+                <li>On keys, touch sections and preview dials it is a realistic picture of its object.</li>
+                <li>Such as a loudspeaker with a cone and sound waves, a studio microphone, a stopwatch or a globe.</li>
+                <li>Or a plug with metal prongs, or a glossy record lens.</li>
+                <li>It stands alone: no rectangle, plate or tile behind it.</li>
+                <li>Only a thin dark contour and a soft shadow, so it reads over black or over your artwork.</li>
+                <li>Touch sections draw nothing behind their object and caption either.</li>
+                <li>Weather pictures keep the colors of the real thing.</li>
+                <li>A muted speaker or microphone is the same grey object with a red cross or slash.</li>
+                <li>In menus and gesture badges, where detail would blur, it is a small two-tone line drawing.</li>
+                <li>Plugin actions show a plug.</li>
+                <li>Badges above the preview strip list what swipes, tap and hold do.</li>
+                <li>They are dimmed while an unbound swipe keeps its default page change.</li>
+              </ul>
+              <h4>With artwork and text</h4>
+              <ul>
+                <li>Your artwork normally wins.</li>
+                <li>An idle <strong>Start timer</strong> key keeps its icon over the image when button text leaves room.</li>
+                <li>The running countdown and <strong>Cancel timer</strong> are unchanged.</li>
+                <li>A missing sound or file target shows a <a href="troubleshooting.html#missing-file">red cross</a> instead, even over artwork.</li>
+                <li>The cross also shows behind centered or vertical text. Live information takes priority over it.</li>
+                <li>For other action icons, button text keeps its place and the icon uses the free space above or below it.</li>
+                <li>Keys set to <strong>None</strong> or left unassigned stay black.</li>
+                <li>Icons are never saved into your artwork or text.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <p class="next-page"><a class="btn" href="models.html">Next: Your model <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>
