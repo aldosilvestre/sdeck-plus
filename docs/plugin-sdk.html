@@ -31,6 +31,18 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
 <link rel="stylesheet" href="assets/site.css">
+<style>
+  /* Phones: each row of this page's reference tables stacks, so no column is cut off. */
+  @media (max-width: 720px) {
+    .stack, .stack tbody, .stack tr, .stack th, .stack td { display: block; }
+    .stack tr:first-child { display: none; }
+    .stack tr { padding: 0.65rem 0.85rem; border-bottom: 1px solid var(--border); }
+    .stack tr:last-child { border-bottom: 0; }
+    .stack th, .stack td { padding: 0; border-bottom: 0; }
+    .stack th { white-space: normal; }
+    .stack [data-label]::before { content: attr(data-label) ": "; color: var(--text); font-weight: 600; }
+  }
+</style>
 <script>
   /* Runs before paint: theme choice and JS flag. */
   (function () {
@@ -68,7 +80,7 @@
       <ul>
         <li><a href="./#features">Features</a></li>
         <li><a href="./#actions">Actions</a></li>
-        <li><a href="docs.html#install">Install</a></li>
+        <li><a href="install.html#install">Install</a></li>
         <li><a href="docs.html">Documentation</a></li>
         <li><a href="plugin-sdk.html" aria-current="page">Plugin SDK</a></li>
         <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
@@ -93,7 +105,7 @@
       <div>
         <p class="eyebrow">Plugin SDK</p>
         <h1 id="doc-title">Write a plugin for <span class="grad">sdeck-plus</span>.</h1>
-        <p class="lead">Everything an author needs to add actions without recompiling the app: the project layout, the manifest, the one-line JSON protocol, the exact limits, the security rules and a starter template you can copy.</p>
+        <p class="lead">Add actions to the app without recompiling it. You get the project layout, the manifest and the one-line JSON protocol. Also the exact limits, the security rules and a starter template to copy.</p>
       </div>
       <div class="search" role="search">
         <label for="doc-search">Filter this guide</label>
@@ -136,23 +148,31 @@
         <header>
           <p class="eyebrow">Start here</p>
           <h2 id="overview-title">Overview</h2>
-          <p>A plugin is a small external program. The app starts it once for every key press or dial event that is bound to one of its actions, hands it one JSON request and reads back one JSON answer. Nothing keeps running in between.</p>
-          <p><strong>For AI agents.</strong> <a href="SKILL.md">SKILL.md</a> is a self-contained skill file that walks an agent through writing, testing, validating and handing off a plugin; it never enables the plugin for the user.</p>
+          <p>A plugin is a small external program. The app starts it once for every key press or dial event bound to one of its actions. Each start gets one JSON request and gives back one JSON answer. Nothing keeps running in between.</p>
+          <p><strong>For AI agents.</strong> <a href="SKILL.md">SKILL.md</a> is a self-contained skill file. It walks an agent through writing, testing, validating and handing off a plugin. It never enables the plugin for the user.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-media)">
           <div class="cards">
             <article class="card wide">
               <h4>What a plugin is</h4>
               <ul>
-                <li><strong>Any language.</strong> A plugin is an executable file plus a <code>manifest.json</code>. It reads one line from stdin and writes one line to stdout, so a shell script, Python, Go or Rust binary all work. The template and both reference plugins use Python 3 and its standard library only.</li>
-                <li><strong>One request per process.</strong> Each press, dial turn, dial press or touch event starts a fresh process, which exits when it has answered. Keep no state in memory; keep any state in files you own.</li>
-                <li><strong>Actions come from the manifest.</strong> The app reads <code>manifest.json</code> only, lists the actions in step 1, <strong>What it does</strong>, under <strong>Plugins</strong>, and builds the settings form from the field definitions. Your code never draws a window.</li>
-                <li><strong>Runs sequentially on its own worker.</strong> Plugin requests are queued (eight waiting at most) and run one at a time with a fixed 5 s deadline each, so a slow plugin cannot delay built-in actions. Every dial event starts a process, so bind a dial turn only to an action that is cheap and quick. The ticks of a dial that keeps turning while your plugin runs are added up into one request (see <a href="#protocol-dial">A dial turn</a>), so a fast spin is not one process per tick.</li>
+                <li><strong>Any language.</strong> A plugin is an executable file plus a <code>manifest.json</code>. It reads one line from stdin and writes one line to stdout. So a shell script, Python, Go or Rust binary all work. The template and both reference plugins use only Python 3 and its standard library.</li>
+                <li><strong>One request per process.</strong> Each press, dial turn, dial press or touch event starts a fresh process. It exits when it has answered. Keep no state in memory: keep it in files you own.</li>
+                <li><strong>Actions come from the manifest.</strong> The app reads only <code>manifest.json</code>. It lists the actions in step 1, <strong>What it does</strong>, under <strong>Plugins</strong>. It builds the settings form from the field definitions. Your code never draws a window.</li>
+                <li><strong>Runs sequentially on its own worker.</strong> Requests run one at a time, each with a fixed 5 s deadline. At most eight wait in the queue. So a slow plugin cannot delay built-in actions.</li>
+                <li><strong>Every dial event starts a process.</strong> Bind a dial turn only to an action that is cheap and quick. Ticks that arrive while your plugin runs are added up into one request, so a fast spin is not one process per tick. See <a href="#protocol-dial">A dial turn</a>.</li>
               </ul>
             </article>
             <article class="card wide">
               <h4>Trust model</h4>
-              <p><strong>A plugin runs with your user's privileges. Process separation is not a sandbox.</strong> It can read your files and use your network like any program you start. The app therefore never enables a plugin by itself: it is <strong>disabled by default</strong>, and the user must turn on its switch under <strong>Plugins</strong>, at the foot of the sidebar, where <em>Only enable plugins you trust.</em> is said and <strong>Details</strong> holds the full warning. Saving a binding never runs a plugin; only <strong>Test action</strong> or the physical control does. The app never installs packages or changes permissions for a plugin, and a missing dependency never blocks enabling. Write your plugin so that a user who reads <code>run</code> finds nothing surprising.</p>
+              <p><strong>A plugin runs with your user's privileges. Process separation is not a sandbox.</strong> It can read your files and use your network like any program you start.</p>
+              <ul>
+                <li>A plugin is <strong>disabled by default</strong>: the app never enables one by itself.</li>
+                <li>The user must turn on its switch under <strong>Plugins</strong>, at the foot of the sidebar. There the app says <em>Only enable plugins you trust.</em>, and <strong>Details</strong> holds the full warning.</li>
+                <li>Saving a binding never runs a plugin. Only <strong>Test action</strong> or the physical control does.</li>
+                <li>The app never installs packages or changes permissions for a plugin. A missing dependency never blocks enabling.</li>
+              </ul>
+              <p>Write your plugin so that a user who reads <code>run</code> finds nothing surprising.</p>
             </article>
           </div>
         </div>
@@ -162,7 +182,7 @@
         <header>
           <p class="eyebrow">Ten minutes</p>
           <h2 id="quick-start-title">Quick start</h2>
-          <p>Start from the template in <code>examples/plugin-template</code> of an sdeck-plus checkout. It defines an <code>hello</code> plugin with one action, <code>say-hello</code>, that only returns a greeting, and one standalone value, <code>clock</code>, that the app refreshes every 5 seconds while a key shows it.</p>
+          <p>Start from the template in <code>examples/plugin-template</code> of an sdeck-plus checkout. It defines a <code>hello</code> plugin with one action, <code>say-hello</code>, that only returns a greeting. It also has one standalone value, <code>clock</code>, which the app refreshes every 5 seconds while a key shows it.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-load)">
           <div class="cards">
@@ -176,7 +196,7 @@ cd ~/src/sdeck-plugin-greeter &amp;&amp; git init</code></pre>
                   </div>
                 </li>
                 <li><strong>Edit <code>manifest.json</code>.</strong> Set <code>id</code> (here <code>greeter</code>), <code>name</code>, <code>version</code>, your actions with their settings, and the <code>requirements</code> your code needs. See the <a href="#manifest">reference</a>.</li>
-                <li><strong>Write <code>run</code>.</strong> Keep the framing of the template (one request line in, one response line out, failures as <code>ok:false</code>) and replace the action. Keep it executable (<code>chmod 755 run</code>).</li>
+                <li><strong>Write <code>run</code>.</strong> Keep the template's framing: one request line in, one response line out, failures as <code>ok:false</code>. Replace the action. Keep the file executable (<code>chmod 755 run</code>).</li>
                 <li><strong>Validate it without running it.</strong> From the sdeck-plus checkout:
                   <div class="code-block">
 <pre><code>cargo run --offline --example plugin_validate -- ~/src/sdeck-plugin-greeter</code></pre>
@@ -196,7 +216,14 @@ mkdir -p "$dest"
 cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   </div>
                 </li>
-                <li><strong>Enable and test it in the app.</strong> Press <strong>Update plugins</strong> (the refresh button beside <strong>Plugins</strong>, at the foot of the sidebar), click <strong>Plugins</strong> and turn on its switch. Then select a control, assign one of its actions in step 1 and fill in the form (it saves itself), and press <strong>Test action</strong>. The result appears in the status line.</li>
+                <li><strong>Enable and test it in the app.</strong>
+                  <ul>
+                    <li>Press <strong>Update plugins</strong>, the refresh button beside <strong>Plugins</strong> at the foot of the sidebar.</li>
+                    <li>Click <strong>Plugins</strong> and turn on its switch.</li>
+                    <li>Select a control, assign one of its actions in step 1 and fill in the form (it saves itself).</li>
+                    <li>Press <strong>Test action</strong>. The result appears in the status line.</li>
+                  </ul>
+                </li>
               </ol>
             </article>
           </div>
@@ -222,11 +249,17 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
 └── tests/            # your unit tests (development only)</code></pre>
               </div>
               <ul>
-                <li><strong>Name:</strong> <code>sdeck-plugin-&lt;id&gt;</code> is the suggested repository name, where <code>&lt;id&gt;</code> is the manifest <code>id</code> (the installed folder is named after the id, not the repository).</li>
-                <li><strong>At runtime only two files matter:</strong> <code>manifest.json</code> and the executable. Everything else is for development. Copied by hand, an installed plugin is just those two files in <code>plugins/&lt;id&gt;/</code>; the app's <strong>Add plugin</strong> dialog copies the whole project instead (without <code>.git</code> and <code>__pycache__</code>), so helper files next to the executable arrive too. The executable may be any relative path inside the plugin folder (<code>run</code> by convention), but it must stay inside it.</li>
-                <li><strong>Repository root.</strong> To be installable from an <code>https://</code> address, <code>manifest.json</code> and the executable must be at the top level of the repository (see <a href="#installing-repository">the repository rules</a>).</li>
-                <li><strong>README.md</strong> states what each action does, the <strong>Dependencies</strong> table, the credential files the user must create, install and test commands, and honest limits (see <a href="#checklist">the checklist</a>).</li>
-                <li><strong>Add a <code>.gitignore</code></strong> for <code>__pycache__/</code> and <code>*.pyc</code>, and keep secrets and tokens out of the repository.</li>
+                <li><strong>Name:</strong> <code>sdeck-plugin-&lt;id&gt;</code> is the suggested repository name, where <code>&lt;id&gt;</code> is the manifest <code>id</code>. The installed folder is named after the id, not the repository.</li>
+                <li><strong>At runtime only two files matter:</strong> <code>manifest.json</code> and the executable. Everything else is for development.
+                  <ul>
+                    <li>Copied by hand, an installed plugin is just those two files in <code>plugins/&lt;id&gt;/</code>.</li>
+                    <li>The app's <strong>Add plugin</strong> dialog copies the whole project instead, without <code>.git</code> and <code>__pycache__</code>. So helper files next to the executable arrive too.</li>
+                    <li>The executable may be any relative path inside the plugin folder (<code>run</code> by convention). It must stay inside that folder.</li>
+                  </ul>
+                </li>
+                <li><strong>Repository root.</strong> To be installable from an <code>https://</code> address, put <code>manifest.json</code> and the executable at the top level of the repository. See <a href="#installing-repository">the repository rules</a>.</li>
+                <li><strong>README.md</strong> states what each action does and which credential files the user must create. It has the <strong>Dependencies</strong> table, install and test commands, and honest limits (see <a href="#checklist">the checklist</a>).</li>
+                <li><strong>Add a <code>.gitignore</code></strong> for <code>__pycache__/</code> and <code>*.pyc</code>. Keep secrets and tokens out of the repository.</li>
               </ul>
             </article>
           </div>
@@ -264,18 +297,18 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
             <article class="card wide" id="manifest-fields">
               <h4>Top-level fields</h4>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Field</th><th>Type</th><th>Rule</th></tr>
-                  <tr><th><code>id</code></th><td>string, required</td><td>1-48 characters of <code>[a-z0-9_-]</code>, starting with a letter or digit. Must equal the plugin's folder name once installed.</td></tr>
-                  <tr><th><code>version</code></th><td>string, required</td><td>1-32 printable characters. Free text (semantic versioning is recommended); shown as <code>v&lt;version&gt;</code>.</td></tr>
-                  <tr><th><code>protocol_version</code></th><td>integer, required</td><td>Must be <code>1</code>.</td></tr>
-                  <tr><th><code>name</code></th><td>string, required</td><td>1-64 printable characters, not blank. The name the app shows: in <strong>Plugins</strong> and above its actions in step 1.</td></tr>
-                  <tr><th><code>executable</code></th><td>string, required</td><td>Plain relative path, at most 128 characters, no <code>..</code>, no absolute path. It must resolve (symlinks included) to an executable regular file inside the plugin folder; this is checked at discovery and again at every run.</td></tr>
-                  <tr><th><code>actions</code></th><td>array, required</td><td>1 to 32 actions, unique ids.</td></tr>
-                  <tr><th><code>values</code></th><td>array, optional</td><td>Default none; at most 16 values, each <code>{"id", "label"}</code> (id rule as above, unique; label 1-64 printable characters) plus the optional <code>refresh_seconds</code> and <code>settings</code>. See <a href="#show-value">Showing a value</a> and <a href="#live-values">Live values</a>.</td></tr>
-                  <tr><th><code>requirements</code></th><td>array, optional</td><td>Default none; at most 16. See <a href="#dependencies">Declaring dependencies</a>.</td></tr>
-                  <tr><th><code>image</code></th><td>string, optional</td><td>Default background image for every action without its own <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
-                  <tr><th><code>presets</code></th><td>array, optional</td><td>Default none; at most 8 presets: ready-made layouts of your own actions on keys, dials and touch sections. See <a href="#manifest-presets">Presets</a>.</td></tr>
+                  <tr><th><code>id</code></th><td data-label="Type">string, required</td><td>1-48 characters of <code>[a-z0-9_-]</code>, starting with a letter or digit. Must equal the plugin's folder name once installed.</td></tr>
+                  <tr><th><code>version</code></th><td data-label="Type">string, required</td><td>1-32 printable characters. Free text (semantic versioning is recommended); shown as <code>v&lt;version&gt;</code>.</td></tr>
+                  <tr><th><code>protocol_version</code></th><td data-label="Type">integer, required</td><td>Must be <code>1</code>.</td></tr>
+                  <tr><th><code>name</code></th><td data-label="Type">string, required</td><td>1-64 printable characters, not blank. The name the app shows: in <strong>Plugins</strong> and above its actions in step 1.</td></tr>
+                  <tr><th><code>executable</code></th><td data-label="Type">string, required</td><td>A plain relative path, at most 128 characters: no <code>..</code>, no absolute path. It must resolve (symlinks included) to an executable regular file inside the plugin folder. This is checked at discovery and again at every run.</td></tr>
+                  <tr><th><code>actions</code></th><td data-label="Type">array, required</td><td>1 to 32 actions, unique ids.</td></tr>
+                  <tr><th><code>values</code></th><td data-label="Type">array, optional</td><td>Default none; at most 16 values. Each is <code>{"id", "label"}</code> plus the optional <code>refresh_seconds</code> and <code>settings</code>. Ids are unique and follow the id rule above; a label is 1-64 printable characters. See <a href="#show-value">Showing a value</a> and <a href="#live-values">Live values</a>.</td></tr>
+                  <tr><th><code>requirements</code></th><td data-label="Type">array, optional</td><td>Default none; at most 16. See <a href="#dependencies">Declaring dependencies</a>.</td></tr>
+                  <tr><th><code>image</code></th><td data-label="Type">string, optional</td><td>Default background image for every action without its own <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
+                  <tr><th><code>presets</code></th><td data-label="Type">array, optional</td><td>Default none; at most 8 presets. These are ready-made layouts of your own actions on keys, dials and touch sections. See <a href="#manifest-presets">Presets</a>.</td></tr>
                 </table>
               </div>
               <p>The app lists at most 64 plugin folders; the rest are reported as skipped.</p>
@@ -283,33 +316,36 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
             <article class="card wide" id="manifest-actions">
               <h4>Actions and controls</h4>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Field</th><th>Type</th><th>Rule</th></tr>
-                  <tr><th><code>id</code></th><td>string, required</td><td>Same rule as the plugin id; unique within the plugin. This is what the request's <code>action</code> carries.</td></tr>
-                  <tr><th><code>name</code></th><td>string, required</td><td>1-64 printable characters, not blank.</td></tr>
-                  <tr><th><code>description</code></th><td>string, optional</td><td>At most 256 characters.</td></tr>
-                  <tr><th><code>controls</code></th><td>array, required</td><td>At least one of <code>key</code>, <code>dial_turn</code>, <code>dial_press</code>, <code>touch</code> (the touch strip). The editor only lets the user assign the action to controls listed here. A <code>key</code> action can also be bound to a Stream Deck Neo touch button, which runs it once per touch; the Neo's info window and the Stream Deck Classic's background take no plugin action.</td></tr>
-                  <tr><th><code>settings</code></th><td>array, optional</td><td>Default empty; at most 16 fields, unique ids. See below.</td></tr>
-                  <tr><th><code>display</code></th><td>string, optional</td><td>The id of a declared <code>values</code> entry this action displays. An unknown id rejects the manifest.</td></tr>
-                  <tr><th><code>image</code></th><td>string, optional</td><td>Default background image of this action; overrides the plugin's <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
+                  <tr><th><code>id</code></th><td data-label="Type">string, required</td><td>Same rule as the plugin id; unique within the plugin. This is what the request's <code>action</code> carries.</td></tr>
+                  <tr><th><code>name</code></th><td data-label="Type">string, required</td><td>1-64 printable characters, not blank.</td></tr>
+                  <tr><th><code>description</code></th><td data-label="Type">string, optional</td><td>At most 256 characters.</td></tr>
+                  <tr><th><code>controls</code></th><td data-label="Type">array, required</td><td>At least one of <code>key</code>, <code>dial_turn</code>, <code>dial_press</code>, <code>touch</code> (the touch strip). The user can assign the action only to controls listed here. A <code>key</code> action can also go on a Stream Deck Neo touch button, which runs it once per touch. The Neo's info window and the Stream Deck Classic's background take no plugin action.</td></tr>
+                  <tr><th><code>settings</code></th><td data-label="Type">array, optional</td><td>Default empty; at most 16 fields, unique ids. See <a href="#manifest-fields-types">Setting field types</a>.</td></tr>
+                  <tr><th><code>display</code></th><td data-label="Type">string, optional</td><td>The id of a declared <code>values</code> entry this action displays. An unknown id rejects the manifest.</td></tr>
+                  <tr><th><code>image</code></th><td data-label="Type">string, optional</td><td>Default background image of this action; overrides the plugin's <code>image</code>. See <a href="#manifest-images">Default images</a>.</td></tr>
                 </table>
               </div>
             </article>
             <article class="card wide" id="manifest-images">
               <h4>Default images</h4>
-              <p>A plugin can ship its own background pictures. Put the files in the plugin folder and name them with <code>image</code>, at the top level (every action) or on an action (that action only; it wins over the top-level one):</p>
+              <p>A plugin can ship its own background pictures. Put the files in the plugin folder and name them with <code>image</code>. At the top level it covers every action. On an action it covers that action only, and wins over the top-level one:</p>
 <pre><code>"image": "images/plugin.svg",
 "actions": [{"id": "mute", "name": "Mute", "controls": ["key", "touch"], "image": "images/mute.png"}]</code></pre>
               <ul>
-                <li>Formats: <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> or <code>.svg</code> (extension case-insensitive). An SVG is drawn at the size of each key or touch section.</li>
-                <li>Same path rule as <code>executable</code>: plain relative path, at most 128 characters, no <code>..</code>, no absolute path; it must resolve (symlinks included) to a regular file inside the plugin folder, at most 4 MiB. Otherwise the plugin is listed as skipped.</li>
-                <li>Shown on keys and touch sections bound to the action, only while the plugin is enabled and only where the user assigned no picture of their own. The user's picture always wins; your image is never copied into their configuration. The Stream Deck Neo's touch buttons have no screen and its info window takes no plugin action, so neither shows one.</li>
+                <li><strong>Formats:</strong> <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code> or <code>.svg</code> (extension case-insensitive). An SVG is drawn at the size of each key or touch section.</li>
+                <li><strong>Path:</strong> the same rule as <code>executable</code>: a plain relative path, at most 128 characters, no <code>..</code>, no absolute path. It must resolve (symlinks included) to a regular file inside the plugin folder, at most 4 MiB. Otherwise the plugin is listed as skipped.</li>
+                <li><strong>Where it shows:</strong> on keys and touch sections bound to the action. Only while the plugin is enabled, and only where the user assigned no picture of their own.</li>
+                <li>The user's picture always wins; your image is never copied into their configuration.</li>
+                <li>The Stream Deck Neo's touch buttons have no screen and its info window takes no plugin action, so neither shows one.</li>
                 <li>An app build that predates <code>image</code> rejects a manifest that has it (unknown fields are rejected).</li>
               </ul>
             </article>
             <article class="card wide" id="manifest-presets">
               <h4>Presets</h4>
-              <p>A preset is a ready-made layout of your plugin's own actions on keys, dials and touch sections. The user applies it when they want it; declaring one never binds, enables or runs anything. The template's <code>greetings</code> preset puts <code>say-hello</code> on keys 1 and 2. A fuller example:</p>
+              <p>A preset is a ready-made layout of your plugin's own actions on keys, dials and touch sections. The user applies it when they want it. Declaring one never binds, enables or runs anything.</p>
+              <p>The template's <code>greetings</code> preset puts <code>say-hello</code> on keys 1 and 2. A fuller example:</p>
               <div class="code-block">
 <pre><code>"presets": [{
   "id": "streaming", "name": "Streaming", "description": "optional",
@@ -320,29 +356,50 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
 }]</code></pre>
               </div>
               <ul>
-                <li><strong>Count and names:</strong> at most 8 presets; <code>id</code> follows the id rule and is unique; <code>name</code> 1-64 printable characters; <code>description</code> optional, at most 256 characters. Unknown fields are rejected at every level.</li>
+                <li><strong>Count and names:</strong> at most 8 presets. <code>id</code> follows the id rule and is unique; <code>name</code> is 1-64 printable characters; <code>description</code> is optional, at most 256 characters. Unknown fields are rejected at every level.</li>
                 <li><strong>Parts:</strong> <code>keys</code>, <code>dials</code> and <code>touch</code> (<code>merge</code> and <code>sections</code>) are each optional, but a preset must bind something. A dial needs <code>turn</code> and/or <code>press</code>, a section <code>tap</code> and/or <code>press</code>. Each key, dial and section is listed once.</li>
-                <li><strong>Numbers</strong> are 1-based and bounded by the largest model, the Stream Deck + XL: keys 1-36, dials 1-6, sections 1-6. A preset that uses a key, dial or section the user's model lacks cannot be applied on that model (the app says which), so keep presets small and name the target model in your README.</li>
-                <li><strong>Only your own actions:</strong> every <code>action</code> must be an action of the same manifest whose <code>controls</code> include the control: <code>key</code> for a key, <code>dial_turn</code> for a dial turn, <code>dial_press</code> for a dial press, <code>touch</code> for a section tap or press. A preset can never hold a Command, a keyboard shortcut or another plugin's action.</li>
+                <li><strong>Numbers</strong> are 1-based and bounded by the largest model, the Stream Deck + XL: keys 1-36, dials 1-6, sections 1-6.</li>
+                <li><strong>Smaller models:</strong> a preset that uses a key, dial or section the user's model lacks cannot be applied on that model (the app says which). So keep presets small and name the target model in your README.</li>
+                <li><strong>Only your own actions:</strong> every <code>action</code> must be an action of the same manifest whose <code>controls</code> include the control. That is <code>key</code> for a key, <code>dial_turn</code> for a dial turn, <code>dial_press</code> for a dial press, <code>touch</code> for a section tap or press. A preset can never hold a Command, a keyboard shortcut or another plugin's action.</li>
                 <li><strong>Settings</strong> are validated like a binding's (unknown keys, types, ranges, required fields) and saved with the defaults filled in.</li>
-                <li><strong>Merged sections:</strong> <code>merge</code> lists spans <code>[first, last]</code> with 1 &lt;= first &lt; last &lt;= 6 that do not overlap (adjacent spans are fine). A span becomes one wider section with one tap action, one press action and one picture. Bind it through its first section; an entry for another section of the span is rejected. The dials under a span keep their own turn and press.</li>
-                <li><strong>Applying</strong> is the user's explicit act: under <strong>Plugins</strong>, your preset has a page with its description, what will be created and every binding, and <strong>Apply</strong> (off while the plugin is not enabled). Only after they confirm with <strong>Apply</strong> does the app create a new keypad page named after the preset (numbered, as in “Streaming 2”, when that name is taken) in the current profile and, when the preset has dials or touch content, a new touch page there. No existing page is changed, and nothing is applied on install, enable or browsing.</li>
-                <li><strong>A dial's <code>turn</code></strong> is placed on both turning directions, and your plugin is told which way the dial turned and by how many ticks (the <code>dial</code> field of the request, see <a href="#protocol-dial">A dial turn</a>), so one action can raise on clockwise and lower on counterclockwise.</li>
+                <li><strong>Merged sections:</strong> <code>merge</code> lists spans <code>[first, last]</code> with 1 &lt;= first &lt; last &lt;= 6. Spans must not overlap; adjacent spans are fine.
+                  <ul>
+                    <li>A span becomes one wider section with one tap action, one press action and one picture.</li>
+                    <li>Bind it through its first section; an entry for another section of the span is rejected.</li>
+                    <li>The dials under a span keep their own turn and press.</li>
+                  </ul>
+                </li>
+                <li><strong>Applying</strong> is the user's explicit act. Under <strong>Plugins</strong>, your preset has a page with its description, what will be created and every binding. Its <strong>Apply</strong> button is off while the plugin is not enabled.
+                  <ul>
+                    <li>Only after they confirm with <strong>Apply</strong> does the app create a new keypad page in the current profile.</li>
+                    <li>The page is named after the preset, numbered when that name is taken (as in “Streaming 2”).</li>
+                    <li>When the preset has dials or touch content, the app also creates a new touch page there.</li>
+                    <li>No existing page is changed, and nothing is applied on install, enable or browsing.</li>
+                  </ul>
+                </li>
+                <li><strong>A dial's <code>turn</code></strong> is placed on both turning directions. Your plugin is told which way the dial turned and by how many ticks: the <code>dial</code> field of the request (see <a href="#protocol-dial">A dial turn</a>). So one action can raise on clockwise and lower on counterclockwise.</li>
                 <li>Anything else rejects the whole manifest (the folder is listed as skipped). <code>plugin_validate</code> lists each preset with its merges and bindings. An app build that predates <code>presets</code> rejects a manifest that has it.</li>
               </ul>
             </article>
             <article class="card wide" id="manifest-fields-types">
               <h4>Setting field types</h4>
-              <p>Every field has <code>type</code>, <code>id</code> (same rule as other ids, unique within the action), <code>label</code> (1-64 printable characters, shown in the form) and <code>required</code> (default <code>false</code>), plus:</p>
+              <p>Every field has:</p>
+              <ul>
+                <li><code>type</code>;</li>
+                <li><code>id</code>: same rule as other ids, unique within the action;</li>
+                <li><code>label</code>: 1-64 printable characters, shown in the form;</li>
+                <li><code>required</code>: default <code>false</code>.</li>
+              </ul>
+              <p>Each type adds these:</p>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Type</th><th>Extra fields</th><th>Accepted value</th></tr>
-                  <tr><th><code>text</code></th><td><code>max_length</code> (default 256, 1-1024), <code>default</code> (string)</td><td>A string of at most <code>max_length</code> characters with no control characters. When <code>required</code> it must not be blank. The saved binding keeps text up to 1024 characters.</td></tr>
-                  <tr><th><code>integer</code></th><td><code>min</code> and <code>max</code> (both mandatory, <code>min</code> &le; <code>max</code>), <code>default</code> (integer)</td><td>A 64-bit integer within <code>[min, max]</code>; the form shows a bounded number field.</td></tr>
-                  <tr><th><code>boolean</code></th><td><code>default</code> (boolean)</td><td><code>true</code> or <code>false</code>; the form shows a check box.</td></tr>
+                  <tr><th><code>text</code></th><td data-label="Extra fields"><code>max_length</code> (default 256, 1-1024), <code>default</code> (string)</td><td data-label="Accepted">A string of at most <code>max_length</code> characters with no control characters. When <code>required</code> it must not be blank. The saved binding keeps text up to 1024 characters.</td></tr>
+                  <tr><th><code>integer</code></th><td data-label="Extra fields"><code>min</code> and <code>max</code> (both mandatory, <code>min</code> &le; <code>max</code>), <code>default</code> (integer)</td><td data-label="Accepted">A 64-bit integer within <code>[min, max]</code>; the form shows a bounded number field.</td></tr>
+                  <tr><th><code>boolean</code></th><td data-label="Extra fields"><code>default</code> (boolean)</td><td data-label="Accepted"><code>true</code> or <code>false</code>; the form shows a check box.</td></tr>
                 </table>
               </div>
-              <p>A <code>default</code> must itself satisfy the field's limits, or the manifest is rejected. There are no other field types: a list, a secret or a file picker is not available, which is deliberate (see <a href="#security">Security</a>).</p>
+              <p>A <code>default</code> must itself satisfy the field's limits, or the manifest is rejected. There are no other field types. A list, a secret or a file picker is not available, which is deliberate (see <a href="#security">Security</a>).</p>
             </article>
           </div>
         </div>
@@ -352,18 +409,26 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
         <header>
           <p class="eyebrow">Reference</p>
           <h2 id="settings-title">Settings and the editor form</h2>
-          <p>The user fills in a form the app generates from your field definitions. The values travel with the binding and reach your plugin in the request.</p>
+          <p>The app generates a form from your field definitions, and the user fills it in. The values travel with the binding and reach your plugin in the request.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-audio)">
           <div class="cards">
             <article class="card wide">
               <h4>Who validates what</h4>
               <ul>
-                <li><strong>The host validates first.</strong> Before it starts your process it checks the settings against the manifest: unknown keys, wrong types and out-of-bound values are rejected; defaults are filled in; a missing required field without a default is rejected; the serialized payload must fit in 4096 bytes. A rejected binding never starts the plugin.</li>
-                <li><strong>The plugin MUST validate again.</strong> Treat the settings as untrusted input anyway: someone can run your executable by hand, a future host build could differ, and a bug on either side must not become a command injection. Check every key and type, apply your own defaults and refuse anything unexpected with <code>ok:false</code>.</li>
+                <li><strong>The host validates first.</strong> Before it starts your process it checks the settings against the manifest:
+                  <ul>
+                    <li>unknown keys, wrong types and out-of-bound values are rejected;</li>
+                    <li>defaults are filled in;</li>
+                    <li>a missing required field without a default is rejected;</li>
+                    <li>the serialized payload must fit in 4096 bytes.</li>
+                  </ul>
+                  <p>A rejected binding never starts the plugin.</p>
+                </li>
+                <li><strong>The plugin MUST validate again.</strong> Treat the settings as untrusted input anyway. Check every key and type, apply your own defaults and refuse anything unexpected with <code>ok:false</code>. Someone can run your executable by hand, and a future host build could differ. A bug on either side must not become a command injection.</li>
                 <li><strong>Absent is possible.</strong> An optional field with no value and no default is omitted from <code>settings</code>. Do not assume a key exists.</li>
                 <li><strong>Unknown settings are rejected</strong>, never ignored. Reject them in your plugin too, so a misspelled key is reported rather than silently dropped.</li>
-                <li><strong>Settings are stored in plain text.</strong> They are saved in <code>layers.conf</code> and exported in bundles. Never ask for a password or token as a setting (see <a href="#security">Security</a>).</li>
+                <li><strong>Settings are stored in plain text.</strong> Never ask for a password or token as a setting. They are saved in <code>layers.conf</code> and exported in bundles (see <a href="#security">Security</a>).</li>
               </ul>
             </article>
           </div>
@@ -390,45 +455,63 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
 {"protocol_version":1,"request_id":"sdeck-7","ok":false,"error":"name must be non-empty text"}</code></pre>
               </div>
               <ul>
-                <li><strong><code>request_id</code> is echoed unchanged.</strong> It is 1-64 characters of <code>[A-Za-z0-9._-]</code> chosen by the host (the app uses <code>sdeck-N</code>). A different value is an error.</li>
-                <li><strong>Required response fields:</strong> <code>protocol_version</code> (1), <code>request_id</code> and <code>ok</code>. <strong>Optional:</strong> <code>message</code> and <code>error</code>, strings of at most 512 characters. Unknown response fields are rejected. On success the <code>message</code> is shown in the status line; on failure the <code>error</code> is (without one the user sees "plugin reported failure").</li>
-                <li><strong>Exactly one stdout line</strong>, UTF-8, no banner, no progress output, no second JSON object. Blank lines are ignored; any other extra line is an error.</li>
-                <li><strong>stderr is for diagnostics only</strong>: the first 4096 bytes are kept and shown with a non-zero exit. Never write secrets or the user's message text there.</li>
+                <li><strong><code>request_id</code> is echoed unchanged.</strong> The host chooses it: 1-64 characters of <code>[A-Za-z0-9._-]</code> (the app uses <code>sdeck-N</code>). A different value is an error.</li>
+                <li><strong>Required response fields:</strong> <code>protocol_version</code> (1), <code>request_id</code> and <code>ok</code>. Unknown response fields are rejected.</li>
+                <li><strong>Optional response fields:</strong> <code>message</code> and <code>error</code>, strings of at most 512 characters. On success the status line shows the <code>message</code>. On failure it shows the <code>error</code>; without one the user sees "plugin reported failure".</li>
+                <li><strong>Exactly one stdout line</strong>, UTF-8: no banner, no progress output, no second JSON object. Blank lines are ignored; any other extra line is an error.</li>
+                <li><strong>stderr is for diagnostics only.</strong> Never write secrets or the user's message text there. The first 4096 bytes are kept and shown with a non-zero exit.</li>
                 <li><strong>Exit status 0, even for failure.</strong> Report failures as <code>ok:false</code> with a helpful <code>error</code>. A non-zero exit is treated as a crash and its stdout is not used.</li>
                 <li><strong>Always answer.</strong> Catch unexpected exceptions, answer <code>ok:false</code> with a generic message and never print a traceback to stdout. If the request cannot be parsed, answer with its <code>request_id</code> when you can still read it.</li>
-                <li><strong>Read one line, bounded.</strong> The request is a single line; read it with a size bound instead of reading until a stream you do not control ends.</li>
+                <li><strong>Read one line, bounded.</strong> The request is a single line. Read it with a size bound instead of reading until a stream you do not control ends.</li>
               </ul>
             </article>
             <article class="card wide" id="protocol-dial">
               <h4>A dial turn</h4>
-              <p>When a dial turn runs an action (an action whose <code>controls</code> include <code>dial_turn</code>, bound to <strong>Turn clockwise</strong> or <strong>Turn counterclockwise</strong>), the request has one more, optional field, <code>dial</code>:</p>
+              <p>A dial turn adds one optional field to the request: <code>dial</code>. This applies to an action with <code>dial_turn</code> in its <code>controls</code>, bound to <strong>Turn clockwise</strong> or <strong>Turn counterclockwise</strong>:</p>
               <div class="code-block">
 <pre><code>{"protocol_version":1,"type":"invoke","request_id":"sdeck-9","action":"volume","settings":{"step":5},"dial":{"direction":"clockwise","ticks":3}}</code></pre>
               </div>
               <ul>
-                <li><strong><code>direction</code></strong> is <code>clockwise</code> or <code>counterclockwise</code>; <strong><code>ticks</code></strong> is how many ticks the dial turned, an integer from 1-10000 (the direction is separate, so <code>ticks</code> is never negative). A plugin can scale its change by it: <code>step * ticks</code>.</li>
-                <li><strong>Only a dial turn has it.</strong> A key press, a dial press, a touch and the editor's Test action send the request exactly as before, with no <code>dial</code> field, so read it as optional (<code>request.get("dial")</code>). The protocol stays version 1; a plugin that never reads <code>dial</code> keeps working, and one that rejects unknown request fields must accept this one.</li>
-                <li><strong>A spin is one request.</strong> While your plugin runs, the dial may keep turning: the turns of the same action and settings that are waiting are added up (clockwise positive, counterclockwise negative) into one request whose <code>direction</code> and <code>ticks</code> are the sum, and a spin that came back to where it started runs nothing. A turn never overtakes another request.</li>
+                <li><strong><code>direction</code></strong> is <code>clockwise</code> or <code>counterclockwise</code>.</li>
+                <li><strong><code>ticks</code></strong> is how many ticks the dial turned, an integer from 1-10000. The direction is separate, so <code>ticks</code> is never negative. A plugin can scale its change by it: <code>step * ticks</code>.</li>
+                <li><strong>Only a dial turn has it,</strong> so read it as optional (<code>request.get("dial")</code>). A key press, a dial press, a touch and the editor's Test action send the request as before, with no <code>dial</code> field.</li>
+                <li><strong>The protocol stays version 1.</strong> A plugin that never reads <code>dial</code> keeps working. One that rejects unknown request fields must accept this one.</li>
+                <li><strong>A spin is one request.</strong> The dial may keep turning while your plugin runs.
+                  <ul>
+                    <li>Waiting turns of the same action and settings are added up: clockwise counts positive, counterclockwise negative.</li>
+                    <li>The one request's <code>direction</code> and <code>ticks</code> are that sum.</li>
+                    <li>A spin that came back to where it started runs nothing.</li>
+                    <li>A turn never overtakes another request.</li>
+                  </ul>
+                </li>
                 <li><strong>Presets:</strong> a preset's dial <code>turn</code> is placed on both directions, so the same action receives both.</li>
               </ul>
             </article>
             <article class="card wide" id="protocol-outcomes">
               <h4>What the host does with each outcome</h4>
-              <p>These are the <code>PluginError</code> values of the host. The app shows them on the status line as <em>Plugin &lt;id&gt;/&lt;action&gt; failed: &lt;message&gt; (request &lt;request_id&gt;)</em>.</p>
+              <p>The app shows a failure on the status line as <em>Plugin &lt;id&gt;/&lt;action&gt; failed: &lt;message&gt; (request &lt;request_id&gt;)</em>. These are the host's <code>PluginError</code> values:</p>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Outcome</th><th>When</th><th>Message shown</th></tr>
-                  <tr><th><code>Reported</code></th><td>You answered <code>ok:false</code></td><td><code>plugin reported an error: &lt;your error&gt;</code></td></tr>
-                  <tr><th><code>NonZeroExit</code></th><td>Exit status is not 0 (checked before stdout is read)</td><td><code>plugin exited with Some(1): &lt;stderr&gt;</code></td></tr>
-                  <tr><th><code>MalformedResponse</code></th><td>Stdout is not UTF-8, is empty, has more than one line, is not the JSON shape above, has another <code>protocol_version</code>, or a text over 512 characters</td><td><code>malformed plugin response: &lt;detail&gt;</code></td></tr>
-                  <tr><th><code>RequestIdMismatch</code></th><td>The echoed <code>request_id</code> differs</td><td><code>plugin answered a different request</code></td></tr>
-                  <tr><th><code>OutputTooLarge</code></th><td>Stdout grows beyond 16 KiB (the process is killed)</td><td><code>plugin output exceeded the size limit</code></td></tr>
-                  <tr><th><code>NoDisplay</code></th><td>A query was asked of an action that declares no <code>display</code> (nothing runs)</td><td><code>action `&lt;action&gt;` of plugin `&lt;id&gt;` displays no value</code></td></tr>
-                  <tr><th><code>UnknownValue</code></th><td>A standalone query named a value the plugin does not declare with its own <code>settings</code> (nothing runs)</td><td><code>plugin `&lt;id&gt;` has no standalone value `&lt;value&gt;`</code></td></tr>
-                  <tr><th><code>Timeout</code></th><td>Spawn, exchange and exit take longer than the deadline (the process group is killed)</td><td><code>plugin timed out</code></td></tr>
+                  <tr><th><code>Reported</code></th><td data-label="When">You answered <code>ok:false</code></td><td data-label="Message"><code>plugin reported an error: &lt;your error&gt;</code></td></tr>
+                  <tr><th><code>NonZeroExit</code></th><td data-label="When">Exit status is not 0 (checked before stdout is read)</td><td data-label="Message"><code>plugin exited with Some(1): &lt;stderr&gt;</code></td></tr>
+                  <tr><th><code>MalformedResponse</code></th><td data-label="When">Stdout is not UTF-8, is empty, has more than one line or is not the JSON shape above. Also another <code>protocol_version</code>, or a text over 512 characters</td><td data-label="Message"><code>malformed plugin response: &lt;detail&gt;</code></td></tr>
+                  <tr><th><code>RequestIdMismatch</code></th><td data-label="When">The echoed <code>request_id</code> differs</td><td data-label="Message"><code>plugin answered a different request</code></td></tr>
+                  <tr><th><code>OutputTooLarge</code></th><td data-label="When">Stdout grows beyond 16 KiB (the process is killed)</td><td data-label="Message"><code>plugin output exceeded the size limit</code></td></tr>
+                  <tr><th><code>NoDisplay</code></th><td data-label="When">A query was asked of an action that declares no <code>display</code> (nothing runs)</td><td data-label="Message"><code>action `&lt;action&gt;` of plugin `&lt;id&gt;` displays no value</code></td></tr>
+                  <tr><th><code>UnknownValue</code></th><td data-label="When">A standalone query named a value the plugin does not declare with its own <code>settings</code> (nothing runs)</td><td data-label="Message"><code>plugin `&lt;id&gt;` has no standalone value `&lt;value&gt;`</code></td></tr>
+                  <tr><th><code>Timeout</code></th><td data-label="When">Spawn, exchange and exit take longer than the deadline (the process group is killed)</td><td data-label="Message"><code>plugin timed out</code></td></tr>
                 </table>
               </div>
-              <p>Before any process starts, the host can also refuse the request: the plugin is not installed (<code>Missing</code>), disabled (<code>Disabled</code>), no longer offers the action (<code>UnknownAction</code>), the settings do not fit (<code>InvalidSettings</code>), the executable is missing, not executable or resolves outside the plugin folder (<code>UnsafeExecutable</code>), or the process cannot start (<code>Spawn</code>). A request is never retried by the host.</p>
+              <p>Before any process starts, the host can also refuse the request:</p>
+              <ul>
+                <li>the plugin is not installed (<code>Missing</code>) or is disabled (<code>Disabled</code>);</li>
+                <li>it no longer offers the action (<code>UnknownAction</code>);</li>
+                <li>the settings do not fit (<code>InvalidSettings</code>);</li>
+                <li>the executable is missing, not executable or resolves outside the plugin folder (<code>UnsafeExecutable</code>);</li>
+                <li>the process cannot start (<code>Spawn</code>).</li>
+              </ul>
+              <p>A request is never retried by the host.</p>
             </article>
           </div>
         </div>
@@ -438,7 +521,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
         <header>
           <p class="eyebrow">Contract</p>
           <h2 id="show-value-title">Showing a value</h2>
-          <p>An action can expose something the plugin knows, such as a brightness or a scene. Declare the value, point the action at it with <code>display</code>, and answer a second kind of request, <code>query</code>. The user can show that value either through the existing action binding or as an independent live-information binding.</p>
+          <p>An action can expose something the plugin knows, such as a brightness or a scene. Declare the value, point the action at it with <code>display</code>, and answer a second kind of request, <code>query</code>. The user can show that value through the existing action binding, or as an independent live-information binding.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-obs)">
           <div class="cards">
@@ -448,7 +531,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
 <pre><code>"values": [{"id": "brightness", "label": "Brightness"}],
 "actions": [{"id": "show-brightness", "name": "Brightness", "controls": ["key", "touch"], "display": "brightness"}]</code></pre>
               </div>
-              <p>The host writes one line naming the value (there is no <code>action</code> in a query), with the binding's validated settings:</p>
+              <p>The host writes one line naming the value, with the binding's validated settings. A query has no <code>action</code>:</p>
               <div class="code-block">
 <pre><code>{"protocol_version":1,"type":"query","request_id":"sdeck-8","value":"brightness","settings":{}}</code></pre>
               </div>
@@ -457,32 +540,63 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
 <pre><code>{"protocol_version":1,"request_id":"sdeck-8","ok":true,"value":{"headline":"70%","detail":"Brightness","level":70}}</code></pre>
               </div>
               <ul>
-                <li><strong><code>headline</code></strong>: required, 1-32 printable characters. <strong><code>detail</code></strong>: optional, at most 64 printable characters. <strong><code>level</code></strong>: optional integer 0-100. Anything else is <code>MalformedResponse</code>; <code>ok:false</code> with an <code>error</code> is <code>Reported</code>.</li>
+                <li><strong><code>headline</code></strong>: required, 1-32 printable characters.</li>
+                <li><strong><code>detail</code></strong>: optional, at most 64 printable characters.</li>
+                <li><strong><code>level</code></strong>: optional integer 0-100.</li>
+                <li>Anything else is <code>MalformedResponse</code>; <code>ok:false</code> with an <code>error</code> is <code>Reported</code>.</li>
                 <li>At most 16 values per plugin. An action without <code>display</code> cannot be queried (<code>NoDisplay</code>).</li>
                 <li>Same limits as any request: cleared environment, a 5 s default deadline, process group killed afterwards, stdout 16 KiB.</li>
                 <li><strong>Answer from your own remembered state, quickly, and never block.</strong> Do not contact the device to answer a query when you can report what you last set.</li>
               </ul>
-              <p>In step 2, <strong>How it looks</strong>, the user can choose a declared plugin display as live information without assigning its action. The selected action's manifest settings are validated and saved independently for each control, and its <code>controls</code> list restricts action assignment—not which controls may display its value. A query starts your plugin to read the value; saving or pressing an information-only key sends no <code>invoke</code> request and runs no action. A separately assigned action keeps its usual behavior. The plugin must be enabled for queries; a saved binding for a missing or disabled plugin is not queried until it is available.</p>
+              <p><strong>What the user does with it.</strong></p>
+              <ul>
+                <li>In step 2, <strong>How it looks</strong>, they can choose a declared plugin display as live information, without assigning its action.</li>
+                <li>Each control validates and saves the selected action's manifest settings on its own.</li>
+                <li>The action's <code>controls</code> list restricts where it can be assigned, not which controls may display its value.</li>
+                <li>A query starts your plugin to read the value. Saving or pressing an information-only key sends no <code>invoke</code> request and runs no action.</li>
+                <li>A separately assigned action keeps its usual behavior.</li>
+                <li>The plugin must be enabled for queries. A saved binding for a missing or disabled plugin is not queried until it is available.</li>
+              </ul>
             </article>
             <article class="card wide" id="live-values">
               <h4>Live values: <code>refresh_seconds</code> and a value's own <code>settings</code></h4>
-              <p>A value that changes by itself would go stale if the app asked only when a page is shown and after one of your actions finishes. Two optional keys of a <code>values</code> entry fix that without changing the protocol: every request is still one process, one line in and one line out, with the same limits.</p>
+              <p>Two optional keys of a <code>values</code> entry keep a changing value fresh. Without them, the app asks only when a page is shown and after one of your actions finishes. A value that changes by itself would go stale.</p>
+              <p>The protocol does not change: every request is still one process, one line in and one line out, with the same limits.</p>
               <div class="code-block">
 <pre><code>"values": [{"id": "clock", "label": "Clock", "refresh_seconds": 5,
             "settings": [{"type": "boolean", "id": "utc", "label": "Show UTC", "default": false}]}]</code></pre>
               </div>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Key</th><th>Type</th><th>Rule</th></tr>
-                  <tr><th><code>refresh_seconds</code></th><td>integer, optional</td><td>1-3600. How often the app asks again while a control that shows the value is visible. A number outside the range, a fraction, text or a negative number rejects the manifest. Absent: the app asks only when the page is shown and after one of your actions finishes, exactly as before.</td></tr>
-                  <tr><th><code>settings</code></th><td>array, optional</td><td>Fields with the same rules and limits as an action's <code>settings</code> (at most 16, unique ids, validated and defaulted by the host before your process starts). Present, even as <code>[]</code>, the value is <strong>standalone</strong>: the user can choose it under <em>Information</em> in the Binding editor with no action, and each control keeps its own settings. Absent: the value is reached only through an action's <code>display</code>.</td></tr>
+                  <tr><th><code>refresh_seconds</code></th><td data-label="Type">integer, optional</td><td>1-3600: how often the app asks again while a control that shows the value is visible. A number outside the range, a fraction, text or a negative number rejects the manifest. Absent: the app asks only when the page is shown and after one of your actions finishes, exactly as before.</td></tr>
+                  <tr><th><code>settings</code></th><td data-label="Type">array, optional</td><td>Fields with the same rules and limits as an action's <code>settings</code>: at most 16, unique ids. The host validates and defaults them before your process starts. Present, even as <code>[]</code>, the value is <strong>standalone</strong>: the user can choose it with no action, in step 2 as a <strong>Plugin display value</strong>. Each control keeps its own settings. Absent: the value is reached only through an action's <code>display</code>.</td></tr>
                 </table>
               </div>
               <ul>
-                <li><strong>The query does not change.</strong> A standalone value is asked for with <code>{"type":"query","value":"clock","settings":{"utc":false}}</code>: a value id, the value's validated settings, no <code>action</code>, and the answer is the same <code>value</code> object. Nothing is ever invoked for it. A value that an action displays is still asked for with that action's settings, even if it also stands alone.</li>
-                <li><strong>When it is asked again.</strong> Only while a control showing the value is visible on the active page of a session whose Stream Deck is connected. Not while a query for that control is still unanswered, and not when the query queue is already half full (that tick is skipped, not made up), so a slow plugin never delays key presses. A failed query shows <code>--</code> and is tried again at the next interval. It stops when the page changes (coming back asks at once), the binding is removed or changed, the plugin is disabled or removed, the device disconnects or the app quits.</li>
+                <li><strong>The query does not change.</strong> A standalone value is asked for with <code>{"type":"query","value":"clock","settings":{"utc":false}}</code>: a value id, its validated settings, no <code>action</code>. The answer is the same <code>value</code> object. Nothing is ever invoked for it. A value that an action displays is still asked for with that action's settings, even if it also stands alone.</li>
+                <li><strong>When it is asked again.</strong> Only while a control showing the value is visible on the active page of a session whose Stream Deck is connected.
+                  <ul>
+                    <li>Not while a query for that control is still unanswered.</li>
+                    <li>Not when the query queue is already half full: that tick is skipped, not made up, so a slow plugin never delays key presses.</li>
+                    <li>A failed query shows <code>--</code> and is tried again at the next interval.</li>
+                  </ul>
+                </li>
+                <li><strong>When it stops:</strong>
+                  <ul>
+                    <li>the page changes (coming back asks at once);</li>
+                    <li>the binding is removed or changed;</li>
+                    <li>the plugin is disabled or removed;</li>
+                    <li>the device disconnects or the app quits.</li>
+                  </ul>
+                </li>
                 <li><strong>Pick the longest interval that is useful.</strong> Every refresh starts your process with the 5 s deadline. Answer from state you already have, quickly (see above).</li>
-                <li><strong>Compatibility.</strong> A manifest without the two keys behaves exactly as before. Unknown fields are still rejected, so an app build that predates <code>refresh_seconds</code> and a value's <code>settings</code> rejects a manifest that uses them (the folder is listed as skipped); layouts saved with standalone values keep loading in an older build, which leaves those rows untouched and does not show them. <code>protocol_version</code> stays <code>1</code>.</li>
+                <li><strong>Compatibility.</strong> A manifest without the two keys behaves exactly as before. <code>protocol_version</code> stays <code>1</code>.
+                  <ul>
+                    <li>Unknown fields are still rejected. So an app build that predates <code>refresh_seconds</code> and a value's <code>settings</code> rejects a manifest that uses them (the folder is listed as skipped).</li>
+                    <li>Layouts saved with standalone values keep loading in an older build, which leaves those rows untouched and does not show them.</li>
+                  </ul>
+                </li>
               </ul>
             </article>
           </div>
@@ -500,7 +614,7 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
             <article class="card wide" id="limits-table">
               <h4>Limits</h4>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>What</th><th>Limit</th></tr>
                   <tr><th><code>manifest.json</code></th><td>64 KiB</td></tr>
                   <tr><th>One default <code>image</code> file</th><td>4 MiB</td></tr>
@@ -509,11 +623,11 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
                   <tr><th>Your stdout</th><td>16 KiB; more kills the process (<code>OutputTooLarge</code>)</td></tr>
                   <tr><th>Your stderr</th><td>4096 bytes kept, the rest is read and dropped</td></tr>
                   <tr><th><code>message</code> and <code>error</code></th><td>512 characters each</td></tr>
-                  <tr><th>Request deadline</th><td>Covers spawn, exchange and exit. The host API defaults to 5 s and accepts at most 60 s (the validator's <code>--timeout</code>). <strong>The app always uses a fixed 5 s deadline today.</strong> A manifest cannot yet ask for a longer deadline, so design every action to finish well within 5 s.</td></tr>
+                  <tr><th>Request deadline</th><td><strong>The app always uses a fixed 5 s deadline today.</strong> A manifest cannot yet ask for a longer one, so design every action to finish well within 5 s. The deadline covers spawn, exchange and exit. The host API defaults to 5 s and accepts at most 60 s (the validator's <code>--timeout</code>).</td></tr>
                   <tr><th>Queue</th><td>Eight requests wait behind the one running; a ninth is refused with a status message. Requests run one at a time.</td></tr>
                   <tr><th>Shutdown</th><td>Queued requests are dropped; a running one is waited for at most 6 s.</td></tr>
                   <tr><th>Counts</th><td>64 plugins, 32 actions per plugin, 16 fields per action, 16 requirements, 16 values, 8 presets; ids up to 48 characters. A standalone value takes at most 16 fields too.</td></tr>
-                  <tr><th>Value refresh</th><td><code>refresh_seconds</code> 1-3600; display queries have their own worker and a queue of 64, and a refresh is skipped while 32 or more wait</td></tr>
+                  <tr><th>Value refresh</th><td><code>refresh_seconds</code> 1-3600. Display queries have their own worker and a queue of 64; a refresh is skipped while 32 or more wait.</td></tr>
                   <tr><th>Preset numbers</th><td>keys 1-36, dials 1-6, sections 1-6 (the largest model); the current model decides what can be applied</td></tr>
                 </table>
               </div>
@@ -521,11 +635,12 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
             <article class="card wide" id="environment">
               <h4>The process you get</h4>
               <ul>
-                <li><strong>Cleared environment.</strong> Your process starts with an empty environment plus only these eight variables, and only when the app itself has them set: <code>PATH</code>, <code>HOME</code>, <code>LANG</code>, <code>XDG_RUNTIME_DIR</code>, <code>XDG_CONFIG_HOME</code>, <code>XDG_DATA_HOME</code>, <code>WAYLAND_DISPLAY</code>, <code>DBUS_SESSION_BUS_ADDRESS</code>. Any of them can be absent, so read with a fallback.</li>
-                <li><strong>Everything else must be derived.</strong> Nothing else is inherited. Example: Hyprland's <code>HYPRLAND_INSTANCE_SIGNATURE</code> is not forwarded, so a plugin that calls <code>hyprctl</code> must find the running instance itself (the Discord reference plugin looks in <code>$XDG_RUNTIME_DIR/hypr/</code>). Never ask the user to add variables to the app's environment.</li>
+                <li><strong>Cleared environment.</strong> Your process starts empty, plus these eight variables only: <code>PATH</code>, <code>HOME</code>, <code>LANG</code>, <code>XDG_RUNTIME_DIR</code>, <code>XDG_CONFIG_HOME</code>, <code>XDG_DATA_HOME</code>, <code>WAYLAND_DISPLAY</code>, <code>DBUS_SESSION_BUS_ADDRESS</code>. A variable is passed only when the app itself has it set. Any of them can be absent, so read with a fallback.</li>
+                <li><strong>Everything else must be derived.</strong> Nothing else is inherited. For example, Hyprland's <code>HYPRLAND_INSTANCE_SIGNATURE</code> is not forwarded. So a plugin that calls <code>hyprctl</code> must find the running instance itself (the Discord reference plugin looks in <code>$XDG_RUNTIME_DIR/hypr/</code>). Never ask the user to add variables to the app's environment.</li>
                 <li><strong>Working directory</strong> is the plugin's own folder. Do not rely on it for user data.</li>
                 <li><strong>No shell and no terminal.</strong> stdin carries the request, stdout the response, stderr the diagnostics.</li>
-                <li><strong>Own process group, killed afterwards.</strong> The process runs in its own group. When it exits, times out or errors, the host kills the whole group and reaps it, so background children do not outlive the request. Do not try to daemonize; a descendant that creates its own session can escape, which is a limit of process groups, not a promise.</li>
+                <li><strong>Own process group, killed afterwards.</strong> The process runs in its own group. When it exits, times out or errors, the host kills the whole group and reaps it. So background children do not outlive the request.</li>
+                <li><strong>Do not try to daemonize.</strong> A descendant that creates its own session can escape. That is a limit of process groups, not a promise.</li>
               </ul>
             </article>
           </div>
@@ -544,8 +659,14 @@ cp manifest.json "$dest/" &amp;&amp; install -m 755 run "$dest/run"</code></pre>
               <h4>Rules for plugin authors</h4>
               <ul>
                 <li><strong>Process separation is not a sandbox.</strong> Your code can do anything the user can. Say in your README what it touches, and keep that small.</li>
-                <li><strong>Never put secrets in bindings or settings.</strong> Bindings are saved in plain text in <code>layers.conf</code> and exported in configuration bundles. Tokens, passwords and API keys never belong in a settings field, a default or the manifest.</li>
-                <li><strong>Use the token-file pattern.</strong> The user creates a file you document, for example <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/token</code> (falling back to <code>$HOME/.config/...</code>). Before using it, require a regular file (not a symlink) owned by the user with no group or other permissions (mode 0600), and bound its size. On failure name the path and the rule, never the contents. Document the creation:
+                <li><strong>Never put secrets in bindings or settings.</strong> Tokens, passwords and API keys never belong in a settings field, a default or the manifest. Bindings are saved in plain text in <code>layers.conf</code> and exported in configuration bundles.</li>
+                <li><strong>Use the token-file pattern.</strong> The user creates a file you document, for example <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/token</code> (falling back to <code>$HOME/.config/...</code>). Before using it, check it:
+                  <ul>
+                    <li>it is a regular file, not a symlink;</li>
+                    <li>the user owns it, with no group or other permissions (mode 0600);</li>
+                    <li>its size is bounded.</li>
+                  </ul>
+                  <p>On failure name the path and the rule, never the contents. Document the creation:</p>
                   <div class="code-block">
 <pre><code>mkdir -p ~/.config/sdeck-plus/plugins/&lt;id&gt;
 install -m 600 /dev/null ~/.config/sdeck-plus/plugins/&lt;id&gt;/token
@@ -555,7 +676,7 @@ $EDITOR ~/.config/sdeck-plus/plugins/&lt;id&gt;/token   # paste the token only</
                 <li><strong>Argument lists, never a shell.</strong> Start subprocesses with an argv list and no shell (<code>subprocess.run([...])</code> without <code>shell=True</code>). Never build a command string from settings.</li>
                 <li><strong>Validate untrusted input before any subprocess</strong> or file or network access: allow-list characters, bound lengths, reject control characters, and check the action name.</li>
                 <li><strong>Bound time and output.</strong> Give every subprocess, connection and read its own timeout inside your 5 s budget, and cap what you read back.</li>
-                <li><strong>Never echo secrets.</strong> Not in <code>message</code>, <code>error</code> or stderr. The response text appears in the status line and may be logged by the user's tools; keep the user's own message text out of diagnostics too.</li>
+                <li><strong>Never echo secrets.</strong> Not in <code>message</code>, <code>error</code> or stderr. The response text appears in the status line and may be logged by the user's tools. Keep the user's own message text out of diagnostics too.</li>
                 <li><strong>No retries for ambiguous side effects.</strong> The host never retries. If a request may or may not have taken effect (a message sent, a toggle flipped), do not repeat it. Retry only an operation that is safe to repeat, once, and only while the time budget allows.</li>
                 <li><strong>Be honest in the message.</strong> Say "sent" when you only sent; say "confirmed" only if you checked.</li>
               </ul>
@@ -583,20 +704,32 @@ $EDITOR ~/.config/sdeck-plus/plugins/&lt;id&gt;/token   # paste the token only</
 ]</code></pre>
               </div>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Field</th><th>Rule</th></tr>
-                  <tr><th><code>kind</code></th><td><code>command</code> (an executable looked up on <code>PATH</code>), <code>service</code> (a daemon, system service or app) or <code>file</code> (a file the user provides). Required.</td></tr>
-                  <tr><th><code>name</code></th><td>1-64 printable characters. For <code>command</code> a bare name of <code>[A-Za-z0-9._+-]</code>, no slash. Required; (<code>kind</code>, <code>name</code>) must be unique.</td></tr>
+                  <tr><th><code>kind</code></th><td>Required. <code>command</code> (an executable looked up on <code>PATH</code>), <code>service</code> (a daemon, system service or app) or <code>file</code> (a file the user provides).</td></tr>
+                  <tr><th><code>name</code></th><td>Required. 1-64 printable characters. For <code>command</code> a bare name of <code>[A-Za-z0-9._+-]</code>, no slash. (<code>kind</code>, <code>name</code>) must be unique.</td></tr>
                   <tr><th><code>description</code></th><td>Up to 200 printable characters; shown as a tooltip.</td></tr>
                   <tr><th><code>version</code></th><td>Up to 32 printable characters, such as <code>&gt;= 3.9</code>. Informational: it is never compared.</td></tr>
                   <tr><th><code>optional</code></th><td>Boolean, default <code>false</code>. Mark a dependency optional when only some actions need it.</td></tr>
                 </table>
               </div>
               <ul>
-                <li><strong>Shown:</strong> the plugin's <strong>Details</strong>, under <strong>Plugins</strong>, lists them under <strong>Requirements</strong> (name, version, kind, "optional", description as a tooltip) as Found, Missing, Optional, not found or Not checked; while a required command is missing, the plugin shows a warning mark that names it.</li>
-                <li><strong>Checked:</strong> only <code>command</code> entries, by looking for a regular file with an execute bit in each absolute <code>PATH</code> directory. A missing required command reads <em>Missing</em> in the plugin's <strong>Details</strong> and puts a warning mark beside its name (the Add plugin preview shows <code>Missing: &lt;name&gt;</code>); a missing optional one reads <em>Optional, not found</em> without a mark. The check repeats on every <strong>Update plugins</strong>. <code>service</code> and <code>file</code> entries are informational.</li>
-                <li><strong>Never done:</strong> the app does not install packages, change permissions, run the commands, start services, or block enabling because of a missing requirement. Your plugin reports its own failures when it runs.</li>
-                <li><strong>In the README</strong>, add a <code>## Dependencies</code> section with the same entries as a table (kind, name, needed for, notes), so people reading the repository see them without the app.</li>
+                <li><strong>Shown:</strong> the plugin's <strong>Details</strong>, under <strong>Plugins</strong>, lists them under <strong>Requirements</strong>.
+                  <ul>
+                    <li>Each shows name, version, kind and "optional", with the description as a tooltip.</li>
+                    <li>Its state reads Found, Missing, Optional, not found or Not checked.</li>
+                    <li>While a required command is missing, the plugin shows a warning mark that names it.</li>
+                  </ul>
+                </li>
+                <li><strong>Checked:</strong> only <code>command</code> entries, by looking for a regular file with an execute bit in each absolute <code>PATH</code> directory. <code>service</code> and <code>file</code> entries are informational.
+                  <ul>
+                    <li>A missing required command reads <em>Missing</em> in <strong>Details</strong> and puts a warning mark beside the plugin's name. The Add plugin preview shows <code>Missing: &lt;name&gt;</code>.</li>
+                    <li>A missing optional one reads <em>Optional, not found</em>, without a mark.</li>
+                    <li>The check repeats on every <strong>Update plugins</strong>.</li>
+                  </ul>
+                </li>
+                <li><strong>Never done:</strong> the app does not install packages, change permissions, run the commands or start services. A missing requirement never blocks enabling. Your plugin reports its own failures when it runs.</li>
+                <li><strong>In the README</strong>, add a <code>## Dependencies</code> section with the same entries as a table (kind, name, needed for, notes). Then people reading the repository see them without the app.</li>
               </ul>
             </article>
           </div>
@@ -613,7 +746,21 @@ $EDITOR ~/.config/sdeck-plus/plugins/&lt;id&gt;/token   # paste the token only</
           <div class="cards">
             <article class="card wide">
               <h4>1. Unit-test the plugin with injected dependencies</h4>
-              <p>Give <code>main</code> its collaborators as parameters, as the template and both reference plugins do: <code>main(argv=None, stdin=None, stdout=None, environ=None)</code>, plus an injectable runner or opener for anything that spawns a process or opens a connection. Tests then call <code>main</code> with in-memory streams, a fake environment in a temporary directory and a fake runner that records the argument lists. Assert the exact argv, that no shell is used, the response framing, the <code>request_id</code> echo, every rejected input, and that errors never contain a secret. No test should need the network, a real config directory or the real desktop.</p>
+              <p>Give <code>main</code> its collaborators as parameters, as the template and both reference plugins do: <code>main(argv=None, stdin=None, stdout=None, environ=None)</code>. Add an injectable runner or opener for anything that spawns a process or opens a connection.</p>
+              <p>Tests then call <code>main</code> with:</p>
+              <ul>
+                <li>in-memory streams;</li>
+                <li>a fake environment in a temporary directory;</li>
+                <li>a fake runner that records the argument lists.</li>
+              </ul>
+              <p>Assert:</p>
+              <ul>
+                <li>the exact argv, and that no shell is used;</li>
+                <li>the response framing and the <code>request_id</code> echo;</li>
+                <li>every rejected input;</li>
+                <li>that errors never contain a secret.</li>
+              </ul>
+              <p>No test should need the network, a real config directory or the real desktop.</p>
               <div class="code-block">
 <pre><code>python3 -B -I -m unittest discover -s tests -v</code></pre>
               </div>
@@ -625,16 +772,36 @@ $EDITOR ~/.config/sdeck-plus/plugins/&lt;id&gt;/token   # paste the token only</
 cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt;action&gt; \
     [--settings '&lt;json&gt;'] [--timeout &lt;seconds&gt;] [--request-id &lt;id&gt;]</code></pre>
               </div>
-              <p>For an action with a <code>display</code> value, <code>--query &lt;action&gt;</code> (same options, exclusive with <code>--invoke</code>) asks for the value instead and prints <code>PLUGIN_QUERY_OK:</code> with the headline, detail and level, or <code>PLUGIN_QUERY_ERROR:</code>. Like <code>--invoke</code> it RUNS your plugin once, after a warning. The summary lists each declared value with its <code>refresh: every &lt;n&gt; s while shown</code> and, for a standalone value, <code>standalone</code> and its <code>setting:</code> lines.</p>
               <ul>
-                <li><strong>Without <code>--invoke</code> nothing is run.</strong> It copies the project's regular files into a temporary plugin root (no symlinks; at most 256 files, 8 MiB per file and 32 MiB in total; <code>.git</code> and <code>__pycache__</code> are skipped), opens it with the real host code and prints <code>PLUGIN_VALIDATE_OK:</code> (id, version, protocol, actions with controls and settings, presets with their merges and bindings, requirements with a <code>PATH</code> check) or one <code>PLUGIN_VALIDATE_ERROR:</code> line per problem. The directory name need not equal the id. The temporary root is always removed.</li>
-                <li><strong><code>--invoke</code> RUNS your plugin once</strong> with your privileges, after printing a warning. It enables the plugin in the temporary root and calls the real host, so the outcome is what the app would see: <code>PLUGIN_INVOKE_OK:</code> with the message, or <code>PLUGIN_INVOKE_ERROR:</code> with the host error. <code>--timeout</code> defaults to 5 seconds (maximum 60) and <code>--request-id</code> to <code>validate-1</code>. Use it only on a plugin you trust and, if the action has side effects, with settings you accept.</li>
+                <li><strong>Without <code>--invoke</code> or <code>--query</code> nothing is run.</strong> It prints <code>PLUGIN_VALIDATE_OK:</code> or one <code>PLUGIN_VALIDATE_ERROR:</code> line per problem.
+                  <ul>
+                    <li>It copies the project's regular files into a temporary plugin root and opens it with the real host code.</li>
+                    <li>No symlinks; at most 256 files, 8 MiB per file and 32 MiB in total; <code>.git</code> and <code>__pycache__</code> are skipped.</li>
+                    <li>The OK summary gives id, version, protocol, actions with controls and settings, presets with their merges and bindings, and requirements with a <code>PATH</code> check.</li>
+                    <li>The directory name need not equal the id. The temporary root is always removed.</li>
+                  </ul>
+                </li>
+                <li><strong><code>--invoke</code> RUNS your plugin once</strong> with your privileges, after printing a warning. Use it only on a plugin you trust and, if the action has side effects, with settings you accept.
+                  <ul>
+                    <li>It enables the plugin in the temporary root and calls the real host, so the outcome is what the app would see.</li>
+                    <li>It prints <code>PLUGIN_INVOKE_OK:</code> with the message, or <code>PLUGIN_INVOKE_ERROR:</code> with the host error.</li>
+                    <li><code>--timeout</code> defaults to 5 seconds (maximum 60) and <code>--request-id</code> to <code>validate-1</code>.</li>
+                  </ul>
+                </li>
+                <li><strong><code>--query &lt;action&gt;</code></strong> asks for the value of an action with a <code>display</code> value. It takes the same options and is exclusive with <code>--invoke</code>.
+                  <ul>
+                    <li>It prints <code>PLUGIN_QUERY_OK:</code> with the headline, detail and level, or <code>PLUGIN_QUERY_ERROR:</code>.</li>
+                    <li>Like <code>--invoke</code>, it RUNS your plugin once, after a warning.</li>
+                  </ul>
+                </li>
+                <li><strong>Values in the summary:</strong> each declared value appears with its <code>refresh: every &lt;n&gt; s while shown</code>. A standalone value also gets <code>standalone</code> and its <code>setting:</code> lines.</li>
                 <li><strong>Exit status:</strong> 0 ok, 1 problems or a failed invocation, 2 usage.</li>
               </ul>
             </article>
             <article class="card wide">
               <h4>3. Try it in the app</h4>
-              <p>Add it with the <strong>Add plugin</strong> button (see <a href="#installing">Installing and updating</a>), enable it and assign each action to each control it declares. Use <strong>Test action</strong> to run it from the editor, then press the real control. Check the status line for the message, the failure texts and a request that exceeds 5 s. A manual test is the only way to confirm what the plugin does to the outside world; the unit tests use fakes. State in your README what you did and did not verify.</p>
+              <p>Add it with the <strong>Add plugin</strong> button (see <a href="#installing">Installing and updating</a>) and enable it. Assign each action to each control it declares. Use <strong>Test action</strong> to run it from the editor, then press the real control. Check the status line for the message, the failure texts and a request that exceeds 5 s.</p>
+              <p>A manual test is the only way to confirm what the plugin does to the outside world, because the unit tests use fakes. State in your README what you did and did not verify.</p>
               <p>sdeck-plus itself guards the template and this page with <code>cargo test --offline --test plugin_sdk</code>.</p>
             </article>
           </div>
@@ -645,46 +812,106 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
         <header>
           <p class="eyebrow">Using it</p>
           <h2 id="installing-title">Installing and updating</h2>
-          <p>There is no package format. A user adds your plugin from the app, from a folder or an HTTPS repository, or copies two files by hand.</p>
+          <p>There is no package format. A user adds your plugin from the app, from a folder or an HTTPS repository. Or they copy two files by hand.</p>
         </header>
         <div class="doc-group" style="--c: var(--fam-system)">
           <div class="cards">
             <article class="card wide" id="installing-app">
               <h4>1. In the app: the Add plugin button</h4>
               <ul>
-                <li><strong>Where.</strong> The icon-only <strong>Add plugin</strong> button (<strong>+</strong>) sits beside <strong>Plugins</strong> at the foot of the sidebar, immediately left of the <strong>Update plugins</strong> button, and is always reachable (accessible name <em>Add plugin</em>). It opens a modal dialog with a <strong>Folder | Repository</strong> selector (it follows what you type and only changes the hints and whether <strong>Browse…</strong>, the folder chooser, is shown), one entry and <strong>Check plugin</strong>.</li>
-                <li><strong>What to type.</strong> An absolute folder path (<code>/home/you/sdeck-plugin-hello</code> or <code>~/sdeck-plugin-hello</code>) or an <code>https://</code> repository address. A relative path is refused. A folder that is, contains or lies inside the app's own plugins folder is refused too: point at the plugin's own project folder.</li>
-                <li><strong>The check comes first.</strong> <strong>Check plugin</strong> (or Enter in the entry) copies the folder, or downloads the repository, into a private temporary folder (mode 0700) and validates it with the same code as <code>plugin_validate</code>: <code>manifest.json</code> rules and its size cap, the executable staying inside the plugin folder, the file limits below, regular files only and no symlinks. Every problem is listed. Nothing is written to the plugins folder, and nothing is installed when any check fails.</li>
-                <li><strong>Requirements only warn.</strong> Each <code>command</code> requirement is looked up on the app's <code>PATH</code>. A missing one is flagged <em>Missing: &lt;command&gt;</em> in the preview but never blocks the install; the app never installs anything for the user.</li>
-                <li><strong>The preview.</strong> Name, id and version; the source (the folder path, or the repository address with the first 10 characters of the downloaded commit); the number of files and their total size; every action with its controls and settings; the requirements; and a fixed warning that once enabled the plugin runs with the user's privileges and that its code should be read first.</li>
-                <li><strong>Install.</strong> The button is available only for a preview of exactly the text in the entry: editing the entry or choosing another folder discards the preview. The plugin is placed in <code>plugins/&lt;id&gt;/</code> with one atomic rename. <strong>Install never enables a plugin</strong>: it appears, off, under <strong>Plugins</strong> and a toast says <em>It is disabled: enable it under Plugins.</em> A file with any execute bit is installed as 0755, other files as 0644.</li>
+                <li><strong>Where.</strong> The icon-only <strong>Add plugin</strong> button (<strong>+</strong>) is at the foot of the sidebar, beside <strong>Plugins</strong>. It sits immediately left of the <strong>Update plugins</strong> button and is always reachable (accessible name <em>Add plugin</em>).</li>
+                <li><strong>The dialog</strong> is modal, with a <strong>Folder | Repository</strong> selector, one entry and <strong>Check plugin</strong>. The selector follows what you type. It only changes the hints and whether <strong>Browse…</strong>, the folder chooser, is shown.</li>
+                <li><strong>What to type.</strong> An absolute folder path (<code>/home/you/sdeck-plugin-hello</code> or <code>~/sdeck-plugin-hello</code>) or an <code>https://</code> repository address. A relative path is refused. Point at the plugin's own project folder. A folder that is, contains or lies inside the app's plugins folder is refused too.</li>
+                <li><strong>The check comes first.</strong> <strong>Check plugin</strong> (or Enter in the entry) copies the folder, or downloads the repository, into a private temporary folder (mode 0700). It validates it with the same code as <code>plugin_validate</code>:
+                  <ul>
+                    <li><code>manifest.json</code> rules and its size cap;</li>
+                    <li>the executable staying inside the plugin folder;</li>
+                    <li>the file limits below;</li>
+                    <li>regular files only and no symlinks.</li>
+                  </ul>
+                  <p>Every problem is listed. Nothing is written to the plugins folder, and nothing is installed when any check fails.</p>
+                </li>
+                <li><strong>Requirements only warn.</strong> Each <code>command</code> requirement is looked up on the app's <code>PATH</code>. A missing one is flagged <em>Missing: &lt;command&gt;</em> in the preview but never blocks the install. The app never installs anything for the user.</li>
+                <li><strong>The preview</strong> shows:
+                  <ul>
+                    <li>name, id and version;</li>
+                    <li>the source: the folder path, or the repository address with the first 10 characters of the downloaded commit;</li>
+                    <li>the number of files and their total size;</li>
+                    <li>every action with its controls and settings;</li>
+                    <li>the requirements;</li>
+                    <li>a fixed warning: once enabled the plugin runs with the user's privileges, so read its code first.</li>
+                  </ul>
+                </li>
+                <li><strong>Install.</strong> The button is available only for a preview of exactly the text in the entry: editing the entry or choosing another folder discards the preview. The plugin is placed in <code>plugins/&lt;id&gt;/</code> with one atomic rename. A file with any execute bit is installed as 0755, other files as 0644.</li>
+                <li><strong>Install never enables a plugin.</strong> It appears, off, under <strong>Plugins</strong>, and a toast says <em>It is disabled: enable it under Plugins.</em></li>
                 <li><strong>Same id already installed: Replace.</strong> The preview says so and the button reads <strong>Replace</strong>; nothing is replaced until the user presses it. Replacing swaps in the new files and <strong>disables the plugin</strong>, so new code needs a new explicit <strong>Enable</strong>. If <code>plugins.json</code> cannot be read, nothing is changed.</li>
-                <li><strong>One at a time.</strong> Installs are serialised across the whole app: a second one says <em>Another plugin install is already running. Wait for it to finish.</em> Checking and installing run on a worker, so the window stays responsive.</li>
+                <li><strong>One at a time.</strong> Installs are serialised across the whole app. A second one says <em>Another plugin install is already running. Wait for it to finish.</em> Checking and installing run on a worker, so the window stays responsive.</li>
                 <li><strong>Closing cancels.</strong> Closing the dialog, or pressing Cancel while a check runs, stops the download and deletes the temporary copy.</li>
-                <li><strong>The app never runs your plugin</strong> while checking, previewing or installing, and a missing <code>git</code> or a failed download is explained instead of falling back to anything else.</li>
+                <li><strong>The app never runs your plugin</strong> while checking, previewing or installing. A missing <code>git</code> or a failed download is explained; the app does not fall back to anything else.</li>
               </ul>
             </article>
             <article class="card wide" id="installing-repository">
               <h4>Repository rules for authors</h4>
               <ul>
-                <li><strong>Plugin at the repository root.</strong> <code>manifest.json</code> and the executable must be at the top level of the repository. A plugin in a sub-folder cannot be installed from the address; the user would have to download it and give its folder path.</li>
-                <li><strong>HTTPS only, no credentials.</strong> The address is <code>https://host/owner/repo</code> (a trailing <code>.git</code> or <code>/</code> is fine) of a repository that needs no login. At most 512 characters, no spaces, no <code>user:password@</code>, no query string or fragment, an ASCII host name with an optional numeric port, and a path of letters, digits and <code>. _ ~ -</code>. <code>ssh://</code>, <code>git@host:path</code>, <code>http://</code>, <code>git://</code>, <code>file://</code> and every other scheme are refused, and nothing prompts for a password.</li>
-                <li><strong>The system git does the download.</strong> <code>git</code> must be installed. The app runs it without a shell as a shallow clone of the repository's default branch: <code>clone --depth 1 --no-tags --single-branch --no-recurse-submodules</code>. Git is configured for no submodules, no hooks (<code>core.hooksPath=/dev/null</code>) and no LFS (the LFS filters are switched off, so LFS content is not downloaded); the user's and the system's git configuration are ignored and credential helpers are disabled. Only the first request may follow a redirect.</li>
-                <li><strong>Bounded.</strong> The download has a 60 s deadline and a 32 MiB ceiling that counts <code>.git</code> as well, so a long history can exceed it even when the plugin is tiny. Either limit stops git and removes everything.</li>
-                <li><strong>The commit is shown.</strong> The preview names the downloaded commit, so the user can compare it with the repository. Then <code>.git</code> is deleted and the same project limits apply as for a folder: at most 256 files, 8 MiB per file and 32 MiB in total, 8 directory levels, regular files only. A directory or regular file named <code>.git</code> and any <code>__pycache__</code> directory are skipped.</li>
-                <li><strong>No symlinks.</strong> A folder containing a symlink is rejected. In a repository git is told not to create symlinks (<code>core.symlinks=false</code>), so a tracked symlink arrives as a plain text file holding its target; never rely on one.</li>
+                <li><strong>Plugin at the repository root.</strong> Put <code>manifest.json</code> and the executable at the top level of the repository. A plugin in a sub-folder cannot be installed from the address. The user would have to download it and give its folder path.</li>
+                <li><strong>HTTPS only, no credentials.</strong> The address is <code>https://host/owner/repo</code> (a trailing <code>.git</code> or <code>/</code> is fine) of a repository that needs no login.
+                  <ul>
+                    <li>At most 512 characters and no spaces.</li>
+                    <li>No <code>user:password@</code>, no query string or fragment.</li>
+                    <li>An ASCII host name with an optional numeric port.</li>
+                    <li>A path of letters, digits and <code>. _ ~ -</code>.</li>
+                    <li><code>ssh://</code>, <code>git@host:path</code>, <code>http://</code>, <code>git://</code>, <code>file://</code> and every other scheme are refused. Nothing prompts for a password.</li>
+                  </ul>
+                </li>
+                <li><strong>The system git does the download.</strong> <code>git</code> must be installed. The app runs it without a shell as a shallow clone of the repository's default branch: <code>clone --depth 1 --no-tags --single-branch --no-recurse-submodules</code>.
+                  <ul>
+                    <li>Git is configured for no submodules and no hooks (<code>core.hooksPath=/dev/null</code>).</li>
+                    <li>It uses no LFS: the LFS filters are switched off, so LFS content is not downloaded.</li>
+                    <li>The user's and the system's git configuration are ignored, and credential helpers are disabled.</li>
+                    <li>Only the first request may follow a redirect.</li>
+                  </ul>
+                </li>
+                <li><strong>Bounded.</strong> The download has a 60 s deadline and a 32 MiB ceiling. The ceiling counts <code>.git</code> too, so a long history can exceed it even when the plugin is tiny. Either limit stops git and removes everything.</li>
+                <li><strong>The commit is shown.</strong> The preview names the downloaded commit, so the user can compare it with the repository.</li>
+                <li><strong>The folder limits apply too.</strong> The app deletes <code>.git</code> first. The limits are at most 256 files, 8 MiB per file and 32 MiB in total. Also 8 directory levels and regular files only. A directory or regular file named <code>.git</code> and any <code>__pycache__</code> directory are skipped.</li>
+                <li><strong>No symlinks.</strong> A folder containing a symlink is rejected. In a repository git is told not to create symlinks (<code>core.symlinks=false</code>). So a tracked symlink arrives as a plain text file holding its target; never rely on one.</li>
                 <li><strong>Keep the default branch installable.</strong> Only the latest commit of the default branch is fetched. Test that commit with the validator before you push it.</li>
               </ul>
             </article>
             <article class="card wide" id="installing-manual">
               <h4>2. By hand: copy the files, enable, update</h4>
               <ul>
-                <li><strong>Copy</strong> <code>manifest.json</code> and <code>run</code> to <code>&lt;data dir&gt;/sdeck-plus/plugins/&lt;id&gt;/</code>, where the data dir is <code>$XDG_DATA_HOME</code> (absolute) or <code>$HOME/.local/share</code>. The folder name must equal the manifest <code>id</code>, and the executable must keep its execute bit. The folder is shared by every device model. (The app's own install copies the whole project, so ship helper files next to the executable.)</li>
-                <li><strong>Update plugins.</strong> The app reads the folder when it starts and when the user presses the <strong>Update plugins</strong> button beside <strong>Plugins</strong>, at the foot of the sidebar (accessible name <em>Update plugins</em>). Discovery only reads manifests; it never runs anything. Installing from the dialog refreshes the list by itself.</li>
-                <li><strong>Where it appears.</strong> <strong>Plugins</strong>, at the foot of the sidebar, lists each valid plugin with its name, its switch, its <strong>Details</strong> (the untrusted-code warning, version, ID, folder and requirements), its presets and a red trash button (<em>Remove plugin&hellip;</em>). Its actions are offered in step 1 under <strong>Plugins</strong>. Folders that fail validation are listed as skipped, each with its reason.</li>
+                <li><strong>Copy</strong> <code>manifest.json</code> and <code>run</code> to <code>&lt;data dir&gt;/sdeck-plus/plugins/&lt;id&gt;/</code>. The data dir is <code>$XDG_DATA_HOME</code> (absolute) or <code>$HOME/.local/share</code>.
+                  <ul>
+                    <li>The folder name must equal the manifest <code>id</code>, and the executable must keep its execute bit.</li>
+                    <li>The folder is shared by every device model.</li>
+                    <li>The app's own install copies the whole project, so ship helper files next to the executable.</li>
+                  </ul>
+                </li>
+                <li><strong>Update plugins.</strong> The app reads the folder when it starts and when the user presses <strong>Update plugins</strong>. That button is beside <strong>Plugins</strong>, at the foot of the sidebar (accessible name <em>Update plugins</em>). Discovery only reads manifests; it never runs anything. Installing from the dialog refreshes the list by itself.</li>
+                <li><strong>Where it appears.</strong> <strong>Plugins</strong>, at the foot of the sidebar, lists each valid plugin with:
+                  <ul>
+                    <li>its name, its switch and its presets;</li>
+                    <li>its <strong>Details</strong>: the untrusted-code warning, version, ID, folder, config folder (if it has one) and requirements;</li>
+                    <li>a red trash button (<em>Remove plugin&hellip;</em>).</li>
+                  </ul>
+                  <p>Its actions are offered in step 1 under <strong>Plugins</strong>. Folders that fail validation are listed as skipped, each with its reason.</p>
+                </li>
                 <li><strong>Disabled by default.</strong> Installing never enables, by either way. Until the user turns on its switch, its actions are listed but cannot be assigned or run. The enabled list lives in <code>plugins.json</code> in the plugin root, written only by the app.</li>
-                <li><strong>Updating.</strong> From a repository or folder, add it again and press <strong>Replace</strong> (the plugin is disabled until enabled again). By hand, overwrite the files and press <strong>Update plugins</strong>; every run rereads the manifest and the enabled list from disk, so a new <code>run</code> applies at the next press. Bump <code>version</code> whenever the manifest changes. Nothing updates itself.</li>
-                <li><strong>Removing.</strong> The user opens <strong>Plugins</strong>, presses the plugin's red trash button (<em>Remove plugin&hellip;</em>) and confirms. The app first deletes every binding that uses the plugin on every Stream Deck model (a multi action loses only the plugin's steps), then the plugin's folder (disabling it first), then its config folder <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/</code> (fallback <code>$HOME/.config</code>) with everything in it, tokens included; a symbolic link there is removed, never followed. Keep nothing there that must outlive the plugin. Deleting the plugin folder by hand still works: its bindings are then kept, and the editor says the plugin is not installed until it returns.</li>
+                <li><strong>Updating.</strong> Nothing updates itself. Bump <code>version</code> whenever the manifest changes.
+                  <ul>
+                    <li>From a repository or folder, add it again and press <strong>Replace</strong> (the plugin is disabled until enabled again).</li>
+                    <li>By hand, overwrite the files and press <strong>Update plugins</strong>. Every run rereads the manifest and the enabled list from disk, so a new <code>run</code> applies at the next press.</li>
+                  </ul>
+                </li>
+                <li><strong>Removing.</strong> Keep nothing in the plugin's config folder that must outlive the plugin. The user opens <strong>Plugins</strong>, presses the plugin's red trash button (<em>Remove plugin&hellip;</em>) and confirms. The app then deletes, in this order:
+                  <ol>
+                    <li>every binding that uses the plugin, on every Stream Deck model (a multi action loses only the plugin's steps);</li>
+                    <li>the plugin's folder, disabling the plugin first;</li>
+                    <li>its config folder <code>$XDG_CONFIG_HOME/sdeck-plus/plugins/&lt;id&gt;/</code> (fallback <code>$HOME/.config</code>) with everything in it, tokens included. A symbolic link there is removed, never followed.</li>
+                  </ol>
+                </li>
+                <li><strong>Deleting the folder by hand</strong> still works. The plugin's bindings are then kept, and the editor says the plugin is not installed until it returns.</li>
                 <li><strong>Not exported.</strong> Configuration bundles contain bindings only, never plugin programs, credentials or the enabled list.</li>
               </ul>
             </article>
@@ -713,8 +940,10 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
               <ul>
                 <li><strong>Protocol 1.</strong> <code>protocol_version</code> must be <code>1</code> in the manifest, the request and every response.</li>
                 <li><strong>Additive manifest fields.</strong> New manifest fields will be optional additions that do not change protocol 1. <code>requirements</code> is the first of them.</li>
-                <li><strong>Older builds reject newer manifests.</strong> Because unknown manifest fields are rejected, an sdeck-plus build that predates a field refuses a manifest that uses it, and shows the folder as skipped with the parser's message. If you want to support older builds, leave out optional fields such as <code>requirements</code>, <code>image</code> or <code>presets</code> and keep the README's Dependencies table.</li>
-                <li><strong>Versioning your plugin.</strong> Bump <code>version</code> whenever the manifest changes (new action, field or requirement), note the minimum sdeck-plus version in the README when you use a newer field, and keep action and field ids stable: bindings store them, and a removed action leaves the binding in the "no longer offers" state.</li>
+                <li><strong>Older builds reject newer manifests.</strong> An sdeck-plus build that predates a field refuses a manifest that uses it, because unknown manifest fields are rejected. It shows the folder as skipped with the parser's message.</li>
+                <li><strong>To support older builds,</strong> leave out optional fields such as <code>requirements</code>, <code>image</code> or <code>presets</code>, and keep the README's Dependencies table.</li>
+                <li><strong>Versioning your plugin.</strong> Bump <code>version</code> whenever the manifest changes (new action, field or requirement). Note the minimum sdeck-plus version in the README when you use a newer field.</li>
+                <li><strong>Keep action and field ids stable:</strong> bindings store them, and a removed action leaves the binding in the "no longer offers" state.</li>
                 <li><strong>This page states today's numbers.</strong> Check the changelog when you update the app.</li>
               </ul>
             </article>
@@ -733,35 +962,43 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
             <article class="card wide">
               <h4>Symptom, cause, fix</h4>
               <div class="table-scroll">
-                <table class="ref-table">
+                <table class="ref-table stack">
                   <tr><th>Message</th><th>Cause</th><th>Fix</th></tr>
-                  <tr><td><code>Plugin folder "&lt;dir&gt;" was skipped: invalid plugin manifest: ...</code></td><td>A manifest rule failed: unknown field, bad id, limits, duplicate ids, <code>unsupported protocol_version</code>.</td><td>Run the validator; fix the named field. An older app build also says <code>unknown field</code> for newer fields.</td></tr>
-                  <tr><td><code>manifest id `a` does not match directory `b`</code></td><td>The installed folder name differs from the <code>id</code>.</td><td>Rename the folder to the id.</td></tr>
-                  <tr><td><code>unsafe plugin executable: run: not an executable regular file</code></td><td>The file lacks the execute bit or is not a regular file.</td><td><code>chmod 755 run</code>; copy with <code>install -m 755</code>.</td></tr>
-                  <tr><td><code>unsafe plugin executable: run: not found</code> / <code>resolves outside the plugin directory</code></td><td>The executable path is wrong, or a symlink leaves the plugin folder.</td><td>Install the real file inside the folder; fix <code>executable</code>.</td></tr>
-                  <tr><td><code>Plugin "&lt;id&gt;" is not installed. The saved action ... are kept</code></td><td>A binding names a plugin that is not in the folder.</td><td>Install it and press <strong>Update plugins</strong>, or choose another action.</td></tr>
-                  <tr><td><code>plugin `&lt;id&gt;` is disabled</code></td><td>The user has not enabled the plugin.</td><td>Click <strong>Plugins</strong> and turn on its switch.</td></tr>
-                  <tr><td><code>invalid plugin settings: unknown setting `x`</code> / <code>field `x` is required</code> / <code>must be between a and b</code></td><td>The binding does not fit the manifest (for example after an update).</td><td>Open the action in the editor and save it again.</td></tr>
-                  <tr><td><code>cannot start plugin: No such file or directory (os error 2)</code></td><td>The shebang interpreter is not on the app's <code>PATH</code>.</td><td>Use <code>#!/usr/bin/env python3</code> and install the interpreter; see the <strong>Requirements</strong> in the item's <strong>Details</strong>.</td></tr>
-                  <tr><td><code>Use an absolute path for a folder (for example /home/you/my-plugin or ~/my-plugin).</code></td><td>The Add plugin entry holds a relative path.</td><td>Type the full path starting with <code>/</code> or <code>~/</code>, or use <strong>Browse…</strong>.</td></tr>
-                  <tr><td><code>Only https:// repository addresses or absolute folder paths are accepted.</code></td><td>The text looks like <code>http://</code>, <code>ssh://</code>, <code>git@host:path</code>, <code>file://</code> or starts with <code>-</code>.</td><td>Use the <code>https://</code> address of the repository, or a folder path.</td></tr>
-                  <tr><td><code>Repository address: ...</code> (for example <em>must not contain a user name or password</em>, <em>longer than 512 characters</em>)</td><td>The address breaks a rule of the repository section above.</td><td>Use a plain public address without credentials, query or fragment.</td></tr>
-                  <tr><td><code>Repository addresses need git, and git could not be started.</code></td><td><code>git</code> is not installed or not on the app's <code>PATH</code>.</td><td>Install git, or add the plugin from a folder.</td></tr>
-                  <tr><td><code>The repository could not be downloaded: git failed with exit status N.</code> (followed by <em>git said: ...</em>)</td><td>Wrong address, a private repository (nothing is asked for a password), or no network.</td><td>Check the address and that it opens without logging in.</td></tr>
-                  <tr><td><code>Downloading took longer than 60 seconds and was stopped.</code></td><td>The 60 s deadline passed.</td><td>Check the connection, or add the plugin from a folder.</td></tr>
-                  <tr><td><code>The repository is larger than 32.0 MiB, more than a plugin may be, so the download was stopped.</code></td><td>The download, <code>.git</code> history included, passed the 32 MiB ceiling.</td><td>Publish the plugin in a small repository, or give its folder path.</td></tr>
-                  <tr><td><code>This does not follow the plugin format. Nothing was installed.</code> followed by a list</td><td>The check found problems: <code>manifest.json not found at the project root</code> (plugin in a sub-folder), manifest rules, an executable that is missing, not executable or outside the folder, a symlink, a file over 8 MiB, more than 256 files, deeper than 8 levels. The dialog lists the first 8 problems, then <em>And N more problems.</em></td><td>Fix each line, run <code>plugin_validate</code> and check again.</td></tr>
-                  <tr><td><code>This plugin is already installed (version X). Replacing it swaps in the files above and disables it until you enable it again under Plugins.</code> (or <code>A plugin with the id "x" is already installed.</code>)</td><td>A plugin with the same id is in the plugins folder.</td><td>Press <strong>Replace</strong> if you mean to update it, then turn its switch on again.</td></tr>
-                  <tr><td><code>The enabled-plugins file cannot be read (...), so nothing was changed. Repair or remove plugins.json and try again.</code></td><td><code>plugins.json</code> in the plugins folder is damaged.</td><td>Repair or delete that file, then install again.</td></tr>
-                  <tr><td><code>Missing command: python3</code> (warning mark under Plugins)</td><td>A required command is not on <code>PATH</code>.</td><td>Install it yourself; the app never does. Enabling is still possible.</td></tr>
-                  <tr><td><code>plugin timed out</code></td><td>More than the fixed 5 s deadline.</td><td>Give each step its own bound and do less per press. A manifest cannot ask for more time yet.</td></tr>
-                  <tr><td><code>plugin exited with Some(1): ...</code></td><td>The process crashed or exited non-zero; the text is its stderr.</td><td>Catch exceptions, answer <code>ok:false</code> and exit 0.</td></tr>
-                  <tr><td><code>malformed plugin response: stdout must contain exactly one JSON line</code></td><td>A stray <code>print</code>, banner or second object on stdout.</td><td>Send diagnostics to stderr only.</td></tr>
-                  <tr><td><code>malformed plugin response: unknown field ...</code> or <code>missing field ...</code></td><td>The response has extra or missing keys.</td><td>Send only <code>protocol_version</code>, <code>request_id</code>, <code>ok</code>, <code>message</code> or <code>error</code>.</td></tr>
-                  <tr><td><code>plugin answered a different request</code></td><td><code>request_id</code> not echoed exactly.</td><td>Copy it from the request.</td></tr>
-                  <tr><td><code>plugin output exceeded the size limit</code></td><td>More than 16 KiB on stdout.</td><td>Return a short message.</td></tr>
-                  <tr><td><code>Plugin &lt;id&gt;/&lt;action&gt; was not queued: too many plugin requests are waiting.</code></td><td>Eight requests are already queued, often from a dial turn.</td><td>Make actions faster; avoid <code>dial_turn</code> for slow actions.</td></tr>
-                  <tr><td><code>plugin reported an error: ...</code></td><td>Your plugin answered <code>ok:false</code>.</td><td>Read your own message; this is the normal failure path.</td></tr>
+                  <tr><td><code>1 plugin folder skipped</code> under <strong>Plugins</strong>, then <code>Invalid plugin manifest: ...</code></td><td data-label="Cause">A manifest rule failed: unknown field, bad id, limits, duplicate ids, <code>unsupported protocol_version</code>.</td><td data-label="Fix">Run the validator; fix the named field. An older app build also says <code>unknown field</code> for newer fields.</td></tr>
+                  <tr><td><code>manifest id `a` does not match directory `b`</code></td><td data-label="Cause">The installed folder name differs from the <code>id</code>.</td><td data-label="Fix">Rename the folder to the id.</td></tr>
+                  <tr><td><code>unsafe plugin executable: run: not an executable regular file</code></td><td data-label="Cause">The file lacks the execute bit or is not a regular file.</td><td data-label="Fix"><code>chmod 755 run</code>; copy with <code>install -m 755</code>.</td></tr>
+                  <tr><td><code>unsafe plugin executable: run: not found</code> / <code>resolves outside the plugin directory</code></td><td data-label="Cause">The executable path is wrong, or a symlink leaves the plugin folder.</td><td data-label="Fix">Install the real file inside the folder; fix <code>executable</code>.</td></tr>
+                  <tr><td><code>Plugin "&lt;id&gt;" is not installed. The saved action ... are kept</code></td><td data-label="Cause">A binding names a plugin that is not in the folder.</td><td data-label="Fix">Install it and press <strong>Update plugins</strong>, or choose another action.</td></tr>
+                  <tr><td><code>plugin `&lt;id&gt;` is disabled</code></td><td data-label="Cause">The user has not enabled the plugin.</td><td data-label="Fix">Click <strong>Plugins</strong> and turn on its switch.</td></tr>
+                  <tr><td><code>invalid plugin settings: unknown setting `x`</code> / <code>field `x` is required</code> / <code>must be between a and b</code></td><td data-label="Cause">The binding does not fit the manifest (for example after an update).</td><td data-label="Fix">Choose the action again in step 1 and fill in its settings; they save themselves.</td></tr>
+                  <tr><td><code>cannot start plugin: No such file or directory (os error 2)</code></td><td data-label="Cause">The shebang interpreter is not on the app's <code>PATH</code>.</td><td data-label="Fix">Use <code>#!/usr/bin/env python3</code> and install the interpreter; see the <strong>Requirements</strong> in the plugin's <strong>Details</strong>.</td></tr>
+                  <tr><td><code>Use an absolute path for a folder (for example /home/you/my-plugin or ~/my-plugin).</code></td><td data-label="Cause">The Add plugin entry holds a relative path.</td><td data-label="Fix">Type the full path starting with <code>/</code> or <code>~/</code>, or use <strong>Browse…</strong>.</td></tr>
+                  <tr><td><code>Only https:// repository addresses or absolute folder paths are accepted.</code></td><td data-label="Cause">The text looks like <code>http://</code>, <code>ssh://</code>, <code>git@host:path</code>, <code>file://</code> or starts with <code>-</code>.</td><td data-label="Fix">Use the <code>https://</code> address of the repository, or a folder path.</td></tr>
+                  <tr><td><code>Repository address: ...</code> (for example <em>must not contain a user name or password</em>, <em>longer than 512 characters</em>)</td><td data-label="Cause">The address breaks one of the <a href="#installing-repository">repository rules</a>.</td><td data-label="Fix">Use a plain public address without credentials, query or fragment.</td></tr>
+                  <tr><td><code>Repository addresses need git, and git could not be started.</code></td><td data-label="Cause"><code>git</code> is not installed or not on the app's <code>PATH</code>.</td><td data-label="Fix">Install git, or add the plugin from a folder.</td></tr>
+                  <tr><td><code>The repository could not be downloaded: git failed with exit status N.</code> (with <em>Git said: ...</em> when git said why)</td><td data-label="Cause">Wrong address, a private repository (nothing is asked for a password), or no network.</td><td data-label="Fix">Check the address and that it opens without logging in.</td></tr>
+                  <tr><td><code>Downloading took longer than 60 seconds and was stopped.</code></td><td data-label="Cause">The 60 s deadline passed.</td><td data-label="Fix">Check the connection, or add the plugin from a folder.</td></tr>
+                  <tr><td><code>The repository is larger than 32.0 MiB, more than a plugin may be, so the download was stopped.</code></td><td data-label="Cause">The download, <code>.git</code> history included, passed the 32 MiB ceiling.</td><td data-label="Fix">Publish the plugin in a small repository, or give its folder path.</td></tr>
+                  <tr><td><code>This does not follow the plugin format. Nothing was installed.</code> followed by a list</td><td data-label="Cause">The check found problems. The dialog lists the first 8 problems, then <em>And N more problems.</em>
+                    <ul>
+                      <li><code>manifest.json not found at the project root</code> (plugin in a sub-folder);</li>
+                      <li>a manifest rule;</li>
+                      <li>an executable that is missing, not executable or outside the folder;</li>
+                      <li>a symlink;</li>
+                      <li>a file over 8 MiB, more than 256 files, or deeper than 8 levels.</li>
+                    </ul>
+                  </td><td data-label="Fix">Fix each line, run <code>plugin_validate</code> and check again.</td></tr>
+                  <tr><td><code>This plugin is already installed (version X). Replacing it swaps in the files above and disables it until you enable it again under Plugins.</code> (or <code>A plugin with the id "x" is already installed.</code>)</td><td data-label="Cause">A plugin with the same id is in the plugins folder.</td><td data-label="Fix">Press <strong>Replace</strong> if you mean to update it, then turn its switch on again.</td></tr>
+                  <tr><td><code>The enabled-plugins file cannot be read (...), so nothing was changed. Repair or remove plugins.json and try again.</code></td><td data-label="Cause"><code>plugins.json</code> in the plugins folder is damaged.</td><td data-label="Fix">Repair or delete that file, then install again.</td></tr>
+                  <tr><td><code>Missing command: python3</code> (warning mark under Plugins)</td><td data-label="Cause">A required command is not on <code>PATH</code>.</td><td data-label="Fix">Install it yourself; the app never does. Enabling is still possible.</td></tr>
+                  <tr><td><code>plugin timed out</code></td><td data-label="Cause">More than the fixed 5 s deadline.</td><td data-label="Fix">Give each step its own bound and do less per press. A manifest cannot ask for more time yet.</td></tr>
+                  <tr><td><code>plugin exited with Some(1): ...</code></td><td data-label="Cause">The process crashed or exited non-zero; the text is its stderr.</td><td data-label="Fix">Catch exceptions, answer <code>ok:false</code> and exit 0.</td></tr>
+                  <tr><td><code>malformed plugin response: stdout must contain exactly one JSON line</code></td><td data-label="Cause">A stray <code>print</code>, banner or second object on stdout.</td><td data-label="Fix">Send diagnostics to stderr only.</td></tr>
+                  <tr><td><code>malformed plugin response: unknown field ...</code> or <code>missing field ...</code></td><td data-label="Cause">The response has extra or missing keys.</td><td data-label="Fix">Send only <code>protocol_version</code>, <code>request_id</code>, <code>ok</code>, <code>message</code> or <code>error</code>.</td></tr>
+                  <tr><td><code>plugin answered a different request</code></td><td data-label="Cause"><code>request_id</code> not echoed exactly.</td><td data-label="Fix">Copy it from the request.</td></tr>
+                  <tr><td><code>plugin output exceeded the size limit</code></td><td data-label="Cause">More than 16 KiB on stdout.</td><td data-label="Fix">Return a short message.</td></tr>
+                  <tr><td><code>Plugin &lt;id&gt;/&lt;action&gt; was not queued: too many plugin requests are waiting.</code></td><td data-label="Cause">Eight requests are already queued, often from a dial turn.</td><td data-label="Fix">Make actions faster; avoid <code>dial_turn</code> for slow actions.</td></tr>
+                  <tr><td><code>plugin reported an error: ...</code></td><td data-label="Cause">Your plugin answered <code>ok:false</code>.</td><td data-label="Fix">Read your own message; this is the normal failure path.</td></tr>
                 </table>
               </div>
             </article>
@@ -779,7 +1016,7 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
           <div class="cards">
             <article class="card">
               <h4>sdeck-plugin-discord</h4>
-              <p>Three actions: mute and deafen shortcuts sent to the Discord window with <code>hyprctl dispatch sendshortcut</code> (Hyprland), and a message posted as your own bot. Python 3, standard library only.</p>
+              <p>Three actions, in Python 3 with the standard library only. Mute and deafen shortcuts are sent to the Discord window with <code>hyprctl dispatch sendshortcut</code> (Hyprland). The third posts a message as your own bot.</p>
               <ul>
                 <li><strong>Derives its environment:</strong> it finds Hyprland's instance in <code>$XDG_RUNTIME_DIR/hypr/</code> because the host does not forward the signature.</li>
                 <li><strong>Token file</strong> with owner-only permissions, never a setting, never echoed; <strong>no retry</strong> for the ambiguous send.</li>
@@ -792,9 +1029,9 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
               <p>Writes MeRGBW-style packets to a Bluetooth hexagon light through BlueZ's <code>busctl</code>. Python 3, standard library only.</p>
               <ul>
                 <li><strong>Bounded time:</strong> it stops at 4.5 s of the 5 s deadline, so the first press after a pause may fail and the next works.</li>
-                <li><strong>One bounded retry,</strong> only for the ATT error <code>0x0e</code> that is safe to repeat, after a fresh readiness check and only if at least 1 s is left.</li>
+                <li><strong>One bounded retry,</strong> only for the ATT error <code>0x0e</code>, which is safe to repeat. It comes after a fresh readiness check, and only if at least 1 s is left.</li>
                 <li><strong>Fake runner tests</strong> stand in for <code>busctl</code>.</li>
-                <li><strong>Records what was verified:</strong> on one TG609 only power-off was observed to work; the other packets were accepted but their effect was not reported, and the retry has not been re-tested live.</li>
+                <li><strong>Records what was verified:</strong> on one TG609 only power-off was observed to work. The other packets were accepted but their effect was not reported. The retry has not been re-tested live.</li>
               </ul>
             </article>
             <article class="card wide">
@@ -822,8 +1059,10 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
             <article class="card wide">
               <h4>Checklist</h4>
               <ul class="req-list">
-                <li>Repository named <code>sdeck-plugin-&lt;id&gt;</code>, with <code>manifest.json</code>, an executable <code>run</code>, <code>README.md</code>, <code>LICENSE</code> and <code>tests/</code>, all at the repository root so the <strong>Add plugin</strong> dialog can install it from its <code>https://</code> address.</li>
-                <li>The repository is public, small (under 32 MiB with its history) and its default branch always holds a version that passes <code>plugin_validate</code>: only that branch's latest commit can be installed today, with no branch or tag selection yet. Tag releases anyway, so users can read what changed.</li>
+                <li>Repository named <code>sdeck-plugin-&lt;id&gt;</code>, with <code>manifest.json</code>, an executable <code>run</code>, <code>README.md</code>, <code>LICENSE</code> and <code>tests/</code>.</li>
+                <li>All of it at the repository root, so the <strong>Add plugin</strong> dialog can install it from its <code>https://</code> address.</li>
+                <li>The repository is public and small: under 32 MiB with its history.</li>
+                <li>Its default branch always holds a version that passes <code>plugin_validate</code>. Only that branch's latest commit can be installed today, with no branch or tag selection yet. Tag releases anyway, so users can read what changed.</li>
                 <li>No symlinks, no file over 8 MiB, no more than 256 files; the executable bit is committed.</li>
                 <li><code>plugin_validate</code> prints <code>PLUGIN_VALIDATE_OK:</code>, and <code>--invoke</code> works for each action you can safely run.</li>
                 <li>Unit tests pass without network, a real config folder or the real desktop.</li>
@@ -831,10 +1070,10 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
                 <li>No secret in settings, defaults, messages, stderr or the repository; credentials use a documented owner-only file.</li>
                 <li>Every wait is bounded and fits within 5 s; side effects are never retried blindly.</li>
                 <li><code>requirements</code> in the manifest and a <strong>Dependencies</strong> section in the README match.</li>
-                <li>The README states the install steps, the minimum sdeck-plus version, and what you did and did not verify on real hardware or services.</li>
+                <li>The README states the install steps and the minimum sdeck-plus version. It says what you did and did not verify on real hardware or services.</li>
                 <li><code>version</code> bumped for every manifest change; a license you are comfortable with (the template uses MIT).</li>
               </ul>
-              <p>Back to the <a href="docs.html#plugins">Plugins section</a> of the documentation, or the <a href="#quick-start">quick start</a>.</p>
+              <p>Back to the <a href="obs-plugins.html#plugins">Plugins section</a> of the documentation, or the <a href="#quick-start">quick start</a>.</p>
             </article>
           </div>
         </div>
@@ -861,15 +1100,15 @@ cargo run --offline --example plugin_validate -- &lt;plugin-dir&gt; --invoke &lt
           <li><a href="./#features">Features</a></li>
           <li><a href="./#actions">Actions</a></li>
           <li><a href="./#gallery">Gallery</a></li>
-          <li><a href="docs.html#install">Install</a></li>
+          <li><a href="install.html#install">Install</a></li>
         </ul>
       </nav>
       <nav aria-label="Resources">
         <h2>Resources</h2>
         <ul>
-          <li><a href="docs.html#configuration">Configuration</a></li>
-          <li><a href="docs.html#plugins">Plugins</a></li>
-          <li><a href="docs.html#development">Development</a></li>
+          <li><a href="controls.html#configuration">Configuration</a></li>
+          <li><a href="obs-plugins.html#plugins">Plugins</a></li>
+          <li><a href="development.html#development">Development</a></li>
           <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
           <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
         </ul>
