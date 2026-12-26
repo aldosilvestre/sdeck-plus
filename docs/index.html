@@ -31,81 +31,33 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
 <link rel="stylesheet" href="assets/site.css">
-<style>
-  /* Landing page only: what design/site-readability/04-landing-shorter.html adds to site.css. */
-  .landing-page .section { padding-block: clamp(3.5rem, 7vw, 5.5rem); }
-  .landing-page .section-head { margin-bottom: 2.4rem; }
-  .landing-page .device-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
-  .landing-page .device-card { display: flex; flex-direction: column; gap: 0.8rem; padding: 1.1rem; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
-  .landing-page .device-pic { flex: 1; min-height: 230px; display: grid; place-items: center; }
-  /* --w keeps each preview within 230px of height and reserves its room before it loads. */
-  .landing-page .device-pic img { width: min(100%, var(--w)); }
-  .landing-page .device-card figcaption { margin-top: 0; }
-  .landing-page .device-name { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem; }
-  .landing-page .badge { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 650; color: var(--text); border: 1px solid var(--border-strong); background: var(--surface-2); }
-  .landing-page .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fam-system); }
-  .landing-page .badge.hw { border-color: color-mix(in srgb, var(--fam-load) 55%, transparent); background: color-mix(in srgb, var(--fam-load) 12%, transparent); }
-  .landing-page .badge.hw::before { background: var(--fam-load); }
-
-  .landing-page .vdeck { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 3rem; align-items: center; }
-  .landing-page .vdeck h2 { font-size: clamp(2rem, 4.4vw, 3.1rem); margin-top: 0.7rem; }
-  .landing-page .vdeck .lead { margin-top: 1rem; }
-  .landing-page .points { list-style: none; margin: 1.4rem 0; padding: 0; display: grid; gap: 0.9rem; }
-  .landing-page .points li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 0.9rem; align-items: start; color: var(--muted); }
-  .landing-page .points strong { display: block; }
-  .landing-page .points .tile-icon { width: 2.4rem; height: 2.4rem; margin: 0; }
-  .landing-page .vdeck .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; justify-items: center; }
-  .landing-page .vdeck .schematic { margin: 0; width: min(100%, 400px); }
-  .landing-page .vdeck .stage img { width: min(100%, 360px); border-radius: 14px; }
-
-  .landing-page .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
-  .landing-page .fcard { display: flex; flex-direction: column; gap: 0.5rem; padding-bottom: 1.3rem; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); }
-  .landing-page .fpic { position: relative; aspect-ratio: 16 / 11; background: var(--surface-2); border-bottom: 1px solid var(--border); margin-bottom: 0.7rem; }
-  .landing-page .fpic .zoom { position: absolute; inset: 1rem; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
-  .landing-page .fpic img { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 10px; box-shadow: var(--shadow-sm); }
-  .landing-page .fcard h3 { font-size: 1.35rem; padding: 0 1.4rem; }
-  .landing-page .fcard p { color: var(--muted); padding: 0 1.4rem; margin: 0; }
-
-  .landing-page .alsos { margin-top: 2rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
-  .landing-page .also { min-width: 0; padding: 1.3rem 1.4rem; border-radius: var(--radius); border: 1px solid var(--border-strong); }
-  .landing-page .also h3 { font-size: 1.15rem; }
-  .landing-page .also p { color: var(--muted); font-size: 0.95rem; margin-top: 0.3rem; }
-  .landing-page .also .chips li { padding: 0; }
-  .landing-page .also .chips li:hover { border-color: var(--accent); }
-  .landing-page .also .chips a { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 32px; padding: 0.32rem 0.75rem; border-radius: 999px; color: var(--text); text-decoration: none; }
-  .landing-page .also .chips a::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c, var(--accent)); }
-
-  .landing-page .answers { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 3rem; }
-  .landing-page .answers li { break-inside: avoid; border-top: 1px solid var(--border-strong); }
-  .landing-page .answers a { display: grid; grid-template-columns: minmax(0, 1fr) 20px; gap: 0.15rem 1rem; align-items: center; padding: 0.9rem 0.2rem; text-decoration: none; color: var(--text); }
-  .landing-page .answers a:hover h3 { color: var(--accent); }
-  .landing-page .answers h3 { font-size: 1.15rem; line-height: 1.3; }
-  .landing-page .answers p { grid-column: 1; margin: 0; font-size: 0.93rem; color: var(--muted); }
-  .landing-page .answers svg { grid-column: 2; grid-row: 1 / span 2; width: 20px; height: 20px; color: var(--accent); }
-  .landing-page .terminal pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
-
-  @media (max-width: 1000px) {
-    .landing-page .device-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 960px) {
-    .landing-page .vdeck { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
-  }
-  @media (max-width: 720px) {
-    .landing-page .device-cards, .landing-page .fgrid, .landing-page .alsos { grid-template-columns: minmax(0, 1fr); }
-    .landing-page .answers { columns: 1; }
-    .landing-page .device-pic { min-height: 0; }
-    .landing-page .fpic .zoom { inset: 0.6rem; }
-  }
-</style>
 <script>
   /* Runs before paint: theme choice, JS flag and forwarding of old documentation anchors. */
   (function () {
     var root = document.documentElement;
     root.classList.add("js");
-    /* Device access (the udev rule) is covered under Requirements on docs.html. */
-    var hash = location.hash === "#device-access" ? "#requirements" : location.hash;
-    if (/^#(configuration|development|getting-around|controls-and-actions|touch-strip|profiles-pages-folders|appearance|obs-studio|data-tray-lifecycle|install-details|requirements)$/.test(hash)) {
-      location.replace("docs.html" + location.search + hash);
+    /* Anchors this page has always sent to the documentation, each to its place now.
+       replace() keeps the back button working; the query (theme) travels along. */
+    /* forward:begin */
+    var MOVED = {
+      "configuration": "controls.html#configuration",
+      "development": "development.html#development",
+      "getting-around": "controls.html#getting-around",
+      "controls-and-actions": "controls.html#controls-and-actions",
+      "touch-strip": "controls.html#touch-strip",
+      "profiles-pages-folders": "controls.html#profiles-pages-folders",
+      "appearance": "controls.html#appearance",
+      "obs-studio": "obs-plugins.html#obs-studio",
+      "data-tray-lifecycle": "development.html#data-tray-lifecycle",
+      "install-details": "install.html#install",
+      "requirements": "install.html#requirements",
+      "device-access": "install.html#device-access"
+    };
+    /* forward:end */
+    var old = location.hash.slice(1);
+    if (Object.prototype.hasOwnProperty.call(MOVED, old)) {
+      var parts = MOVED[old].split("#");
+      location.replace(parts[0] + location.search + "#" + parts[1]);
     }
     try {
       var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);

@@ -31,18 +31,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
 <link rel="stylesheet" href="assets/site.css">
-<style>
-  /* Phones: each row of this page's reference tables stacks, so no column is cut off. */
-  @media (max-width: 720px) {
-    .stack, .stack tbody, .stack tr, .stack th, .stack td { display: block; }
-    .stack tr:first-child { display: none; }
-    .stack tr { padding: 0.65rem 0.85rem; border-bottom: 1px solid var(--border); }
-    .stack tr:last-child { border-bottom: 0; }
-    .stack th, .stack td { padding: 0; border-bottom: 0; }
-    .stack th { white-space: normal; }
-    .stack [data-label]::before { content: attr(data-label) ": "; color: var(--text); font-weight: 600; }
-  }
-</style>
 <script>
   /* Runs before paint: theme choice and JS flag. */
   (function () {

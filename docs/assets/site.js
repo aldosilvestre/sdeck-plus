@@ -13,6 +13,61 @@
      data-forward, so it is off until that page asks for it. */
   /* forward:begin */
   var MOVED = {
+    "install": "install.html#install",
+    "install-title": "install.html#install",
+    "install-details": "install.html#install",
+    "requirements": "install.html#requirements",
+    "devices": "models.html#devices",
+    "devices-title": "models.html#devices",
+    "device-models": "models.html#device-models",
+    "device-plus": "models.html#device-plus",
+    "device-plus-xl": "models.html#device-plus-xl",
+    "device-classic": "models.html#device-classic",
+    "device-xl": "models.html#device-xl",
+    "device-mini": "models.html#device-mini",
+    "device-neo": "models.html#device-neo",
+    "device-virtual": "models.html#device-virtual",
+    "device-detection": "models.html#device-detection",
+    "device-data": "models.html#device-data",
+    "device-registry": "development.html#device-registry",
+    "configuration": "controls.html#configuration",
+    "configuration-title": "controls.html#configuration",
+    "getting-around": "controls.html#getting-around",
+    "studio-editor": "controls.html#studio-editor",
+    "configure": "controls.html#configure",
+    "autosave": "controls.html#autosave",
+    "first-run": "controls.html#first-run",
+    "controls-and-actions": "controls.html#controls-and-actions",
+    "page-return": "controls.html#page-return",
+    "multi-action": "controls.html#multi-action",
+    "live-information": "controls.html#live-information",
+    "touch-strip": "controls.html#touch-strip",
+    "merged-sections": "controls.html#merged-sections",
+    "profiles-pages-folders": "controls.html#profiles-pages-folders",
+    "sidebar": "controls.html#sidebar",
+    "page-names": "controls.html#page-names",
+    "automatic-switching": "controls.html#automatic-switching",
+    "appearance": "controls.html#appearance",
+    "button-text": "controls.html#button-text",
+    "connection-status": "troubleshooting.html#connection-status",
+    "obs-studio": "obs-plugins.html#obs-studio",
+    "plugins": "obs-plugins.html#plugins",
+    "plugin-remove": "obs-plugins.html#plugin-remove",
+    "plugin-images": "obs-plugins.html#plugin-images",
+    "plugin-presets": "obs-plugins.html#plugin-presets",
+    "virtual-deck": "virtual-deck.html#virtual-deck",
+    "touchscreen-data": "development.html#touchscreen-data",
+    "data-tray-lifecycle": "development.html#data-tray-lifecycle",
+    "development": "development.html#development",
+    "development-title": "development.html#development",
+    "dev-checks": "development.html#dev-checks",
+    "dev-screenshots": "development.html#dev-screenshots",
+    "dev-simulated": "development.html#dev-simulated",
+    "dev-virtual-deck": "development.html#dev-virtual-deck",
+    "dev-device-checks": "development.html#dev-device-checks",
+    "dev-event-api": "development.html#dev-event-api",
+    "dev-plugins": "development.html#dev-plugins",
+    "dev-code": "development.html#dev-code"
   };
   /* forward:end */
   function forwardOldAddress() {
@@ -96,22 +151,6 @@
     });
   }
 
-  /* ---------- Scroll reveal ---------- */
-  var revealItems = qsa(".reveal");
-  if (!reducedMotion() && "IntersectionObserver" in window) {
-    var revealObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add("is-visible");
-          revealObserver.unobserve(entry.target);
-        }
-      });
-    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
-    revealItems.forEach(function (item) { revealObserver.observe(item); });
-  } else {
-    revealItems.forEach(function (item) { item.classList.add("is-visible"); });
-  }
-
   /* ---------- Copy buttons on code blocks ---------- */
   function fallbackCopy(text) {
     var area = doc.createElement("textarea");
@@ -144,7 +183,7 @@
     block.classList.add("has-copy");
     block.appendChild(button);
   });
-  /* Delegated, so it keeps working when docs search re-renders cards. */
+  /* Delegated, so it keeps working when the filter re-renders cards. */
   doc.addEventListener("click", function (event) {
     var button = event.target.closest(".copy-btn");
     if (!button) return;
@@ -223,46 +262,6 @@
     });
   }
 
-  /* ---------- Tabs (actions) ---------- */
-  qsa('[role="tablist"]').forEach(function (tablist) {
-    var tabs = qsa('[role="tab"]', tablist);
-    var panels = tabs.map(function (tab) { return doc.getElementById(tab.getAttribute("aria-controls")); });
-    function select(index, focus) {
-      tabs.forEach(function (tab, i) {
-        var selected = i === index;
-        tab.setAttribute("aria-selected", selected ? "true" : "false");
-        tab.tabIndex = selected ? 0 : -1;
-        if (panels[i]) {
-          panels[i].hidden = !selected;
-          panels[i].classList.add("is-visible");
-        }
-      });
-      if (focus) tabs[index].focus();
-    }
-    tabs.forEach(function (tab, index) {
-      tab.addEventListener("click", function () { select(index, false); });
-      tab.addEventListener("keydown", function (event) {
-        var next = null;
-        if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % tabs.length;
-        else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = tabs.length - 1;
-        if (next !== null) { event.preventDefault(); select(next, true); }
-      });
-    });
-    panels.forEach(function (panel) { if (panel) panel.setAttribute("tabindex", "0"); });
-    select(Math.max(0, tabs.findIndex(function (t) { return t.getAttribute("aria-selected") === "true"; })), false);
-  });
-
-  /* ---------- Bento pointer glow ---------- */
-  qsa(".tile").forEach(function (tile) {
-    tile.addEventListener("pointermove", function (event) {
-      var box = tile.getBoundingClientRect();
-      tile.style.setProperty("--mx", (event.clientX - box.left) + "px");
-      tile.style.setProperty("--my", (event.clientY - box.top) + "px");
-    });
-  });
-
   /* ---------- Interactive Stream Deck + ---------- */
   var device = qs("#device");
   if (device) initDevice(device);
@@ -322,7 +321,7 @@
     });
     var page2 = [
       { fam: "obs", title: "OBS state", desc: "OBS state shows recording, streaming and the current scene.", ex: "Select a scene on Tap|Toggle streaming on Hold|Names must match OBS", icon: "i-scene", value: "Studio", cap: "OBS scene" },
-      { fam: "load", title: "CPU", desc: "Bars turn amber and red under load.", ex: "Readings sit on a see-through tile beside the icon|The binding's action still runs", icon: "i-cpu", meterKey: "cpu" },
+      { fam: "load", title: "CPU", desc: "Bars turn amber and red under load.", ex: "Readings sit beside the icon, with no tile behind them|The binding's action still runs", icon: "i-cpu", meterKey: "cpu" },
       { fam: "load", title: "Memory", desc: "Memory usage, drawn over the section's own image.", ex: "Each section shows information for its Tap or Hold binding", icon: "i-memory", value: "41%", meter: 41 },
       { fam: "system", title: "Temperature", desc: "Temperature bars turn amber and red under load.", ex: "Flick, swipes and whole-strip gestures cannot show information", icon: "i-thermo", value: "52°C", meter: 52 }
     ];
@@ -566,7 +565,7 @@
     renderCpu();
   }
 
-  /* ---------- Docs: filter, scroll-spy, collapsible TOC ---------- */
+  /* ---------- Plugin SDK page: filter, scroll-spy, collapsible TOC ---------- */
   var searchInput = qs("#doc-search");
   var toc = qs("#toc");
   if (toc) initToc(toc);
@@ -584,23 +583,16 @@
     function update() {
       ticking = false;
       var line = (parseFloat(getComputedStyle(root).getPropertyValue("--header-h")) || 64) + 120;
-      var currentSub = -1;
-      var currentTop = -1;
+      /* The last section that reached the line, or else the first one shown. */
+      var current = -1;
       targets.forEach(function (target, i) {
         if (!target || target.hidden || target.offsetParent === null) return;
-        if (target.getBoundingClientRect().top <= line) {
-          if (links[i].parentNode.parentNode === tocEl.querySelector("ol")) currentTop = i;
-          else currentSub = i;
-        }
+        if (target.getBoundingClientRect().top <= line) current = i;
       });
-      if (currentSub >= 0 && currentTop >= 0 && !targets[currentTop].contains(targets[currentSub])) currentSub = -1;
-      if (currentTop < 0) {
-        currentTop = targets.findIndex(function (t, i) { return t && !t.hidden && links[i].parentNode.parentNode === tocEl.querySelector("ol"); });
-      }
+      if (current < 0) current = targets.findIndex(function (target) { return target && !target.hidden; });
       links.forEach(function (link, i) {
-        var current = i === currentSub || i === currentTop;
-        link.classList.toggle("is-current", current);
-        if (i === currentSub || (currentSub < 0 && i === currentTop)) link.setAttribute("aria-current", "location");
+        link.classList.toggle("is-current", i === current);
+        if (i === current) link.setAttribute("aria-current", "location");
         else link.removeAttribute("aria-current");
       });
       var toTop = qs(".to-top");
@@ -618,10 +610,9 @@
     var status = qs("#search-status");
     var empty = qs("#no-results");
     var cards = qsa(".card", content).map(function (card) {
-      var group = card.closest(".doc-group");
       var section = card.closest(".doc-section");
-      var heading = [group && qs("h3", group), section && qs("h2", section)]
-        .filter(Boolean).map(function (h) { return h.textContent; }).join(" ");
+      var title = section && qs("h2", section);
+      var heading = title ? title.textContent : "";
       return { el: card, html: card.innerHTML, text: (card.textContent + " " + heading).toLowerCase().replace(/\s+/g, " ") };
     });
     var tocLinks = toc ? qsa("a[href^='#']", toc) : [];

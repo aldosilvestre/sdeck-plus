@@ -301,6 +301,7 @@ curl -fsSL https://raw.githubusercontent.com/aldosilvestre/sdeck-plus/main/insta
                   <tr><th scope="row"><code>mpv</code></th><td>Playing sounds</td></tr>
                   <tr><th scope="row"><code>canberra-gtk-play</code></th><td>Timer chime</td></tr>
                   <tr><th scope="row">An MPRIS player</th><td>Media playback controls</td></tr>
+                  <tr><th scope="row"><code>git</code></th><td>Adding a plugin from a repository</td></tr>
                 </table>
               </div>
               <p>A missing tool is reported. The app never installs packages or changes permissions.</p>
@@ -398,7 +399,7 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
                 <li>The installer runs on its own worker, not the interface thread, with no input.</li>
                 <li>It inherits only <code>PATH</code>, <code>HOME</code>, <code>RUSTUP_HOME</code> and selected XDG and locale variables.</li>
                 <li>Display, Cargo, shell startup and installer test or URL override variables are not passed on. No telemetry is added.</li>
-                <li>Quitting sends TERM to the installer's process group and waits up to 10 seconds. Then it kills what is left.</li>
+                <li>Quitting sends TERM to the installer's process group and waits up to 10 seconds. Then it kills what is left and waits for its own worker to end.</li>
               </ul>
             </div>
           </details>
@@ -416,8 +417,8 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
             <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does Restart now do?</span><span class="more-hint">it never restarts by itself</span></summary>
             <div class="more-body">
               <ul>
-                <li>The old app quits normally and releases the device.</li>
-                <li>Only then does it start the same program again, as a normal launch.</li>
+                <li>The old app quits normally. It releases the device and its name on the session bus.</li>
+                <li>Only then does it start the same program again, as a normal launch, without <code>--background</code>.</li>
                 <li>If the new start fails, the error is printed to standard error.</li>
               </ul>
             </div>
@@ -513,7 +514,7 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
               <p>While an export or import runs, a banner says so and the editor waits.</p>
               <h4>Where the files go</h4>
               <ul>
-                <li>The type folders are inside the app's data directory on this computer, not beside the export file.</li>
+                <li>The type folders are inside the app's data directory on this computer. They are not beside the export file or in the folder you work in.</li>
                 <li>Files and links already there are kept.</li>
                 <li>A missing file does not stop the import.</li>
                 <li>Put your files (or links to them) in those folders, or choose new files in the editor.</li>
@@ -610,7 +611,7 @@ sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</code></pre>
             <div class="more-body">
               <p>It opens floating at 1150 × 884, centred, so it never needs a horizontal scroll. On a smaller screen it is smaller.</p>
               <ul>
-                <li>The app asks Hyprland each time the window is shown, also from the tray.</li>
+                <li>The app asks Hyprland through its command socket each time the window is shown, also from the tray.</li>
                 <li>It asks only while the window is tiled. A floating window is not touched, and your later resizing is left alone.</li>
                 <li>Outside Hyprland nothing happens. No Hyprland configuration is edited.</li>
               </ul>

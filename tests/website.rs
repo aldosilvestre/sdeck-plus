@@ -1,6 +1,7 @@
 //! Guards the static website in `docs/`: every page has unique ids, every link and file it names
-//! exists (links to ids included), pictures state their real size, and the documentation pages
-//! share one shape. It only reads files: no browser and no network.
+//! exists (links to ids included), pictures state their real size, the documentation pages share
+//! one shape, their home leads to each of them and every old address still leads to its content.
+//! It only reads files: no browser and no network.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -145,17 +146,6 @@ fn ids(page: &[Tag]) -> impl Iterator<Item = &str> {
     page.iter().filter_map(|tag| tag.get("id"))
 }
 
-/// Whether `docs.html` is still the single long page the documentation pages are split from. A
-/// documentation page that is not written yet is accepted as a link target only until then; once
-/// it exists it is checked like any other.
-fn split_in_progress(pages: &BTreeMap<String, Vec<Tag>>) -> bool {
-    ids(&pages["docs.html"]).any(|id| id == "doc-content")
-}
-
-fn not_written_yet(pages: &BTreeMap<String, Vec<Tag>>, file: &str) -> bool {
-    split_in_progress(pages) && GUIDE_PAGES.contains(&file) && !pages.contains_key(file)
-}
-
 /// The file and fragment a local address points at, seen from `page`; `None` for other sites.
 fn local_target<'a>(page: &str, address: &'a str) -> Option<(String, &'a str)> {
     if ["https:", "http:", "mailto:", "data:"]
@@ -213,9 +203,6 @@ fn every_local_link_and_file_exists() {
                 let Some((file, fragment)) = local_target(name, address) else {
                     continue;
                 };
-                if not_written_yet(&pages, &file) {
-                    continue;
-                }
                 if !docs().join(&file).is_file() {
                     problems.push(format!("{name}: `{address}` names a missing file"));
                     continue;
@@ -311,17 +298,14 @@ fn script_symbols() -> BTreeSet<String> {
         .collect()
 }
 
-fn check_metadata(name: &str, html: &str, page: &[Tag], problems: &mut Vec<String>) {
-    let url = format!("{SITE}{name}");
-    let title = html
-        .split_once("<title>")
+fn title(html: &str) -> &str {
+    html.split_once("<title>")
         .and_then(|(_, rest)| rest.split_once("</title>"))
-        .map(|(title, _)| title.trim());
-    if !title.is_some_and(|title| title.ends_with(" · sdeck-plus documentation")) {
-        problems.push(format!(
-            "{name}: the title must end in ` · sdeck-plus documentation`"
-        ));
-    }
+        .map_or("", |(title, _)| title.trim())
+}
+
+fn check_metadata(name: &str, page: &[Tag], problems: &mut Vec<String>) {
+    let url = format!("{SITE}{name}");
     let meta = |key: &str| {
         page.iter()
             .filter(|tag| tag.opens("meta"))
@@ -450,9 +434,7 @@ fn the_documentation_pages_share_one_shape() {
     let mut problems = Vec::new();
     for name in GUIDE_PAGES {
         let Some(page) = pages.get(name) else {
-            if !not_written_yet(&pages, name) {
-                problems.push(format!("{name}: missing"));
-            }
+            problems.push(format!("{name}: missing"));
             continue;
         };
         if !page
@@ -461,22 +443,175 @@ fn the_documentation_pages_share_one_shape() {
         {
             problems.push(format!("{name}: <body> needs the class `guide-page`"));
         }
-        check_metadata(name, &read(name), page, &mut problems);
+        if !title(&read(name)).ends_with(" · sdeck-plus documentation") {
+            problems.push(format!(
+                "{name}: the title must end in ` · sdeck-plus documentation`"
+            ));
+        }
+        check_metadata(name, page, &mut problems);
         check_shape(name, page, &mut problems);
     }
-    // At least the first page exists, so the checks above never pass on nothing.
-    assert!(pages.contains_key(GUIDE_PAGES[0]), "no documentation page");
     report(problems);
 }
 
-/// The `"old-id": "page.html#id"` rows of the forwarding table in `site.js`.
-fn forwarding_table() -> Vec<(String, String)> {
-    let script = read("assets/site.js");
-    let table = script
+// ---- the documentation home ------------------------------------------------------------------
+
+/// The sections a reader looks for by name; the home links to each.
+const LOOKED_FOR: [&str; 7] = [
+    "controls.html#autosave",
+    "controls.html#live-information",
+    "controls.html#multi-action",
+    "controls.html#timers",
+    "install.html#backup",
+    "install.html#updates",
+    "troubleshooting.html#not-detected",
+];
+
+#[test]
+fn the_home_asks_what_to_do_and_searches_every_page() {
+    let page = tags(&read("docs.html"));
+    let mut problems = Vec::new();
+    check_metadata("docs.html", &page, &mut problems);
+    if !title(&read("docs.html")).starts_with("sdeck-plus documentation") {
+        problems.push("docs.html: the title must name the sdeck-plus documentation".into());
+    }
+    let body = page.iter().find(|tag| tag.opens("body"));
+    if !body.is_some_and(|tag| tag.has_class("guide-page")) {
+        problems.push("docs.html: <body> needs the class `guide-page`".into());
+    }
+    if page.iter().filter(|tag| tag.opens("h1")).count() != 1 {
+        problems.push("docs.html: not exactly one <h1>".into());
+    }
+    let article = page.iter().any(|tag| {
+        tag.opens("article") && tag.has_class("guide-article") && tag.get("id") == Some("content")
+    });
+    if !article {
+        problems.push("docs.html: needs <article class=\"guide-article\" id=\"content\">".into());
+    }
+    if !ids(&page).any(|id| id == "guide-search") {
+        problems.push("docs.html: no search field".into());
+    }
+    let symbols: BTreeSet<&str> = ids(&page).collect();
+    for symbol in script_symbols() {
+        if !symbols.contains(symbol.as_str()) {
+            problems.push(format!(
+                "docs.html: the sprite lacks `{symbol}`, which site.js draws"
+            ));
+        }
+    }
+
+    // Search reads the pages the marked list links to, and names each after its first link.
+    let doors = inside(&page, |tag| {
+        tag.attributes.contains_key("data-search-pages")
+    });
+    let mut searched: Vec<&str> = Vec::new();
+    for link in doors.iter().filter(|tag| tag.opens("a")) {
+        let address = link.get("href").unwrap_or_default();
+        let file = address.split('#').next().unwrap_or_default();
+        if !searched.contains(&file) {
+            searched.push(file);
+            if address != file {
+                problems.push(format!(
+                    "docs.html: the first link to {file} must be the page itself, not {address}"
+                ));
+            }
+        }
+    }
+    if searched != GUIDE_PAGES {
+        problems.push(format!("docs.html: search would read {searched:?}"));
+    }
+    for address in LOOKED_FOR {
+        if !doors.iter().any(|tag| tag.get("href") == Some(address)) {
+            problems.push(format!("docs.html: no door leads to {address}"));
+        }
+    }
+    report(problems);
+}
+
+// ---- old addresses ---------------------------------------------------------------------------
+
+/// Every id of the single long `docs.html` that named content: other sites, documents and the
+/// landing page may link to any of them.
+const OLD_IDS: [&str; 59] = [
+    "site-nav",
+    "main",
+    "doc-title",
+    "install",
+    "install-title",
+    "install-details",
+    "requirements",
+    "devices",
+    "devices-title",
+    "device-models",
+    "device-plus",
+    "device-plus-xl",
+    "device-classic",
+    "device-xl",
+    "device-mini",
+    "device-neo",
+    "device-virtual",
+    "device-detection",
+    "device-data",
+    "device-registry",
+    "configuration",
+    "configuration-title",
+    "getting-around",
+    "studio-editor",
+    "configure",
+    "autosave",
+    "first-run",
+    "connection-status",
+    "controls-and-actions",
+    "page-return",
+    "multi-action",
+    "live-information",
+    "touch-strip",
+    "merged-sections",
+    "touchscreen-data",
+    "profiles-pages-folders",
+    "sidebar",
+    "page-names",
+    "automatic-switching",
+    "appearance",
+    "button-text",
+    "obs-studio",
+    "plugins",
+    "plugin-remove",
+    "plugin-images",
+    "plugin-presets",
+    "virtual-deck",
+    "data-tray-lifecycle",
+    "development",
+    "development-title",
+    "dev-checks",
+    "dev-screenshots",
+    "dev-simulated",
+    "dev-virtual-deck",
+    "dev-device-checks",
+    "dev-event-api",
+    "dev-plugins",
+    "dev-code",
+    "live-status",
+];
+
+/// Ids of the old page's own furniture (its search, contents list and frame): they named no
+/// content, so an address with one just opens the home.
+const OLD_PAGE_FURNITURE: [&str; 5] = [
+    "doc-search",
+    "search-status",
+    "toc",
+    "doc-content",
+    "no-results",
+];
+
+/// The `"old-id": "page.html#id"` rows of the forwarding table in a script or a page.
+fn forwarding_table(file: &str) -> Vec<(String, String)> {
+    let text = read(file);
+    let table = text
         .split_once("/* forward:begin */")
         .and_then(|(_, rest)| rest.split_once("/* forward:end */"))
         .map(|(table, _)| table)
-        .expect("site.js keeps the forwarding table between its two markers");
+        .unwrap_or_else(|| panic!("{file} keeps its forwarding table between two markers"));
     table
         .lines()
         .map(str::trim)
@@ -492,39 +627,159 @@ fn forwarding_table() -> Vec<(String, String)> {
         .collect()
 }
 
-#[test]
-fn the_forwarding_table_leads_to_real_sections() {
-    let pages = pages();
-    let home: BTreeSet<&str> = ids(&pages["docs.html"]).collect();
-    let switched_on = pages["docs.html"]
-        .iter()
-        .any(|tag| tag.opens("body") && tag.attributes.contains_key("data-forward"));
-    let mut problems = Vec::new();
-    let table = forwarding_table();
-    for (old, new) in &table {
+/// Every row of a forwarding table must name a section of a documentation page.
+fn check_targets(
+    table: &[(String, String)],
+    pages: &BTreeMap<String, Vec<Tag>>,
+    problems: &mut Vec<String>,
+) {
+    let mut seen = BTreeSet::new();
+    for (old, new) in table {
+        if !seen.insert(old) {
+            problems.push(format!("`{old}` is forwarded twice"));
+        }
         let (file, fragment) = new.split_once('#').unwrap_or((new, ""));
         if !GUIDE_PAGES.contains(&file) {
             problems.push(format!("`{old}`: {file} is not a documentation page"));
             continue;
         }
-        if switched_on && home.contains(old.as_str()) {
-            problems.push(format!("`{old}` is still an id of docs.html"));
-        }
-        if let Some(target) = pages.get(file) {
-            if !fragment.is_empty() && !ids(target).any(|id| id == fragment) {
-                problems.push(format!("`{old}`: {file} has no id `{fragment}`"));
-            }
+        let found = pages
+            .get(file)
+            .is_some_and(|target| ids(target).any(|id| id == fragment));
+        if !found {
+            problems.push(format!("`{old}`: {file} has no id `{fragment}`"));
         }
     }
-    if switched_on {
-        if table.is_empty() {
-            problems.push("forwarding is on with an empty table".into());
+}
+
+#[test]
+fn the_forwarding_table_leads_to_real_sections() {
+    let pages = pages();
+    let home: BTreeSet<&str> = ids(&pages["docs.html"]).collect();
+    let mut problems = Vec::new();
+    if !pages["docs.html"]
+        .iter()
+        .any(|tag| tag.opens("body") && tag.attributes.contains_key("data-forward"))
+    {
+        problems.push("docs.html: <body> needs `data-forward`".into());
+    }
+    let table = forwarding_table("assets/site.js");
+    check_targets(&table, &pages, &mut problems);
+    for (old, _) in &table {
+        if home.contains(old.as_str()) {
+            problems.push(format!("`{old}` is still an id of docs.html"));
         }
-        for name in GUIDE_PAGES {
-            if !pages.contains_key(name) {
-                problems.push(format!("forwarding is on but {name} does not exist"));
-            }
+        if !OLD_IDS.contains(&old.as_str()) {
+            problems.push(format!("`{old}` was never an id of docs.html"));
         }
     }
     report(problems);
+}
+
+#[test]
+fn every_id_of_the_old_documentation_page_still_leads_somewhere() {
+    let pages = pages();
+    let home: BTreeSet<&str> = ids(&pages["docs.html"]).collect();
+    let table: BTreeMap<String, String> = forwarding_table("assets/site.js").into_iter().collect();
+    let mut problems = Vec::new();
+    assert_eq!(
+        OLD_IDS.len() + OLD_PAGE_FURNITURE.len(),
+        64,
+        "the old page had 64 ids"
+    );
+    for old in OLD_IDS {
+        if !home.contains(old) && !table.contains_key(old) {
+            problems.push(format!(
+                "`{old}` is neither on the home nor in the forwarding table"
+            ));
+        }
+    }
+    report(problems);
+}
+
+#[test]
+fn the_landing_page_forwards_its_old_anchors_in_one_step() {
+    let pages = pages();
+    let script: BTreeMap<String, String> = forwarding_table("assets/site.js").into_iter().collect();
+    let table = forwarding_table("index.html");
+    let mut problems = Vec::new();
+    check_targets(&table, &pages, &mut problems);
+    for (old, new) in &table {
+        // An id the old docs.html had goes where that page's own address goes.
+        if let Some(there) = script.get(old) {
+            if there != new {
+                problems.push(format!("`{old}`: index.html says {new}, site.js {there}"));
+            }
+        }
+    }
+    // The anchors the landing page has always sent to the documentation.
+    for old in [
+        "configuration",
+        "development",
+        "getting-around",
+        "controls-and-actions",
+        "touch-strip",
+        "profiles-pages-folders",
+        "appearance",
+        "obs-studio",
+        "data-tray-lifecycle",
+        "install-details",
+        "requirements",
+        "device-access",
+    ] {
+        if !table.iter().any(|(id, _)| id == old) {
+            problems.push(format!("index.html no longer forwards `#{old}`"));
+        }
+    }
+    report(problems);
+}
+
+// ---- shared text -----------------------------------------------------------------------------
+
+/// The code blocks of a page that install the udev rule.
+fn udev_commands(file: &str) -> Vec<String> {
+    read(file)
+        .split("<pre><code>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</code></pre>"))
+        .map(|(code, _)| code.to_owned())
+        .filter(|code| code.contains("udevadm"))
+        .collect()
+}
+
+#[test]
+fn both_pages_give_the_same_udev_commands() {
+    let install = udev_commands("install.html");
+    assert_eq!(
+        install.len(),
+        1,
+        "install.html gives the udev commands once"
+    );
+    assert!(install[0].contains("udev/70-sdeck.rules"));
+    assert_eq!(
+        udev_commands("troubleshooting.html"),
+        install,
+        "troubleshooting.html must give the commands of install.html, unchanged"
+    );
+}
+
+#[test]
+fn the_sitemap_lists_every_page_and_only_pages_that_exist() {
+    let sitemap = read("sitemap.xml");
+    let listed: BTreeSet<String> = sitemap
+        .split("<loc>")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("</loc>"))
+        .map(|(address, _)| {
+            let path = address.strip_prefix(SITE).expect("an address of this site");
+            match path {
+                "" => "index.html".to_owned(),
+                path => path.to_owned(),
+            }
+        })
+        .collect();
+    let mut expected: BTreeSet<String> = pages().into_keys().collect();
+    // The "not found" page is not an address to index.
+    expected.remove("404.html");
+    assert_eq!(listed, expected);
 }
