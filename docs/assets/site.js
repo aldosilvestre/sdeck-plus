@@ -5,6 +5,28 @@
 
   var doc = document;
   var root = doc.documentElement;
+
+  /* ---------- Old documentation addresses ---------- */
+  /* The long docs.html is split into one page per topic. This table says where
+     each old anchor went, as "old id": "page.html#new-id"; an id that is not
+     listed stays where it is. It acts only on a page whose <body> carries
+     data-forward, so it is off until that page asks for it. */
+  /* forward:begin */
+  var MOVED = {
+  };
+  /* forward:end */
+  function forwardOldAddress() {
+    if (!doc.body.hasAttribute("data-forward")) return false;
+    var old = location.hash.slice(1);
+    if (!Object.prototype.hasOwnProperty.call(MOVED, old)) return false;
+    var parts = MOVED[old].split("#");
+    /* replace() keeps the back button working; the query (theme) travels along. */
+    location.replace(parts[0] + location.search + (parts[1] ? "#" + parts[1] : ""));
+    return true;
+  }
+  if (forwardOldAddress()) return;
+  window.addEventListener("hashchange", forwardOldAddress);
+
   var motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
@@ -686,6 +708,417 @@
     if (initial) {
       try { input.value = decodeURIComponent(initial[1].replace(/\+/g, " ")); } catch (e) { input.value = ""; }
       apply();
+    }
+  }
+
+  /* ---------- Documentation pages (body.guide-page) ---------- */
+  /* Folded details with "Open all", links that open the fold they point into,
+     the page navigation, and one search over every documentation page. */
+  if (doc.body.classList.contains("guide-page")) initGuide();
+
+  function initGuide() {
+    var article = qs(".guide-article");
+    if (!article) return;
+    /* What the reader searched for, handed to the page a result leads to. */
+    var FIND_KEY = "sdeck-plus-find";
+
+    function element(tag, className, text) {
+      var made = doc.createElement(tag);
+      if (className) made.className = className;
+      if (text) made.textContent = text;
+      return made;
+    }
+
+    /* Open all, per section. */
+    qsa(".folds", article).forEach(function (group) {
+      var head = qs(".folds-head", group);
+      var folds = qsa("details.more", group);
+      var section = group.closest("section");
+      var question = section && qs("h2", section);
+      if (!head || !folds.length) return;
+      var button = element("button", "open-all");
+      button.type = "button";
+      function allOpen() { return folds.every(function (fold) { return fold.open; }); }
+      function label() {
+        var text = allOpen() ? "Close all" : "Open all";
+        button.textContent = text;
+        button.setAttribute("aria-label", text + " details" + (question ? ": " + question.textContent : ""));
+      }
+      button.addEventListener("click", function () {
+        var open = !allOpen();
+        folds.forEach(function (fold) { fold.open = open; });
+        label();
+      });
+      folds.forEach(function (fold) { fold.addEventListener("toggle", label); });
+      head.appendChild(button);
+      label();
+    });
+
+    /* Printing shows every answer. */
+    var openedForPrint = [];
+    window.addEventListener("beforeprint", function () {
+      openedForPrint = qsa("details.more", article).filter(function (fold) { return !fold.open; });
+      openedForPrint.forEach(function (fold) { fold.open = true; });
+    });
+    window.addEventListener("afterprint", function () {
+      openedForPrint.forEach(function (fold) { fold.open = false; });
+    });
+
+    /* Links into folded text. */
+    function targetOf(hash) {
+      if (hash.length < 2) return null;
+      try { return doc.getElementById(decodeURIComponent(hash.slice(1))); } catch (e) { return null; }
+    }
+    function reveal(target, behavior) {
+      for (var node = target; node; node = node.parentElement) {
+        if (node.tagName === "DETAILS") node.open = true;
+      }
+      target.scrollIntoView({ behavior: behavior || "auto", block: "start" });
+    }
+    function unmark() {
+      qsa("mark.hit", article).forEach(function (mark) {
+        var parent = mark.parentNode;
+        parent.replaceChild(doc.createTextNode(mark.textContent), mark);
+        parent.normalize();
+      });
+    }
+    /* Wraps every occurrence of the words in <mark>, as text, never as HTML. */
+    function markWords(scope, words) {
+      var walker = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      var nodes = [];
+      while (walker.nextNode()) {
+        if (!walker.currentNode.parentNode.closest("button, svg")) nodes.push(walker.currentNode);
+      }
+      nodes.forEach(function (node) {
+        var rest = node;
+        while (rest) {
+          var lower = rest.nodeValue.toLowerCase();
+          var at = -1;
+          var length = 0;
+          words.forEach(function (word) {
+            var found = lower.indexOf(word);
+            if (found >= 0 && (at < 0 || found < at || (found === at && word.length > length))) {
+              at = found;
+              length = word.length;
+            }
+          });
+          if (at < 0) return;
+          var hit = rest.splitText(at);
+          rest = hit.splitText(length);
+          var mark = element("mark", "hit", hit.nodeValue);
+          hit.parentNode.replaceChild(mark, hit);
+        }
+      });
+    }
+    /* Arriving at a search result: open it, show the words, move focus there. */
+    function follow(target, words, behavior) {
+      unmark();
+      reveal(target, behavior);
+      if (target !== article) markWords(target, words);
+      var focus = target.tagName === "DETAILS" ? qs("summary", target) : qs("h2, h1", target) || target;
+      if (focus.tagName !== "SUMMARY") focus.setAttribute("tabindex", "-1");
+      focus.focus({ preventScroll: true });
+      target.classList.remove("flash");
+      void target.offsetWidth;
+      if (target !== article) target.classList.add("flash");
+    }
+
+    window.addEventListener("hashchange", function () {
+      var target = targetOf(location.hash);
+      if (target) reveal(target);
+    });
+    /* A second click on the same link fires no hashchange: open the fold again. */
+    doc.addEventListener("click", function (event) {
+      var link = event.target.closest("a[href]");
+      if (!link || !link.hash || link.hash !== location.hash || link.pathname !== location.pathname) return;
+      var target = targetOf(link.hash);
+      if (target) window.setTimeout(function () { reveal(target); }, 0);
+    });
+
+    /* Page navigation: lists beside the text on wide screens, closed boxes above
+       it on narrow ones. */
+    var toc = qs(".guide-toc");
+    [[qs(".guide-pages"), "(max-width: 900px)"], [toc, "(max-width: 1100px)"]].forEach(function (pair) {
+      var list = pair[0];
+      if (!list || !window.matchMedia) return;
+      var narrow = window.matchMedia(pair[1]);
+      var fit = function () { list.open = !narrow.matches; };
+      fit();
+      if (narrow.addEventListener) narrow.addEventListener("change", fit);
+      list.addEventListener("click", function (event) {
+        if (event.target.closest("a") && narrow.matches) list.open = false;
+      });
+    });
+
+    var tocLinks = toc ? qsa("a[href^='#']", toc) : [];
+    var toTop = qs(".to-top");
+    var ticking = false;
+    function spy() {
+      ticking = false;
+      var line = (parseFloat(getComputedStyle(root).getPropertyValue("--header-h")) || 64) + 120;
+      var current = 0;
+      tocLinks.forEach(function (link, i) {
+        var target = targetOf(link.getAttribute("href"));
+        if (target && target.getBoundingClientRect().top <= line) current = i;
+      });
+      tocLinks.forEach(function (link, i) {
+        if (i === current) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      });
+      if (toTop) toTop.classList.toggle("is-visible", window.scrollY > 900);
+    }
+    window.addEventListener("scroll", function () {
+      if (!ticking) { ticking = true; window.requestAnimationFrame(spy); }
+    }, { passive: true });
+    window.addEventListener("resize", spy);
+
+    var input = qs("#guide-search");
+    if (input) initGuideSearch(input);
+
+    /* Where the address points, once the navigation has its final size. */
+    var arrived = null;
+    try {
+      arrived = JSON.parse(window.sessionStorage.getItem(FIND_KEY));
+      window.sessionStorage.removeItem(FIND_KEY);
+    } catch (e) { arrived = null; }
+    var start = targetOf(location.hash);
+    if (start) {
+      reveal(start, "instant");
+      /* The browser's own jump to the fragment resets focus, so move it after. */
+      if (arrived && arrived.hash === location.hash) {
+        window.addEventListener("load", function () {
+          window.setTimeout(function () { follow(start, arrived.words, "instant"); }, 0);
+        });
+      }
+    }
+    spy();
+
+    /* Search. The pages are the ones the page navigation lists; each is read
+       from the site when the reader first searches, folded text included. */
+    function initGuideSearch(field) {
+      var box = field.closest(".search");
+      var status = qs(".search-status", box);
+      var panel = element("div", "results");
+      var note = element("p", "results-note");
+      var problem = element("p", "results-problem");
+      var list = element("ul");
+      panel.id = "guide-results";
+      panel.hidden = true;
+      problem.hidden = true;
+      panel.appendChild(problem);
+      panel.appendChild(note);
+      panel.appendChild(list);
+      field.parentNode.insertAdjacentElement("afterend", panel);
+      field.setAttribute("aria-controls", panel.id);
+      box.classList.add("is-ready");
+
+      var pages = [];
+      qsa("[data-search-pages] a[href]").forEach(function (link) {
+        var url = link.getAttribute("href").split("#")[0];
+        if (pages.some(function (page) { return page.url === url; })) return;
+        pages.push({ url: url, name: link.textContent.trim(), current: link.getAttribute("aria-current") === "page" });
+      });
+
+      var index = null;
+      var loading = null;
+      var missing = [];
+      var LIMIT = 30;
+
+      /* The readable text of a part of a page, one space between blocks. */
+      function textOf(part, without) {
+        if (!part) return "";
+        var copy = part.cloneNode(true);
+        qsa(without ? "button, " + without : "button", copy).forEach(function (skip) { skip.remove(); });
+        qsa("li, p, div, tr, th, td, h2, h3, h4, pre, figcaption, br, table, ul, ol", copy).forEach(function (block) {
+          block.after(" ");
+        });
+        return copy.textContent.replace(/\s+/g, " ").trim();
+      }
+      /* `alias` is the section's short name in "On this page" ("Backup and
+         restore"): the words a reader looks for, though not shown in the result. */
+      function entry(page, names, id, folded, text, alias) {
+        return {
+          page: page, names: names, id: id, folded: folded, text: text, alias: alias || "",
+          all: (names.join(" ") + " " + (alias || "") + " " + text).toLowerCase()
+        };
+      }
+      function entriesOf(found, page) {
+        var body = found.querySelector(".guide-article");
+        if (!body) return null;
+        var title = textOf(body.querySelector("h1"));
+        var entries = [entry(page, [title], "content", false, textOf(body.querySelector(".lead")))];
+        qsa("section.topic", body).forEach(function (topic) {
+          var question = textOf(topic.querySelector("h2"));
+          var alias = textOf(found.querySelector(".guide-toc a[href='#" + topic.id + "']"));
+          entries.push(entry(page, [title, question], topic.id, false, textOf(topic, "h2, .folds"), alias));
+          qsa("details.more", topic).forEach(function (fold) {
+            entries.push(entry(page, [title, question, textOf(fold.querySelector(".more-title"))], fold.id, true,
+              textOf(fold.querySelector(".more-hint")) + " " + textOf(fold.querySelector(".more-body"))));
+          });
+        });
+        return entries;
+      }
+      function readPage(page) {
+        if (page.current) return Promise.resolve(entriesOf(doc, page));
+        var stop = window.AbortController ? new AbortController() : null;
+        var timer = stop && window.setTimeout(function () { stop.abort(); }, 10000);
+        return window.fetch(page.url, stop ? { signal: stop.signal } : {})
+          .then(function (response) {
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            return response.text();
+          })
+          .then(function (html) {
+            window.clearTimeout(timer);
+            return entriesOf(new DOMParser().parseFromString(html, "text/html"), page);
+          });
+      }
+      function load() {
+        if (loading) return loading;
+        missing = [];
+        loading = Promise.all(pages.map(function (page) {
+          var read;
+          try { read = readPage(page); } catch (e) { read = Promise.reject(e); }
+          return read.then(function (entries) {
+            if (!entries) missing.push(page.name);
+            return entries || [];
+          }, function () {
+            missing.push(page.name);
+            return [];
+          });
+        })).then(function (lists) {
+          index = [].concat.apply([], lists);
+          render();
+        });
+        return loading;
+      }
+
+      function wordsOf(value) {
+        var query = value.trim().toLowerCase();
+        return query.length < 2 ? [] : query.split(/\s+/);
+      }
+      /* A match in the closest title first, then in any title, then in the text. */
+      function rank(found, words) {
+        function holds(text) {
+          var lower = text.toLowerCase();
+          return words.every(function (word) { return lower.indexOf(word) >= 0; });
+        }
+        if (holds(found.names[found.names.length - 1] + " " + found.alias)) return 0;
+        return holds(found.names.join(" ")) ? 1 : 2;
+      }
+      function snippet(text, words) {
+        var lower = text.toLowerCase();
+        var at = lower.indexOf(words[0]);
+        var from = Math.max(0, at - 40);
+        if (from > 0) from = text.indexOf(" ", from) + 1 || from;
+        var part = text.slice(from, from + 130);
+        return (from > 0 ? "…" : "") + part + (from + 130 < text.length ? "…" : "");
+      }
+      function close() { panel.hidden = true; }
+      function say(message) {
+        note.textContent = message;
+        if (status) status.textContent = message + (problem.hidden ? "" : " " + problem.textContent);
+      }
+      function result(found, words) {
+        var item = element("li");
+        var link = element("a");
+        var name = element("span", "result-name", found.names.join(" › "));
+        var text = element("span", "result-text", snippet(found.text, words));
+        var hash = "#" + found.id;
+        link.href = found.page.current ? hash : found.page.url + hash;
+        if (found.folded) name.appendChild(element("span", "result-folded", " (in details)"));
+        markWords(name, words);
+        markWords(text, words);
+        link.appendChild(name);
+        link.appendChild(text);
+        link.addEventListener("click", function (event) {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+          close();
+          if (!found.page.current) {
+            try { window.sessionStorage.setItem(FIND_KEY, JSON.stringify({ hash: hash, words: words })); } catch (e) { /* no highlight */ }
+            return;
+          }
+          event.preventDefault();
+          if (location.hash !== hash) history.pushState(null, "", hash);
+          var target = targetOf(hash);
+          if (target) follow(target, words);
+        });
+        item.appendChild(link);
+        return item;
+      }
+      function render() {
+        var words = wordsOf(field.value);
+        list.textContent = "";
+        if (!words.length) {
+          close();
+          if (status) status.textContent = "";
+          return;
+        }
+        panel.hidden = false;
+        if (!index) {
+          problem.hidden = true;
+          say("Reading the pages…");
+          return;
+        }
+        problem.hidden = missing.length === 0;
+        if (missing.length) {
+          problem.textContent = location.protocol === "file:"
+            ? "This page was opened from disk, so the browser does not let search read the other pages. Only this page was searched."
+            : "Could not read " + missing.join(", ") + " (offline, or not there). The results leave " + (missing.length === 1 ? "it" : "them") + " out.";
+        }
+        var matches = index.filter(function (candidate) {
+          return words.every(function (word) { return candidate.all.indexOf(word) >= 0; });
+        });
+        matches.sort(function (a, b) { return rank(a, words) - rank(b, words); });
+        matches.slice(0, LIMIT).forEach(function (found) { list.appendChild(result(found, words)); });
+        if (!matches.length) say("Nothing found for “" + field.value.trim() + "”. Try another word.");
+        else if (matches.length > LIMIT) say(matches.length + " results, the first " + LIMIT + " shown. Add a word to narrow them.");
+        else say(matches.length + (matches.length === 1 ? " result" : " results"));
+      }
+      function search() {
+        if (wordsOf(field.value).length) load();
+        render();
+      }
+
+      field.addEventListener("input", search);
+      field.addEventListener("focus", function () {
+        /* A page that could not be read is tried again. */
+        if (index && missing.length) { index = null; loading = null; }
+        if (field.value) search();
+      });
+      field.addEventListener("keydown", function (event) {
+        var first = qs("a", list);
+        if (event.key === "ArrowDown" && first && !panel.hidden) { event.preventDefault(); first.focus(); }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (first && !panel.hidden) first.click();
+        }
+        if (event.key === "Escape" && field.value) { event.preventDefault(); field.value = ""; render(); }
+      });
+      panel.addEventListener("keydown", function (event) {
+        var links = qsa("a", list);
+        var at = links.indexOf(doc.activeElement);
+        if (event.key === "ArrowDown") { event.preventDefault(); if (links[at + 1]) links[at + 1].focus(); }
+        if (event.key === "ArrowUp") { event.preventDefault(); if (at > 0) links[at - 1].focus(); else field.focus(); }
+        if (event.key === "Escape") { event.preventDefault(); field.focus(); close(); }
+      });
+      box.addEventListener("focusout", function (event) {
+        if (event.relatedTarget && !box.contains(event.relatedTarget)) close();
+      });
+      doc.addEventListener("click", function (event) {
+        if (!box.contains(event.target)) close();
+      });
+      doc.addEventListener("keydown", function (event) {
+        var tag = (event.target.tagName || "").toLowerCase();
+        if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (tag === "input" || tag === "textarea" || event.target.isContentEditable || qs("dialog[open]")) return;
+        event.preventDefault();
+        field.focus();
+      });
+      var initial = /[?&]q=([^&#]*)/.exec(location.search);
+      if (initial) {
+        try { field.value = decodeURIComponent(initial[1].replace(/\+/g, " ")); } catch (e) { field.value = ""; }
+        search();
+      }
     }
   }
 })();
