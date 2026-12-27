@@ -5,8 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-The main window is rebuilt as a guided workspace and **there is no Save button any more**: edits
-save themselves and can be taken back with **Undo**. Stored files keep their formats.
+## [2.2.0] - 2026-12-27
+
+Version 2.2 rebuilds the main window as a guided workspace, where edits save themselves and
+everything answers much faster.
+
+- **Guided window:** pick a page in the sidebar, click a control on the preview of your Stream
+  Deck and follow **What it does**, **How it looks** and **When it runs**. The profile tabs, the
+  Action library and the Inspector are gone.
+- **No Save button:** what you change on a control saves itself (typed text after a short pause),
+  and **Undo** or Ctrl+Z takes back the last 50 changes of the session.
+- **Much faster:** on a Stream Deck +, a page change went from 0.27 s to 0.03 s in the window and
+  from 0.09 s to 0.04 s on the device, and opening from 0.9 s to 0.4 s (approximate, measured with
+  simulated devices).
+- **Documentation site:** seven topic pages with one search over all of them.
+- **Your files open as they are:** there is nothing to convert from an earlier version. The file
+  formats are the same as in 2.1.0, so 2.1.0 can still open what 2.2.0 writes.
 
 ### Added
 
