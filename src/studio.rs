@@ -307,10 +307,12 @@ pub(crate) mod banners {
 }
 
 pub(crate) mod action_card;
+pub(crate) mod artwork_controls;
 pub(crate) mod breadcrumb;
 mod canvas;
 pub(crate) mod control_preview;
 pub(crate) mod guide;
+pub(crate) mod header;
 pub(crate) mod idle_panel;
 mod inspector;
 mod library;
@@ -584,22 +586,7 @@ fn binding_editor(
     let action_picker = gtk::DropDown::new(Some(action_model.clone()), gtk::Expression::NONE);
     action_picker.set_selected(7);
     // The basic action fields are shared with the step form of a multi action.
-    let action_form::CoreFields {
-        layer_target_model,
-        layer_target_picker,
-        text_entry,
-        application_entry,
-        args_view,
-        super_mod,
-        shift_mod,
-        ctrl_mod,
-        alt_mod,
-        layer_target_row,
-        text_row,
-        application_row,
-        args_row,
-        modifier_row,
-    } = action_form::CoreFields::new(&layers.borrow().names());
+    let core = action_form::CoreFields::new(&layers.borrow().names());
     let binding_status = Label::new(Some("Select a physical control to inspect its binding."));
     binding_status.add_css_class("binding-status");
     binding_status.set_xalign(0.0);
@@ -616,21 +603,8 @@ fn binding_editor(
         event_picker,
         event_model,
         action_picker,
-        layer_target_picker,
-        layer_target_model,
-        text_entry,
-        application_entry,
-        args_view,
-        super_mod,
-        shift_mod,
-        ctrl_mod,
-        alt_mod,
+        core,
         binding_status,
-        layer_target_row,
-        text_row,
-        application_row,
-        args_row,
-        modifier_row,
         toast.clone(),
     );
     // The step dialog of a multi action offers this store's pages and the session's plugins.

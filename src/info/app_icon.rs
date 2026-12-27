@@ -2,6 +2,7 @@
 //! `DesktopEntry` resolved through the desktop file's `Icon` to an image file
 //! in the icon themes, decoded once off the GTK thread and cached.
 
+use crate::pixels::premultiplied_argb;
 use gtk::{
     gdk_pixbuf::Pixbuf,
     gio::{self, prelude::*},
@@ -55,32 +56,11 @@ impl AppIcon {
 
     /// An icon from pixels already decoded; `path` identifies it.
     pub fn from_pixbuf(image: &Pixbuf, path: &Path) -> Option<Self> {
-        let (width, height) = (image.width(), image.height());
-        let stride = usize::try_from(image.rowstride()).ok()?;
-        let channels = usize::try_from(image.n_channels()).ok()?;
-        let bytes = image.read_pixel_bytes();
-        let mut argb = Vec::with_capacity(usize::try_from(width * height * 4).ok()?);
-        for y in 0..usize::try_from(height).ok()? {
-            for x in 0..usize::try_from(width).ok()? {
-                let at = y * stride + x * channels;
-                let alpha = if image.has_alpha() {
-                    bytes[at + 3]
-                } else {
-                    255
-                };
-                let premultiply =
-                    |channel: usize| u32::from(bytes[at + channel]) * u32::from(alpha) / 255;
-                let pixel = u32::from(alpha) << 24
-                    | premultiply(0) << 16
-                    | premultiply(1) << 8
-                    | premultiply(2);
-                argb.extend_from_slice(&pixel.to_ne_bytes());
-            }
-        }
+        let argb = premultiplied_argb(image).ok()?;
         Some(Self {
             path: path.into(),
-            width,
-            height,
+            width: image.width(),
+            height: image.height(),
             argb: argb.into(),
         })
     }

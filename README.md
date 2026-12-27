@@ -7,12 +7,12 @@ sdeck-plus is an open-source Linux alternative to the official Elgato Stream Dec
 
 | Model | USB product ids | Controls | Status |
 |-------|-----------------|----------|--------|
-| [Stream Deck +](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-plus) | `0084` | 8 keys, 4 dials, touch strip with 4 sections | Developed and tested on this hardware. |
-| [Stream Deck + XL](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-plus-xl) | `00c6` | 36 keys, 6 dials, touch strip with 6 sections | Simulator only |
-| [Stream Deck Classic](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-classic) | `006d` `0080` `00a5` `00b9` | 15 keys and a background picture behind them | Simulator only |
-| [Stream Deck XL](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-xl) | `006c` `008f` `00ba` | 32 keys | Simulator only |
-| [Stream Deck Mini](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-mini) | `0063` `0090` `00b3` `00b8` | 6 keys | Simulator only |
-| [Stream Deck Neo](https://aldosilvestre.github.io/sdeck-plus/docs.html#device-neo) | `009a` | 8 keys, 2 touch buttons, an info window | Simulator only |
+| [Stream Deck +](https://aldosilvestre.github.io/sdeck-plus/models.html#device-plus) | `0084` | 8 keys, 4 dials, touch strip with 4 sections | Developed and tested on this hardware. |
+| [Stream Deck + XL](https://aldosilvestre.github.io/sdeck-plus/models.html#device-plus-xl) | `00c6` | 36 keys, 6 dials, touch strip with 6 sections | Simulator only |
+| [Stream Deck Classic](https://aldosilvestre.github.io/sdeck-plus/models.html#device-classic) | `006d` `0080` `00a5` `00b9` | 15 keys and a background picture behind them | Simulator only |
+| [Stream Deck XL](https://aldosilvestre.github.io/sdeck-plus/models.html#device-xl) | `006c` `008f` `00ba` | 32 keys | Simulator only |
+| [Stream Deck Mini](https://aldosilvestre.github.io/sdeck-plus/models.html#device-mini) | `0063` `0090` `00b3` `00b8` | 6 keys | Simulator only |
+| [Stream Deck Neo](https://aldosilvestre.github.io/sdeck-plus/models.html#device-neo) | `009a` | 8 keys, 2 touch buttons, an info window | Simulator only |
 
 *Simulator only*: implemented from [Elgato's HID documentation](https://docs.elgato.com/streamdeck/hid/intro)
 (for the Mini's key numbering and picture orientation, from the open-source
@@ -97,7 +97,7 @@ permissions on its own.
   network, so use a long passphrase. It is off at every launch, and anyone on your network with
   the password can run that deck's actions, including commands. Validated with automated tests
   and headless browsers only, not yet on real phones; see the
-  [Virtual Deck documentation](https://aldosilvestre.github.io/sdeck-plus/docs.html#virtual-deck).
+  [Virtual Deck documentation](https://aldosilvestre.github.io/sdeck-plus/virtual-deck.html#virtual-deck).
 - **System tray** with optional start at login.
 - **Light and dark GTK themes** following the desktop.
 - **Configuration backup and restore** through a single readable metadata-only export file (no base64);
@@ -135,7 +135,7 @@ its replacement starts. Packages under `/usr` (including pacman/AUR installs)
 must be updated with their package manager (remove the other copy before
 switching between `install.sh` and a package; **Start at login** follows the
 remaining executable); checkouts and custom prefixes show
-manual-install guidance instead. See the [update documentation](https://aldosilvestre.github.io/sdeck-plus/docs.html#configuration)
+manual-install guidance instead. See the [update documentation](https://aldosilvestre.github.io/sdeck-plus/install.html#updates)
 for execution limits and failure handling.
 
 Uninstall using the same prefix/data settings; your configuration is kept:
@@ -179,21 +179,29 @@ The installer prints these commands when it finds a device your user cannot open
 AUR packages ship the rule (no manual step). sdeck-plus itself never changes permissions.
 
 Some actions need optional tools such as `mpv`, `wpctl`, `wtype` or `wl-copy`, and keyboard actions
-need `/dev/uinput` access. See [Install](https://aldosilvestre.github.io/sdeck-plus/docs.html#install)
+need `/dev/uinput` access. See [Install](https://aldosilvestre.github.io/sdeck-plus/install.html#install)
 for the full list and installer options.
 
 ## Documentation
 
 - [Features](https://aldosilvestre.github.io/sdeck-plus/#features) and
   [Actions](https://aldosilvestre.github.io/sdeck-plus/#actions): what each part does.
-- [Supported devices](https://aldosilvestre.github.io/sdeck-plus/docs.html#devices): one
-  section per model (controls, sizes, product ids, preview and validation status),
-  detection, several devices at once and the **Current** selector, and per-model data;
-  [DEVICES.md](DEVICES.md) explains how models are added.
-- [Configuration](https://aldosilvestre.github.io/sdeck-plus/docs.html#configuration): controls,
-  touchscreen pages, profiles, artwork, OBS setup, data files, tray and startup.
-- [Development](https://aldosilvestre.github.io/sdeck-plus/docs.html#development): checks,
-  documentation screenshots, real-device checks and code organization.
+- [Documentation](https://aldosilvestre.github.io/sdeck-plus/docs.html): pick a task, or search every page.
+- [Install and upkeep](https://aldosilvestre.github.io/sdeck-plus/install.html): requirements, installer options, udev
+  rule, updates, backup and restore, tray and startup.
+- [Keys and dials](https://aldosilvestre.github.io/sdeck-plus/controls.html): actions, timers, live information, touch
+  strip, profiles, pictures and text.
+- [Your model](https://aldosilvestre.github.io/sdeck-plus/models.html): one section per model (controls, sizes, product
+  ids, preview and validation status), several devices at once and the **Current**
+  selector, and per-model data; [DEVICES.md](DEVICES.md) explains how models are added.
+- [Virtual Deck](https://aldosilvestre.github.io/sdeck-plus/virtual-deck.html): a phone or browser as a deck, and its
+  security.
+- [OBS and plugins](https://aldosilvestre.github.io/sdeck-plus/obs-plugins.html): connect OBS Studio, add and remove
+  plugins.
+- [Fix a problem](https://aldosilvestre.github.io/sdeck-plus/troubleshooting.html): device not detected, shortcuts,
+  missing files, configuration errors.
+- [Develop](https://aldosilvestre.github.io/sdeck-plus/development.html): checks, documentation screenshots, real-device
+  checks, data files and code organization.
 
 The site is published from [`docs/`](docs/index.html); changes are tracked in
 [CHANGELOG.md](CHANGELOG.md).

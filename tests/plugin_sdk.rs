@@ -143,9 +143,16 @@ fn the_template_answers_a_real_standalone_query() {
     let _ = std::fs::remove_dir_all(&plugins);
     let installed = plugins.join("hello");
     std::fs::create_dir_all(&installed).unwrap();
-    for file in ["manifest.json", "run"] {
-        std::fs::copy(template().join(file), installed.join(file)).unwrap();
-    }
+    // `cp` writes the files, not this process: `run` is executed right away, and a child that
+    // another test starts while it is open for writing here holds it open until its own `exec`,
+    // so the kernel would refuse to run it ("Text file busy").
+    let copied = Command::new("cp")
+        .arg("-p")
+        .args(["manifest.json", "run"].map(|file| template().join(file)))
+        .arg(&installed)
+        .status()
+        .unwrap();
+    assert!(copied.success(), "cp of the template failed: {copied}");
     let mut registry = PluginRegistry::open(&plugins);
     registry.set_enabled("hello", true).unwrap();
     let options = InvokeOptions::new("q-1").timeout(Duration::from_secs(10));
@@ -414,7 +421,7 @@ fn the_sdk_page_the_contract_and_the_skill_state_the_live_value_rules() {
             );
         }
     }
-    for document in ["README.md", "CHANGELOG.md", "docs/docs.html"] {
+    for document in ["README.md", "CHANGELOG.md", "docs/obs-plugins.html"] {
         assert!(
             read(document).contains("refresh"),
             "{document} does not mention values that refresh"
@@ -506,7 +513,12 @@ fn the_site_links_to_the_sdk_page() {
         )),
         "docs/sitemap.xml lacks {SDK_PAGE}"
     );
-    for page in ["docs/docs.html", "docs/index.html"] {
+    for page in [
+        "docs/docs.html",
+        "docs/index.html",
+        "docs/obs-plugins.html",
+        "docs/development.html",
+    ] {
         assert!(
             read(page).contains(&format!("href=\"{SDK_PAGE}")),
             "{page} does not link to {SDK_PAGE}"
@@ -648,7 +660,7 @@ const INSTALL_DECLARATIONS: [(&str, &str, &str); 7] = [
     ),
 ];
 
-/// Messages of the Add plugin dialog (`src/plugin_add_ui.rs`) that the SDK page quotes.
+/// Messages of the Add plugin dialog (`src/plugin_add_ui/messages.rs`) that the SDK page quotes.
 const DIALOG_MESSAGES: [&str; 8] = [
     "This does not follow the plugin format. Nothing was installed.",
     "Repository addresses need git, and git could not be started.",
@@ -692,7 +704,7 @@ fn the_contract_states_the_clone_and_address_limits() {
 #[test]
 fn the_sdk_page_documents_the_add_plugin_dialog() {
     let page = read(&format!("docs/{SDK_PAGE}"));
-    let ui = read("src/plugin_add_ui.rs");
+    let ui = read("src/plugin_add_ui/messages.rs");
     // The page's button at the foot of the sidebar, and the one of the Plugins popover.
     for file in [
         "src/studio/sidebar/footer.rs",
@@ -750,7 +762,17 @@ fn the_sdk_page_states_the_repository_rules_and_the_limits() {
 
 #[test]
 fn the_documents_link_to_each_other_and_ids_stay_unique() {
-    for name in ["docs.html", "index.html"] {
+    for name in [
+        "docs.html",
+        "index.html",
+        "install.html",
+        "controls.html",
+        "models.html",
+        "virtual-deck.html",
+        "obs-plugins.html",
+        "troubleshooting.html",
+        "development.html",
+    ] {
         let page = read(&format!("docs/{name}"));
         let ids = attribute_values(&page, "id");
         let unique: BTreeSet<&String> = ids.iter().collect();
@@ -775,8 +797,9 @@ fn the_documents_link_to_each_other_and_ids_stay_unique() {
             }
         }
     }
-    let docs = read("docs/docs.html");
-    assert!(docs.contains(SDK_PAGE) && docs.contains("Add plugin"));
+    let plugin_page = read("docs/obs-plugins.html");
+    assert!(plugin_page.contains(SDK_PAGE) && plugin_page.contains("Add plugin"));
+    assert!(read("docs/docs.html").contains(SDK_PAGE));
     let plugins = read("docs/plugins.md");
     assert!(plugins.contains("## Add plugin dialog") && plugins.contains(SDK_PAGE));
 }

@@ -313,7 +313,7 @@ fn p188_the_image_button_opens_a_chooser_that_gives_the_key_its_picture() {
                 .filter_map(|window| window.downcast::<gtk::FileChooserDialog>().ok())
                 .find(|dialog| dialog.is_visible())
         };
-        // `choose_artwork_image` (src/main.rs) keeps no reference to its FileChooserNative,
+        // `choose_artwork_image` (src/studio/artwork_controls.rs) keeps no reference to its FileChooserNative,
         // and GTK keeps none either: the dialog is gone as soon as it is shown.
         pump(
             "the chooser the Image button opens (choose_artwork_image keeps no reference to \

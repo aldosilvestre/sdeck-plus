@@ -417,10 +417,7 @@ impl FeatureRuntime {
             return Err(refusal);
         }
         // The organization follows the store only once the write is queued.
-        let organization = self.organization.borrow().clone().map(|mut organization| {
-            organization.sync(&store);
-            organization
-        });
+        let organization = self.synced_organization(&store);
         let queued = LayerCommand::SaveBinding(store.clone(), organization.clone());
         if let Err(error) = self.send_command(queued) {
             self.report(&error, true);
@@ -953,10 +950,7 @@ impl FeatureRuntime {
             return;
         }
         let store = self.layers.borrow().clone();
-        let organization = self.organization.borrow().clone().map(|mut organization| {
-            organization.sync(&store);
-            organization
-        });
+        let organization = self.synced_organization(&store);
         let swap = self
             .key_swap_pending
             .get()
@@ -982,10 +976,7 @@ impl FeatureRuntime {
             return;
         };
         let store = self.layers.borrow().clone();
-        let organization = self.organization.borrow().clone().map(|mut organization| {
-            organization.sync(&store);
-            organization
-        });
+        let organization = self.synced_organization(&store);
         let command = LayerCommand::Reconcile {
             store,
             organization,

@@ -4,7 +4,7 @@ Developer guide to the device registry. Code: `src/device_model.rs`
 (table), `src/protocol.rs` (family dispatch), `src/image_output.rs`
 (images), `src/device_roots.rs` (data folders). The user-facing description
 of each model (controls, sizes, product ids, preview, validation status) is
-the "Supported devices" section of `docs/docs.html`.
+`docs/models.html` (the documentation's "Your model" page).
 
 ## How the registry works
 
@@ -86,7 +86,7 @@ physical keys to press.
 
 `VIRTUAL_CLASSIC` (`src/device_model.rs`) is the Virtual Deck, the deck the
 application serves in a web page (the header Menu's "Virtual Deck" switch;
-user docs: the "Virtual Deck" group of `docs/docs.html`). Internally it is a
+user docs: `docs/virtual-deck.html`). Internally it is a
 Stream Deck Classic: it shares the Classic's row (`CLASSIC_FACTS`: Expanded
 family, 5x3 keys of 72 px JPEG rotated 180, the 480x272 keypad background)
 under an identity of its own. Users only ever see the name "Virtual Deck"
@@ -245,10 +245,11 @@ its model and `blank_device` goes through `protocol_for(model.family)`; the
      hidraw uevent regex under it (the printed `curl` command fetches
      `udev/70-sdeck.rules` and needs no change);
    - the model tables in the README, `docs/index.html` (Supported devices) and
-     `docs/docs.html` (Models at a glance), a section of its own in
-     `docs/docs.html` (`#device-<id>`: controls, sizes, product ids, preview,
-     validation status and known limits) linked from the landing page's device
-     cards, plus `CHANGELOG.md`;
+     `docs/models.html` (`#device-models`), a section of its own in
+     `docs/models.html` (`#device-<id>`: controls, sizes, product ids, preview,
+     validation status and known limits) listed in that page's "On this page",
+     linked from the landing page's device cards and from the "Your model" list of
+     `docs/docs.html`, plus `CHANGELOG.md`;
    - the per-model preview image `docs/screenshots/preview-<id>.png`: the
      screenshot generator iterates `DeviceModel::supported()`, so regenerate it
      and reference it with its width and height.
