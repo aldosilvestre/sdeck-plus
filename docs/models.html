@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your model · sdeck-plus documentation</title>
+<meta name="description" content="What each Stream Deck model can do in sdeck-plus, which ones are tested on real hardware, and using several at once.">
+<link rel="canonical" href="https://aldosilvestre.github.io/sdeck-plus/models.html">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f5fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0a10" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="sdeck-plus">
+<meta property="og:url" content="https://aldosilvestre.github.io/sdeck-plus/models.html">
+<meta property="og:title" content="Your model · sdeck-plus">
+<meta property="og:description" content="What each Stream Deck model can do in sdeck-plus, which ones are tested on real hardware, and using several at once.">
+<meta property="og:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Your model · sdeck-plus">
+<meta name="twitter:description" content="What each Stream Deck model can do in sdeck-plus, which ones are tested on real hardware, and using several at once.">
+<meta name="twitter:image" content="https://aldosilvestre.github.io/sdeck-plus/social-card.png">
+<meta name="twitter:image:alt" content="sdeck-plus, native Stream Deck control desk for Linux, beside its window: the profiles and pages sidebar, the Stream Deck + preview and the step panel">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;display=swap">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  /* Runs before paint: theme choice and JS flag. */
+  (function () {
+    var root = document.documentElement;
+    root.classList.add("js");
+    try {
+      var forced = /[?&]theme=(light|dark)(?:&|$)/.exec(location.search);
+      var theme = forced ? forced[1] : localStorage.getItem("sdeck-plus-theme");
+      if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
+    } catch (e) { /* storage unavailable: follow the system theme */ }
+  })();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body class="guide-page">
+<svg xmlns="http://www.w3.org/2000/svg" class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#actions">Actions</a></li>
+        <li><a href="install.html">Install</a></li>
+        <li><a href="docs.html" aria-current="page">Documentation</a></li>
+        <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+        <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="header-tools">
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to dark theme">
+        <svg class="i-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+        <svg class="i-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="i-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="i-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="guide-bar">
+    <div class="wrap guide-bar-inner">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="docs.html">Documentation</a></li>
+          <li aria-current="page">Your model</li>
+        </ol>
+      </nav>
+      <div class="search" role="search">
+        <label for="guide-search">Search every documentation page, folded text included</label>
+        <div class="search-field">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="guide-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search: udev, backup, undo…">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <p class="search-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap guide-layout">
+    <details class="guide-nav guide-pages" open>
+      <summary>Documentation <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="Documentation pages">
+        <ul data-search-pages>
+          <li><a href="install.html">Install and upkeep</a></li>
+          <li><a href="controls.html">Keys and dials</a></li>
+          <li><a href="models.html" aria-current="page">Your model</a></li>
+          <li><a href="virtual-deck.html">Virtual Deck</a></li>
+          <li><a href="obs-plugins.html">OBS and plugins</a></li>
+          <li><a href="troubleshooting.html">Fix a problem</a></li>
+          <li><a href="development.html">Develop</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <details class="guide-nav guide-toc" open>
+      <summary>On this page <svg aria-hidden="true"><use href="#i-chev-down"/></svg></summary>
+      <nav aria-label="On this page">
+        <ul>
+          <li><a href="#devices">Supported models</a></li>
+          <li><a href="#device-plus">Stream Deck +</a></li>
+          <li><a href="#device-plus-xl">Stream Deck + XL</a></li>
+          <li><a href="#device-classic">Stream Deck Classic</a></li>
+          <li><a href="#device-xl">Stream Deck XL</a></li>
+          <li><a href="#device-mini">Stream Deck Mini</a></li>
+          <li><a href="#device-neo">Stream Deck Neo</a></li>
+          <li><a href="#device-virtual">Virtual Deck</a></li>
+          <li><a href="#device-detection">Several devices</a></li>
+          <li><a href="#device-data">Data per model</a></li>
+        </ul>
+      </nav>
+    </details>
+
+    <article class="guide-article" id="content">
+      <h1>Your model</h1>
+      <p class="lead">See what your Stream Deck can do in sdeck-plus, and how far it is tested.</p>
+
+      <section class="topic" id="devices" aria-labelledby="devices-q">
+        <h2 id="devices-q">Which Stream Deck models work?</h2>
+        <p class="answer"><strong>Six Elgato models, and you can connect several at once.</strong> Other Elgato products are never matched, even if plugged in. That includes the original Stream Deck (<code>0060</code>), which speaks another protocol.</p>
+        <p class="status-note"><strong>Only the Stream Deck + has been tested on real hardware.</strong> The other five models, and several devices at once, are tested with simulated devices only.</p>
+        <div class="table-scroll" id="device-models">
+          <table class="ref-table wrap-keys">
+            <tr><th scope="col">Model</th><th scope="col">Controls and USB ids (vendor <code>0fd9</code>)</th><th scope="col">Tested</th></tr>
+            <tr><th scope="row"><a href="#device-plus">Stream Deck +</a></th><td>8 keys (4 × 2), 4 dials, touch strip with 4 sections<br><code>0084</code></td><td>Real hardware</td></tr>
+            <tr><th scope="row"><a href="#device-plus-xl">Stream Deck + XL</a></th><td>36 keys (9 × 4), 6 dials, touch strip with 6 sections<br><code>00c6</code></td><td>Simulator only</td></tr>
+            <tr><th scope="row"><a href="#device-classic">Stream Deck Classic</a></th><td>15 keys (5 × 3), background picture behind the keys<br><code>006d</code> <code>0080</code> <code>00a5</code> <code>00b9</code></td><td>Simulator only</td></tr>
+            <tr><th scope="row"><a href="#device-xl">Stream Deck XL</a></th><td>32 keys (8 × 4)<br><code>006c</code> <code>008f</code> <code>00ba</code></td><td>Simulator only</td></tr>
+            <tr><th scope="row"><a href="#device-mini">Stream Deck Mini</a></th><td>6 keys (3 × 2)<br><code>0063</code> <code>0090</code> <code>00b3</code> <code>00b8</code></td><td>Simulator only</td></tr>
+            <tr><th scope="row"><a href="#device-neo">Stream Deck Neo</a></th><td>8 keys (4 × 2), 2 touch buttons, info window without touch<br><code>009a</code></td><td>Simulator only</td></tr>
+            <tr><th scope="row"><a href="#device-virtual">Virtual Deck</a></th><td>15 keys (5 × 3), background picture behind the keys<br>No USB id: a web page, no hardware</td><td>Automated tests and headless browsers</td></tr>
+          </table>
+        </div>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="simulator-only">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What does “simulator only” mean?</span><span class="more-hint">what is checked, and trying a model</span></summary>
+            <div class="more-body">
+              <p>The model is implemented from Elgato's HID documentation and validated with a simulated device. Real-hardware validation is pending.</p>
+              <ul>
+                <li>The simulator decodes the model's input reports and captures every report sent to it.</li>
+                <li>Tests check the size, image format, rotation and chunk headers, and the brightness, sleep and blank reports.</li>
+                <li>They check our reading of the documentation, not the hardware.</li>
+                <li>Points the documentation leaves open are separate values in the code, to correct once a real unit is available.</li>
+                <li>Unconfirmed points are listed in the model sections and in <a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/DEVICES.md#unverified-points">DEVICES.md</a>.</li>
+              </ul>
+              <p>On real hardware, the opt-in <a href="development.html#dev-device-checks">real-device checks</a> were run on one Stream Deck +, on its own.</p>
+              <p>Several devices at once were tested only with simulated ones, through the real hub into the real window.</p>
+              <p>The preview pictures on this page come from the real window, rendered by the screenshot generator with no device.</p>
+              <h4>Trying a model without the device</h4>
+              <p>Each model section has a command. Run it from a source checkout.</p>
+              <ul>
+                <li>It opens the real window, with that model simulated and plugged into the real hub.</li>
+                <li>It runs over scratch folders, so your configuration is never read or changed.</li>
+                <li>A simulated device has no physical keys to press.</li>
+                <li>Close the window to finish. See also <a href="development.html#dev-simulated">simulated devices</a>.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-plus" aria-labelledby="device-plus-q">
+        <h2 id="device-plus-q">What does the Stream Deck + have?</h2>
+        <p class="answer"><strong>8 keys, 4 dials and a touch strip with four sections.</strong> Developed and tested on this hardware.</p>
+        <ul class="points">
+          <li><strong>Keys</strong> in four columns and two rows, numbered row by row, with a press action and an optional two-second hold action.</li>
+          <li>Each key has its own picture, text and <a href="controls.html#live-information">live information</a>.</li>
+          <li>Each <strong>dial</strong> has press, clockwise and counterclockwise actions.</li>
+          <li>The <strong>touch strip</strong> has a section above each dial (tap, hold), flick and swipes, and <a href="controls.html#touch-strip">touchscreen pages</a>.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="426" height="414" src="screenshots/preview-plus.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck +: eight keys in two rows of four, a touch strip with four sections and four dials">
+          <figcaption>The window's preview of the Stream Deck +.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-plus-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB id, picture sizes and data folder?</span><span class="more-hint">and the protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB id</th><td><code>0fd9:0084</code></td></tr>
+                  <tr><th scope="row">Key picture</th><td>120 × 120 JPEG, sent unrotated</td></tr>
+                  <tr><th scope="row">Touch strip</th><td>800 × 100 JPEG, sections of 200 × 100</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Expanded, from <a href="https://docs.elgato.com/streamdeck/hid/stream-deck-plus">Elgato's Stream Deck + page</a></td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/</code>, the original folder. See <a href="#device-data">data per model</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="device-plus-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the + without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-plus-xl" aria-labelledby="device-plus-xl-q">
+        <h2 id="device-plus-xl-q">What does the Stream Deck + XL have?</h2>
+        <p class="answer"><strong>36 keys, 6 dials and a touch strip with six sections.</strong> <a href="#simulator-only">Simulator only</a>.</p>
+        <ul class="points">
+          <li><strong>Keys</strong> in nine columns and four rows, numbered row by row, with press and optional hold actions.</li>
+          <li>Each key has its own picture, text and live information.</li>
+          <li>Each <strong>dial</strong> has press, clockwise and counterclockwise actions.</li>
+          <li>Each <strong>touch strip</strong> section sits above its dial, with the same gestures and touchscreen pages as the Stream Deck +.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="556" height="456" src="screenshots/preview-plus-xl.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck + XL: 36 keys in four rows of nine, a touch strip with six sections and six dials">
+          <figcaption>The window's preview of the Stream Deck + XL.</figcaption>
+        </figure>
+        <figure>
+          <a class="zoom" href="screenshots/main-window-xl.png" data-caption="The window configuring the Stream Deck + XL">
+            <img width="1150" height="884" src="screenshots/main-window-xl.png" loading="lazy" decoding="async" alt="Main window configuring the Stream Deck + XL: the sidebar of profiles and pages, 36 keys, a touch strip with six sections, six dials and the step panel">
+          </a>
+          <figcaption>The window configuring the + XL (rendered by the screenshot generator, with no device).</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-plus-xl-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB id, picture sizes and data folder?</span><span class="more-hint">and the protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB id</th><td><code>0fd9:00c6</code></td></tr>
+                  <tr><th scope="row">Key picture</th><td>112 × 112 JPEG, rotated 90° counterclockwise before upload</td></tr>
+                  <tr><th scope="row">Touch strip</th><td>1200 × 100 JPEG, sections of 200 × 100, rotated 90° counterclockwise</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Expanded, from <a href="https://docs.elgato.com/streamdeck/hid/stream-deck-plus-xl">Elgato's Stream Deck + XL page</a></td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/plus-xl/</code>. See <a href="#device-data">data per model</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="device-plus-xl-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the + XL without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=plus-xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-classic" aria-labelledby="device-classic-q">
+        <h2 id="device-classic-q">What does the Stream Deck Classic have?</h2>
+        <p class="answer"><strong>15 keys and a background picture behind them.</strong> <a href="#simulator-only">Simulator only</a>.</p>
+        <ul class="points">
+          <li><strong>Keys</strong> in five columns and three rows, numbered row by row, with press and optional hold actions, pictures, text and live information.</li>
+          <li>No dials and no touch strip, so the window shows no dial presets, touch page controls or strip settings.</li>
+          <li>For a page's background, select the <strong>Background</strong> bar under the keys. Choose <strong>Image…</strong> in step 2, <strong>How it looks</strong>. <strong>Clear</strong> (or <strong>Remove</strong>, at the foot of the panel) removes it; <strong>Undo</strong> brings it back.</li>
+          <li>A key without its own picture shows its part of the background, under its icon, text or live information. Its own picture covers it.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="348" height="250" src="screenshots/preview-classic.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck Classic: fifteen keys in three rows of five, and the Background bar under them">
+          <figcaption>The bar under the keys selects the page's background picture.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-classic-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB ids, picture sizes and data folder?</span><span class="more-hint">and the protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB ids</th><td><code>0fd9:006d</code>, <code>0fd9:0080</code>, <code>0fd9:00a5</code>, <code>0fd9:00b9</code>: the revisions Elgato's Classic page lists (the MK.2 family)</td></tr>
+                  <tr><th scope="row">Key picture</th><td>72 × 72 JPEG, rotated 180° before upload</td></tr>
+                  <tr><th scope="row">Background</th><td>480 × 272 JPEG, rotated 180°, sent whole with Update Full Screen Image (<code>02 08</code>) before the key pictures</td></tr>
+                  <tr><th scope="row">Key positions</th><td>Key 1 sits 11 px from the left and 5 px from the top. Keys are 72 px, with 25 px between them.</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Expanded, from <a href="https://docs.elgato.com/streamdeck/hid/stream-deck-classic">Elgato's Stream Deck Classic page</a></td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/classic/</code>, with the backgrounds in <code>keypad-background.conf</code>. See <a href="development.html#data-files">the data files</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="device-classic-limits">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What are the Classic's known limits?</span><span class="more-hint">the background picture</span></summary>
+            <div class="more-body">
+              <p>Not confirmed without hardware:</p>
+              <ul>
+                <li>how the full-screen picture and the key pictures sent after it combine on the device;</li>
+                <li>whether every firmware revision of the family accepts it;</li>
+                <li>the orientation of Elgato's key layout figure;</li>
+                <li>the timing.</li>
+              </ul>
+              <ul>
+                <li>Update Background (<code>02 0D</code>) is not used. It only stores a picture, and the Classic page documents no way to show a stored one.</li>
+                <li>Quitting does not clear the background picture; brightness 0 hides it.</li>
+                <li>Configuration bundles carry the backgrounds. A build made before the background existed refuses to import a Classic bundle that has one. A bundle without one imports as before.</li>
+                <li>Such an older build leaves <code>keypad-background.conf</code> untouched. If it deletes a page, that page's background stays in the file, and a new page with the same name shows it.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="device-classic-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the Classic without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=classic \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-xl" aria-labelledby="device-xl-q">
+        <h2 id="device-xl-q">What does the Stream Deck XL have?</h2>
+        <p class="answer"><strong>32 keys, in eight columns and four rows.</strong> <a href="#simulator-only">Simulator only</a>.</p>
+        <ul class="points">
+          <li>Keys are numbered row by row, with press and optional hold actions, pictures, text and live information.</li>
+          <li>No dials and no touch strip, so the window shows no dial presets, touch page controls or strip settings.</li>
+          <li>No background picture: the XL receives key pictures only.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="504" height="262" src="screenshots/preview-xl.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck XL: thirty-two keys in four rows of eight">
+          <figcaption>The window's preview of the Stream Deck XL.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-xl-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB ids, picture sizes and data folder?</span><span class="more-hint">and the protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB ids</th><td><code>0fd9:006c</code>, <code>0fd9:008f</code>, <code>0fd9:00ba</code></td></tr>
+                  <tr><th scope="row">Key picture</th><td>96 × 96 JPEG, rotated 180° before upload</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Expanded, from <a href="https://docs.elgato.com/streamdeck/hid/stream-deck-xl">Elgato's Stream Deck XL page</a></td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/xl/</code>. See <a href="#device-data">data per model</a>.</td></tr>
+                </table>
+              </div>
+              <p>Elgato also documents a 1024 × 600 full-screen picture for the XL. The app does not offer a background on it.</p>
+            </div>
+          </details>
+          <details class="more" id="device-xl-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the XL without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=xl \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-mini" aria-labelledby="device-mini-q">
+        <h2 id="device-mini-q">What does the Stream Deck Mini have?</h2>
+        <p class="answer"><strong>6 keys, in three columns and two rows.</strong> <a href="#simulator-only">Simulator only</a>.</p>
+        <ul class="points">
+          <li>Keys are numbered row by row, with press and optional hold actions, pictures, text and live information.</li>
+          <li>No dials and no touch strip, so the window shows no dial presets, touch page controls or strip settings.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="244" height="158" src="screenshots/preview-mini.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck Mini: six keys in two rows of three">
+          <figcaption>The window's preview of the Stream Deck Mini.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-mini-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB ids, picture sizes and data folder?</span><span class="more-hint">and the Legacy Mini protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB ids</th><td><code>0fd9:0063</code>, <code>0fd9:0090</code>, <code>0fd9:00b3</code>, <code>0fd9:00b8</code></td></tr>
+                  <tr><th scope="row">Key picture</th><td>80 × 80 BMP (24-bit), transposed before upload</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Legacy Mini, from <a href="https://docs.elgato.com/streamdeck/hid/mini">Elgato's Stream Deck Mini page</a></td></tr>
+                  <tr><th scope="row">Input report</th><td>Fixed, 65 bytes: the report id, then one byte per key</td></tr>
+                  <tr><th scope="row">Picture reports</th><td>1024 bytes, with a 16-byte header</td></tr>
+                  <tr><th scope="row">Brightness</th><td>Feature reports of its own</td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/mini/</code>. See <a href="#device-data">data per model</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="device-mini-limits">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What are the Mini's known limits?</span><span class="more-hint">driver choices, scrolling titles, quitting</span></summary>
+            <div class="more-body">
+              <p>Elgato's page leaves two details open. The app follows the open-source drivers that run on real Minis (python-elgato-streamdeck and node-elgato-stream-deck):</p>
+              <ul>
+                <li>the key number in a picture's header counts from 1;</li>
+                <li>pictures are transposed, where Elgato's page says rotated 90° clockwise.</li>
+              </ul>
+              <p>If a real Mini shows its pictures one key off or mirrored, these are the details to correct.</p>
+              <ul>
+                <li>Also unconfirmed: the BMP header details, part numbering from 0, and the brightness range (0 to 100 is sent).</li>
+                <li>Unconfirmed too: the show-image flag, sent only with the last part of a picture.</li>
+                <li>So are the 32-byte feature reports; the python driver sends 17 bytes.</li>
+                <li>A playing title too long for its key scrolls by sending the key's picture again and again. As BMP that is about 190 KB per second per key. Whether a Mini keeps up is unknown.</li>
+                <li>Sleep and Quit set the brightness to 0, as on the other models. The Mini's sleep command only sets an idle timer, which the app does not use.</li>
+                <li>Quitting blanks the keys instead of showing Elgato's logo.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="device-mini-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the Mini without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=mini \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>The simulated Mini receives its key pictures as BMP, like a real one. See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-neo" aria-labelledby="device-neo-q">
+        <h2 id="device-neo-q">What does the Stream Deck Neo have?</h2>
+        <p class="answer"><strong>8 keys, 2 touch buttons and an info window.</strong> It has no dials, touch strip or touchscreen pages. <a href="#simulator-only">Simulator only</a>.</p>
+        <ul class="points">
+          <li><strong>Keys</strong> in four columns and two rows, numbered row by row, with press and optional hold actions, pictures, text and live information.</li>
+          <li>A <strong>touch button</strong> sits on each side of the window, with its own action on each keypad page. Select it in the preview and choose its action in step 1, <strong>What it does</strong>. A touch runs the action once, when it starts.</li>
+          <li>The <strong>info window</strong> has no touch. It shows each keypad page's own picture and live information, like a section of the + touch strip.</li>
+          <li>Select the window in the preview, then set both in step 2, <strong>How it looks</strong>. Turn on <strong>Show live information on the window</strong> for time and date, now playing, volume, weather or <a href="controls.html#info-sources">another source</a>. A running <strong>Start timer</strong> countdown of the shown page appears there too.</li>
+        </ul>
+        <figure>
+          <img class="shot" width="296" height="208" src="screenshots/preview-neo.png" loading="lazy" decoding="async" alt="Preview of the Stream Deck Neo: eight keys in two rows of four and, under them, the info window between two round touch buttons">
+          <figcaption>The info window sits between the two touch buttons.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="device-neo-sizes">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which USB id, picture sizes and data folder?</span><span class="more-hint">and the protocol</span></summary>
+            <div class="more-body">
+              <div class="table-scroll">
+                <table class="ref-table key-table">
+                  <tr><th scope="row">USB id</th><td><code>0fd9:009a</code></td></tr>
+                  <tr><th scope="row">Key picture</th><td>96 × 96 JPEG, rotated 180° before upload</td></tr>
+                  <tr><th scope="row">Info window</th><td>248 × 58 JPEG, rotated 180°, sent whole with Update Window Image (<code>02 0B</code>)</td></tr>
+                  <tr><th scope="row">Touch buttons</th><td>Reported after the eight keys in the key input report</td></tr>
+                  <tr><th scope="row">Protocol</th><td>Expanded, from <a href="https://docs.elgato.com/streamdeck/hid/stream-deck-neo">Elgato's Stream Deck Neo page</a></td></tr>
+                  <tr><th scope="row">Data folder</th><td><code>&lt;data&gt;/sdeck-plus/devices/neo/</code>. See <a href="#device-data">data per model</a>.</td></tr>
+                  <tr><th scope="row">In <code>layers.conf</code></th><td>The touch buttons are <code>tb:1</code> and <code>tb:2</code> rows; the window's reading is a <code>window</code> row. See <a href="development.html#data-files">the data files</a>.</td></tr>
+                </table>
+              </div>
+            </div>
+          </details>
+          <details class="more" id="device-neo-limits">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What can the touch buttons and window not do?</span><span class="more-hint">no hold, no picture, no text</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The touch buttons have no hold action, live information or multi action.</li>
+                <li>They take no picture: Elgato documents no image for them.</li>
+                <li>The info window runs no action.</li>
+                <li>It takes no button text; text is for keys only.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="device-neo-simulate">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I try the Neo without the device?</span><span class="more-hint">one command from a checkout</span></summary>
+            <div class="more-body">
+              <div class="code-block">
+<pre><code>SDECK_TESTS_ON_MY_DESKTOP=1 SDECK_SIMULATE_MODEL=neo \
+  GDK_BACKEND=x11 cargo test --offline --bin sdeck-plus \
+  tests::simulated_device_tests::open_the_window_with_simulated_devices \
+  -- --ignored --nocapture --test-threads=1</code></pre>
+              </div>
+              <p>See <a href="#simulator-only">what a simulated run does</a>.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-virtual" aria-labelledby="device-virtual-q">
+        <h2 id="device-virtual-q">What if I have no Stream Deck?</h2>
+        <p class="answer"><strong>Use the Virtual Deck: 15 keys in a web page.</strong> Turn on <strong>Menu &gt; Virtual Deck</strong>, then open it on a phone, tablet or browser on your local network. <a href="virtual-deck.html#vd-tested">Not yet tried on real phones</a>.</p>
+        <ul class="points">
+          <li>It runs through the same hub as a plugged-in device, so everything the app can do is a tap away. That includes apps, commands, media, volume, OBS scenes, timers, multi actions, plugins and live information.</li>
+          <li>Its layout is the <a href="#device-classic">Classic's</a>: press and hold, pictures, text and a background per keypad page. No dials or touch strip.</li>
+          <li>It is not detected over USB, and it is off at every launch. Its address is <code>http://&lt;lan-ip&gt;:8765/</code> by default, also a QR code, behind a session password.</li>
+          <li>Up to 8 browsers can show it at once; the app lists them with <strong>Disconnect</strong>. It keeps its own profiles, pages and pictures between sessions.</li>
+        </ul>
+        <p>Try it before buying a deck, or carry it around as one more deck next to a plugged-in one.</p>
+        <p class="status-note"><strong>It uses plain HTTP on your network.</strong> Read the <a href="virtual-deck.html#vd-security">security notes</a> before turning it on. The <a href="virtual-deck.html">Virtual Deck page</a> tells how to set it up.</p>
+      </section>
+
+      <section class="topic" id="device-detection" aria-labelledby="device-detection-q">
+        <h2 id="device-detection-q">Can I use several Stream Decks at once?</h2>
+        <p class="answer"><strong>Yes: several models, or two of one model.</strong> Every supported device you plug in is driven. <a href="#simulator-only">Simulator only</a>: not yet tested with two physical devices.</p>
+        <ul class="points">
+          <li>One hub serves them all. Each model has its own pictures, key, dial and touch actions, timers and profiles.</li>
+          <li>A device receives only its model's pictures, and input on one never runs another model's actions.</li>
+          <li><strong>Current</strong>, at the foot of the sidebar, chooses which model you edit. Every connected device keeps running.</li>
+          <li>Focus-based profile switching reaches every model.</li>
+        </ul>
+        <figure>
+          <a class="zoom" href="screenshots/main-window-two-devices.png" data-caption="Two models connected: Current, at the foot of the sidebar, lists them">
+            <img width="1150" height="884" src="screenshots/main-window-two-devices.png" loading="lazy" decoding="async" alt="Main window with a Stream Deck + and a Stream Deck + XL connected: Current, at the foot of the sidebar, is set to Stream Deck +">
+          </a>
+          <figcaption>Two simulated models connected: <strong>Current</strong> lists them.</figcaption>
+        </figure>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="current-device">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">How do I choose the device I edit?</span><span class="more-hint">the Current selector</span></summary>
+            <div class="more-body">
+              <ul>
+                <li><strong>Current</strong> names the model the window is editing.</li>
+                <li>With two or more different models connected it is a list. Choose a model to edit it.</li>
+                <li>The list shows the models by name, the Virtual Deck last.</li>
+                <li>With one model, or none, it is only a label. With no device it shows the last model you used.</li>
+                <li>Switching never asks anything. What you typed is saved first, and an unfinished form stays with its model for when you come back.</li>
+                <li>The <strong>OBS Studio</strong> settings, import and export, and <strong>Test action</strong> act on the model shown.</li>
+              </ul>
+              <h4>Which model does the window show?</h4>
+              <ul>
+                <li>With one model connected, that one.</li>
+                <li>With several, the last model used, if it is connected.</li>
+                <li>Otherwise the first connected one in this order: Stream Deck +, + XL, Classic, XL, Neo, Mini.</li>
+                <li>Your choice stays until that model has no device left.</li>
+                <li>The last model shown is remembered for the next start.</li>
+              </ul>
+              <h4>What does the connection badge list?</h4>
+              <ul>
+                <li>Its details name what is connected, and only the controls those models have.</li>
+                <li>For example: <em>Stream Deck +, Stream Deck Classic and Stream Deck XL connected — keys, dials and touch strip are live</em>.</li>
+                <li>Or: <em>Stream Deck Classic connected — keys are live</em>.</li>
+                <li>The Virtual Deck has no product id. It is connected only while turned on from the Menu, and comes after the USB models.</li>
+                <li>More in <a href="troubleshooting.html#connection-status">what the badge says</a>.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="same-model">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What if two are the same model?</span><span class="more-hint">they mirror each other</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>They share that model's profiles and mirror each other: the same pictures, active page and timers.</li>
+                <li>A key on either runs the same action.</li>
+                <li>Brightness and sleep follow the model.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="unplugging">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What happens when I unplug one?</span><span class="more-hint">the others keep running</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>The other devices keep running.</li>
+                <li>If it was the last device of the model on screen, the window shows a remaining model.</li>
+                <li>With none left, the window keeps showing the current one. Reconnecting is retried automatically.</li>
+                <li><a href="install.html#quit">Quitting</a> clears every connected device.</li>
+              </ul>
+            </div>
+          </details>
+          <details class="more" id="keyboard-order">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">What are the accessible names and keyboard order?</span><span class="more-hint">screen readers and Tab</span></summary>
+            <div class="more-body">
+              <ul>
+                <li>Controls are named after the shown model: <em>Key 1</em>, <em>Dial 1</em>, <em>Touch section 1</em>.</li>
+                <li><kbd>Tab</kbd> visits the keys row by row.</li>
+                <li>Then come the Classic's <strong>Background</strong> bar, the touch strip and its sections, or the Neo's info window.</li>
+                <li>Last come the Neo's touch buttons and the dials.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section class="topic" id="device-data" aria-labelledby="device-data-q">
+        <h2 id="device-data-q">Does each model have its own setup?</h2>
+        <p class="answer"><strong>Yes: its own profiles, pages, bindings, artwork, information and OBS settings.</strong> The window shows the model you are configuring, with its own preview and only its controls.</p>
+        <div class="table-scroll">
+          <table class="ref-table key-table">
+            <tr><th scope="row">Stream Deck +</th><td><code>&lt;data&gt;/sdeck-plus/</code>, unchanged</td></tr>
+            <tr><th scope="row">Every other model</th><td><code>&lt;data&gt;/sdeck-plus/devices/&lt;id&gt;/</code></td></tr>
+            <tr><th scope="row"><code>&lt;id&gt;</code></th><td><code>plus-xl</code>, <code>classic</code>, <code>xl</code>, <code>mini</code> or <code>neo</code>; <code>virtual-classic</code> for the Virtual Deck</td></tr>
+            <tr><th scope="row"><code>&lt;data&gt;</code></th><td><code>$XDG_DATA_HOME</code>, or <code>~/.local/share</code> when it is unset</td></tr>
+          </table>
+        </div>
+        <p>Each folder is a complete, independent set of the <a href="development.html#data-files">data files</a>. An export holds one model: see <a href="install.html#backup-models">which files you can import</a>.</p>
+        <div class="folds">
+          <div class="folds-head"><h3>Details</h3></div>
+          <details class="more" id="shared-files">
+            <summary><svg aria-hidden="true"><use href="#i-chev-down"/></svg><span class="more-title">Which files do all models share?</span><span class="more-hint">in the configuration folder</span></summary>
+            <div class="more-body">
+              <p>These are in <code>$XDG_CONFIG_HOME/sdeck-plus</code>, or <code>~/.config/sdeck-plus</code>:</p>
+              <ul>
+                <li><code>tray.json</code></li>
+                <li><code>updates.json</code></li>
+                <li><code>device.json</code>: the last model used, never the Virtual Deck</li>
+                <li><code>virtual-deck.json</code>, for the Virtual Deck</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <p class="next-page"><a class="btn" href="virtual-deck.html">Next: Virtual Deck <svg aria-hidden="true"><use href="#i-arrow"/></svg></a></p>
+    </article>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <a class="brand" href="./"><img src="icon.svg" width="30" height="30" alt="">sdeck-plus</a>
+        <p>Native GTK4 control desk for the Elgato Stream Deck +, + XL, Classic, XL, Mini and Neo on Linux.</p>
+      </div>
+      <nav aria-label="Product">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="./#features">Features</a></li>
+          <li><a href="./#actions">Actions</a></li>
+          <li><a href="install.html">Install</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Resources">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="docs.html">Documentation</a></li>
+          <li><a href="plugin-sdk.html">Plugin SDK</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus">GitHub</a></li>
+          <li><a href="https://github.com/aldosilvestre/sdeck-plus/blob/main/CHANGELOG.md">Changelog</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-legal">
+      <span>sdeck-plus · MIT License · © 2026 Aldo Silvestre</span>
+      <span>Not affiliated with Elgato or Corsair.</span>
+    </div>
+  </div>
+</footer>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lb-caption">
+  <div class="lb-bar">
+    <span class="lb-count" id="lb-count">1 / 1</span>
+    <button class="icon-btn" type="button" data-lb="prev" aria-label="Previous screenshot"><svg aria-hidden="true"><use href="#i-chev-left"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="next" aria-label="Next screenshot"><svg aria-hidden="true"><use href="#i-chev-right"/></svg></button>
+    <button class="icon-btn" type="button" data-lb="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="lb-body"><img id="lb-img" src="data:," alt=""></div>
+  <p class="lb-caption" id="lb-caption"></p>
+</dialog>
+<a class="icon-btn to-top" href="#main" aria-label="Back to top"><svg aria-hidden="true"><use href="#i-arrow-up"/></svg></a>
+<p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+</body>
+</html>

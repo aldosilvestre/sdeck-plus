@@ -421,7 +421,7 @@ fn the_sdk_page_the_contract_and_the_skill_state_the_live_value_rules() {
             );
         }
     }
-    for document in ["README.md", "CHANGELOG.md", "docs/docs.html"] {
+    for document in ["README.md", "CHANGELOG.md", "docs/obs-plugins.html"] {
         assert!(
             read(document).contains("refresh"),
             "{document} does not mention values that refresh"
@@ -513,7 +513,12 @@ fn the_site_links_to_the_sdk_page() {
         )),
         "docs/sitemap.xml lacks {SDK_PAGE}"
     );
-    for page in ["docs/docs.html", "docs/index.html"] {
+    for page in [
+        "docs/docs.html",
+        "docs/index.html",
+        "docs/obs-plugins.html",
+        "docs/development.html",
+    ] {
         assert!(
             read(page).contains(&format!("href=\"{SDK_PAGE}")),
             "{page} does not link to {SDK_PAGE}"
@@ -757,7 +762,17 @@ fn the_sdk_page_states_the_repository_rules_and_the_limits() {
 
 #[test]
 fn the_documents_link_to_each_other_and_ids_stay_unique() {
-    for name in ["docs.html", "index.html"] {
+    for name in [
+        "docs.html",
+        "index.html",
+        "install.html",
+        "controls.html",
+        "models.html",
+        "virtual-deck.html",
+        "obs-plugins.html",
+        "troubleshooting.html",
+        "development.html",
+    ] {
         let page = read(&format!("docs/{name}"));
         let ids = attribute_values(&page, "id");
         let unique: BTreeSet<&String> = ids.iter().collect();
@@ -782,8 +797,9 @@ fn the_documents_link_to_each_other_and_ids_stay_unique() {
             }
         }
     }
-    let docs = read("docs/docs.html");
-    assert!(docs.contains(SDK_PAGE) && docs.contains("Add plugin"));
+    let plugin_page = read("docs/obs-plugins.html");
+    assert!(plugin_page.contains(SDK_PAGE) && plugin_page.contains("Add plugin"));
+    assert!(read("docs/docs.html").contains(SDK_PAGE));
     let plugins = read("docs/plugins.md");
     assert!(plugins.contains("## Add plugin dialog") && plugins.contains(SDK_PAGE));
 }
