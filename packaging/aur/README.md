@@ -1,11 +1,11 @@
 # AUR packaging (prepared, not published)
 
-Two packages are prepared here. Nothing has been uploaded: no AUR account, tag or release exists yet.
+Two packages are prepared here. Tags and GitHub releases exist, but the packages have not been uploaded to the AUR.
 
 | Directory | Package | Source |
 |-----------|---------|--------|
 | `sdeck-plus/` | stable | pinned `v$pkgver` release tarball from GitHub |
-| `sdeck-plus-git/` | development | `git+https://github.com/aldosilvestre/sdeck-plus.git`, `pkgver()` from `git describe --tags --long` (falls back to `0.r<count>.<shortsha>` while no tag exists) |
+| `sdeck-plus-git/` | development | `git+https://github.com/aldosilvestre/sdeck-plus.git`, `pkgver()` from `git describe --tags --long` (falls back to `0.r<count>.<shortsha>` if no tag is found) |
 
 `sdeck-plus-git` provides and conflicts with `sdeck-plus`. Both install the binary, the desktop file
 (`dev.streamdeck.EventMonitor.desktop`), the icon, the MIT license and a udev rule. They never use `install.sh`

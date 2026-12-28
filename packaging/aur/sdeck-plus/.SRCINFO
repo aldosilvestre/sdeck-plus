@@ -20,6 +20,6 @@ pkgbase = sdeck-plus
 	optdepends = curl: weather information
 	options = !lto
 	source = sdeck-plus-2.2.0.tar.gz::https://github.com/aldosilvestre/sdeck-plus/archive/refs/tags/v2.2.0.tar.gz
-	sha256sums = 38e3cc5f8fb7144bf25de3665322709b72aa1b57d1542ba9e29902be37eb9fa6
+	sha256sums = 316f53fb95870cb94dfc9990d34ab6a03bd1f21e4ce75cb465fc577311024841
 
 pkgname = sdeck-plus

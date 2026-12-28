@@ -25,7 +25,7 @@ sha256sums=('SKIP')
 
 pkgver() {
   cd "$_pkgname"
-  # No tag exists yet: fall back to 0.r<commit count>.<short sha>.
+  # If no tag is found, fall back to 0.r<commit count>.<short sha>.
   if described=$(git describe --tags --long 2>/dev/null); then
     printf '%s' "$described" | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
   else
